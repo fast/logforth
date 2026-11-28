@@ -67,6 +67,8 @@ use logforth_core::record::Record;
 pub struct TextLayout {
     colors: LevelColor,
     no_color: bool,
+    no_module_path: bool,
+    no_file: bool,
     timezone: TimeZone,
     timestamp_format: Option<fn(Timestamp, &TimeZone) -> String>,
 }
@@ -76,6 +78,8 @@ impl Default for TextLayout {
         Self {
             colors: LevelColor::default(),
             no_color: false,
+            no_module_path: false,
+            no_file: false,
             timezone: TimeZone::system(),
             timestamp_format: None,
         }
@@ -134,6 +138,18 @@ impl TextLayout {
     /// Disable colored output.
     pub fn no_color(mut self) -> Self {
         self.no_color = true;
+        self
+    }
+
+    /// Omits the module path from formatted records.
+    pub fn no_module_path(mut self) -> Self {
+        self.no_module_path = true;
+        self
+    }
+
+    /// Omits the source filename and line number from formatted records.
+    pub fn no_file(mut self) -> Self {
+        self.no_file = true;
         self
     }
 
@@ -198,14 +214,28 @@ impl Layout for TextLayout {
                 .map_err(|err| Error::new("failed to format record timestamp").with_source(err))?;
         }
 
-        let level = self.format_record_level(record.level());
-        let module_path = record.module_path().unwrap_or_default();
-        let file = record.filename().unwrap_or_default();
-        let line = record.line().unwrap_or_default();
-        let message = record.payload();
+        let fmt_err = |err| Error::new("failed to format log record").with_source(err);
 
-        write!(buf, " {level:>6} {module_path}: {file}:{line} {message}")
-            .map_err(|err| Error::new("failed to format log record").with_source(err))?;
+        let level = self.format_record_level(record.level());
+        write!(buf, " {level:>6}").map_err(fmt_err)?;
+
+        if !self.no_module_path
+            && let Some(module_path) = record.module_path().filter(|s| !s.is_empty())
+        {
+            write!(buf, " {module_path}:").map_err(fmt_err)?;
+        }
+
+        if !self.no_file
+            && let Some(file) = record.filename()
+        {
+            match record.line() {
+                Some(line) => write!(buf, " {file}:{line}").map_err(fmt_err)?,
+                None => write!(buf, " {file}").map_err(fmt_err)?,
+            }
+        }
+
+        let message = record.payload();
+        write!(buf, " {message}").map_err(fmt_err)?;
 
         let mut visit = |key: KeyView, value: ValueView| {
             write!(buf, " {key}={value}")
