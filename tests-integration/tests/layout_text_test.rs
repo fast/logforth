@@ -23,10 +23,16 @@ use logforth::diagnostic::StaticDiagnostic;
 use logforth::kv::Key;
 use logforth::kv::Value;
 use logforth::kv::Visitor;
+use logforth::layout::JsonLayout;
+use logforth::layout::LogfmtLayout;
 use logforth::layout::TextLayout;
+use logforth::layout::json;
+use logforth::layout::logfmt;
+use logforth::layout::text::TimestampPrecision;
 use logforth::layout::text::anstyle::Ansi256Color;
 use logforth::layout::text::anstyle::AnsiColor;
 use logforth::layout::text::anstyle::RgbColor;
+use logforth::layout::text::jiff::tz;
 use logforth::layout::text::jiff::tz::TimeZone;
 use logforth::record::Level;
 use logforth::record::Record;
@@ -34,14 +40,14 @@ use logforth::record::RecordBuilder;
 use tests_integration::RecordingAppender;
 use tests_integration::RecordingErrorSink;
 
-fn render(layout: &TextLayout, record: &Record<'_>, diags: &dyn Diagnostic) -> String {
+fn render<L: Layout>(layout: &L, record: &Record<'_>, diags: &dyn Diagnostic) -> String {
     let mut buf = Vec::new();
     layout.format(record, diags, &mut buf).unwrap();
     String::from_utf8(buf).unwrap()
 }
 
 #[test]
-fn text_layout_formats_timestamps_structured_fields_and_location_toggles() {
+fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
     let ts = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_700);
     let kvs = [(Key::new("port"), Value::u64(8080))];
     let diags = StaticDiagnostic::new([("env", "prod")]);
@@ -55,42 +61,80 @@ fn text_layout_formats_timestamps_structured_fields_and_location_toggles() {
         .payload(format_args!("server started"))
         .build();
 
-    let base = TextLayout::new().timezone(TimeZone::UTC).no_color();
-    let rendered = render(&base, &full, &diags);
+    // `timezone(TimeZone::UTC)` emits `+00:00`, whereas `utc()` emits `Z`, and the last call wins.
+    let base_offset_utc = TextLayout::new().timezone(TimeZone::UTC).no_color();
     assert_eq!(
-        rendered,
+        render(&base_offset_utc, &full, &diags),
         "2023-11-14T22:13:20.123456+00:00   INFO app::http: http.rs:42 server started port=8080 env=prod",
     );
 
-    // Custom `timestamp_format` matching the default ISO 8601 output and appending to an existing
-    // caller buffer without clobbering prior bytes.
-    let equivalent_custom = TextLayout::default()
-        .timezone(TimeZone::UTC)
-        .no_color()
-        .timestamp_format(|t, tz| format!("{:.6}", t.display_with_offset(tz.to_offset(t))));
-    assert_eq!(render(&equivalent_custom, &full, &diags), rendered);
+    let zulu = base_offset_utc.clone().utc();
+    assert_eq!(
+        render(&zulu, &full, &diags),
+        "2023-11-14T22:13:20.123456Z   INFO app::http: http.rs:42 server started port=8080 env=prod",
+    );
 
-    let epoch_secs = TextLayout::new()
-        .no_color()
-        .timestamp_format(|t, _| t.as_second().to_string());
+    let plus_eight = zulu
+        .clone()
+        .timezone(tz::offset(8).to_time_zone())
+        .timestamp_precision(TimestampPrecision::Seconds);
     let mut prefixed = b"head|".to_vec();
-    epoch_secs.format(&full, &diags, &mut prefixed).unwrap();
+    plus_eight.format(&full, &diags, &mut prefixed).unwrap();
     assert_eq!(
         std::str::from_utf8(&prefixed).unwrap(),
-        "head|1700000000   INFO app::http: http.rs:42 server started port=8080 env=prod",
+        "head|2023-11-15T06:13:20+08:00   INFO app::http: http.rs:42 server started port=8080 env=prod",
+    );
+
+    // Subsecond precisions (`Seconds`, `Millis`, `Micros`, `Nanos`).
+    let precision_cases = [
+        (TimestampPrecision::Seconds, "2023-11-14T22:13:20Z"),
+        (TimestampPrecision::Millis, "2023-11-14T22:13:20.123Z"),
+        (TimestampPrecision::Micros, "2023-11-14T22:13:20.123456Z"),
+        (TimestampPrecision::Nanos, "2023-11-14T22:13:20.123456700Z"),
+    ];
+    for (precision, expected_ts) in precision_cases {
+        let layout = TextLayout::default()
+            .utc()
+            .timestamp_precision(precision)
+            .no_color()
+            .no_module_path()
+            .no_file();
+        assert_eq!(
+            render(&layout, &full, &()),
+            format!("{expected_ts}   INFO server started port=8080"),
+        );
+    }
+
+    // `no_timestamp()` omits both the timestamp and its trailing space without affecting alignment.
+    let no_ts = TextLayout::new()
+        .no_timestamp()
+        .no_color()
+        .no_module_path()
+        .no_file();
+    assert_eq!(
+        render(&no_ts, &full, &()),
+        "  INFO server started port=8080"
+    );
+    assert_eq!(
+        render(&no_ts, &full.to_builder().level(Level::Fatal2).build(), &()),
+        "FATAL2 server started port=8080",
     );
 
     // Source location toggles and unset `Record` metadata.
     assert_eq!(
-        render(&base.clone().no_file(), &full, &()),
+        render(&base_offset_utc.clone().no_file(), &full, &()),
         "2023-11-14T22:13:20.123456+00:00   INFO app::http: server started port=8080",
     );
     assert_eq!(
-        render(&base.clone().no_module_path(), &full, &()),
+        render(&base_offset_utc.clone().no_module_path(), &full, &()),
         "2023-11-14T22:13:20.123456+00:00   INFO http.rs:42 server started port=8080",
     );
     assert_eq!(
-        render(&base.clone().no_module_path().no_file(), &full, &()),
+        render(
+            &base_offset_utc.clone().no_module_path().no_file(),
+            &full,
+            &()
+        ),
         "2023-11-14T22:13:20.123456+00:00   INFO server started port=8080",
     );
 
@@ -100,14 +144,61 @@ fn text_layout_formats_timestamps_structured_fields_and_location_toggles() {
         .payload(format_args!("server started"))
         .build();
     assert_eq!(
-        render(&base, &unset_location, &()),
+        render(&base_offset_utc, &unset_location, &()),
         "2023-11-14T22:13:20.123456+00:00   INFO server started",
     );
 
     let file_without_line = full.to_builder().line(None).build();
     assert_eq!(
-        render(&base, &file_without_line, &()),
+        render(&base_offset_utc, &file_without_line, &()),
         "2023-11-14T22:13:20.123456+00:00   INFO app::http: http.rs:0 server started port=8080",
+    );
+}
+
+#[test]
+fn logfmt_and_json_layouts_share_unified_timezone_utc_and_precision_controls() {
+    let ts = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_700);
+    let record = RecordBuilder::new()
+        .time(ts)
+        .level(Level::Info)
+        .module_path_static("app")
+        .file_static("src/main.rs")
+        .line(Some(10))
+        .payload(format_args!("ready"))
+        .build();
+
+    let logfmt_utc_ms = LogfmtLayout::new()
+        .timezone(TimeZone::UTC)
+        .utc()
+        .timestamp_precision(logfmt::TimestampPrecision::Millis);
+    assert_eq!(
+        render(&logfmt_utc_ms, &record, &()),
+        "timestamp=2023-11-14T22:13:20.123Z level=INFO module=app position=main.rs:10 message=ready",
+    );
+
+    let logfmt_offset_ns = logfmt_utc_ms
+        .timezone(tz::offset(-5).to_time_zone())
+        .timestamp_precision(logfmt::TimestampPrecision::Nanos);
+    assert_eq!(
+        render(&logfmt_offset_ns, &record, &()),
+        "timestamp=2023-11-14T17:13:20.123456700-05:00 level=INFO module=app position=main.rs:10 message=ready",
+    );
+
+    let json_utc_sec = JsonLayout::new()
+        .timezone(TimeZone::UTC)
+        .utc()
+        .timestamp_precision(json::TimestampPrecision::Seconds);
+    assert_eq!(
+        render(&json_utc_sec, &record, &()),
+        r#"{"timestamp":"2023-11-14T22:13:20Z","level":"INFO","module_path":"app","file":"src/main.rs","line":10,"message":"ready"}"#,
+    );
+
+    let json_offset_us = json_utc_sec
+        .timezone(TimeZone::UTC)
+        .timestamp_precision(json::TimestampPrecision::Micros);
+    assert_eq!(
+        render(&json_offset_us, &record, &()),
+        r#"{"timestamp":"2023-11-14T22:13:20.123456+00:00","level":"INFO","module_path":"app","file":"src/main.rs","line":10,"message":"ready"}"#,
     );
 }
 
@@ -225,6 +316,16 @@ fn text_layout_surfaces_out_of_range_timestamp_and_diagnostic_errors_without_pan
     let err = layout.format(&bad_ts_record, &(), &mut buf).unwrap_err();
     assert_eq!(err.message(), "invalid record timestamp");
     assert_eq!(buf, b"untouched");
+
+    // `no_timestamp()` skips `Timestamp::try_from` entirely.
+    assert_eq!(
+        render(
+            &layout.clone().no_timestamp().no_module_path().no_file(),
+            &bad_ts_record,
+            &()
+        ),
+        "  INFO overflow",
+    );
 
     let valid_record = RecordBuilder::new()
         .time(SystemTime::UNIX_EPOCH)
