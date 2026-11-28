@@ -67,6 +67,8 @@ use logforth_core::record::Record;
 pub struct TextLayout {
     colors: LevelColor,
     no_color: bool,
+    no_module_path: bool,
+    no_file: bool,
     timezone: TimeZone,
     timestamp_format: Option<fn(Timestamp, &TimeZone) -> String>,
 }
@@ -76,6 +78,8 @@ impl Default for TextLayout {
         Self {
             colors: LevelColor::default(),
             no_color: false,
+            no_module_path: false,
+            no_file: false,
             timezone: TimeZone::system(),
             timestamp_format: None,
         }
@@ -137,6 +141,18 @@ impl TextLayout {
         self
     }
 
+    /// Omits the module path from formatted records.
+    pub fn no_module_path(mut self) -> Self {
+        self.no_module_path = true;
+        self
+    }
+
+    /// Omits the source filename and line number from formatted records.
+    pub fn no_file(mut self) -> Self {
+        self.no_file = true;
+        self
+    }
+
     /// Set the timezone for timestamps.
     ///
     /// Defaults to the system timezone if not set.
@@ -190,26 +206,46 @@ impl Layout for TextLayout {
     ) -> Result<(), Error> {
         let ts = Timestamp::try_from(record.time())
             .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
+        let start_len = buf.len();
         if let Some(format) = self.timestamp_format {
             buf.extend_from_slice(format(ts, &self.timezone).as_bytes());
         } else {
             let offset = self.timezone.to_offset(ts);
-            write!(buf, "{:.6}", ts.display_with_offset(offset))
-                .map_err(|err| Error::new("failed to format record timestamp").with_source(err))?;
+            write!(buf, "{:.6}", ts.display_with_offset(offset)).unwrap();
         }
 
         let level = self.format_record_level(record.level());
-        let module_path = record.module_path().unwrap_or_default();
-        let file = record.filename().unwrap_or_default();
-        let line = record.line().unwrap_or_default();
-        let message = record.payload();
+        if buf.len() == start_len {
+            write!(buf, "{level:>6}").unwrap();
+        } else {
+            write!(buf, " {level:>6}").unwrap();
+        }
 
-        write!(buf, " {level:>6} {module_path}: {file}:{line} {message}")
-            .map_err(|err| Error::new("failed to format log record").with_source(err))?;
+        if !self.no_module_path
+            && let Some(module_path) = record.module_path().filter(|s| !s.is_empty())
+        {
+            write!(buf, " {module_path}:").unwrap();
+        }
+
+        if !self.no_file
+            && let Some(file) = record.filename()
+        {
+            match record.line() {
+                Some(line) => write!(buf, " {file}:{line}").unwrap(),
+                None => write!(buf, " {file}").unwrap(),
+            }
+        }
+
+        // Drop the separator space if the formatted payload was empty.
+        let msg_start = buf.len();
+        write!(buf, " {}", record.payload()).unwrap();
+        if buf.len() == msg_start + 1 {
+            buf.truncate(msg_start);
+        }
 
         let mut visit = |key: KeyView, value: ValueView| {
-            write!(buf, " {key}={value}")
-                .map_err(|err| Error::new("failed to format key-value pair").with_source(err))
+            write!(buf, " {key}={value}").unwrap();
+            Ok(())
         };
         record.key_values().visit(&mut visit)?;
         diags.visit(&mut visit)
