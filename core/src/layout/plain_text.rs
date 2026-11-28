@@ -69,23 +69,17 @@ impl Layout for PlainTextLayout {
         let level = record.level().name();
         write!(buf, " {level:>6}").unwrap();
 
-        if let Some(module_path) = record.module_path().filter(|s| !s.is_empty()) {
+        if let Some(module_path) = record.module_path() {
             write!(buf, " {module_path}:").unwrap();
         }
 
         if let Some(file) = record.filename() {
-            match record.line() {
-                Some(line) => write!(buf, " {file}:{line}").unwrap(),
-                None => write!(buf, " {file}").unwrap(),
-            }
+            let line = record.line().unwrap_or_default();
+            write!(buf, " {file}:{line}").unwrap();
         }
 
-        // Drop the separator space if the formatted payload was empty.
-        let msg_start = buf.len();
-        write!(buf, " {}", record.payload()).unwrap();
-        if buf.len() == msg_start + 1 {
-            buf.truncate(msg_start);
-        }
+        let message = record.payload();
+        write!(buf, " {message}").unwrap();
 
         let mut visit = |key: KeyView, value: ValueView| {
             write!(buf, " {key}={value}").unwrap();
