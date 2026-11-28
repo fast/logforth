@@ -15,8 +15,8 @@
 //! Single-line human-readable text layout with timezone-aware timestamps and optional ANSI colors.
 //!
 //! [`TextLayout`] implements [`Layout`] by rendering:
-//! - an ISO 8601 timestamp with microsecond precision in the configured [`TimeZone`] (or a custom
-//!   [`TextLayout::timestamp_format`] callback);
+//! - an RFC 3339 timestamp with configurable [`TimestampPrecision`] and timezone offset or UTC `Z`
+//!   suffix (unless hidden with [`TextLayout::no_timestamp`]);
 //! - the right-aligned 6-character severity name, colored per severity band via [`anstyle`] unless
 //!   [`TextLayout::no_color`] is set;
 //! - the module path (unless unset or hidden with [`TextLayout::no_module_path`]);
@@ -33,9 +33,8 @@
 //! use logforth_core::LoggerBuilder;
 //! use logforth_core::append::Testing;
 //! use logforth_layout_text::TextLayout;
-//! use logforth_layout_text::jiff::tz::TimeZone;
 //!
-//! let layout = TextLayout::new().timezone(TimeZone::UTC).no_color();
+//! let layout = TextLayout::new().utc().no_color();
 //! let logger = LoggerBuilder::new()
 //!     .dispatch(|d| d.append(Testing::new().with_layout(layout)))
 //!     .build();
@@ -55,6 +54,7 @@ use anstyle::AnsiColor;
 use anstyle::Color;
 use anstyle::Style;
 use jiff::Timestamp;
+use jiff::fmt::temporal::DateTimePrinter;
 use jiff::tz::TimeZone;
 use logforth_core::Diagnostic;
 use logforth_core::Error;
@@ -63,6 +63,37 @@ use logforth_core::kv::ValueView;
 use logforth_core::layout::Layout;
 use logforth_core::record::Level;
 use logforth_core::record::Record;
+
+/// Fractional-second precision for formatted RFC 3339 timestamps.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TimestampPrecision {
+    /// Whole seconds (`0` fractional digits, e.g. `2024-08-11T22:44:57+08:00`).
+    Seconds,
+    /// Milliseconds (`3` fractional digits, e.g. `2024-08-11T22:44:57.172+08:00`).
+    Millis,
+    /// Microseconds (`6` fractional digits, e.g. `2024-08-11T22:44:57.172105+08:00`).
+    #[default]
+    Micros,
+    /// Nanoseconds (`9` fractional digits, e.g. `2024-08-11T22:44:57.172105000+08:00`).
+    Nanos,
+}
+
+impl TimestampPrecision {
+    const fn digits(self) -> u8 {
+        match self {
+            Self::Seconds => 0,
+            Self::Millis => 3,
+            Self::Micros => 6,
+            Self::Nanos => 9,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+enum TimestampZone {
+    Offset(TimeZone),
+    Utc,
+}
 
 /// A [`Layout`] that formats log records as single-line, optionally colored text.
 ///
@@ -88,10 +119,11 @@ use logforth_core::record::Record;
 ///
 /// # Timestamps and Source Location
 ///
-/// Timestamps default to [`TimeZone::system`] and can be overridden with [`TextLayout::timezone`]
-/// or [`TextLayout::timestamp_format`]. Source location segments can be hidden with
-/// [`TextLayout::no_module_path`] and [`TextLayout::no_file`], and are omitted automatically when
-/// unset on [`Record`].
+/// Timestamps default to [`TimeZone::system`] with [`TimestampPrecision::Micros`] and can be
+/// configured with [`TextLayout::timezone`], [`TextLayout::utc`],
+/// [`TextLayout::timestamp_precision`], or hidden altogether with [`TextLayout::no_timestamp`].
+/// Source location segments can be hidden with [`TextLayout::no_module_path`] and
+/// [`TextLayout::no_file`], and are omitted automatically when unset on [`Record`].
 ///
 /// # Examples
 ///
@@ -99,16 +131,17 @@ use logforth_core::record::Record;
 /// use logforth_layout_text::TextLayout;
 /// use logforth_layout_text::anstyle::AnsiColor;
 ///
-/// let layout = TextLayout::new().info_color(AnsiColor::Cyan);
+/// let layout = TextLayout::new().utc().info_color(AnsiColor::Cyan);
 /// ```
 #[derive(Debug, Clone)]
 pub struct TextLayout {
     colors: LevelColor,
     no_color: bool,
+    no_timestamp: bool,
     no_module_path: bool,
     no_file: bool,
-    timezone: TimeZone,
-    timestamp_format: Option<fn(Timestamp, &TimeZone) -> String>,
+    zone: TimestampZone,
+    precision: TimestampPrecision,
 }
 
 impl Default for TextLayout {
@@ -118,15 +151,17 @@ impl Default for TextLayout {
 }
 
 impl TextLayout {
-    /// Creates a new [`TextLayout`] using the system timezone and default severity colors.
+    /// Creates a new [`TextLayout`] using the system timezone, microsecond timestamp precision, and
+    /// default severity colors.
     pub fn new() -> Self {
         Self {
             colors: LevelColor::default(),
             no_color: false,
+            no_timestamp: false,
             no_module_path: false,
             no_file: false,
-            timezone: TimeZone::system(),
-            timestamp_format: None,
+            zone: TimestampZone::Offset(TimeZone::system()),
+            precision: TimestampPrecision::default(),
         }
     }
 
@@ -190,6 +225,12 @@ impl TextLayout {
         self
     }
 
+    /// Omits the timestamp from formatted records.
+    pub fn no_timestamp(mut self) -> Self {
+        self.no_timestamp = true;
+        self
+    }
+
     /// Omits the module path from formatted records.
     pub fn no_module_path(mut self) -> Self {
         self.no_module_path = true;
@@ -202,9 +243,10 @@ impl TextLayout {
         self
     }
 
-    /// Sets the timezone used to format record timestamps.
+    /// Formats record timestamps with the numeric offset of `tz` (`+HH:MM`, or `+00:00` for
+    /// [`TimeZone::UTC`]).
     ///
-    /// Defaults to [`TimeZone::system`] if not set.
+    /// Defaults to [`TimeZone::system`]. Overrides any prior call to [`TextLayout::utc`].
     ///
     /// # Examples
     ///
@@ -215,29 +257,55 @@ impl TextLayout {
     /// let layout = TextLayout::new().timezone(TimeZone::UTC);
     /// ```
     pub fn timezone(mut self, tz: TimeZone) -> Self {
-        self.timezone = tz;
+        self.zone = TimestampZone::Offset(tz);
         self
     }
 
-    /// Sets a user-defined timestamp format function.
+    /// Formats record timestamps in UTC with the `Z` (Zulu) suffix instead of a numeric offset.
     ///
-    /// Defaults to formatting the timestamp with offset as ISO 8601 with microsecond precision.
-    /// For custom format specifiers, see [`jiff::fmt::strtime`].
+    /// Overrides any prior call to [`TextLayout::timezone`].
     ///
     /// # Examples
     ///
     /// ```
     /// use logforth_layout_text::TextLayout;
-    /// use logforth_layout_text::jiff::Timestamp;
-    /// use logforth_layout_text::jiff::tz::TimeZone;
     ///
-    /// // Equivalent to the default timestamp format:
-    /// let layout = TextLayout::new()
-    ///     .timestamp_format(|ts, tz| format!("{:.6}", ts.display_with_offset(tz.to_offset(ts))));
+    /// let layout = TextLayout::new().utc();
     /// ```
-    pub fn timestamp_format(mut self, format: fn(Timestamp, &TimeZone) -> String) -> Self {
-        self.timestamp_format = Some(format);
+    pub fn utc(mut self) -> Self {
+        self.zone = TimestampZone::Utc;
         self
+    }
+
+    /// Sets the fractional-second precision for formatted timestamps.
+    ///
+    /// Defaults to [`TimestampPrecision::Micros`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use logforth_layout_text::TextLayout;
+    /// use logforth_layout_text::TimestampPrecision;
+    ///
+    /// let layout = TextLayout::new().timestamp_precision(TimestampPrecision::Millis);
+    /// ```
+    pub fn timestamp_precision(mut self, precision: TimestampPrecision) -> Self {
+        self.precision = precision;
+        self
+    }
+
+    fn write_timestamp(&self, ts: Timestamp, buf: &mut Vec<u8>) {
+        let printer = DateTimePrinter::new().precision(Some(self.precision.digits()));
+        match &self.zone {
+            TimestampZone::Offset(tz) => {
+                printer
+                    .print_timestamp_with_offset(&ts, tz.to_offset(ts), buf)
+                    .unwrap();
+            }
+            TimestampZone::Utc => {
+                printer.print_timestamp(&ts, buf).unwrap();
+            }
+        }
     }
 }
 
@@ -248,13 +316,11 @@ impl Layout for TextLayout {
         diags: &dyn Diagnostic,
         buf: &mut Vec<u8>,
     ) -> Result<(), Error> {
-        let ts = Timestamp::try_from(record.time())
-            .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
-        if let Some(format) = self.timestamp_format {
-            buf.extend_from_slice(format(ts, &self.timezone).as_bytes());
-        } else {
-            let offset = self.timezone.to_offset(ts);
-            write!(buf, "{:.6}", ts.display_with_offset(offset)).unwrap();
+        if !self.no_timestamp {
+            let ts = Timestamp::try_from(record.time())
+                .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
+            self.write_timestamp(ts, buf);
+            buf.push(b' ');
         }
 
         let level = record.level().name();
@@ -263,7 +329,7 @@ impl Layout for TextLayout {
         } else {
             self.colors.color_for(record.level()).on_default()
         };
-        write!(buf, " {style}{level:>6}{style:#}").unwrap();
+        write!(buf, "{style}{level:>6}{style:#}").unwrap();
 
         if !self.no_module_path
             && let Some(module_path) = record.module_path()

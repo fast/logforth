@@ -20,6 +20,8 @@
 pub extern crate jiff;
 
 use jiff::Timestamp;
+use jiff::fmt::StdFmtWrite;
+use jiff::fmt::temporal::DateTimePrinter;
 use jiff::tz::TimeZone;
 use logforth_core::Diagnostic;
 use logforth_core::Error;
@@ -29,6 +31,37 @@ use logforth_core::layout::Layout;
 use logforth_core::record::Record;
 use serde::Serialize;
 use serde_json::Map;
+
+/// Fractional-second precision for formatted RFC 3339 timestamps.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TimestampPrecision {
+    /// Whole seconds (`0` fractional digits, e.g. `2024-08-11T22:44:57+08:00`).
+    Seconds,
+    /// Milliseconds (`3` fractional digits, e.g. `2024-08-11T22:44:57.172+08:00`).
+    Millis,
+    /// Microseconds (`6` fractional digits, e.g. `2024-08-11T22:44:57.172105+08:00`).
+    #[default]
+    Micros,
+    /// Nanoseconds (`9` fractional digits, e.g. `2024-08-11T22:44:57.172105000+08:00`).
+    Nanos,
+}
+
+impl TimestampPrecision {
+    const fn digits(self) -> u8 {
+        match self {
+            Self::Seconds => 0,
+            Self::Millis => 3,
+            Self::Micros => 6,
+            Self::Nanos => 9,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+enum TimestampZone {
+    Offset(TimeZone),
+    Utc,
+}
 
 /// A JSON layout for formatting log records.
 ///
@@ -47,60 +80,77 @@ use serde_json::Map;
 /// ```
 /// use logforth_layout_json::JsonLayout;
 ///
-/// let json_layout = JsonLayout::default();
+/// let json_layout = JsonLayout::new();
 /// ```
 #[derive(Debug, Clone)]
 pub struct JsonLayout {
-    timezone: TimeZone,
-    timestamp_format: Option<fn(Timestamp, &TimeZone) -> String>,
+    zone: TimestampZone,
+    precision: TimestampPrecision,
 }
 
 impl Default for JsonLayout {
     fn default() -> Self {
-        Self {
-            timezone: TimeZone::system(),
-            timestamp_format: None,
-        }
+        Self::new()
     }
 }
 
 impl JsonLayout {
-    /// Set the timezone for timestamps.
+    /// Creates a new [`JsonLayout`] using the system timezone and microsecond timestamp precision.
+    pub fn new() -> Self {
+        Self {
+            zone: TimestampZone::Offset(TimeZone::system()),
+            precision: TimestampPrecision::default(),
+        }
+    }
+
+    /// Formats record timestamps with the numeric offset of `tz` (`+HH:MM`, or `+00:00` for
+    /// [`TimeZone::UTC`]).
     ///
-    /// Defaults to the system timezone.
+    /// Defaults to [`TimeZone::system`]. Overrides any prior call to [`JsonLayout::utc`].
     ///
     /// # Examples
     ///
     /// ```
-    /// use jiff::tz::TimeZone;
     /// use logforth_layout_json::JsonLayout;
+    /// use logforth_layout_json::jiff::tz::TimeZone;
     ///
-    /// let layout = JsonLayout::default().timezone(TimeZone::UTC);
+    /// let layout = JsonLayout::new().timezone(TimeZone::UTC);
     /// ```
     pub fn timezone(mut self, tz: TimeZone) -> Self {
-        self.timezone = tz;
+        self.zone = TimestampZone::Offset(tz);
         self
     }
 
-    /// Set a user-defined timestamp format function.
+    /// Formats record timestamps in UTC with the `Z` (Zulu) suffix instead of a numeric offset.
     ///
-    /// Default to formatting the timestamp with offset as ISO 8601. See the example below.
-    ///
-    /// For other formatting options, refer to the [jiff::fmt::strtime] documentation.
+    /// Overrides any prior call to [`JsonLayout::timezone`].
     ///
     /// # Examples
     ///
     /// ```
-    /// use jiff::Timestamp;
-    /// use jiff::tz::TimeZone;
     /// use logforth_layout_json::JsonLayout;
     ///
-    /// // This is equivalent to the default timestamp format.
-    /// let layout = JsonLayout::default()
-    ///     .timestamp_format(|ts, tz| format!("{:.6}", ts.display_with_offset(tz.to_offset(ts))));
+    /// let layout = JsonLayout::new().utc();
     /// ```
-    pub fn timestamp_format(mut self, format: fn(Timestamp, &TimeZone) -> String) -> Self {
-        self.timestamp_format = Some(format);
+    pub fn utc(mut self) -> Self {
+        self.zone = TimestampZone::Utc;
+        self
+    }
+
+    /// Sets the fractional-second precision for formatted timestamps.
+    ///
+    /// Defaults to [`TimestampPrecision::Micros`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use logforth_layout_json::JsonLayout;
+    /// use logforth_layout_json::TimestampPrecision;
+    ///
+    /// let layout = JsonLayout::new().timestamp_precision(TimestampPrecision::Millis);
+    /// ```
+    pub fn timestamp_precision(mut self, precision: TimestampPrecision) -> Self {
+        self.precision = precision;
         self
     }
 }
@@ -116,14 +166,35 @@ fn collect_kv(
     Ok(())
 }
 
-fn default_timestamp_format(ts: Timestamp, tz: &TimeZone) -> String {
-    let offset = tz.to_offset(ts);
-    format!("{:.6}", ts.display_with_offset(offset))
+#[derive(Debug, Clone, Copy)]
+struct FormattedTimestamp<'a> {
+    ts: Timestamp,
+    zone: &'a TimestampZone,
+    precision: TimestampPrecision,
+}
+
+impl std::fmt::Display for FormattedTimestamp<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let printer = DateTimePrinter::new().precision(Some(self.precision.digits()));
+        match self.zone {
+            TimestampZone::Offset(tz) => {
+                printer.print_timestamp_with_offset(&self.ts, tz.to_offset(self.ts), StdFmtWrite(f))
+            }
+            TimestampZone::Utc => printer.print_timestamp(&self.ts, StdFmtWrite(f)),
+        }
+        .map_err(|_| std::fmt::Error)
+    }
+}
+
+impl Serialize for FormattedTimestamp<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
 struct RecordLine<'a> {
-    timestamp: String,
+    timestamp: FormattedTimestamp<'a>,
     level: &'a str,
     module_path: &'a str,
     file: &'a str,
@@ -144,14 +215,13 @@ impl Layout for JsonLayout {
     ) -> Result<(), Error> {
         let ts = Timestamp::try_from(record.time())
             .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
-        let timestamp = if let Some(format) = self.timestamp_format {
-            format(ts, &self.timezone)
-        } else {
-            default_timestamp_format(ts, &self.timezone)
-        };
 
         let mut record_line = RecordLine {
-            timestamp,
+            timestamp: FormattedTimestamp {
+                ts,
+                zone: &self.zone,
+                precision: self.precision,
+            },
             level: record.level().name(),
             module_path: record.module_path().unwrap_or_default(),
             file: record.file().unwrap_or_default(),
