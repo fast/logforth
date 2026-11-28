@@ -12,7 +12,36 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! A layout that formats log record as optionally colored text.
+//! Single-line human-readable text layout with timezone-aware timestamps and optional ANSI colors.
+//!
+//! [`TextLayout`] implements [`Layout`] by rendering:
+//! - an ISO 8601 timestamp with microsecond precision in the configured [`TimeZone`] (or a custom
+//!   [`TextLayout::timestamp_format`] callback);
+//! - the right-aligned 6-character severity name, optionally colored per severity band via
+//!   [`colored`];
+//! - the module path (unless unset or hidden with [`TextLayout::no_module_path`]);
+//! - the source filename and line number (unless unset or hidden with [`TextLayout::no_file`]);
+//! - the message payload, followed by [`Record::key_values`] and [`Diagnostic`] entries as
+//!   `key=value` pairs.
+//!
+//! Both [`colored`] and [`jiff`] are re-exported at the crate root so callers can configure
+//! [`Color`] and [`TimeZone`] without adding separate dependencies.
+//!
+//! # Examples
+//!
+//! ```
+//! use logforth_core::LoggerBuilder;
+//! use logforth_core::append::Testing;
+//! use logforth_layout_text::TextLayout;
+//! use logforth_layout_text::jiff::tz::TimeZone;
+//!
+//! let layout = TextLayout::new().timezone(TimeZone::UTC).no_color();
+//! let logger = LoggerBuilder::new()
+//!     .dispatch(|d| d.append(Testing::new().with_layout(layout)))
+//!     .build();
+//!
+//! logforth_core::info!(logger, ["port" = 8080], "server started");
+//! ```
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(missing_docs)]
@@ -35,33 +64,43 @@ use logforth_core::layout::Layout;
 use logforth_core::record::Level;
 use logforth_core::record::Record;
 
-/// A layout that formats log record as optionally colored text.
+/// A [`Layout`] that formats log records as single-line, optionally colored text.
 ///
 /// Output format:
 ///
 /// ```text
-/// 2024-08-11T22:44:57.172105+08:00 ERROR file: examples/file.rs:51 Hello error!
-/// 2024-08-11T22:44:57.172219+08:00  WARN file: examples/file.rs:52 Hello warn!
-/// 2024-08-11T22:44:57.172276+08:00  INFO file: examples/file.rs:53 Hello info!
-/// 2024-08-11T22:44:57.172329+08:00 DEBUG file: examples/file.rs:54 Hello debug!
-/// 2024-08-11T22:44:57.172382+08:00 TRACE file: examples/file.rs:55 Hello trace!
+/// 2024-08-11T22:44:57.172105+08:00  ERROR file: file.rs:51 Hello error!
+/// 2024-08-11T22:44:57.172219+08:00   WARN file: file.rs:52 Hello warn!
+/// 2024-08-11T22:44:57.172276+08:00   INFO file: file.rs:53 Hello info!
+/// 2024-08-11T22:44:57.172329+08:00  DEBUG file: file.rs:54 Hello debug!
+/// 2024-08-11T22:44:57.172382+08:00  TRACE file: file.rs:55 Hello trace!
 /// ```
 ///
-/// By default, log levels are colored. You can set the `no_color` field to `true` to disable
-/// coloring.
+/// # Coloring
 ///
-/// You can also customize the color of each log level with [`error_color`](TextLayout::error_color)
-/// and so on.
+/// Unless disabled via [`TextLayout::no_color`], severity labels are colored with [`colored`]
+/// (`CLICOLOR_FORCE`, `NO_COLOR`, `CLICOLOR`, `stdout` terminal detection, and
+/// [`colored::control::set_override`]). Pass [`TextLayout::no_color`] when attaching `TextLayout`
+/// to file or non-terminal sinks so running inside an interactive terminal does not emit ANSI
+/// escape sequences into log files.
 ///
-/// You can customize the timezone of the timestamp by setting the `tz` field with a [`TimeZone`]
-/// instance. Otherwise, the system timezone is used.
+/// Customize per-band foreground colors with [`TextLayout::fatal_color`],
+/// [`TextLayout::error_color`], [`TextLayout::warn_color`], [`TextLayout::info_color`],
+/// [`TextLayout::debug_color`], and [`TextLayout::trace_color`].
+///
+/// # Timestamps and Source Location
+///
+/// Timestamps default to [`TimeZone::system`] and can be overridden with [`TextLayout::timezone`]
+/// or [`TextLayout::timestamp_format`]. Source location segments can be hidden with
+/// [`TextLayout::no_module_path`] and [`TextLayout::no_file`], and are omitted automatically when
+/// unset on [`Record`].
 ///
 /// # Examples
 ///
 /// ```
 /// use logforth_layout_text::TextLayout;
 ///
-/// let layout = TextLayout::default();
+/// let layout = TextLayout::new();
 /// ```
 #[derive(Debug, Clone)]
 pub struct TextLayout {
@@ -75,6 +114,13 @@ pub struct TextLayout {
 
 impl Default for TextLayout {
     fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TextLayout {
+    /// Creates a new [`TextLayout`] using the system timezone and default severity colors.
+    pub fn new() -> Self {
         Self {
             colors: LevelColor::default(),
             no_color: false,
@@ -84,58 +130,56 @@ impl Default for TextLayout {
             timestamp_format: None,
         }
     }
-}
 
-impl TextLayout {
-    /// Customize the color of the error log level. Default to bright red.
+    /// Sets the foreground color for fatal levels (`Fatal`..=`Fatal4`). Defaults to bright red.
     ///
-    /// No effect if `no_color` is set to `true`.
+    /// Has no effect if [`TextLayout::no_color`] is set.
     pub fn fatal_color(mut self, color: Color) -> Self {
         self.colors.fatal = color;
         self
     }
 
-    /// Customize the color of the error log level. Default to red.
+    /// Sets the foreground color for error levels (`Error`..=`Error4`). Defaults to red.
     ///
-    /// No effect if `no_color` is set to `true`.
+    /// Has no effect if [`TextLayout::no_color`] is set.
     pub fn error_color(mut self, color: Color) -> Self {
         self.colors.error = color;
         self
     }
 
-    /// Customize the color of the warn log level. Default to yellow.
+    /// Sets the foreground color for warn levels (`Warn`..=`Warn4`). Defaults to yellow.
     ///
-    /// No effect if `no_color` is set to `true`.
+    /// Has no effect if [`TextLayout::no_color`] is set.
     pub fn warn_color(mut self, color: Color) -> Self {
         self.colors.warn = color;
         self
     }
 
-    /// Customize the color of the info log level/ Default to green.
+    /// Sets the foreground color for info levels (`Info`..=`Info4`). Defaults to green.
     ///
-    /// No effect if `no_color` is set to `true`.
+    /// Has no effect if [`TextLayout::no_color`] is set.
     pub fn info_color(mut self, color: Color) -> Self {
         self.colors.info = color;
         self
     }
 
-    /// Customize the color of the debug log level. Default to blue.
+    /// Sets the foreground color for debug levels (`Debug`..=`Debug4`). Defaults to blue.
     ///
-    /// No effect if `no_color` is set to `true`.
+    /// Has no effect if [`TextLayout::no_color`] is set.
     pub fn debug_color(mut self, color: Color) -> Self {
         self.colors.debug = color;
         self
     }
 
-    /// Customize the color of the trace log level. Default to magenta.
+    /// Sets the foreground color for trace levels (`Trace`..=`Trace4`). Defaults to magenta.
     ///
-    /// No effect if `no_color` is set to `true`.
+    /// Has no effect if [`TextLayout::no_color`] is set.
     pub fn trace_color(mut self, color: Color) -> Self {
         self.colors.trace = color;
         self
     }
 
-    /// Disable colored output.
+    /// Disables ANSI coloring of the log level.
     pub fn no_color(mut self) -> Self {
         self.no_color = true;
         self
@@ -153,38 +197,37 @@ impl TextLayout {
         self
     }
 
-    /// Set the timezone for timestamps.
+    /// Sets the timezone used to format record timestamps.
     ///
-    /// Defaults to the system timezone if not set.
+    /// Defaults to [`TimeZone::system`] if not set.
     ///
     /// # Examples
     ///
     /// ```
-    /// use jiff::tz::TimeZone;
     /// use logforth_layout_text::TextLayout;
+    /// use logforth_layout_text::jiff::tz::TimeZone;
     ///
-    /// let layout = TextLayout::default().timezone(TimeZone::UTC);
+    /// let layout = TextLayout::new().timezone(TimeZone::UTC);
     /// ```
     pub fn timezone(mut self, tz: TimeZone) -> Self {
         self.timezone = tz;
         self
     }
 
-    /// Set a user-defined timestamp format function.
+    /// Sets a user-defined timestamp format function.
     ///
-    /// Default to formatting the timestamp with offset as ISO 8601. See the example below.
-    ///
-    /// For other formatting options, refer to the [jiff::fmt::strtime] documentation.
+    /// Defaults to formatting the timestamp with offset as ISO 8601 with microsecond precision.
+    /// For custom format specifiers, see [`jiff::fmt::strtime`].
     ///
     /// # Examples
     ///
     /// ```
-    /// use jiff::Timestamp;
-    /// use jiff::tz::TimeZone;
     /// use logforth_layout_text::TextLayout;
+    /// use logforth_layout_text::jiff::Timestamp;
+    /// use logforth_layout_text::jiff::tz::TimeZone;
     ///
-    /// // This is equivalent to the default timestamp format.
-    /// let layout = TextLayout::default()
+    /// // Equivalent to the default timestamp format:
+    /// let layout = TextLayout::new()
     ///     .timestamp_format(|ts, tz| format!("{:.6}", ts.display_with_offset(tz.to_offset(ts))));
     /// ```
     pub fn timestamp_format(mut self, format: fn(Timestamp, &TimeZone) -> String) -> Self {
@@ -206,7 +249,6 @@ impl Layout for TextLayout {
     ) -> Result<(), Error> {
         let ts = Timestamp::try_from(record.time())
             .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
-        let start_len = buf.len();
         if let Some(format) = self.timestamp_format {
             buf.extend_from_slice(format(ts, &self.timezone).as_bytes());
         } else {
@@ -215,14 +257,10 @@ impl Layout for TextLayout {
         }
 
         let level = self.format_record_level(record.level());
-        if buf.len() == start_len {
-            write!(buf, "{level:>6}").unwrap();
-        } else {
-            write!(buf, " {level:>6}").unwrap();
-        }
+        write!(buf, " {level:>6}").unwrap();
 
         if !self.no_module_path
-            && let Some(module_path) = record.module_path().filter(|s| !s.is_empty())
+            && let Some(module_path) = record.module_path()
         {
             write!(buf, " {module_path}:").unwrap();
         }
@@ -230,18 +268,12 @@ impl Layout for TextLayout {
         if !self.no_file
             && let Some(file) = record.filename()
         {
-            match record.line() {
-                Some(line) => write!(buf, " {file}:{line}").unwrap(),
-                None => write!(buf, " {file}").unwrap(),
-            }
+            let line = record.line().unwrap_or_default();
+            write!(buf, " {file}:{line}").unwrap();
         }
 
-        // Drop the separator space if the formatted payload was empty.
-        let msg_start = buf.len();
-        write!(buf, " {}", record.payload()).unwrap();
-        if buf.len() == msg_start + 1 {
-            buf.truncate(msg_start);
-        }
+        let message = record.payload();
+        write!(buf, " {message}").unwrap();
 
         let mut visit = |key: KeyView, value: ValueView| {
             write!(buf, " {key}={value}").unwrap();

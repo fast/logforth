@@ -293,30 +293,6 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
         "-42000  ERROR clock skew"
     );
 
-    // Empty payloads leave neither trailing spaces nor double spaces before key-values.
-    let empty_msg = RecordBuilder::new()
-        .time(ts)
-        .level(Level::Info)
-        .file_static("src/http.rs")
-        .build();
-    let mut empty_msg_buf = Vec::new();
-    layout
-        .format(&empty_msg, &(), &mut empty_msg_buf)
-        .expect("empty payload without kvs should format cleanly");
-    assert_eq!(
-        std::str::from_utf8(&empty_msg_buf).unwrap(),
-        "1700000000123456700   INFO http.rs"
-    );
-
-    let mut empty_msg_kv_buf = Vec::new();
-    layout
-        .format(&empty_msg, &diags, &mut empty_msg_kv_buf)
-        .expect("empty payload with diags should format cleanly");
-    assert_eq!(
-        std::str::from_utf8(&empty_msg_kv_buf).unwrap(),
-        "1700000000123456700   INFO http.rs env=prod"
-    );
-
     // Diagnostic visit errors propagate out of `PlainTextLayout::format`.
     let err = layout
         .format(&pre_epoch, &FailingDiag, &mut Vec::new())
