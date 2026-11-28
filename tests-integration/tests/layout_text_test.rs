@@ -180,7 +180,7 @@ fn text_layout_applies_default_and_custom_colors_across_all_twenty_four_levels()
         .fatal_color(Color::Cyan)
         .error_color(Color::BrightYellow)
         .warn_color(Color::BrightMagenta)
-        .info_color(Color::White)
+        .info_color(Color::AnsiColor(208))
         .debug_color(Color::BrightBlack)
         .trace_color(Color::BrightCyan);
 
@@ -188,7 +188,7 @@ fn text_layout_applies_default_and_custom_colors_across_all_twenty_four_levels()
         (Level::Fatal3, "36", "FATAL3"),
         (Level::Error2, "93", "ERROR2"),
         (Level::Warn4, "95", " WARN4"),
-        (Level::Info, "37", "  INFO"),
+        (Level::Info, "38;5;208", "  INFO"),
         (Level::Debug, "90", " DEBUG"),
         (Level::Trace, "96", " TRACE"),
     ];
@@ -207,6 +207,18 @@ fn text_layout_applies_default_and_custom_colors_across_all_twenty_four_levels()
             format!("2023-11-14T22:13:20.000000+00:00 {padded_name} msg"),
         );
     }
+
+    // Disabling `colored` globally suppresses ANSI sequences even when `no_color()` is not set.
+    colored::control::set_override(false);
+    let info_record = RecordBuilder::new()
+        .time(ts)
+        .level(Level::Info)
+        .payload(format_args!("msg"))
+        .build();
+    assert_eq!(
+        render(&default_colored, &info_record, &()),
+        "2023-11-14T22:13:20.000000+00:00   INFO msg",
+    );
 }
 
 #[derive(Debug)]

@@ -52,8 +52,6 @@ pub extern crate jiff;
 use std::io::Write;
 
 use colored::Color;
-use colored::ColoredString;
-use colored::Colorize;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use logforth_core::Diagnostic;
@@ -234,10 +232,6 @@ impl TextLayout {
         self.timestamp_format = Some(format);
         self
     }
-
-    fn format_record_level(&self, level: Level) -> ColoredString {
-        self.colors.colorize_record_level(self.no_color, level)
-    }
 }
 
 impl Layout for TextLayout {
@@ -256,8 +250,13 @@ impl Layout for TextLayout {
             write!(buf, "{:.6}", ts.display_with_offset(offset)).unwrap();
         }
 
-        let level = self.format_record_level(record.level());
-        write!(buf, " {level:>6}").unwrap();
+        let level = record.level().name();
+        if self.no_color || !colored::control::SHOULD_COLORIZE.should_colorize() {
+            write!(buf, " {level:>6}").unwrap();
+        } else {
+            let fg = self.colors.color_for(record.level()).to_fg_str();
+            write!(buf, " \x1B[{fg}m{level:>6}\x1B[0m").unwrap();
+        }
 
         if !self.no_module_path
             && let Some(module_path) = record.module_path()
@@ -285,19 +284,13 @@ impl Layout for TextLayout {
 }
 
 /// Colors for different log levels.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 struct LevelColor {
-    /// Color for fatal level logs.
     fatal: Color,
-    /// Color for error level logs.
     error: Color,
-    /// Color for warning level logs.
     warn: Color,
-    /// Color for info level logs.
     info: Color,
-    /// Color for debug level logs.
     debug: Color,
-    /// Color for trace level logs.
     trace: Color,
 }
 
@@ -315,20 +308,14 @@ impl Default for LevelColor {
 }
 
 impl LevelColor {
-    /// Colorize the log level.
-    fn colorize_record_level(&self, no_color: bool, level: Level) -> ColoredString {
-        if no_color {
-            ColoredString::from(level.name())
-        } else {
-            let color = match level {
-                Level::Fatal | Level::Fatal2 | Level::Fatal3 | Level::Fatal4 => self.fatal,
-                Level::Error | Level::Error2 | Level::Error3 | Level::Error4 => self.error,
-                Level::Warn | Level::Warn2 | Level::Warn3 | Level::Warn4 => self.warn,
-                Level::Info | Level::Info2 | Level::Info3 | Level::Info4 => self.info,
-                Level::Debug | Level::Debug2 | Level::Debug3 | Level::Debug4 => self.debug,
-                Level::Trace | Level::Trace2 | Level::Trace3 | Level::Trace4 => self.trace,
-            };
-            ColoredString::from(level.name()).color(color)
+    const fn color_for(self, level: Level) -> Color {
+        match level {
+            Level::Fatal | Level::Fatal2 | Level::Fatal3 | Level::Fatal4 => self.fatal,
+            Level::Error | Level::Error2 | Level::Error3 | Level::Error4 => self.error,
+            Level::Warn | Level::Warn2 | Level::Warn3 | Level::Warn4 => self.warn,
+            Level::Info | Level::Info2 | Level::Info3 | Level::Info4 => self.info,
+            Level::Debug | Level::Debug2 | Level::Debug3 | Level::Debug4 => self.debug,
+            Level::Trace | Level::Trace2 | Level::Trace3 | Level::Trace4 => self.trace,
         }
     }
 }
