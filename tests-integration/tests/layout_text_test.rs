@@ -16,6 +16,9 @@ use std::time::Duration;
 use std::time::SystemTime;
 
 use logforth::Layout;
+use logforth::diagnostic::StaticDiagnostic;
+use logforth::kv::Key;
+use logforth::kv::Value;
 use logforth::layout::TextLayout;
 use logforth::layout::text::jiff::tz::TimeZone;
 use logforth::record::Level;
@@ -29,7 +32,7 @@ fn render(layout: &TextLayout, record: &Record<'_>) -> String {
 }
 
 #[test]
-fn text_layout_omits_disabled_or_unset_location_segments() {
+fn text_layout_omits_disabled_or_unset_segments_without_extra_whitespace() {
     let ts = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_700);
     let full = RecordBuilder::new()
         .time(ts)
@@ -77,13 +80,48 @@ fn text_layout_omits_disabled_or_unset_location_segments() {
         "2023-11-14T22:13:20.123456+00:00   INFO server started",
     );
 
-    let unset_all = RecordBuilder::new()
-        .time(ts)
-        .level(Level::Info)
-        .payload(format_args!("server started"))
-        .build();
+    // Empty static or dynamic payloads emit neither trailing spaces nor double spaces before kvs.
+    let empty_str = "";
+    let kvs = [(Key::new("port"), Value::u64(8080))];
+    let diags = StaticDiagnostic::new([("env", "prod")]);
     assert_eq!(
-        render(&base, &unset_all),
-        "2023-11-14T22:13:20.123456+00:00   INFO server started",
+        render(
+            &base,
+            &RecordBuilder::new()
+                .time(ts)
+                .level(Level::Info)
+                .payload(format_args!("{empty_str}"))
+                .build(),
+        ),
+        "2023-11-14T22:13:20.123456+00:00   INFO",
     );
+
+    let mut kv_buf = Vec::new();
+    base.format(
+        &RecordBuilder::new()
+            .time(ts)
+            .level(Level::Info)
+            .key_values(kvs.as_slice())
+            .payload(format_args!("{empty_str}"))
+            .build(),
+        &diags,
+        &mut kv_buf,
+    )
+    .unwrap();
+    assert_eq!(
+        std::str::from_utf8(&kv_buf).unwrap(),
+        "2023-11-14T22:13:20.123456+00:00   INFO port=8080 env=prod",
+    );
+
+    // Empty custom `timestamp_format` omits the separator space ahead of the 6-char level column.
+    let no_ts = TextLayout::default()
+        .no_color()
+        .no_module_path()
+        .no_file()
+        .timestamp_format(|_, _| String::new());
+    assert_eq!(
+        render(&no_ts, &full.to_builder().level(Level::Fatal2).build()),
+        "FATAL2 server started",
+    );
+    assert_eq!(render(&no_ts, &full), "  INFO server started");
 }

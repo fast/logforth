@@ -206,40 +206,46 @@ impl Layout for TextLayout {
     ) -> Result<(), Error> {
         let ts = Timestamp::try_from(record.time())
             .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
+        let start_len = buf.len();
         if let Some(format) = self.timestamp_format {
             buf.extend_from_slice(format(ts, &self.timezone).as_bytes());
         } else {
             let offset = self.timezone.to_offset(ts);
-            write!(buf, "{:.6}", ts.display_with_offset(offset))
-                .map_err(|err| Error::new("failed to format record timestamp").with_source(err))?;
+            write!(buf, "{:.6}", ts.display_with_offset(offset)).unwrap();
         }
 
-        let fmt_err = |err| Error::new("failed to format log record").with_source(err);
-
         let level = self.format_record_level(record.level());
-        write!(buf, " {level:>6}").map_err(fmt_err)?;
+        if buf.len() == start_len {
+            write!(buf, "{level:>6}").unwrap();
+        } else {
+            write!(buf, " {level:>6}").unwrap();
+        }
 
         if !self.no_module_path
             && let Some(module_path) = record.module_path().filter(|s| !s.is_empty())
         {
-            write!(buf, " {module_path}:").map_err(fmt_err)?;
+            write!(buf, " {module_path}:").unwrap();
         }
 
         if !self.no_file
             && let Some(file) = record.filename()
         {
             match record.line() {
-                Some(line) => write!(buf, " {file}:{line}").map_err(fmt_err)?,
-                None => write!(buf, " {file}").map_err(fmt_err)?,
+                Some(line) => write!(buf, " {file}:{line}").unwrap(),
+                None => write!(buf, " {file}").unwrap(),
             }
         }
 
-        let message = record.payload();
-        write!(buf, " {message}").map_err(fmt_err)?;
+        // Drop the separator space if the formatted payload was empty.
+        let msg_start = buf.len();
+        write!(buf, " {}", record.payload()).unwrap();
+        if buf.len() == msg_start + 1 {
+            buf.truncate(msg_start);
+        }
 
         let mut visit = |key: KeyView, value: ValueView| {
-            write!(buf, " {key}={value}")
-                .map_err(|err| Error::new("failed to format key-value pair").with_source(err))
+            write!(buf, " {key}={value}").unwrap();
+            Ok(())
         };
         record.key_values().visit(&mut visit)?;
         diags.visit(&mut visit)

@@ -62,22 +62,34 @@ impl Layout for PlainTextLayout {
         buf: &mut Vec<u8>,
     ) -> Result<(), Error> {
         match record.time().duration_since(SystemTime::UNIX_EPOCH) {
-            Ok(dur) => write!(buf, "{}", dur.as_nanos()),
-            Err(err) => write!(buf, "-{}", err.duration().as_nanos()),
+            Ok(dur) => write!(buf, "{}", dur.as_nanos()).unwrap(),
+            Err(err) => write!(buf, "-{}", err.duration().as_nanos()).unwrap(),
         }
-        .map_err(|err| Error::new("failed to format record timestamp").with_source(err))?;
 
         let level = record.level().name();
-        let module_path = record.module_path().unwrap_or_default();
-        let file = record.filename().unwrap_or_default();
-        let line = record.line().unwrap_or_default();
-        let message = record.payload();
-        write!(buf, " {level:>6} {module_path}: {file}:{line} {message}")
-            .map_err(|err| Error::new("failed to format log record").with_source(err))?;
+        write!(buf, " {level:>6}").unwrap();
+
+        if let Some(module_path) = record.module_path().filter(|s| !s.is_empty()) {
+            write!(buf, " {module_path}:").unwrap();
+        }
+
+        if let Some(file) = record.filename() {
+            match record.line() {
+                Some(line) => write!(buf, " {file}:{line}").unwrap(),
+                None => write!(buf, " {file}").unwrap(),
+            }
+        }
+
+        // Drop the separator space if the formatted payload was empty.
+        let msg_start = buf.len();
+        write!(buf, " {}", record.payload()).unwrap();
+        if buf.len() == msg_start + 1 {
+            buf.truncate(msg_start);
+        }
 
         let mut visit = |key: KeyView, value: ValueView| {
-            write!(buf, " {key}={value}")
-                .map_err(|err| Error::new("failed to format key-value pair").with_source(err))
+            write!(buf, " {key}={value}").unwrap();
+            Ok(())
         };
         record.key_values().visit(&mut visit)?;
         diags.visit(&mut visit)
