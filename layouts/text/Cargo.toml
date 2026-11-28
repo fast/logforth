@@ -18,7 +18,7 @@ version = "0.4.0"
 
 description = "Optionally colored text layout for Logforth."
 documentation = "https://docs.rs/logforth-layout-text"
-keywords = ["logging", "log", "colored", "terminal"]
+keywords = ["logging", "log", "ansi", "terminal"]
 readme = "README.md"
 
 categories.workspace = true
@@ -32,7 +32,7 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
-colored = { workspace = true }
+anstyle = { workspace = true }
 jiff = { workspace = true }
 logforth-core = { workspace = true }
 

@@ -54,9 +54,9 @@ logforth-layout-logfmt = { version = "0.4.0", path = "layouts/logfmt" }
 logforth-layout-text = { version = "0.4.0", path = "layouts/text" }
 
 # Crates.io dependencies
+anstyle = { version = "1.0.14" }
 cargo_metadata = { version = "0.23.1" }
 clap = { version = "4.5.49", features = ["derive"] }
-colored = { version = "3.0" }
 fastrace = { version = "0.7" }
 fasyslog = { version = "1.0.0" }
 jiff = { version = "1.0" }

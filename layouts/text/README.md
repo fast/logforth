@@ -1,6 +1,6 @@
 # Logforth Text Layout
 
-`logforth-layout-text` provides [`TextLayout`](https://docs.rs/logforth-layout-text/latest/logforth_layout_text/struct.TextLayout.html), implementing `logforth_core::Layout` as single-line human-readable text with timezone-aware [`jiff`](https://crates.io/crates/jiff) timestamps and optional [`colored`](https://crates.io/crates/colored) ANSI severity coloring.
+`logforth-layout-text` provides [`TextLayout`](https://docs.rs/logforth-layout-text/latest/logforth_layout_text/struct.TextLayout.html), implementing `logforth_core::Layout` as single-line human-readable text with timezone-aware [`jiff`](https://crates.io/crates/jiff) timestamps and zero-allocation [`anstyle`](https://crates.io/crates/anstyle) ANSI severity coloring.
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `layout-text` feature (included in `starter-log`). Depend on `logforth-layout-text` directly when composing split `logforth-*` crates onto `logforth-core`.
 
@@ -40,13 +40,13 @@ By default, `TextLayout` renders an ISO 8601 timestamp with microsecond precisio
 | `timezone(tz)`                       | Sets the [`TimeZone`] used for timestamps (default: `TimeZone::system()`).  |
 | `timestamp_format(fn)`               | Overrides timestamp formatting with `fn(Timestamp, &TimeZone) -> String`.   |
 | `fatal_color(c)` .. `trace_color(c)` | Customizes the foreground [`Color`] for all 4 levels in that severity band. |
-| `no_color()`                         | Disables ANSI coloring unconditionally (recommended for log file sinks).    |
+| `no_color()`                         | Disables ANSI coloring (recommended when formatting into files or pipes).   |
 | `no_module_path()`                   | Omits the `{module_path}:` segment from formatted records.                  |
 | `no_file()`                          | Omits the `{filename}:{line}` segment from formatted records.               |
 
-`colored` and `jiff` are re-exported at `logforth_layout_text::colored` and `logforth_layout_text::jiff` so callers do not need direct Cargo dependencies to configure [`Color`] or [`TimeZone`]. Unless `no_color()` is set, ANSI coloring follows `colored`'s environment and terminal rules (`CLICOLOR_FORCE`, `NO_COLOR`, `CLICOLOR`, `stdout` terminal detection, and `colored::control::set_override`); pass `no_color()` when attaching `TextLayout` to file sinks.
+`anstyle` and `jiff` are re-exported at `logforth_layout_text::anstyle` and `logforth_layout_text::jiff` so callers do not need direct Cargo dependencies to configure [`Color`] or [`TimeZone`]. By default, `TextLayout` emits ANSI colors deterministically; pass `no_color()` when targeting file sinks or non-terminal streams (for example, `if !std::io::stderr().is_terminal() { layout = layout.no_color(); }`).
 
-[`Color`]: https://docs.rs/colored/latest/colored/enum.Color.html
+[`Color`]: https://docs.rs/anstyle/latest/anstyle/enum.Color.html
 [`TimeZone`]: https://docs.rs/jiff/latest/jiff/tz/struct.TimeZone.html
 
 ## Documentation
