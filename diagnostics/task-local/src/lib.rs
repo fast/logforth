@@ -167,16 +167,6 @@ impl<F: Future> Future for TaskLocalFuture<F> {
     type Output = F::Output;
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        struct Guard;
-
-        impl Drop for Guard {
-            fn drop(&mut self) {
-                let _ = TASK_LOCAL_MAP.try_with(|map| {
-                    map.borrow_mut().pop();
-                });
-            }
-        }
-
         #[expect(
             unsafe_code,
             reason = "structural pin projection of TaskLocalFuture::future"
@@ -188,8 +178,19 @@ impl<F: Future> Future for TaskLocalFuture<F> {
             let this = self.get_unchecked_mut();
             (Pin::new_unchecked(&mut this.future), &this.context)
         };
+
         if context.is_empty() {
             return future.poll(cx);
+        }
+
+        struct Guard;
+
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                let _ = TASK_LOCAL_MAP.try_with(|map| {
+                    map.borrow_mut().pop();
+                });
+            }
         }
 
         let _guard = TASK_LOCAL_MAP
@@ -198,6 +199,7 @@ impl<F: Future> Future for TaskLocalFuture<F> {
                 Guard
             })
             .ok();
+
         future.poll(cx)
     }
 }

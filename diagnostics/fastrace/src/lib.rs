@@ -98,17 +98,28 @@ impl FastraceDiagnostic {
 impl Diagnostic for FastraceDiagnostic {
     fn visit(&self, visitor: &mut dyn Visitor) -> Result<(), Error> {
         if let Some(span) = SpanContext::current_local_parent() {
-            let trace_id = encode_hex::<16, 32>(span.trace_id.0.to_be_bytes());
-            let span_id = encode_hex::<8, 16>(span.span_id.0.to_be_bytes());
-            let trace_id = std::str::from_utf8(&trace_id).expect("hex digits are valid ASCII");
-            let span_id = std::str::from_utf8(&span_id).expect("hex digits are valid ASCII");
+            let SpanContext {
+                trace_id,
+                span_id,
+                sampled,
+            } = span;
+
+            let (trace_id, span_id) = (
+                encode_hex::<16, 32>(trace_id.0.to_be_bytes()),
+                encode_hex::<8, 16>(span_id.0.to_be_bytes()),
+            );
+
+            #[expect(unsafe_code, reason = "hexadecimal encoding is valid UTF-8")]
+            let (trace_id, span_id) = unsafe {
+                (
+                    str::from_utf8_unchecked(&trace_id),
+                    str::from_utf8_unchecked(&span_id),
+                )
+            };
 
             visitor.visit(Key::new(KEY_TRACE_ID).view(), Value::str(trace_id).view())?;
             visitor.visit(Key::new(KEY_SPAN_ID).view(), Value::str(span_id).view())?;
-            visitor.visit(
-                Key::new(KEY_SAMPLED).view(),
-                Value::bool(span.sampled).view(),
-            )?;
+            visitor.visit(Key::new(KEY_SAMPLED).view(), Value::bool(sampled).view())?;
         }
 
         Ok(())
