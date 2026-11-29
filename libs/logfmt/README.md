@@ -14,29 +14,32 @@ use std::borrow::Cow;
 use logforth_logfmt::Decoder;
 use logforth_logfmt::Encoder;
 
-let mut buf = Vec::new();
-let mut enc = Encoder::new(&mut buf);
-enc.encode_str("level", "INFO").unwrap();
-enc.encode("port", 8080).unwrap();
-enc.encode_str("message", "server listening").unwrap();
-enc.encode_null("tenant").unwrap();
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut buf = Vec::new();
+    let mut enc = Encoder::new(&mut buf);
+    enc.encode_str("level", "INFO")?;
+    enc.encode("port", 8080)?;
+    enc.encode_str("message", "server listening")?;
+    enc.encode_null("tenant")?;
 
-let line = String::from_utf8(buf).unwrap();
-assert_eq!(
-    line,
-    r#"level=INFO port=8080 message="server listening" tenant=null"#
-);
+    let line = String::from_utf8(buf)?;
+    assert_eq!(
+        line,
+        r#"level=INFO port=8080 message="server listening" tenant=null"#
+    );
 
-let pairs: Vec<_> = Decoder::new(&line).collect::<Result<_, _>>().unwrap();
-assert_eq!(
-    pairs,
-    [
-        ("level", Cow::Borrowed("INFO")),
-        ("port", Cow::Borrowed("8080")),
-        ("message", Cow::Borrowed("server listening")),
-        ("tenant", Cow::Borrowed("null")),
-    ]
-);
+    let pairs: Vec<_> = Decoder::new(&line).collect::<Result<_, _>>()?;
+    assert_eq!(
+        pairs,
+        [
+            ("level", Cow::Borrowed("INFO")),
+            ("port", Cow::Borrowed("8080")),
+            ("message", Cow::Borrowed("server listening")),
+            ("tenant", Cow::Borrowed("null")),
+        ]
+    );
+    Ok(())
+}
 ```
 
 `Encoder` writes UTF-8 bytes into a caller-supplied `Vec<u8>` (matching `go-logfmt`'s byte-oriented `Encoder` and avoiding copies for I/O sinks); callers needing an owned `String` can call `String::from_utf8(buf)` without copying.

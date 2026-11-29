@@ -122,9 +122,11 @@ fn read_quoted<'a>(input: &'a str, pos: &mut usize) -> Result<Cow<'a, str>, Deco
                 });
             }
             b'\\' => {
-                let s = out.get_or_insert_with(String::new);
-                s.push_str(&input[start..*pos]);
-                s.push(read_escape(input, pos)?);
+                let esc_start = *pos;
+                let escaped = read_escape(input, pos)?;
+                let s = out.get_or_insert_with(|| String::with_capacity(esc_start - start + 16));
+                s.push_str(&input[start..esc_start]);
+                s.push(escaped);
                 start = *pos;
             }
             b if b < b' ' => {
@@ -172,14 +174,10 @@ fn read_escape(input: &str, pos: &mut usize) -> Result<char, DecodeError> {
             if let Some(ch) = char::from_u32(u32::from(unit)) {
                 return Ok(ch);
             }
-            if unit <= 0xdbff
-                && let Some(low) = input[*pos..].strip_prefix("\\u").and_then(hex_unit)
-                && (0xdc00..=0xdfff).contains(&low)
-            {
+            let low = input[*pos..].strip_prefix("\\u").and_then(hex_unit);
+            if let Some(Ok(ch)) = char::decode_utf16([unit].into_iter().chain(low)).next() {
                 *pos += 6;
-                let scalar =
-                    0x10000 + ((u32::from(unit) - 0xd800) << 10) + (u32::from(low) - 0xdc00);
-                return Ok(char::from_u32(scalar).expect("valid surrogate pair"));
+                return Ok(ch);
             }
             Ok('\u{fffd}')
         }

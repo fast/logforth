@@ -47,11 +47,9 @@ impl<'a> Encoder<'a> {
     /// Returns an error if the key is empty after stripping invalid characters.
     pub fn encode_str(&mut self, key: &str, value: &str) -> Result<(), EncodeError> {
         self.write_key(key)?;
-        if needs_quoting(value) {
-            write_quoted_str(self.buf, value);
-        } else {
-            self.buf.extend_from_slice(value.as_bytes());
-        }
+        let mut writer = ValueWriter::new(self.buf);
+        let _ = writer.write_str(value);
+        writer.finish();
         self.need_sep = true;
         Ok(())
     }
@@ -64,26 +62,12 @@ impl<'a> Encoder<'a> {
     pub fn encode(&mut self, key: &str, value: impl fmt::Display) -> Result<(), EncodeError> {
         let entry_start = self.buf.len();
         self.write_key(key)?;
-        let val_start = self.buf.len();
-        if write!(Utf8Writer(self.buf), "{value}").is_err() {
+        let mut writer = ValueWriter::new(self.buf);
+        if write!(writer, "{value}").is_err() {
             self.buf.truncate(entry_start);
             return Err(EncodeError::new(EncodeErrorKind::Format));
         }
-
-        let s = core::str::from_utf8(&self.buf[val_start..]).expect("valid UTF-8");
-        if !needs_quoting(s) {
-            self.need_sep = true;
-            return Ok(());
-        }
-        if !s.chars().any(|c| matches!(c, '"' | '\\') || c.is_control()) {
-            self.buf.insert(val_start, b'"');
-            self.buf.push(b'"');
-            self.need_sep = true;
-            return Ok(());
-        }
-
-        let raw = self.buf.split_off(val_start);
-        write_quoted_str(self.buf, core::str::from_utf8(&raw).expect("valid UTF-8"));
+        writer.finish();
         self.need_sep = true;
         Ok(())
     }
@@ -127,11 +111,46 @@ impl<'a> Encoder<'a> {
     }
 }
 
-struct Utf8Writer<'a>(&'a mut Vec<u8>);
+struct ValueWriter<'a> {
+    buf: &'a mut Vec<u8>,
+    val_start: usize,
+    quoted: bool,
+}
 
-impl fmt::Write for Utf8Writer<'_> {
+impl<'a> ValueWriter<'a> {
+    fn new(buf: &'a mut Vec<u8>) -> Self {
+        Self {
+            val_start: buf.len(),
+            buf,
+            quoted: false,
+        }
+    }
+
+    fn finish(self) {
+        if self.quoted {
+            self.buf.push(b'"');
+        } else if &self.buf[self.val_start..] == b"null" {
+            self.buf.truncate(self.val_start);
+            self.buf.extend_from_slice(b"\"null\"");
+        }
+    }
+}
+
+impl fmt::Write for ValueWriter<'_> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        self.0.extend_from_slice(s.as_bytes());
+        if self.quoted {
+            append_escaped_str(self.buf, s);
+        } else {
+            match s.find(is_special) {
+                None => self.buf.extend_from_slice(s.as_bytes()),
+                Some(idx) => {
+                    self.buf.extend_from_slice(&s.as_bytes()[..idx]);
+                    open_quote_in_place(self.buf, self.val_start);
+                    self.quoted = true;
+                    append_escaped_str(self.buf, &s[idx..]);
+                }
+            }
+        }
         Ok(())
     }
 }
@@ -140,12 +159,37 @@ fn is_special(c: char) -> bool {
     c.is_whitespace() || c.is_control() || matches!(c, '=' | '"')
 }
 
-fn needs_quoting(s: &str) -> bool {
-    s == "null" || s.chars().any(is_special)
+fn open_quote_in_place(buf: &mut Vec<u8>, val_start: usize) {
+    let old_len = buf.len();
+    if old_len == val_start {
+        buf.push(b'"');
+        return;
+    }
+
+    // Only ASCII backslashes in the previously unquoted prefix need escaping.
+    let backslashes = buf[val_start..old_len]
+        .iter()
+        .filter(|&&b| b == b'\\')
+        .count();
+    buf.resize(old_len + 1 + backslashes, 0);
+    if backslashes == 0 {
+        buf.copy_within(val_start..old_len, val_start + 1);
+    } else {
+        let mut write = buf.len();
+        for read in (val_start..old_len).rev() {
+            let b = buf[read];
+            write -= 1;
+            buf[write] = b;
+            if b == b'\\' {
+                write -= 1;
+                buf[write] = b'\\';
+            }
+        }
+    }
+    buf[val_start] = b'"';
 }
 
-fn write_quoted_str(buf: &mut Vec<u8>, s: &str) {
-    buf.push(b'"');
+fn append_escaped_str(buf: &mut Vec<u8>, s: &str) {
     let mut start = 0;
     for (idx, c) in s.char_indices() {
         let mut unicode = *b"\\u0000";
@@ -158,8 +202,8 @@ fn write_quoted_str(buf: &mut Vec<u8>, s: &str) {
             c if c.is_control() => {
                 const HEX: &[u8; 16] = b"0123456789abcdef";
                 let code = c as usize;
-                unicode[4] = HEX[code >> 4];
-                unicode[5] = HEX[code & 15];
+                unicode[4] = HEX[(code >> 4) & 0xf];
+                unicode[5] = HEX[code & 0xf];
                 &unicode
             }
             _ => continue,
@@ -169,7 +213,6 @@ fn write_quoted_str(buf: &mut Vec<u8>, s: &str) {
         start = idx + c.len_utf8();
     }
     buf.extend_from_slice(&s.as_bytes()[start..]);
-    buf.push(b'"');
 }
 
 /// An error returned by [`Encoder`] when encoding a key or value fails.

@@ -63,6 +63,7 @@ use logforth_core::kv::KeyView;
 use logforth_core::kv::ValueView;
 use logforth_core::layout::Layout;
 use logforth_core::record::Record;
+use logforth_logfmt::EncodeError;
 use logforth_logfmt::EncodeErrorKind;
 use logforth_logfmt::Encoder;
 
@@ -185,30 +186,12 @@ impl LogfmtLayout {
     }
 }
 
-struct TimestampBuf {
-    bytes: [u8; 64],
-    len: usize,
-}
-
-impl TimestampBuf {
-    const fn new() -> Self {
-        Self {
-            bytes: [0; 64],
-            len: 0,
+fn encode_error(key: &str, err: EncodeError) -> Error {
+    match err.kind() {
+        EncodeErrorKind::InvalidKey => {
+            Error::new(format!("invalid logfmt key {key:?}")).with_source(err)
         }
-    }
-
-    fn as_str(&self) -> &str {
-        std::str::from_utf8(&self.bytes[..self.len]).expect("jiff RFC 3339 timestamps are ASCII")
-    }
-}
-
-impl jiff::fmt::Write for TimestampBuf {
-    fn write_str(&mut self, string: &str) -> Result<(), jiff::Error> {
-        let end = self.len + string.len();
-        self.bytes[self.len..end].copy_from_slice(string.as_bytes());
-        self.len = end;
-        Ok(())
+        _ => Error::new("failed to format logfmt value").with_source(err),
     }
 }
 
@@ -216,15 +199,10 @@ fn encode_kv(enc: &mut Encoder<'_>, key: &str, value: ValueView<'_>) -> Result<(
     match value {
         ValueView::None => enc.encode_null(key),
         ValueView::BorrowedStr(s) | ValueView::StaticStr(s) => enc.encode_str(key, s),
+        ValueView::Char(c) => enc.encode_str(key, c.encode_utf8(&mut [0; 4])),
         _ => enc.encode(key, value),
     }
-    .map_err(|err| match err.kind() {
-        EncodeErrorKind::InvalidKey => Error::new(format!(
-            "logfmt key is empty after stripping invalid chars: {key:?}"
-        ))
-        .with_source(err),
-        _ => Error::new("failed to format logfmt value").with_source(err),
-    })
+    .map_err(|err| encode_error(key, err))
 }
 
 impl Layout for LogfmtLayout {
@@ -236,35 +214,37 @@ impl Layout for LogfmtLayout {
     ) -> Result<(), Error> {
         let ts = Timestamp::try_from(record.time())
             .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
-        let mut ts_buf = TimestampBuf::new();
+        let entry_start = buf.len();
+        buf.extend_from_slice(b"timestamp=");
         let printer = DateTimePrinter::new().precision(Some(self.precision));
-        match &self.timezone {
-            Some(tz) => printer.print_timestamp_with_offset(&ts, tz.to_offset(ts), &mut ts_buf),
-            None => printer.print_timestamp(&ts, &mut ts_buf),
+        if let Err(err) = match &self.timezone {
+            Some(tz) => printer.print_timestamp_with_offset(&ts, tz.to_offset(ts), &mut *buf),
+            None => printer.print_timestamp(&ts, &mut *buf),
+        } {
+            buf.truncate(entry_start);
+            return Err(Error::new("failed to format record timestamp").with_source(err));
         }
-        .expect("TimestampBuf has capacity for any RFC 3339 timestamp");
+        buf.push(b' ');
 
         let mut enc = Encoder::new(buf);
-        enc.encode_str("timestamp", ts_buf.as_str())
-            .expect("static timestamp key and RFC 3339 string are infallible");
         enc.encode_str("level", record.level().name())
-            .expect("static level key and level name are infallible");
+            .map_err(|err| encode_error("level", err))?;
 
         if let Some(module) = record.module_path() {
             enc.encode_str("module", module)
-                .expect("static module key and str value are infallible");
+                .map_err(|err| encode_error("module", err))?;
         }
 
         if let Some(file) = record.filename() {
             let line = record.line().unwrap_or_default();
             enc.encode("position", format_args!("{file}:{line}"))
-                .expect("static position key and file:line formatting are infallible");
+                .map_err(|err| encode_error("position", err))?;
         }
 
         match record.payload_static() {
             Some(msg) => enc
                 .encode_str("message", msg)
-                .expect("static message key and str payload are infallible"),
+                .map_err(|err| encode_error("message", err))?,
             None => enc
                 .encode("message", record.payload())
                 .map_err(|err| Error::new("failed to format record payload").with_source(err))?,
