@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use std::fmt;
+use std::fmt::Write as _;
 
 use crate::Error;
 use crate::kv::KeyOwned;
@@ -271,7 +272,9 @@ impl serde::Serializer for ValueSerializer {
     }
 
     fn collect_str<T: ?Sized + fmt::Display>(self, value: &T) -> Result<Self::Ok, Self::Error> {
-        Ok(ValueOwned::str(value.to_string()))
+        let mut buf = String::new();
+        write!(&mut buf, "{value}").map_err(serde::ser::Error::custom)?;
+        Ok(ValueOwned::str(buf))
     }
 }
 

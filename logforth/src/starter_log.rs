@@ -75,11 +75,7 @@ impl sealed::Sealed for LogBridge {}
 
 impl LogStarterExt for LogBridge {
     fn try_install(self) -> Result<(), Error> {
-        let max_level = self.max_level();
-        log::set_boxed_logger(Box::new(self))
-            .map_err(|err| Error::new("logging system has already been setup").with_source(err))?;
-        log::set_max_level(max_level);
-        Ok(())
+        LogBridge::try_install(self)
     }
 }
 
