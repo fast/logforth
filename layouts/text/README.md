@@ -34,20 +34,19 @@ By default, `TextLayout` renders an RFC 3339 timestamp with microsecond precisio
 
 | Method                               | Effect                                                                              |
 | :----------------------------------- | :---------------------------------------------------------------------------------- |
-| `timezone(tz)`                       | Sets the [`TimeZone`] for numeric `+HH:MM` offsets (default: `TimeZone::system()`). |
-| `utc()`                              | Formats timestamps in UTC with the `Z` suffix instead of a numeric offset.          |
-| `timestamp_precision(p)`             | Sets subsecond [`TimestampPrecision`] (`Seconds`, `Millis`, `Micros`, or `Nanos`).  |
-| `no_timestamp()`                     | Omits the timestamp segment from formatted records.                                 |
 | `fatal_color(c)` .. `trace_color(c)` | Customizes the foreground [`Color`] for all 4 levels in that severity band.         |
 | `no_color()`                         | Disables ANSI coloring (recommended when formatting into files or pipes).           |
 | `no_module_path()`                   | Omits the `{module_path}:` segment from formatted records.                          |
 | `no_file()`                          | Omits the `{filename}:{line}` segment from formatted records.                       |
+| `no_timestamp()`                     | Omits the timestamp segment from formatted records.                                 |
+| `precision(p)`                       | Sets fractional-second digits (`0`..=`9`, default: `6` for microseconds).           |
+| `timezone(tz)`                       | Sets the [`TimeZone`] for numeric `+HH:MM` offsets (default: `TimeZone::system()`). |
+| `utc()`                              | Formats timestamps in UTC with the `Z` suffix instead of a numeric offset.          |
 
 `anstyle` and `jiff` are re-exported at `logforth_layout_text::anstyle` and `logforth_layout_text::jiff` so callers do not need direct Cargo dependencies to configure [`Color`] or [`TimeZone`]. By default, `TextLayout` emits ANSI colors deterministically; pass `no_color()` when targeting file sinks or non-terminal streams (for example, `if !std::io::stderr().is_terminal() { layout = layout.no_color(); }`).
 
 [`Color`]: https://docs.rs/anstyle/latest/anstyle/enum.Color.html
 [`TimeZone`]: https://docs.rs/jiff/latest/jiff/tz/struct.TimeZone.html
-[`TimestampPrecision`]: https://docs.rs/logforth-layout-text/latest/logforth_layout_text/enum.TimestampPrecision.html
 
 ## Documentation
 
