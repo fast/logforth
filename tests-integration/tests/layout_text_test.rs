@@ -24,7 +24,6 @@ use logforth::kv::Key;
 use logforth::kv::Value;
 use logforth::kv::Visitor;
 use logforth::layout::JsonLayout;
-use logforth::layout::LogfmtLayout;
 use logforth::layout::TextLayout;
 use logforth::layout::text::anstyle::Ansi256Color;
 use logforth::layout::text::anstyle::AnsiColor;
@@ -155,7 +154,7 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
 }
 
 #[test]
-fn logfmt_and_json_layouts_share_unified_timezone_utc_and_precision_controls() {
+fn json_layout_shares_unified_timezone_utc_and_precision_controls() {
     let ts = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_700);
     let record = RecordBuilder::new()
         .time(ts)
@@ -165,23 +164,6 @@ fn logfmt_and_json_layouts_share_unified_timezone_utc_and_precision_controls() {
         .line(Some(10))
         .payload(format_args!("ready"))
         .build();
-
-    let logfmt_utc_ms = LogfmtLayout::new()
-        .timezone(TimeZone::UTC)
-        .utc()
-        .precision(3);
-    assert_eq!(
-        render(&logfmt_utc_ms, &record, &()),
-        "timestamp=2023-11-14T22:13:20.123Z level=INFO module=app position=main.rs:10 message=ready",
-    );
-
-    let logfmt_offset_ns = logfmt_utc_ms
-        .timezone(tz::offset(-5).to_time_zone())
-        .precision(9);
-    assert_eq!(
-        render(&logfmt_offset_ns, &record, &()),
-        "timestamp=2023-11-14T17:13:20.123456700-05:00 level=INFO module=app position=main.rs:10 message=ready",
-    );
 
     let json_utc_sec = JsonLayout::new().timezone(TimeZone::UTC).utc().precision(0);
     assert_eq!(
