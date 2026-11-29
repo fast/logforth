@@ -46,7 +46,7 @@ When `SpanContext::current_local_parent()` returns a sampled span context (`samp
 | `timestamp_unix_ns` | Recorded natively by `fastrace` when the event is added to the span.                                   |
 | `properties`        | `("level", record.level().name())`, followed by `Record::key_values()` and active `Diagnostic` fields. |
 
-When no local parent span is active (including parentless `LocalCollector::start()` scopes), when `sampled == false`, or when `fastrace/enable` is disabled, `FastraceEvent::append` returns immediately without formatting the payload or visiting key-values and diagnostics.
+Otherwise, `FastraceEvent::append` returns immediately without formatting the payload or visiting key-values and diagnostics. This includes threads without an active local parent span (such as parentless `LocalCollector::start()` scopes), unsampled spans (`sampled == false`), and builds where `fastrace/enable` is disabled.
 
 Operational notes:
 
