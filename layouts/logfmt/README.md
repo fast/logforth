@@ -26,7 +26,7 @@ logforth_core::info!(logger, ["port" = 8080], "server listening");
 
 ## Output format and options
 
-By default, `LogfmtLayout` renders space-separated `key=value` pairs containing an RFC 3339 `timestamp` with microsecond precision and timezone offset, `level`, `module`, `position` (`{filename}:{line}`), `message`, and any structured key-value and diagnostic entries:
+By default, `LogfmtLayout` renders space-separated `key=value` pairs containing an RFC 3339 `timestamp` with microsecond precision and timezone offset, `level`, `module` (when set), `position` (`{filename}:{line}`, when filename is set), `message`, and any structured key-value and diagnostic entries:
 
 ```text
 timestamp=2025-03-31T21:04:28.991239+08:00 level=INFO module=app::http position=server.rs:53 message="server listening" port=8080
