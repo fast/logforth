@@ -30,14 +30,17 @@ use logforth_core::Diagnostic;
 use logforth_core::Error;
 use logforth_core::Layout;
 use logforth_core::append::Append;
+use logforth_core::kv::KeyValues;
 use logforth_core::kv::KeyView;
 use logforth_core::kv::ValueView;
-use logforth_core::kv::Visitor;
 use logforth_core::record::Level;
 use logforth_core::record::Record;
 use opentelemetry::InstrumentationScope;
 use opentelemetry::Key;
 use opentelemetry::KeyValue;
+use opentelemetry::SpanId;
+use opentelemetry::TraceFlags;
+use opentelemetry::TraceId;
 use opentelemetry::logs::AnyValue;
 use opentelemetry::logs::LogRecord;
 use opentelemetry::logs::Logger;
@@ -45,8 +48,13 @@ use opentelemetry::logs::LoggerProvider;
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::logs::LogExporter;
 use opentelemetry_sdk::logs::LoggerProviderBuilder;
-use opentelemetry_sdk::logs::SdkLogRecord;
 use opentelemetry_sdk::logs::SdkLoggerProvider;
+
+// Keep synchronized with "Appendix: Key-Value Naming Conventions" in DESIGN.md.
+const KEY_TRACE_ID: &str = "trace_id";
+const KEY_SPAN_ID: &str = "span_id";
+const KEY_SAMPLED: &str = "sampled";
+const KEY_TRACE_SAMPLED: &str = "trace_sampled";
 
 /// A builder to configure and create an [`OpentelemetryLog`] appender.
 #[derive(Debug)]
@@ -232,11 +240,9 @@ pub struct OpentelemetryLog {
 
 impl Append for OpentelemetryLog {
     fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
-        let now = SystemTime::now();
-
         let mut log_record = self.logger.create_log_record();
-        log_record.set_timestamp(now);
-        log_record.set_observed_timestamp(now);
+        log_record.set_timestamp(record.time());
+        log_record.set_observed_timestamp(SystemTime::now());
         log_record.set_severity_number(log_level_to_otel_severity(record.level()));
         log_record.set_severity_text(record.level().name());
 
@@ -268,11 +274,31 @@ impl Append for OpentelemetryLog {
             log_record.add_attribute("column", column);
         }
 
-        let mut extractor = KvExtractor {
-            record: &mut log_record,
-        };
-        record.key_values().visit(&mut extractor)?;
-        diags.visit(&mut extractor)?;
+        let kvs = record.key_values();
+        let has_trace_context =
+            if let Some((trace_id, span_id, flags)) = extract_trace_context(kvs, diags)? {
+                log_record.set_trace_context(trace_id, span_id, flags);
+                true
+            } else {
+                false
+            };
+
+        kvs.visit(&mut |key: KeyView, value: ValueView| {
+            if has_trace_context && is_consumed_trace_field(key.as_str(), value) {
+                return Ok(());
+            }
+            log_record.add_attribute(key_to_key(key), value_to_any_value(value));
+            Ok(())
+        })?;
+        diags.visit(&mut |key: KeyView, value: ValueView| {
+            if kvs.get(key.as_str()).is_some()
+                || (has_trace_context && is_consumed_trace_field(key.as_str(), value))
+            {
+                return Ok(());
+            }
+            log_record.add_attribute(key_to_key(key), value_to_any_value(value));
+            Ok(())
+        })?;
 
         self.logger.emit(log_record);
         Ok(())
@@ -367,17 +393,71 @@ impl MakeBody for MakeBodyLayout {
     }
 }
 
-struct KvExtractor<'a> {
-    record: &'a mut SdkLogRecord,
+fn extract_trace_context(
+    kvs: KeyValues<'_>,
+    diags: &dyn Diagnostic,
+) -> Result<Option<(TraceId, SpanId, Option<TraceFlags>)>, Error> {
+    let mut trace_id = None;
+    let mut span_id = None;
+    let mut sampled = None;
+
+    let mut visit = |key: KeyView, value: ValueView| {
+        match key.as_str() {
+            KEY_TRACE_ID => {
+                trace_id = parse_trace_id(value);
+            }
+            KEY_SPAN_ID => {
+                span_id = parse_span_id(value);
+            }
+            KEY_SAMPLED | KEY_TRACE_SAMPLED => {
+                if let Some(flag) = value.to_bool() {
+                    sampled = Some(flag);
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    };
+    diags.visit(&mut visit)?;
+    kvs.visit(&mut visit)?;
+
+    let (Some(trace_id), Some(span_id)) = (trace_id, span_id) else {
+        return Ok(None);
+    };
+    let flags = sampled.map(|flag| {
+        if flag {
+            TraceFlags::SAMPLED
+        } else {
+            TraceFlags::NOT_SAMPLED
+        }
+    });
+    Ok(Some((trace_id, span_id, flags)))
 }
 
-impl Visitor for KvExtractor<'_> {
-    fn visit(&mut self, key: KeyView, value: ValueView) -> Result<(), Error> {
-        let key = key_to_key(key);
-        let value = value_to_any_value(value);
-        self.record.add_attribute(key, value);
-        Ok(())
+fn is_consumed_trace_field(key: &str, value: ValueView<'_>) -> bool {
+    match key {
+        KEY_TRACE_ID | KEY_SPAN_ID => true,
+        KEY_SAMPLED | KEY_TRACE_SAMPLED => value.to_bool().is_some(),
+        _ => false,
     }
+}
+
+fn parse_trace_id(value: ValueView<'_>) -> Option<TraceId> {
+    let s = value.to_str()?;
+    if s.len() != 32 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    TraceId::from_hex(s)
+        .ok()
+        .filter(|id| *id != TraceId::INVALID)
+}
+
+fn parse_span_id(value: ValueView<'_>) -> Option<SpanId> {
+    let s = value.to_str()?;
+    if s.len() != 16 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    SpanId::from_hex(s).ok().filter(|id| *id != SpanId::INVALID)
 }
 
 fn key_to_key(key: KeyView) -> Key {
