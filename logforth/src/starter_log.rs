@@ -14,9 +14,11 @@
 
 //! Starter presets and extension traits for installing Logforth as the global [`log`] logger.
 //!
-//! Use [`stdout`], [`stderr`], or [`testing`] for single-sink setups driven by `RUST_LOG`, or
-//! import [`LogStarterExt`] to call `.install()` / `.try_install()` directly on a [`LoggerBuilder`]
-//! or [`Logger`] constructed via [`builder`].
+//! Enabling the `starter-log` Cargo feature provides a starter pack (`bridge-log`,
+//! `filter-rustlog`, `layout-text`, `layout-json`, and `append-file`) alongside this module. Use
+//! [`stdout`], [`stderr`], or [`testing`] for single-sink setups driven by `RUST_LOG`, or import
+//! [`LogStarterExt`] to call `.install()` / `.try_install()` directly on a [`LoggerBuilder`] or
+//! [`Logger`] constructed via [`builder`].
 
 use logforth_bridge_log::LogBridge;
 
@@ -50,7 +52,7 @@ mod sealed {
 ///     .install();
 /// ```
 pub trait LogStarterExt: sealed::Sealed + Sized {
-    /// Install `self` as the global [`log`] logger and update [`log::set_max_level`] from the
+    /// Installs `self` as the global [`log`] logger and updates [`log::set_max_level`] from the
     /// active levels.
     ///
     /// # Errors
@@ -59,7 +61,7 @@ pub trait LogStarterExt: sealed::Sealed + Sized {
     /// initialization fails.
     fn try_install(self) -> Result<(), Error>;
 
-    /// Install `self` as the global [`log`] logger and update [`log::set_max_level`] from the
+    /// Installs `self` as the global [`log`] logger and updates [`log::set_max_level`] from the
     /// active levels.
     ///
     /// # Panics
@@ -103,6 +105,7 @@ impl LogStarterExt for LogStarter {
     }
 }
 
+#[derive(Debug)]
 enum StarterSink {
     Stdout(append::Stdout),
     Stderr(append::Stderr),
@@ -119,7 +122,7 @@ impl StarterSink {
     }
 }
 
-/// Create a starter preset writing to [`append::Stdout`] and respecting `RUST_LOG`.
+/// Creates a starter preset writing to [`append::Stdout`] and respecting `RUST_LOG`.
 ///
 /// # Examples
 ///
@@ -131,7 +134,7 @@ pub fn stdout() -> LogStarter {
     LogStarter::new(StarterSink::Stdout(append::Stdout::default()))
 }
 
-/// Create a starter preset writing to [`append::Stderr`] and respecting `RUST_LOG`.
+/// Creates a starter preset writing to [`append::Stderr`] and respecting `RUST_LOG`.
 ///
 /// # Examples
 ///
@@ -143,7 +146,7 @@ pub fn stderr() -> LogStarter {
     LogStarter::new(StarterSink::Stderr(append::Stderr::default()))
 }
 
-/// Create a starter preset writing to [`append::Testing`] and respecting `RUST_LOG`.
+/// Creates a starter preset writing to [`append::Testing`] and respecting `RUST_LOG`.
 ///
 /// # Examples
 ///
@@ -156,6 +159,11 @@ pub fn testing() -> LogStarter {
 }
 
 /// A single-sink preset builder for installing Logforth into the [`log`] facade.
+///
+/// Uses [`RustLogFilterBuilder::from_default_env`] to read `RUST_LOG`, defaulting to `Error` when
+/// unset. Formats records with [`TextLayout::default`](crate::layout::TextLayout::default) and
+/// reports logging errors through [`StderrErrorSink`].
+#[derive(Debug)]
 pub struct LogStarter {
     sink: StarterSink,
     filter: Option<Box<dyn Filter>>,
@@ -168,12 +176,12 @@ impl LogStarter {
         Self {
             sink,
             filter: None,
-            layout: default_layout(),
+            layout: Box::new(crate::layout::TextLayout::default()),
             error_sink: Box::new(StderrErrorSink::default()),
         }
     }
 
-    /// Override the layout for the preset appender.
+    /// Overrides the layout for the preset appender.
     ///
     /// # Examples
     ///
@@ -189,7 +197,7 @@ impl LogStarter {
         self
     }
 
-    /// Override the default `RUST_LOG` filter for the preset appender.
+    /// Overrides the default `RUST_LOG` filter for the preset appender.
     ///
     /// # Examples
     ///
@@ -206,7 +214,7 @@ impl LogStarter {
         self
     }
 
-    /// Configure the [`ErrorSink`] used when the preset appender fails to format, write, or flush.
+    /// Configures the [`ErrorSink`] used when the preset appender fails to format, write, or flush.
     ///
     /// Defaults to [`StderrErrorSink`].
     pub fn error_sink(mut self, error_sink: impl Into<Box<dyn ErrorSink>>) -> Self {
@@ -214,7 +222,7 @@ impl LogStarter {
         self
     }
 
-    /// Build and install the preset logger as the global [`log`] logger, updating
+    /// Builds and installs the preset logger as the global [`log`] logger, updating
     /// [`log::set_max_level`] from the active levels.
     ///
     /// # Errors
@@ -230,10 +238,10 @@ impl LogStarter {
     /// }
     /// ```
     pub fn try_install(self) -> Result<(), Error> {
-        <Logger as LogStarterExt>::try_install(self.try_build()?)
+        self.try_build()?.try_install()
     }
 
-    /// Build and install the preset logger as the global [`log`] logger, updating
+    /// Builds and installs the preset logger as the global [`log`] logger, updating
     /// [`log::set_max_level`] from the active levels.
     ///
     /// # Panics
@@ -251,7 +259,7 @@ impl LogStarter {
             .expect("LogStarter::install failed to initialize logger");
     }
 
-    /// Build the configured [`Logger`] without installing it globally.
+    /// Builds the configured [`Logger`] without installing it globally.
     ///
     /// # Errors
     ///
@@ -260,8 +268,9 @@ impl LogStarter {
     /// # Examples
     ///
     /// ```
-    /// let logger = logforth::starter_log::stdout().try_build().unwrap();
+    /// let logger = logforth::starter_log::stdout().try_build()?;
     /// logger.flush();
+    /// # Ok::<(), logforth::Error>(())
     /// ```
     pub fn try_build(self) -> Result<Logger, Error> {
         let Self {
@@ -285,7 +294,7 @@ impl LogStarter {
             .build())
     }
 
-    /// Build the configured [`Logger`] without installing it globally.
+    /// Builds the configured [`Logger`] without installing it globally.
     ///
     /// # Panics
     ///
@@ -304,19 +313,5 @@ impl LogStarter {
     pub fn build(self) -> Logger {
         self.try_build()
             .expect("LogStarter::build failed to initialize filter")
-    }
-}
-
-fn default_layout() -> Box<dyn Layout> {
-    #[cfg(feature = "layout-text")]
-    {
-        use crate::layout::TextLayout;
-        Box::new(TextLayout::default())
-    }
-
-    #[cfg(not(feature = "layout-text"))]
-    {
-        use crate::layout::PlainTextLayout;
-        Box::new(PlainTextLayout::default())
     }
 }

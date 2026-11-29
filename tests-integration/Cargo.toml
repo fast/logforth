@@ -45,6 +45,7 @@ logforth = { workspace = true, features = [
   "layout-json",
   "layout-logfmt",
   "layout-text",
+  "serde",
   "starter-log",
 ] }
 opentelemetry_sdk = { workspace = true, features = ["logs", "testing"] }

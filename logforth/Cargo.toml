@@ -16,8 +16,15 @@
 name = "logforth"
 version = "0.30.1"
 
-description = "A versatile and extensible logging implementation."
-keywords = ["logging", "log", "opentelemetry", "fastrace"]
+description = "Logforth: Composable, multi-dispatch structured logging for Rust."
+documentation = "https://docs.rs/logforth"
+keywords = [
+  "logging",
+  "structured-logging",
+  "observability",
+  "diagnostics",
+  "log",
+]
 
 categories.workspace = true
 edition.workspace = true
@@ -32,20 +39,6 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [features]
 default = []
-
-# Starters
-starter-log = [
-  "dep:log",
-  "bridge-log",
-  "append-file",
-  "layout-text",
-  "layout-json",
-  "filter-rustlog",
-]
-
-# Bridges
-bridge-log = ["dep:logforth-bridge-log"]
-bridge-log-serde = ["bridge-log", "logforth-bridge-log/serde"]
 
 # Appenders
 append-async = ["dep:logforth-append-async"]
@@ -71,6 +64,21 @@ filter-rustlog = ["dep:logforth-filter-rustlog"]
 # Standalone features
 native-tls = ["logforth-append-syslog?/native-tls"]
 rustls = ["logforth-append-syslog?/rustls"]
+serde = ["logforth-core/serde"]
+
+# Starters
+starter-log = [
+  "dep:log",
+  "bridge-log",
+  "append-file",
+  "layout-text",
+  "layout-json",
+  "filter-rustlog",
+]
+
+# Bridges
+bridge-log = ["dep:logforth-bridge-log"]
+bridge-log-serde = ["bridge-log", "logforth-bridge-log/serde"]
 
 [dependencies]
 logforth-core = { workspace = true }
