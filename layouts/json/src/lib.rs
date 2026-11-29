@@ -19,9 +19,9 @@
 //! - `timestamp`: an RFC 3339 timestamp with configurable fractional-second
 //!   [`JsonLayout::precision`] and timezone offset or UTC `Z` suffix;
 //! - `level`: the severity name (`TRACE`..=`FATAL4`);
-//! - `module_path`: [`Record::module_path`];
-//! - `file`: [`Record::file`];
-//! - `line`: [`Record::line`];
+//! - `module_path`: [`Record::module_path`] (omitted when unset);
+//! - `file`: [`Record::file`] (omitted when unset);
+//! - `line`: [`Record::line`] (omitted when unset);
 //! - `message`: [`Record::payload`];
 //! - `kvs`: structured [`Record::key_values`] in callsite insertion order (omitted when empty);
 //! - `diags`: structured [`Diagnostic`] entries (omitted when empty).
@@ -201,9 +201,12 @@ impl Serialize for FormattedTimestamp<'_> {
 struct RecordLine<'a> {
     timestamp: FormattedTimestamp<'a>,
     level: &'a str,
-    module_path: &'a str,
-    file: &'a str,
-    line: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    module_path: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    line: Option<u32>,
     message: std::fmt::Arguments<'a>,
     #[serde(skip_serializing_if = "KeyValues::is_empty")]
     kvs: KeyValues<'a>,
@@ -226,9 +229,9 @@ impl Layout for JsonLayout {
                 timezone: self.timezone.as_ref(),
             },
             level: record.level().name(),
-            module_path: record.module_path().unwrap_or_default(),
-            file: record.file().unwrap_or_default(),
-            line: record.line().unwrap_or_default(),
+            module_path: record.module_path(),
+            file: record.file(),
+            line: record.line(),
             message: record.payload(),
             kvs: record.key_values(),
         };

@@ -24,7 +24,7 @@ logforth_core::info!(logger, ["port" = 8080], "server listening");
 
 ## Output format and options
 
-By default, `JsonLayout` serializes each record as a single-line JSON object containing an RFC 3339 `timestamp` with microsecond precision and timezone offset, `level`, `module_path`, `file`, `line`, `message`, and optional `kvs` and `diags` objects (omitted when empty):
+By default, `JsonLayout` serializes each record as a single-line JSON object containing an RFC 3339 `timestamp` with microsecond precision and timezone offset, `level`, `module_path`, `file`, and `line` (each omitted when unset), `message`, and optional `kvs` and `diags` objects (omitted when empty):
 
 ```json
 {"timestamp":"2024-08-11T22:44:57.172246+08:00","level":"INFO","module_path":"app::http","file":"src/server.rs","line":53,"message":"server listening","kvs":{"port":8080}}

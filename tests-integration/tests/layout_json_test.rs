@@ -41,7 +41,7 @@ fn render<L: Layout>(layout: &L, record: &Record<'_>, diags: &dyn Diagnostic) ->
 }
 
 #[test]
-fn json_layout_formats_timestamps_precisions_and_preserves_buffer_prefix() {
+fn json_layout_formats_timestamps_precisions_and_location_omission() {
     let ts = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_700);
     let record = RecordBuilder::new()
         .time(ts)
@@ -92,6 +92,23 @@ fn json_layout_formats_timestamps_precisions_and_preserves_buffer_prefix() {
             ),
         );
     }
+
+    // Unset `module_path`, `file`, and `line` are omitted individually when `None`.
+    let unset_location = RecordBuilder::new()
+        .time(ts)
+        .level(Level::Info)
+        .payload(format_args!("ready"))
+        .build();
+    assert_eq!(
+        render(&zulu, &unset_location, &()),
+        r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO","message":"ready"}"#,
+    );
+
+    let file_without_line = record.to_builder().module_path(None).line(None).build();
+    assert_eq!(
+        render(&zulu, &file_without_line, &()),
+        r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO","file":"src/server/http.rs","message":"ready"}"#,
+    );
 }
 
 #[test]
