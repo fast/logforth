@@ -22,11 +22,11 @@
 //! - Event properties: `("level", record.level().name())`, followed by [`Record::key_values`] and
 //!   active [`Diagnostic`] entries formatted as strings.
 //!
-//! When no local parent span is active on the current thread (including parentless
-//! [`LocalCollector`](fastrace::local::LocalCollector) scopes), when the active span context has
-//! `sampled == false`, or when the `fastrace/enable` Cargo feature is not enabled in the final
-//! application binary, [`FastraceEvent::append`] returns immediately without formatting the payload
-//! or visiting key-values and diagnostics.
+//! [`FastraceEvent::append`] only records events when the current thread has a sampled local parent
+//! span (`sampled == true`) and the `fastrace/enable` Cargo feature is active in the final binary.
+//! Otherwise (including inside parentless [`LocalCollector`](fastrace::local::LocalCollector)
+//! scopes), it returns immediately without formatting the payload or visiting key-values and
+//! diagnostics.
 //!
 //! # Pipeline composition
 //!

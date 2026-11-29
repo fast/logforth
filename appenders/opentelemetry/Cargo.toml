@@ -16,13 +16,14 @@
 name = "logforth-append-opentelemetry"
 version = "0.4.0"
 
-description = "Opemtelemetry appender for Logforth."
-keywords = ["logging", "log", "opentelemtry"]
+description = "OpenTelemetry appender for Logforth."
+documentation = "https://docs.rs/logforth-append-opentelemetry"
+keywords = ["logging", "log", "opentelemetry"]
+readme = "README.md"
 
 categories.workspace = true
 edition.workspace = true
 license.workspace = true
-readme.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
@@ -33,7 +34,6 @@ rustdoc-args = ["--cfg", "docsrs"]
 [dependencies]
 logforth-core = { workspace = true }
 opentelemetry = { workspace = true, features = ["logs"] }
-opentelemetry-otlp = { workspace = true, features = ["http-proto", "logs"] }
 opentelemetry_sdk = { workspace = true, features = ["logs"] }
 
 [dev-dependencies]
