@@ -17,12 +17,13 @@ name = "logforth-layout-google-cloud-logging"
 version = "0.4.0"
 
 description = "Google Cloud Structured Logging layout for Logforth."
+documentation = "https://docs.rs/logforth-layout-google-cloud-logging"
 keywords = ["logging", "log", "google-cloud-logging"]
+readme = "README.md"
 
 categories.workspace = true
 edition.workspace = true
 license.workspace = true
-readme.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 

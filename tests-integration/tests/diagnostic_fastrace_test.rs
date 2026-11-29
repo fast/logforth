@@ -152,7 +152,7 @@ fn fastrace_diagnostic_formats_zero_padded_hex_ids_tracks_nested_spans_and_handl
 
 #[test]
 fn fastrace_diagnostic_integrates_with_google_cloud_logging_trace_fields() {
-    let gcl_layout = GoogleCloudLoggingLayout::default().trace_project_id("my-gcp-project");
+    let gcl_layout = GoogleCloudLoggingLayout::new().trace_project_id("my-gcp-project");
     let sink = RecordingAppender::with_layout(gcl_layout);
     let logger = LoggerBuilder::new()
         .dispatch(|d| d.diagnostic(FastraceDiagnostic::new()).append(sink.clone()))
