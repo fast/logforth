@@ -20,8 +20,10 @@ use std::io::Write;
 use std::num::NonZeroU64;
 use std::num::NonZeroUsize;
 use std::ops::Range;
+use std::path;
 use std::path::Path;
 use std::path::PathBuf;
+use std::time::SystemTime;
 
 use jiff::SignedDuration;
 use jiff::Timestamp;
@@ -29,7 +31,6 @@ use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
 use logforth_core::Error;
 
-use crate::clock::Clock;
 use crate::rotation::Rotation;
 
 const RETRY_COOLDOWN: SignedDuration = SignedDuration::from_secs(1);
@@ -39,7 +40,6 @@ pub struct RollingFileWriter {
     files: SegmentFiles,
     max_files: Option<NonZeroUsize>,
     timezone: TimeZone,
-    clock: Clock,
     active: Segment,
     period_bounds: Option<Range<Timestamp>>,
     retry_cooldown: Option<Range<Timestamp>>,
@@ -47,13 +47,38 @@ pub struct RollingFileWriter {
 
 impl RollingFileWriter {
     pub fn write_all(&mut self, buf: &[u8]) -> Result<(), Error> {
-        let now = self.clock.now();
-        if let Err(err) = self.rotate_if_needed(now, buf.len()) {
-            self.retry_cooldown = Some(retry_window(now));
-            self.write_record(buf)?;
-            return Err(err);
+        if self.files.rotation == Rotation::Never
+            && self.retry_cooldown.is_none()
+            && !self.size_exceeded(buf.len())
+        {
+            return self.write_record(buf);
         }
-        self.write_record(buf)
+        let now = match current_timestamp() {
+            Ok(now) => now,
+            Err(err) => {
+                self.write_record(buf)?;
+                return Err(err);
+            }
+        };
+        self.write_all_at(buf, now)
+    }
+
+    fn write_all_at(&mut self, buf: &[u8], now: Timestamp) -> Result<(), Error> {
+        match self.rotate_if_needed(now, buf.len()) {
+            Ok(rotated) => {
+                let write_res = self.write_record(buf);
+                if rotated {
+                    let prune_res = self.prune_if_needed();
+                    return write_res.and(prune_res);
+                }
+                write_res
+            }
+            Err(err) => {
+                self.retry_cooldown = Some(retry_window(now));
+                self.write_record(buf)?;
+                Err(err)
+            }
+        }
     }
 
     fn size_exceeded(&self, buf_len: usize) -> bool {
@@ -88,24 +113,14 @@ impl RollingFileWriter {
             self.retry_cooldown = None;
             return Ok(false);
         }
-        let segment = if self.files.max_size.is_some() {
-            let previous = if key == self.active.name.period {
-                self.active.name.seq
-            } else {
-                None
-            };
-            self.files.create_segment(key, previous)?
+        let segment = if key == self.active.name.period {
+            self.files.create_segment(key, self.active.name.seq)?
         } else {
-            let name = SegmentName {
-                period: key,
-                seq: None,
-            };
-            Segment::open(self.files.path(name), name, 0)?
+            self.files.open_segment(key, buf_len)?
         };
         self.active = segment;
         self.period_bounds = bounds;
         self.retry_cooldown = None;
-        self.prune_if_needed()?;
         Ok(true)
     }
 
@@ -138,16 +153,27 @@ impl RollingFileWriter {
             return Ok(());
         }
         matching.sort_unstable_by_key(|(name, _)| *name);
+        let mut removed = 0;
+        let mut first_err = None;
         for (_, path) in matching
             .into_iter()
             .filter(|(_, path)| *path != self.active.path)
-            .take(excess)
         {
-            match fs::remove_file(&path) {
-                Ok(()) => {}
-                Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-                Err(err) => return Err(file_error("remove old log file", &path, err)),
+            if removed >= excess {
+                break;
             }
+            match fs::remove_file(&path) {
+                Ok(()) => removed += 1,
+                Err(err) if err.kind() == io::ErrorKind::NotFound => removed += 1,
+                Err(err) => {
+                    if first_err.is_none() {
+                        first_err = Some(file_error("remove old log file", &path, err));
+                    }
+                }
+            }
+        }
+        if let Some(err) = first_err {
+            return Err(err);
         }
         Ok(())
     }
@@ -158,7 +184,6 @@ pub struct RollingFileWriterBuilder {
     files: SegmentFiles,
     max_files: Option<NonZeroUsize>,
     timezone: TimeZone,
-    clock: Clock,
 }
 
 impl RollingFileWriterBuilder {
@@ -173,7 +198,6 @@ impl RollingFileWriterBuilder {
             },
             max_files: None,
             timezone: TimeZone::system(),
-            clock: Clock::DefaultClock,
         }
     }
 
@@ -208,25 +232,37 @@ impl RollingFileWriterBuilder {
     }
 
     pub fn build(self) -> Result<RollingFileWriter, Error> {
+        let now = if self.files.rotation == Rotation::Never {
+            Timestamp::UNIX_EPOCH
+        } else {
+            current_timestamp()?
+        };
+        self.build_at(now)
+    }
+
+    fn build_at(self, now: Timestamp) -> Result<RollingFileWriter, Error> {
         let Self {
-            files,
+            mut files,
             max_files,
             timezone,
-            clock,
         } = self;
         validate_component("filename", &files.filename)?;
         if let Some(suffix) = &files.filename_suffix {
             validate_component("filename suffix", suffix)?;
         }
+        if files.basedir.as_os_str().is_empty() {
+            files.basedir = PathBuf::from(".");
+        }
+        files.basedir = path::absolute(&files.basedir)
+            .map_err(|err| file_error("resolve log directory", &files.basedir, err))?;
         fs::create_dir_all(&files.basedir)
             .map_err(|err| file_error("create log directory", &files.basedir, err))?;
-        let period = files.rotation.period_at(clock.now(), &timezone)?;
-        let active = files.open_initial(period.as_ref().map(|p| p.key))?;
+        let period = files.rotation.period_at(now, &timezone)?;
+        let active = files.open_segment(period.as_ref().map(|p| p.key), 1)?;
         let writer = RollingFileWriter {
             files,
             max_files,
             timezone,
-            clock,
             active,
             period_bounds: period.map(|p| p.bounds),
             retry_cooldown: None,
@@ -237,6 +273,11 @@ impl RollingFileWriterBuilder {
         }
         Ok(writer)
     }
+}
+
+fn current_timestamp() -> Result<Timestamp, Error> {
+    Timestamp::try_from(SystemTime::now())
+        .map_err(|err| Error::new("failed to read system timestamp").with_source(err))
 }
 
 fn retry_window(now: Timestamp) -> Range<Timestamp> {
@@ -311,7 +352,11 @@ impl SegmentFiles {
         self.basedir.join(filename)
     }
 
-    fn open_initial(&self, period: Option<DateTime>) -> Result<Segment, Error> {
+    fn open_segment(
+        &self,
+        period: Option<DateTime>,
+        incoming_len: usize,
+    ) -> Result<Segment, Error> {
         let Some(max) = self.max_size else {
             let name = SegmentName { period, seq: None };
             return Segment::open(self.path(name), name, 0);
@@ -323,13 +368,19 @@ impl SegmentFiles {
             .max_by_key(|(name, _)| name.seq);
         let mut previous = None;
         if let Some((name, path)) = highest {
-            let size = fs::metadata(&path)
-                .map_err(|err| file_error("read log file metadata", &path, err))?
-                .len();
-            if size < max.get() {
-                return Segment::open(path, name, size);
+            match fs::metadata(&path) {
+                Ok(metadata) => {
+                    let size = metadata.len();
+                    if size == 0 || size.saturating_add(incoming_len as u64) <= max.get() {
+                        return Segment::open(path, name, size);
+                    }
+                    previous = name.seq;
+                }
+                Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                    previous = name.seq;
+                }
+                Err(err) => return Err(file_error("read log file metadata", &path, err)),
             }
-            previous = name.seq;
         }
         self.create_segment(period, previous)
     }

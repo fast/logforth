@@ -89,6 +89,5 @@ mod append;
 pub use self::append::File;
 pub use self::append::FileBuilder;
 
-mod clock;
 mod rolling;
 mod rotation;
