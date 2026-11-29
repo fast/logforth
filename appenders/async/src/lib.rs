@@ -58,29 +58,37 @@ use logforth_core::record::RecordOwned;
 /// at the end of the program.
 #[derive(Debug)]
 pub struct Async {
-    sender: TaskSender,
+    sender: Option<TaskSender>,
     handle: Option<JoinHandle<()>>,
 }
 
 impl Append for Async {
     fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
+        let Some(sender) = &self.sender else {
+            return Ok(());
+        };
+
         let mut entries = Vec::new();
         diags.visit(&mut |key: kv::KeyView, value: kv::ValueView| {
             entries.push((key.to_owned(), value.to_owned()));
             Ok(())
         })?;
 
-        let task = Task::Log {
-            record: Box::new(record.to_owned()),
+        let task = Task::Log(Box::new(LogTask {
+            record: record.to_owned(),
             diags: OwnedDiagnostic(entries),
-        };
-        self.sender.send_log(task)
+        }));
+        sender.send_log(task)
     }
 
     fn flush(&self) -> Result<(), Error> {
+        let Some(sender) = &self.sender else {
+            return Ok(());
+        };
+
         let (done_tx, done_rx) = mpsc::sync_channel(1);
 
-        self.sender
+        sender
             .send_blocking(Task::Flush { done: done_tx })
             .map_err(|_| Error::new("failed to send flush task to async appender"))?;
 
@@ -92,10 +100,10 @@ impl Append for Async {
 
 impl Drop for Async {
     fn drop(&mut self) {
+        drop(self.sender.take());
         if let Some(handle) = self.handle.take()
             && handle.thread().id() != thread::current().id()
         {
-            let _ = self.sender.send_blocking(Task::Shutdown);
             let _ = handle.join();
         }
     }
@@ -165,6 +173,13 @@ impl AsyncBuilder {
             overflow,
         } = self;
 
+        if appends.is_empty() {
+            return Async {
+                sender: None,
+                handle: None,
+            };
+        }
+
         let (sender, receiver) = match (buffered_lines_limit, overflow) {
             (None, _) => {
                 let (tx, rx) = mpsc::channel();
@@ -186,7 +201,7 @@ impl AsyncBuilder {
             .expect("failed to spawn async appender thread");
 
         Async {
-            sender,
+            sender: Some(sender),
             handle: Some(handle),
         }
     }
@@ -227,15 +242,15 @@ impl TaskSender {
 }
 
 #[derive(Debug)]
+struct LogTask {
+    record: RecordOwned,
+    diags: OwnedDiagnostic,
+}
+
+#[derive(Debug)]
 enum Task {
-    Log {
-        record: Box<RecordOwned>,
-        diags: OwnedDiagnostic,
-    },
-    Flush {
-        done: mpsc::SyncSender<()>,
-    },
-    Shutdown,
+    Log(Box<LogTask>),
+    Flush { done: mpsc::SyncSender<()> },
 }
 
 #[derive(Debug)]
@@ -250,6 +265,19 @@ impl Diagnostic for OwnedDiagnostic {
     }
 }
 
+fn sink_error(error_sink: &dyn ErrorSink, err: &Error) {
+    let _ = catch_unwind(AssertUnwindSafe(|| error_sink.sink(err)));
+}
+
+fn flush_appends(appends: &[Box<dyn Append>], error_sink: &dyn ErrorSink) {
+    for append in appends {
+        if let Err(err) = catch_panic(|| append.flush()) {
+            let err = Error::new("failed to flush appender").with_source(err);
+            sink_error(error_sink, &err);
+        }
+    }
+}
+
 fn run_worker(
     receiver: mpsc::Receiver<Task>,
     appends: Vec<Box<dyn Append>>,
@@ -257,28 +285,24 @@ fn run_worker(
 ) {
     while let Ok(task) = receiver.recv() {
         match task {
-            Task::Log { record, diags } => {
+            Task::Log(log_task) => {
+                let LogTask { record, diags } = *log_task;
                 record.with(|record| {
                     for append in &appends {
                         if let Err(err) = catch_panic(|| append.append(&record, &diags)) {
                             let err = Error::new("failed to append record").with_source(err);
-                            error_sink.sink(&err);
+                            sink_error(&*error_sink, &err);
                         }
                     }
                 });
             }
             Task::Flush { done } => {
-                for append in &appends {
-                    if let Err(err) = catch_panic(|| append.flush()) {
-                        let err = Error::new("failed to flush appender").with_source(err);
-                        error_sink.sink(&err);
-                    }
-                }
+                flush_appends(&appends, &*error_sink);
                 let _ = done.send(());
             }
-            Task::Shutdown => break,
         }
     }
+    flush_appends(&appends, &*error_sink);
 }
 
 fn catch_panic(f: impl FnOnce() -> Result<(), Error>) -> Result<(), Error> {
