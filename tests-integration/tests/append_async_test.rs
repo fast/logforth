@@ -147,7 +147,7 @@ fn async_appender_blocks_flush_and_sheds_load_under_drop_incoming() {
 
     let async_append = Arc::new(
         AsyncBuilder::new("it-async-backpressure")
-            .queue_capacity(NonZeroUsize::new(1).unwrap())
+            .max_buffered_records(NonZeroUsize::new(1).unwrap())
             .overflow_drop_incoming()
             .append(GatedAppender {
                 entered_append_tx,

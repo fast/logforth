@@ -18,7 +18,7 @@ use logforth_core::LoggerBuilder;
 use logforth_core::append::Stderr;
 
 let async_append = AsyncBuilder::new("logforth-async")
-    .queue_capacity(NonZeroUsize::new(1024).unwrap())
+    .max_buffered_records(NonZeroUsize::new(1024).unwrap())
     .overflow_drop_incoming()
     .append(Stderr::new())
     .build()?;
@@ -36,13 +36,13 @@ logger.flush();
 
 On each `Append::append` call, `Async` snapshots the record payload, structured key-values, and active `Diagnostic` entries on the calling thread, then enqueues the owned snapshot onto a single dedicated worker thread that fans records out to registered inner appenders in FIFO order.
 
-| `AsyncBuilder` method      | Effect                                                                                                                                      |
-| :------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------ |
-| `queue_capacity(n)`        | Bounds the pending record queue to `n` (`NonZeroUsize`). When omitted, the queue is unbounded.                                              |
-| `overflow_block()`         | Blocks the calling thread when a bounded queue is full until capacity frees up (default).                                                   |
-| `overflow_drop_incoming()` | Drops incoming log records without error when a bounded queue is full; `flush` still blocks until all previously queued records complete.   |
-| `error_sink(sink)`         | Routes worker-side `Append` errors and caught panics to `sink` (default: `StderrErrorSink`) without terminating the worker thread.          |
-| `append(appender)`         | Registers a downstream `Append` driven sequentially on the worker thread (skipping thread creation when no appenders are registered).       |
+| `AsyncBuilder` method       | Effect                                                                                                                                        |
+| :-------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------- |
+| `max_buffered_records(n)`   | Limits buffered pending records to `n` (`NonZeroUsize`). When omitted, buffering is unbounded.                                                |
+| `overflow_block()`          | Blocks the calling thread when the record buffer is full until space frees up (default).                                                      |
+| `overflow_drop_incoming()`  | Drops incoming log records without error when the record buffer is full; `flush` still blocks until all previously buffered records complete. |
+| `error_sink(sink)`          | Routes worker-side `Append` errors and caught panics to `sink` (default: `StderrErrorSink`) without terminating the worker thread.            |
+| `append(appender)`          | Registers a downstream `Append` driven sequentially on the worker thread (skipping thread creation when no appenders are registered).         |
 
 ## Flushing and shutdown
 

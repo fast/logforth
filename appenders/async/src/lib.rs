@@ -21,8 +21,8 @@
 //!   cloning, and [`Diagnostic`] traversal happen before enqueueing so thread-local and task-local
 //!   diagnostics reflect the emitting callsite and user formatting runs outside downstream I/O
 //!   locks.
-//! - **Configurable queue backpressure**: queues are unbounded by default, or bounded via
-//!   [`AsyncBuilder::queue_capacity`] with either blocking backpressure
+//! - **Configurable backpressure**: buffering is unbounded by default, or bounded via
+//!   [`AsyncBuilder::max_buffered_records`] with either blocking backpressure
 //!   ([`AsyncBuilder::overflow_block`], default) or non-blocking load shedding
 //!   ([`AsyncBuilder::overflow_drop_incoming`]).
 //! - **Fault isolation**: operational errors and panics inside worker-side appenders are caught and
@@ -44,7 +44,7 @@
 //! use logforth_core::append::Testing;
 //!
 //! let async_append = AsyncBuilder::new("logforth-async")
-//!     .queue_capacity(NonZeroUsize::new(1024).unwrap())
+//!     .max_buffered_records(NonZeroUsize::new(1024).unwrap())
 //!     .overflow_drop_incoming()
 //!     .append(Testing::new())
 //!     .build()?;
@@ -163,7 +163,7 @@ impl Drop for Async {
 pub struct AsyncBuilder {
     thread_name: String,
     appends: Vec<Box<dyn Append>>,
-    queue_capacity: Option<NonZeroUsize>,
+    max_buffered_records: Option<NonZeroUsize>,
     error_sink: Box<dyn ErrorSink>,
     overflow: Overflow,
 }
@@ -171,42 +171,42 @@ pub struct AsyncBuilder {
 impl AsyncBuilder {
     /// Creates a new [`AsyncBuilder`] whose worker thread will be named `thread_name`.
     ///
-    /// By default, the queue is unbounded, overflow policy is [`AsyncBuilder::overflow_block`], and
+    /// By default, buffering is unbounded, overflow policy is [`AsyncBuilder::overflow_block`], and
     /// worker errors route to [`StderrErrorSink`].
     pub fn new(thread_name: impl Into<String>) -> AsyncBuilder {
         AsyncBuilder {
             thread_name: thread_name.into(),
             appends: Vec::new(),
-            queue_capacity: None,
+            max_buffered_records: None,
             error_sink: Box::new(StderrErrorSink::new()),
             overflow: Overflow::Block,
         }
     }
 
-    /// Bounds the worker queue to at most `n` pending records.
+    /// Sets the maximum number of pending records buffered in memory before backpressure applies.
     ///
-    /// When omitted, the queue is unbounded. Combine with [`AsyncBuilder::overflow_block`] (the
-    /// default) or [`AsyncBuilder::overflow_drop_incoming`] to control backpressure when `n`
-    /// records are already queued.
-    pub fn queue_capacity(mut self, n: NonZeroUsize) -> Self {
-        self.queue_capacity = Some(n);
+    /// When omitted, buffering is unbounded. Combine with [`AsyncBuilder::overflow_block`] (the
+    /// default) or [`AsyncBuilder::overflow_drop_incoming`] to control behavior when `n` records
+    /// are already buffered.
+    pub fn max_buffered_records(mut self, n: NonZeroUsize) -> Self {
+        self.max_buffered_records = Some(n);
         self
     }
 
-    /// Configures [`Append::append`] to block the calling thread when a bounded queue is full
+    /// Configures [`Append::append`] to block the calling thread when the record buffer is full
     /// (default).
     ///
-    /// Has no effect when [`AsyncBuilder::queue_capacity`] is not set.
+    /// Has no effect when [`AsyncBuilder::max_buffered_records`] is not set.
     pub fn overflow_block(mut self) -> Self {
         self.overflow = Overflow::Block;
         self
     }
 
-    /// Configures [`Append::append`] to drop incoming records without error when a bounded queue is
-    /// full.
+    /// Configures [`Append::append`] to drop incoming records without error when the record buffer
+    /// is full.
     ///
-    /// [`Append::flush`] still blocks until capacity is available and all previously queued records
-    /// have been processed. Has no effect when [`AsyncBuilder::queue_capacity`] is not set.
+    /// [`Append::flush`] still blocks until space is available and all previously buffered records
+    /// have been processed. Has no effect when [`AsyncBuilder::max_buffered_records`] is not set.
     pub fn overflow_drop_incoming(mut self) -> Self {
         self.overflow = Overflow::DropIncoming;
         self
@@ -240,7 +240,7 @@ impl AsyncBuilder {
         let Self {
             thread_name,
             appends,
-            queue_capacity,
+            max_buffered_records,
             error_sink,
             overflow,
         } = self;
@@ -258,7 +258,7 @@ impl AsyncBuilder {
             });
         }
 
-        let (sender, receiver) = match (queue_capacity, overflow) {
+        let (sender, receiver) = match (max_buffered_records, overflow) {
             (None, _) => {
                 let (tx, rx) = mpsc::channel();
                 (TaskSender::Unbounded(tx), rx)
