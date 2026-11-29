@@ -972,7 +972,6 @@ name = "logforth-append-fastrace"
 version = "0.4.0"
 dependencies = [
  "fastrace",
- "jiff 1.0.2",
  "logforth-core",
 ]
 

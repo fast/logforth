@@ -17,12 +17,13 @@ name = "logforth-append-fastrace"
 version = "0.4.0"
 
 description = "Fastrace appender for Logforth."
+documentation = "https://docs.rs/logforth-append-fastrace"
 keywords = ["logging", "log", "fastrace"]
+readme = "README.md"
 
 categories.workspace = true
 edition.workspace = true
 license.workspace = true
-readme.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
@@ -32,7 +33,6 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
 fastrace = { workspace = true }
-jiff = { workspace = true }
 logforth-core = { workspace = true }
 
 [lints]

@@ -12,89 +12,124 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Appender for integrating with [fastrace](https://crates.io/crates/fastrace).
+//! Appender integration with [`fastrace`].
+//!
+//! [`FastraceEvent`] records log events onto the active thread-local [`fastrace`] span via
+//! [`LocalSpan::add_event`]:
+//! - Event name: formatted [`Record::payload`];
+//! - Event timestamp: recorded natively by `fastrace` in
+//!   [`EventRecord::timestamp_unix_ns`](fastrace::collector::EventRecord::timestamp_unix_ns);
+//! - Event properties: `("level", record.level().name())`, followed by [`Record::key_values`] and
+//!   active [`Diagnostic`] entries formatted as strings.
+//!
+//! When no local parent span is active on the current thread (including parentless
+//! [`LocalCollector`](fastrace::local::LocalCollector) scopes), when the active span context has
+//! `sampled == false`, or when the `fastrace/enable` Cargo feature is not enabled in the final
+//! application binary, [`FastraceEvent::append`] returns immediately without formatting the payload
+//! or visiting key-values and diagnostics.
+//!
+//! # Pipeline composition
+//!
+//! - Register [`FastraceEvent`] directly on a synchronous
+//!   [`Dispatch`](logforth_core::LoggerBuilder::dispatch) rather than inside
+//!   `logforth-append-async`: [`LocalSpan::add_event`] reads the calling thread's local span stack,
+//!   which is not present on a background worker thread.
+//! - Call [`Logger::flush`](logforth_core::Logger::flush) (or [`fastrace::flush`]) before process
+//!   exit so buffered span records reach the configured [`fastrace::collector::Reporter`].
+//!
+//! # Examples
+//!
+//! ```
+//! use fastrace::Span;
+//! use fastrace::collector::Config;
+//! use fastrace::collector::ConsoleReporter;
+//! use fastrace::collector::SpanContext;
+//! use logforth_append_fastrace::FastraceEvent;
+//! use logforth_core::LoggerBuilder;
+//!
+//! fastrace::set_reporter(ConsoleReporter, Config::default());
+//!
+//! let logger = LoggerBuilder::new()
+//!     .dispatch(|d| d.append(FastraceEvent::new()))
+//!     .build();
+//!
+//! {
+//!     let root = Span::root("handle_request", SpanContext::random());
+//!     let _guard = root.set_local_parent();
+//!     logforth_core::info!(logger, ["user_id" = 42u64], "authenticated request");
+//! }
+//!
+//! logger.flush();
+//! ```
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(missing_docs)]
 
 use std::borrow::Cow;
 
-use jiff::ZonedDateTime;
+use fastrace::Event;
+use fastrace::collector::SpanContext;
+use fastrace::local::LocalSpan;
 use logforth_core::Diagnostic;
 use logforth_core::Error;
 use logforth_core::append::Append;
 use logforth_core::kv::KeyView;
 use logforth_core::kv::ValueView;
-use logforth_core::kv::Visitor;
 use logforth_core::record::Record;
 
-/// An appender that adds log records to fastrace as an event associated to the current span.
+/// An appender that records log events on the active local [`fastrace`] span.
 ///
 /// # Examples
 ///
 /// ```
 /// use logforth_append_fastrace::FastraceEvent;
 ///
-/// let fastrace_appender = FastraceEvent::default();
+/// const FASTRACE_EVENT: FastraceEvent = FastraceEvent::new();
+/// # let _ = FASTRACE_EVENT;
 /// ```
-///
-/// # Caveats
-///
-/// The caller or application should ensure that the `flush` method or [`fastrace::flush`] is called
-/// before the program exits to collect the final events, especially when this appender is used
-/// in a global context.
 #[derive(Default, Debug, Clone)]
 #[non_exhaustive]
 pub struct FastraceEvent {}
 
+impl FastraceEvent {
+    /// Creates a new [`FastraceEvent`] appender.
+    pub const fn new() -> Self {
+        Self {}
+    }
+}
+
 impl Append for FastraceEvent {
     fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
-        let message = if let Some(msg) = record.payload_static() {
-            Cow::Borrowed(msg)
-        } else {
-            Cow::Owned(record.payload().to_string())
+        if !SpanContext::current_local_parent().is_some_and(|ctx| ctx.sampled) {
+            return Ok(());
+        }
+
+        let message = match record.payload_static() {
+            Some(msg) => Cow::Borrowed(msg),
+            None => Cow::Owned(record.payload().to_string()),
         };
 
-        let mut collector = KvCollector { kv: Vec::new() };
-        record.key_values().visit(&mut collector)?;
-        diags.visit(&mut collector)?;
+        let mut properties = Vec::with_capacity(1 + record.key_values().len());
+        properties.push((Cow::Borrowed("level"), Cow::Borrowed(record.level().name())));
 
-        fastrace::local::LocalSpan::add_event(fastrace::Event::new(message).with_properties(
-            || {
-                [
-                    (Cow::from("level"), Cow::from(record.level().name())),
-                    (
-                        Cow::from("timestamp"),
-                        Cow::from(ZonedDateTime::now().to_string()),
-                    ),
-                ]
-                .into_iter()
-                .chain(collector.kv)
-            },
-        ));
+        let mut collect = |key: KeyView, value: ValueView| {
+            let k = key.to_cow();
+            let v = match value.to_static_str() {
+                Some(s) => Cow::Borrowed(s),
+                None => Cow::Owned(value.to_string()),
+            };
+            properties.push((k, v));
+            Ok(())
+        };
+        record.key_values().visit(&mut collect)?;
+        diags.visit(&mut collect)?;
 
+        LocalSpan::add_event(Event::new(message).with_properties(|| properties));
         Ok(())
     }
 
     fn flush(&self) -> Result<(), Error> {
         fastrace::flush();
-        Ok(())
-    }
-}
-
-struct KvCollector {
-    kv: Vec<(Cow<'static, str>, Cow<'static, str>)>,
-}
-
-impl Visitor for KvCollector {
-    fn visit(&mut self, key: KeyView, value: ValueView) -> Result<(), Error> {
-        let k = key.to_cow();
-        let v = if let Some(s) = value.to_static_str() {
-            Cow::Borrowed(s)
-        } else {
-            Cow::Owned(value.to_string())
-        };
-        self.kv.push((k, v));
         Ok(())
     }
 }
