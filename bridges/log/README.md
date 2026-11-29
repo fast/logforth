@@ -1,18 +1,26 @@
 # Logforth `log` Bridge
 
-`logforth-bridge-log` provides [`LogBridge`](https://docs.rs/logforth-bridge-log/latest/logforth_bridge_log/struct.LogBridge.html), a [`log::Log`](https://docs.rs/log/latest/log/trait.Log.html) adapter that forwards records from the standard [`log`](https://crates.io/crates/log) facade into an explicit `logforth_core::Logger`.
+`logforth-bridge-log` provides [`LogBridge`](https://docs.rs/logforth-bridge-log/latest/logforth_bridge_log/struct.LogBridge.html), the [`log::Log`](https://docs.rs/log/latest/log/trait.Log.html) adapter underlying Logforth's [`log`](https://crates.io/crates/log) integration.
 
-Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `starter-log` or `bridge-log` feature (exposed as `logforth::bridge::log::LogBridge`). Depend on `logforth-bridge-log` directly when composing split `logforth-*` crates onto `logforth-core`.
+> **Recommended usage**: Most applications do not need to depend on `logforth-bridge-log` or construct `LogBridge` directly. Enable the `starter-log` feature on the [`logforth`](https://crates.io/crates/logforth) facade crate and use [`logforth::starter_log`](https://docs.rs/logforth/latest/logforth/starter_log/index.html) instead:
+>
+> ```shell
+> cargo add logforth --features starter-log
+> cargo add log
+> ```
+>
+> ```rust,ignore
+> fn main() {
+>     // Preset driven by `RUST_LOG` (or call `.install()` on any `logforth::builder()`):
+>     logforth::starter_log::stderr().install();
+>     log::info!(port = 8080; "server started");
+>     log::logger().flush();
+> }
+> ```
 
-## Quick start
+Depend on `logforth-bridge-log` directly only when composing split `logforth-*` crates onto `logforth-core` without the `logforth` facade, or when passing an explicit `LogBridge` to `log::info!(logger: bridge, ...)`.
 
-```shell
-cargo add logforth-core logforth-bridge-log log
-```
-
-### Install as the global `log` logger
-
-`LogBridge::install` (or fallible `LogBridge::try_install`) registers the bridge with `log::set_boxed_logger` and synchronizes `log::set_max_level` with `LogBridge::max_level`:
+## Direct usage (with `logforth-core`)
 
 ```rust,no_run
 use logforth_bridge_log::LogBridge;
@@ -30,32 +38,15 @@ fn main() -> Result<(), logforth_core::Error> {
         .build();
 
     LogBridge::new(logger).try_install()?;
-    log::info!(port = 8080; "server started");
+    log::info!("server started");
     log::logger().flush();
     Ok(())
 }
 ```
 
-### Route call sites to an explicit `LogBridge`
+When routing individual call sites with `log::info!(logger: bridge, ...)` without installing a global logger, ensure the process-wide `log::max_level()` ceiling (which defaults to `Off`) covers the bridge's active levels via `log::set_max_level(log::max_level().max(bridge.max_level()))`.
 
-Pass `logger: bridge` to `log` macros to route records without installing a global logger. Because `log` macros gate all call sites against the process-wide `log::max_level()` ceiling (which defaults to `Off`), ensure `log::max_level()` covers the bridge's active levels (for example with `log::set_max_level(log::max_level().max(bridge.max_level()))`):
-
-```rust
-use logforth_bridge_log::LogBridge;
-use logforth_core::LoggerBuilder;
-use logforth_core::append::Stderr;
-
-let logger = LoggerBuilder::new()
-    .dispatch(|d| d.append(Stderr::default()))
-    .build();
-
-let bridge = LogBridge::new(logger);
-log::set_max_level(bridge.max_level());
-
-log::info!(logger: bridge, "routed to an explicit Logger");
-```
-
-## Severity, target, and `log::kv` mapping
+## Mapping semantics
 
 Each `log::Level` maps 1-to-1 to the corresponding `logforth_core::record::Level`:
 
@@ -74,7 +65,7 @@ Each `log::Level` maps 1-to-1 to the corresponding `logforth_core::record::Level
 ## Documentation
 
 - [Rust API documentation](https://docs.rs/logforth-bridge-log)
-- [Logforth facade crate](https://docs.rs/logforth)
+- [`logforth::starter_log` documentation](https://docs.rs/logforth/latest/logforth/starter_log/index.html)
 
 ## License
 

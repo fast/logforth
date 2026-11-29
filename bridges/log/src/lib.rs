@@ -15,39 +15,22 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(missing_docs)]
 
-//! [`LogBridge`] adapts a [`Logger`] to [`log::Log`].
+//! [`LogBridge`] adapts a [`Logger`] to [`log::Log`], forwarding records from the [`log`] facade
+//! into a Logforth pipeline.
 //!
-//! Install the bridge globally with [`LogBridge::try_install`] or [`LogBridge::install`], or
-//! route individual calls with `log::info!(logger: bridge, ...)`. The `log` macros check the
-//! global [`log::max_level()`] at every callsite, including explicitly routed calls. It defaults
-//! to `Off`, so call `log::set_max_level(bridge.max_level())` when using a non-global bridge.
+//! Most applications do **not** need to depend on `logforth-bridge-log` or construct [`LogBridge`]
+//! directly. Prefer the [`logforth`](https://docs.rs/logforth) facade crate with the `starter-log`
+//! feature. Its [`logforth::starter_log`] module provides `RUST_LOG`-driven presets (`stdout()`,
+//! `stderr()`, and `testing()`) and adds `.install()` and `.try_install()` directly to
+//! `LoggerBuilder` and `Logger`.
 //!
-//! ```
-//! use logforth_bridge_log::LogBridge;
-//! use logforth_core::append::Stderr;
+//! Use `logforth-bridge-log` when composing split `logforth-*` crates on top of `logforth-core`
+//! without the `logforth` facade, or when passing an explicit [`LogBridge`] to
+//! `log::info!(logger: bridge, ...)`.
 //!
-//! let logger = logforth_core::builder()
-//!     .dispatch(|d| d.append(Stderr::default()))
-//!     .build();
-//! let bridge = LogBridge::new(logger);
-//! log::set_max_level(bridge.max_level());
-//! log::info!(logger: bridge, "listening");
-//! ```
+//! [`logforth::starter_log`]: https://docs.rs/logforth/latest/logforth/starter_log/index.html
 //!
-//! Global installation also sets the maximum level:
-//!
-//! ```no_run
-//! use logforth_bridge_log::LogBridge;
-//! use logforth_core::append::Stderr;
-//!
-//! let logger = logforth_core::builder()
-//!     .dispatch(|d| d.append(Stderr::default()))
-//!     .build();
-//! LogBridge::new(logger).try_install()?;
-//! # Ok::<(), logforth_core::Error>(())
-//! ```
-//!
-//! The bridge maps severity levels directly:
+//! # Mapping semantics
 //!
 //! | [`log::Level`] | [`Level`]      |
 //! | :------------- | :------------- |
@@ -57,10 +40,33 @@
 //! | `Debug`        | `Debug`        |
 //! | `Trace`        | `Trace`        |
 //!
-//! A conservative [`Logger::enabled`] check skips disabled levels before visiting record fields.
-//! The bridge emits `"logforth.log_target"` when `record.target()` differs from
-//! `record.module_path()` and forwards structured [`log::kv`] fields. The optional `serde`
-//! feature preserves nested maps, lists, bytes, and enum variants in serialized values.
+//! - **Filtering**. `Log::enabled` performs a conservative [`Logger::enabled`] level check. Each
+//!   dispatch branch handles module/target prefix and diagnostic filtering.
+//! - **Target overrides**. When `record.target()` differs from `record.module_path()`,
+//!   [`LogBridge`] prepends the `"logforth.log_target"` field so `logforth-filter-rustlog` matches
+//!   explicit `target: "..."` overrides while preserving `Record::module_path()`.
+//! - **Structured [`log::kv`]**. The bridge forwards primitives and borrowed strings without
+//!   per-field heap allocations. The optional `serde` Cargo feature preserves nested maps, lists,
+//!   byte buffers, and enum variants captured via `:serde`. Without it, those values fall back to
+//!   `Display` formatting.
+//!
+//! # Examples
+//!
+//! ```no_run
+//! use logforth_bridge_log::LogBridge;
+//! use logforth_core::append::Stderr;
+//!
+//! let logger = logforth_core::builder()
+//!     .dispatch(|d| d.append(Stderr::default()))
+//!     .build();
+//! LogBridge::new(logger).try_install()?;
+//! log::info!("listening");
+//! # Ok::<(), logforth_core::Error>(())
+//! ```
+//!
+//! To use `log::info!(logger: bridge, ...)` without installing a global logger, also raise the
+//! process-wide [`log::max_level()`] (default `Off`), for example with
+//! `log::set_max_level(log::max_level().max(bridge.max_level()))`.
 
 use log::Metadata;
 use log::Record;
@@ -288,7 +294,7 @@ mod kv {
         Owned(ValueOwned),
     }
 
-    fn value_to_value<'a>(value: log::kv::Value<'a>) -> MaybeOwnedValue<'a> {
+    fn value_to_value(value: log::kv::Value) -> MaybeOwnedValue {
         struct ValueVisitor<'a>(MaybeOwnedValue<'a>);
 
         impl<'a> log::kv::VisitValue<'a> for ValueVisitor<'a> {
