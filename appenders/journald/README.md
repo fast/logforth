@@ -77,10 +77,6 @@ Logforth's 24 `Level` variants map to syslog/journal priority numbers following 
 - **Fast-fail probe and daemon restarts**: `Journald::new()` probes `/run/systemd/journal/socket` (and `Journald::from_socket_path` probes a custom socket path) with an empty datagram at construction so missing container mounts fail immediately. Subsequent writes use unconnected `send_to` calls, surviving `systemd-journald` restarts transparently.
 - **Oversized entries (`memfd` fallback)**: On Linux, entries exceeding the Unix datagram size limit (`EMSGSIZE`) are written to a fully sealed `memfd` and sent via `SCM_RIGHTS`. On non-Linux Unix targets, oversized datagrams return a `logforth_core::Error` routed to the configured `ErrorSink`.
 
-## Acknowledgements
-
-Parts of the wire-format and `memfd` implementation are adapted from [`tracing-journald`](https://crates.io/crates/tracing-journald) and [`systemd-journal-logger`](https://crates.io/crates/systemd-journal-logger).
-
 ## Documentation
 
 - [Rust API documentation](https://docs.rs/logforth-append-journald)
