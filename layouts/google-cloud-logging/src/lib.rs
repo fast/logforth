@@ -17,15 +17,18 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(missing_docs)]
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
 use logforth_core::Diagnostic;
 use logforth_core::Error;
+use logforth_core::kv::KeyOwned;
 use logforth_core::kv::KeyView;
 use logforth_core::kv::ValueView;
 use logforth_core::kv::Visitor;
 use logforth_core::layout::Layout;
+use logforth_core::record::Level;
 use logforth_core::record::Record;
 use serde::Serialize;
 
@@ -105,11 +108,33 @@ impl GoogleCloudLoggingLayout {
     }
 }
 
+// Aligns OpenTelemetry SeverityNumber 1..=24 (`Level`) with Google Cloud `LogSeverity` per
+// GoogleCloudPlatform/opentelemetry-operations-go (`exporter/collector/logs.go`).
+const fn level_to_gcp_severity(level: Level) -> &'static str {
+    match level {
+        Level::Trace
+        | Level::Trace2
+        | Level::Trace3
+        | Level::Trace4
+        | Level::Debug
+        | Level::Debug2
+        | Level::Debug3
+        | Level::Debug4 => "DEBUG",
+        Level::Info | Level::Info2 => "INFO",
+        Level::Info3 | Level::Info4 => "NOTICE",
+        Level::Warn | Level::Warn2 | Level::Warn3 | Level::Warn4 => "WARNING",
+        Level::Error | Level::Error2 | Level::Error3 | Level::Error4 => "ERROR",
+        Level::Fatal | Level::Fatal2 => "CRITICAL",
+        Level::Fatal3 => "ALERT",
+        Level::Fatal4 => "EMERGENCY",
+    }
+}
+
 struct KvCollector<'a> {
     layout: &'a GoogleCloudLoggingLayout,
 
     payload_fields: BTreeMap<String, serde_json::Value>,
-    labels: BTreeMap<String, serde_json::Value>,
+    labels: BTreeMap<KeyOwned, Cow<'static, str>>,
     trace: Option<String>,
     span_id: Option<String>,
     trace_sampled: Option<bool>,
@@ -117,38 +142,45 @@ struct KvCollector<'a> {
 
 impl Visitor for KvCollector<'_> {
     fn visit(&mut self, key: KeyView, value: ValueView) -> Result<(), Error> {
-        let key = key.as_str();
+        let key_str = key.as_str();
 
         if let Some(trace_project_id) = self.layout.trace_project_id.as_ref() {
-            if key == KEY_TRACE_ID {
+            if key_str == KEY_TRACE_ID {
                 self.trace = Some(format!("projects/{trace_project_id}/traces/{value}"));
                 return Ok(());
             }
 
-            if key == KEY_SPAN_ID {
-                self.span_id = Some(value.to_string());
+            if key_str == KEY_SPAN_ID {
+                self.span_id = Some(match value {
+                    ValueView::BorrowedStr(s) | ValueView::StaticStr(s) => s.to_owned(),
+                    _ => value.to_string(),
+                });
                 return Ok(());
             }
 
-            if matches!(key, KEY_SAMPLED | KEY_TRACE_SAMPLED)
+            if matches!(key_str, KEY_SAMPLED | KEY_TRACE_SAMPLED)
                 && let Some(sampled) = value.to_bool()
             {
                 self.trace_sampled = Some(sampled);
-                self.payload_fields.remove(key);
-                self.labels.remove(key);
+                self.payload_fields.remove(key_str);
+                self.labels.remove(key_str);
                 return Ok(());
             }
         }
 
-        let value = match serde_json::to_value(value) {
-            Ok(value) => value,
-            Err(_) => value.to_string().into(),
-        };
-
-        if self.layout.label_keys.contains(key) {
-            self.labels.insert(key.to_owned(), value);
+        if self.layout.label_keys.contains(key_str) {
+            let label_value = match value {
+                ValueView::StaticStr(s) => Cow::Borrowed(s),
+                ValueView::BorrowedStr(s) => Cow::Owned(s.to_owned()),
+                _ => Cow::Owned(value.to_string()),
+            };
+            self.labels.insert(key.to_owned(), label_value);
         } else {
-            self.payload_fields.insert(key.to_owned(), value);
+            let value = match serde_json::to_value(value) {
+                Ok(value) => value,
+                Err(_) => value.to_string().into(),
+            };
+            self.payload_fields.insert(key_str.to_owned(), value);
         }
 
         Ok(())
@@ -174,7 +206,7 @@ struct RecordLine<'a> {
     message: std::fmt::Arguments<'a>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     #[serde(rename = "logging.googleapis.com/labels")]
-    labels: BTreeMap<String, serde_json::Value>,
+    labels: BTreeMap<KeyOwned, Cow<'static, str>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(rename = "logging.googleapis.com/trace")]
     trace: Option<String>,
@@ -211,20 +243,26 @@ impl Layout for GoogleCloudLoggingLayout {
         diags.visit(&mut visitor)?;
         record.key_values().visit(&mut visitor)?;
 
+        let file = record.file();
+        let line = record.line();
+        let function = record.module_path();
+        let source_location =
+            (file.is_some() || line.is_some() || function.is_some()).then_some(SourceLocation {
+                file,
+                line,
+                function,
+            });
+
         let record_line = RecordLine {
             extra_fields: visitor.payload_fields,
             timestamp,
-            severity: record.level().name(),
+            severity: level_to_gcp_severity(record.level()),
             message: record.payload(),
             labels: visitor.labels,
             trace: visitor.trace,
             span_id: visitor.span_id,
             trace_sampled: visitor.trace_sampled,
-            source_location: Some(SourceLocation {
-                file: record.file(),
-                line: record.line(),
-                function: record.module_path(),
-            }),
+            source_location,
         };
 
         serde_json::to_writer(&mut *buf, &record_line)
