@@ -33,6 +33,7 @@ All significant changes to this project will be documented in this file.
 * Align `GoogleCloudLoggingLayout` in `logforth-layout-google-cloud-logging` with Google Cloud Structured Logging: map all 24 `Level` severities to canonical `LogSeverity` strings (`DEBUG`, `INFO`, `NOTICE`, `WARNING`, `ERROR`, `CRITICAL`, `ALERT`, and `EMERGENCY`), format `logging.googleapis.com/labels` values as JSON strings, and omit `logging.googleapis.com/sourceLocation` when `file`, `line`, and `module_path` are all unset.
 * Replace `AsyncBuilder::buffered_lines_limit(Option<usize>)` with `AsyncBuilder::max_buffered_records(NonZeroUsize)` and change `AsyncBuilder::build` to return `Result<Async, Error>` in `logforth-append-async`, returning `Err` instead of panicking when `thread_name` contains NUL bytes or OS thread creation fails; pass a `NonZeroUsize` limit when bounding buffered records (omit `max_buffered_records` for unbounded buffering) and handle the `Result` from `build`.
 * Remove the redundant `"timestamp"` event property (and `jiff` dependency) from `FastraceEvent` in `logforth-append-fastrace` and require an active sampled `SpanContext::current_local_parent()` before recording events (skipping parentless `LocalCollector::start()` scopes); read event timestamps from `fastrace::collector::EventRecord::timestamp_unix_ns` instead.
+* Broaden `Journald::with_syslog_identifier` in `logforth-append-journald` from `String` to `impl Into<String>`; pass string literals directly without `.into()` where type inference would otherwise be ambiguous.
 
 ### New features
 
@@ -48,6 +49,7 @@ All significant changes to this project will be documented in this file.
 * Add `kv::LogValue`, `Value::{owned, to_owned}`, `Key::{as_str, to_owned}`, `KeyOwned::as_str`, `DebugValue::new`, `DisplayValue::new`, `KeyView::to_static_str`, and `ValueView::{is_none, to_bytes}` in `logforth-core`, and implement `From` on `kv::{KeyOwned, ValueOwned}` across scalars (including `NonZero*` integers), strings, byte slices, `Option<T>`, and borrowed `kv::{Key, KeyView, Value, ValueView}`.
 * Add `TextLayout::{no_timestamp, no_module_path, no_file}` in `logforth-layout-text` to omit the timestamp, module path, or source filename and line number, add `.utc()` and `.precision(u8)` across `TextLayout`, `LogfmtLayout`, and `JsonLayout` for zero-allocation RFC 3339 timestamp formatting, and omit unset location segments in `PlainTextLayout`, `TextLayout`, `LogfmtLayout`, and `JsonLayout` instead of formatting empty or `0` placeholders.
 * Extract `"trace_id"`, `"span_id"`, and optional boolean `"sampled"` / `"trace_sampled"` entries from `Record::key_values()` and `Diagnostic` into `LogRecord::set_trace_context` in `logforth-append-opentelemetry`, giving explicit record key-values precedence over diagnostics.
+* Add `Journald::{from_socket_path, socket_path}` in `logforth-append-journald`.
 
 ### Improvements
 
@@ -56,6 +58,7 @@ All significant changes to this project will be documented in this file.
 * Implement `Clone` for `RustLogFilter` and `Clone` plus `const fn new()` for `RustLogFilterBuilder` in `logforth-filter-rustlog`, normalize empty prefixes (`""` and `=level`) to the fallback rule, and precompute dual level masks so levels rejected or unconditionally passed across all directives short-circuit before prefix lookup.
 * Perform lossless checked range conversions across integer variants in `ValueView::{to_i64, to_u64, to_i128, to_u128}` in `logforth-core`.
 * Map `kv::ValueView::Bytes` to `AnyValue::Bytes` in `logforth-append-opentelemetry`.
+* Format escaped journal field names without intermediate `String` allocations and write `kv::ValueView::Bytes` as raw binary field payloads in `logforth-append-journald`.
 
 ### Bug fixes
 
@@ -66,3 +69,4 @@ All significant changes to this project will be documented in this file.
 * `Async` in `logforth-append-async` now flushes inner appenders on `Drop` after draining queued records, isolates panics in inner appenders and `ErrorSink` during `append`, `flush`, and shutdown instead of terminating the worker thread or panicking in `Drop`, and waits for full bounded queues to drain during `flush` under `overflow_drop_incoming` instead of dropping the flush barrier.
 * `ThreadLocalDiagnostic` and `TaskLocalDiagnostic` now access thread-local storage via `LocalKey::try_with` so logging during thread-local teardown degrades to empty context instead of panicking.
 * `OpentelemetryLog` in `logforth-append-opentelemetry` now sets `LogRecord::set_timestamp` from `Record::time()` instead of overwriting the event timestamp with `SystemTime::now()`.
+* `Journald` in `logforth-append-journald` now gives explicit `Record` key-values precedence over `Diagnostic` entries with the same raw key name instead of emitting duplicate journal fields.
