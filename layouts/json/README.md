@@ -38,7 +38,7 @@ By default, `JsonLayout` serializes each record as a single-line JSON object con
 
 `jiff` is re-exported at `logforth_layout_json::jiff` so callers do not need a direct Cargo dependency to configure [`TimeZone`].
 
-[`TimeZone`]: https://docs.rs/jiff/latest/jiff/tz/struct.TimeZone.html
+[`TimeZone`]: https://docs.rs/jiff/1.0.2/jiff/tz/struct.TimeZone.html
 
 ## Documentation
 

@@ -127,7 +127,7 @@ pub mod append {
 pub mod bridge {
     /// Bridge logforth with [`log`].
     ///
-    /// [`log`]: https://docs.rs/log
+    /// [`log`]: https://docs.rs/log/0.4.31/log/
     #[cfg(feature = "bridge-log")]
     pub mod log {
         pub use logforth_bridge_log::*;

@@ -95,7 +95,7 @@ Given `FileBuilder::new(dir, "my_app").filename_suffix("log")`, segment filename
 
 ## Migrating from other file appenders
 
-`logforth-append-file` uses **direct-write rotation** (modeled after Apache Log4j 2's [`DirectWriteRolloverStrategy`](https://logging.apache.org/log4j/2.x/manual/appenders/rolling-file.html) and Rust's [`tracing-appender`](https://docs.rs/tracing-appender)) rather than writing to a fixed active filename and renaming archives on rollover. If you are coming from Logback, Log4j 2, Go's [`lumberjack`](https://github.com/natefinch/lumberjack), or Python's `logging.handlers`, note the behavioral differences below:
+`logforth-append-file` uses **direct-write rotation** (modeled after Apache Log4j 2's [`DirectWriteRolloverStrategy`](https://logging.apache.org/log4j/2.x/manual/appenders/rolling-file.html) and Rust's [`tracing-appender`](https://docs.rs/tracing-appender/0.2.4/tracing_appender/)) rather than writing to a fixed active filename and renaming archives on rollover. If you are coming from Logback, Log4j 2, Go's [`lumberjack`](https://github.com/natefinch/lumberjack), or Python's `logging.handlers`, note the behavioral differences below:
 
 | Behavior                | `logforth-append-file`                                | Logback (`SizeAndTimeBasedRollingPolicy`)    | Log4j 2 (`RollingFileAppender`)                        | Go `lumberjack` / Python `logging.handlers`                | Rust `tracing-appender`            |
 | :---------------------- | :---------------------------------------------------- | :------------------------------------------- | :----------------------------------------------------- | :--------------------------------------------------------- | :--------------------------------- |
