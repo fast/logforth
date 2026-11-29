@@ -12,7 +12,44 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Layout for Google Cloud Structured Logging.
+//! Single-line JSON layout for [Google Cloud Structured Logging].
+//!
+//! [`GoogleCloudLoggingLayout`] implements [`Layout`] by serializing each [`Record`] and its
+//! [`Diagnostic`] context as a single-line JSON object whose top-level keys match Google Cloud
+//! Logging's special payload fields:
+//! - `severity`: canonical Google Cloud `LogSeverity` (`DEBUG`, `INFO`, `NOTICE`, `WARNING`,
+//!   `ERROR`, `CRITICAL`, `ALERT`, or `EMERGENCY`) mapped from [`Record::level`];
+//! - `timestamp`: UTC RFC 3339 timestamp derived from [`Record::time`];
+//! - `message`: [`Record::payload`];
+//! - `logging.googleapis.com/labels`: indexed string labels selected via
+//!   [`GoogleCloudLoggingLayout::label_keys`] (omitted when empty);
+//! - `logging.googleapis.com/trace`, `logging.googleapis.com/spanId`, and
+//!   `logging.googleapis.com/trace_sampled`: Cloud Trace correlation fields extracted when
+//!   [`GoogleCloudLoggingLayout::trace_project_id`] is configured;
+//! - `logging.googleapis.com/sourceLocation`: `file`, `line`, and `function`
+//!   ([`Record::module_path`]), omitted when all three are unset;
+//! - all remaining structured entries from [`Diagnostic`] and [`Record::key_values`] flattened at
+//!   the top level (ingested by Cloud Logging under `jsonPayload`), with [`Record::key_values`]
+//!   taking precedence over colliding [`Diagnostic`] keys.
+//!
+//! [Google Cloud Structured Logging]: https://cloud.google.com/logging/docs/structured-logging
+//!
+//! # Examples
+//!
+//! ```
+//! use logforth_core::LoggerBuilder;
+//! use logforth_core::append::Testing;
+//! use logforth_layout_google_cloud_logging::GoogleCloudLoggingLayout;
+//!
+//! let layout = GoogleCloudLoggingLayout::new()
+//!     .trace_project_id("my-gcp-project")
+//!     .label_keys(["env"]);
+//! let logger = LoggerBuilder::new()
+//!     .dispatch(|d| d.append(Testing::new().with_layout(layout)))
+//!     .build();
+//!
+//! logforth_core::info!(logger, ["env" = "prod", "port" = 8080], "server started");
+//! ```
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(missing_docs)]
@@ -39,68 +76,108 @@ const KEY_SPAN_ID: &str = "span_id";
 const KEY_SAMPLED: &str = "sampled";
 const KEY_TRACE_SAMPLED: &str = "trace_sampled";
 
-/// A layout for Google Cloud Structured Logging.
+/// A [`Layout`] that formats log records for [Google Cloud Structured Logging].
 ///
-/// See the [Google documentation](https://cloud.google.com/logging/docs/structured-logging) for more
-/// information about the structure of the format.
-///
-/// Example format:
+/// Output format:
 ///
 /// ```json
-/// {"severity":"INFO","timestamp":"2025-04-02T10:34:33.225602Z","message":"Hello label value!","logging.googleapis.com/labels":{"label1":"this is a label value"},"logging.googleapis.com/trace":"projects/project-id/traces/612b91406b684ece2c4137ce0f3fd668", "logging.googleapis.com/sourceLocation":{"file":"examples/google_cloud_logging","line":64,"function":"main"}}
+/// {"severity":"INFO","timestamp":"2025-04-02T10:34:33.225602Z","message":"Hello label value!","logging.googleapis.com/labels":{"label1":"this is a label value"},"logging.googleapis.com/trace":"projects/project-id/traces/612b91406b684ece2c4137ce0f3fd668","logging.googleapis.com/sourceLocation":{"file":"examples/google_cloud_logging.rs","line":64,"function":"main"}}
 /// ```
 ///
-/// If the trace project ID is set, a few keys are treated specially:
-/// - `trace_id`: Combined with trace project ID, set as the `logging.googleapis.com/trace` field.
-/// - `span_id`: Set as the `logging.googleapis.com/spanId` field.
-/// - `sampled` or `trace_sampled`: Set as the `logging.googleapis.com/trace_sampled` field.
+/// # Severity Mapping
 ///
-/// Information may be stored either in the payload, or as labels. The payload allows a structured
-/// value to be stored, but is not indexed by default. Labels are indexed by default, but can only
-/// store strings.
+/// [`Level`] variants (`1..=24`) map to Google Cloud `LogSeverity` strings as follows:
+/// - [`Level::Trace`]..=[`Level::Debug4`] -> `"DEBUG"`
+/// - [`Level::Info`], [`Level::Info2`] -> `"INFO"`
+/// - [`Level::Info3`], [`Level::Info4`] -> `"NOTICE"`
+/// - [`Level::Warn`]..=[`Level::Warn4`] -> `"WARNING"`
+/// - [`Level::Error`]..=[`Level::Error4`] -> `"ERROR"`
+/// - [`Level::Fatal`], [`Level::Fatal2`] -> `"CRITICAL"`
+/// - [`Level::Fatal3`] -> `"ALERT"`
+/// - [`Level::Fatal4`] -> `"EMERGENCY"`
+///
+/// # Trace Correlation and Labels
+///
+/// When [`GoogleCloudLoggingLayout::trace_project_id`] is configured, well-known trace keys from
+/// [`Diagnostic`] (such as `FastraceDiagnostic`) or [`Record::key_values`] are extracted instead of
+/// entering the payload or labels:
+/// - `trace_id`: formatted as `projects/<project_id>/traces/<trace_id>` in
+///   `logging.googleapis.com/trace`;
+/// - `span_id`: copied into `logging.googleapis.com/spanId`;
+/// - `sampled` or `trace_sampled` (when boolean): set as `logging.googleapis.com/trace_sampled`.
+///
+/// Remaining structured entries are placed in the flattened top-level `jsonPayload` by default, or
+/// routed to `logging.googleapis.com/labels` as JSON strings when their keys are registered via
+/// [`GoogleCloudLoggingLayout::label_keys`]. Explicit [`Record::key_values`] override colliding
+/// [`Diagnostic`] entries. Avoid reusing special top-level envelope keys (`severity`, `timestamp`,
+/// `message`, or `logging.googleapis.com/*`) for custom payload fields.
+///
+/// # Errors
+///
+/// [`Layout::format`] returns an [`Error`] without modifying `buf` if [`Record::time`] falls
+/// outside `jiff::Timestamp`'s representable range, if visiting [`Diagnostic`] or
+/// [`Record::key_values`] fails, or if JSON serialization fails.
+///
+/// [Google Cloud Structured Logging]: https://cloud.google.com/logging/docs/structured-logging
 ///
 /// # Examples
 ///
 /// ```
 /// use logforth_layout_google_cloud_logging::GoogleCloudLoggingLayout;
 ///
-/// let layout = GoogleCloudLoggingLayout::default();
+/// let layout = GoogleCloudLoggingLayout::new();
 /// ```
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct GoogleCloudLoggingLayout {
     trace_project_id: Option<String>,
     label_keys: BTreeSet<String>,
 }
 
+impl Default for GoogleCloudLoggingLayout {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl GoogleCloudLoggingLayout {
-    /// Set the trace project ID for traces.
+    /// Creates a new [`GoogleCloudLoggingLayout`] with no trace project ID or label keys.
+    pub const fn new() -> Self {
+        Self {
+            trace_project_id: None,
+            label_keys: BTreeSet::new(),
+        }
+    }
+
+    /// Sets the Google Cloud project ID used to correlate logs with Cloud Trace.
     ///
-    /// If set, the trace_id, span_id, and trace_sampled fields will be set in the log record, in
-    /// such a way that they can be linked to traces in the Google Cloud Trace service.
+    /// When set, `trace_id`, `span_id`, and boolean `sampled` or `trace_sampled` entries are
+    /// extracted into `logging.googleapis.com/trace`, `logging.googleapis.com/spanId`, and
+    /// `logging.googleapis.com/trace_sampled`.
     ///
     /// # Examples
     ///
     /// ```
     /// use logforth_layout_google_cloud_logging::GoogleCloudLoggingLayout;
     ///
-    /// let layout = GoogleCloudLoggingLayout::default().trace_project_id("project-id");
+    /// let layout = GoogleCloudLoggingLayout::new().trace_project_id("project-id");
     /// ```
     pub fn trace_project_id(mut self, project_id: impl Into<String>) -> Self {
         self.trace_project_id = Some(project_id.into());
         self
     }
 
-    /// Extend the set of keys that should be treated as labels.
+    /// Extends the set of structured keys routed to `logging.googleapis.com/labels`.
     ///
-    /// Any key found in a log entry, and referenced here, will be stored in the labels field rather
-    /// than the payload. Labels are indexed by default, but can only store strings.
+    /// Matching keys are emitted under `logging.googleapis.com/labels` instead of the flattened
+    /// payload. Because Cloud Logging labels are indexed `string -> string` pairs, non-string
+    /// values are formatted into JSON strings via [`Display`][std::fmt::Display].
     ///
     /// # Examples
     ///
     /// ```
     /// use logforth_layout_google_cloud_logging::GoogleCloudLoggingLayout;
     ///
-    /// let layout = GoogleCloudLoggingLayout::default().label_keys(["label1", "label2"]);
+    /// let layout = GoogleCloudLoggingLayout::new().label_keys(["label1", "label2"]);
     /// ```
     pub fn label_keys(mut self, label_keys: impl IntoIterator<Item = impl Into<String>>) -> Self {
         let label_keys = label_keys.into_iter().map(Into::into);
