@@ -186,8 +186,8 @@ impl GoogleCloudLoggingLayout {
     }
 }
 
-// Aligns OpenTelemetry SeverityNumber 1..=24 (`Level`) with Google Cloud `LogSeverity` per
-// GoogleCloudPlatform/opentelemetry-operations-go (`exporter/collector/logs.go`).
+// Aligns OpenTelemetry SeverityNumber 1..=24 (`Level`) with Google Cloud `LogSeverity`:
+// https://github.com/GoogleCloudPlatform/opentelemetry-operations-go/blob/0a988c5b9c1ccb6ee20212c325071d466dd0e17c/exporter/collector/logs.go#L78-L106
 const fn level_to_gcp_severity(level: Level) -> &'static str {
     match level {
         Level::Trace
@@ -208,6 +208,14 @@ const fn level_to_gcp_severity(level: Level) -> &'static str {
     }
 }
 
+fn value_to_cow_str(value: ValueView<'_>) -> Cow<'static, str> {
+    match value {
+        ValueView::StaticStr(s) => Cow::Borrowed(s),
+        ValueView::BorrowedStr(s) => Cow::Owned(s.to_owned()),
+        _ => Cow::Owned(value.to_string()),
+    }
+}
+
 struct KvCollector<'a> {
     layout: &'a GoogleCloudLoggingLayout,
 
@@ -223,37 +231,29 @@ impl Visitor for KvCollector<'_> {
         let key_str = key.as_str();
 
         if let Some(trace_project_id) = self.layout.trace_project_id.as_ref() {
-            if matches!(key_str, KEY_TRACE_ID) {
-                self.trace = Some(format!("projects/{trace_project_id}/traces/{value}"));
-                return Ok(());
-            }
-
-            if matches!(key_str, KEY_SPAN_ID) {
-                self.span_id = Some(match value {
-                    ValueView::StaticStr(s) => Cow::Borrowed(s),
-                    ValueView::BorrowedStr(s) => Cow::Owned(s.to_owned()),
-                    _ => Cow::Owned(value.to_string()),
-                });
-                return Ok(());
-            }
-
-            if matches!(key_str, KEY_SAMPLED | KEY_TRACE_SAMPLED)
-                && let Some(sampled) = value.to_bool()
-            {
-                self.trace_sampled = Some(sampled);
-                self.payload_fields.remove(key_str);
-                self.labels.remove(key_str);
-                return Ok(());
+            match key_str {
+                KEY_TRACE_ID => {
+                    self.trace = Some(format!("projects/{trace_project_id}/traces/{value}"));
+                    return Ok(());
+                }
+                KEY_SPAN_ID => {
+                    self.span_id = Some(value_to_cow_str(value));
+                    return Ok(());
+                }
+                KEY_SAMPLED | KEY_TRACE_SAMPLED => {
+                    if let Some(sampled) = value.to_bool() {
+                        self.trace_sampled = Some(sampled);
+                        self.payload_fields.remove(key_str);
+                        self.labels.remove(key_str);
+                        return Ok(());
+                    }
+                }
+                _ => {}
             }
         }
 
         if self.layout.label_keys.contains(key_str) {
-            let label_value = match value {
-                ValueView::StaticStr(s) => Cow::Borrowed(s),
-                ValueView::BorrowedStr(s) => Cow::Owned(s.to_owned()),
-                _ => Cow::Owned(value.to_string()),
-            };
-            self.labels.insert(key.to_owned(), label_value);
+            self.labels.insert(key.to_owned(), value_to_cow_str(value));
         } else {
             self.payload_fields.insert(key.to_owned(), value.to_owned());
         }
