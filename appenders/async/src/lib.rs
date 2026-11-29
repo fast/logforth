@@ -18,6 +18,7 @@
 #![deny(missing_docs)]
 
 use std::any::Any;
+use std::num::NonZeroUsize;
 use std::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
 use std::sync::mpsc;
@@ -45,7 +46,8 @@ use logforth_core::record::RecordOwned;
 ///     .overflow_drop_incoming()
 ///     // for demonstration purposes; in practice, this can be a file appender, etc.
 ///     .append(Stderr::default())
-///     .build();
+///     .build()?;
+/// # Ok::<(), logforth_core::Error>(())
 /// ```
 ///
 /// # Caveats
@@ -114,7 +116,7 @@ impl Drop for Async {
 pub struct AsyncBuilder {
     thread_name: String,
     appends: Vec<Box<dyn Append>>,
-    buffered_lines_limit: Option<usize>,
+    queue_capacity: Option<NonZeroUsize>,
     error_sink: Box<dyn ErrorSink>,
     overflow: Overflow,
 }
@@ -125,15 +127,15 @@ impl AsyncBuilder {
         AsyncBuilder {
             thread_name: thread_name.into(),
             appends: Vec::new(),
-            buffered_lines_limit: None,
+            queue_capacity: None,
             error_sink: Box::new(StderrErrorSink::default()),
             overflow: Overflow::Block,
         }
     }
 
-    /// Set the buffer size of pending messages.
-    pub fn buffered_lines_limit(mut self, buffered_lines_limit: Option<usize>) -> Self {
-        self.buffered_lines_limit = buffered_lines_limit;
+    /// Sets the maximum number of pending log records buffered in the worker queue.
+    pub fn queue_capacity(mut self, n: NonZeroUsize) -> Self {
+        self.queue_capacity = Some(n);
         self
     }
 
@@ -163,34 +165,40 @@ impl AsyncBuilder {
         self
     }
 
-    /// Build the async appender.
-    pub fn build(self) -> Async {
+    /// Validates configuration and spawns the background worker thread when appenders are present.
+    pub fn build(self) -> Result<Async, Error> {
         let Self {
             thread_name,
             appends,
-            buffered_lines_limit,
+            queue_capacity,
             error_sink,
             overflow,
         } = self;
 
-        if appends.is_empty() {
-            return Async {
-                sender: None,
-                handle: None,
-            };
+        if thread_name.contains('\0') {
+            return Err(Error::new(
+                "async worker thread name must not contain NUL bytes",
+            ));
         }
 
-        let (sender, receiver) = match (buffered_lines_limit, overflow) {
+        if appends.is_empty() {
+            return Ok(Async {
+                sender: None,
+                handle: None,
+            });
+        }
+
+        let (sender, receiver) = match (queue_capacity, overflow) {
             (None, _) => {
                 let (tx, rx) = mpsc::channel();
                 (TaskSender::Unbounded(tx), rx)
             }
-            (Some(limit), Overflow::Block) => {
-                let (tx, rx) = mpsc::sync_channel(limit);
+            (Some(cap), Overflow::Block) => {
+                let (tx, rx) = mpsc::sync_channel(cap.get());
                 (TaskSender::BoundedBlock(tx), rx)
             }
-            (Some(limit), Overflow::DropIncoming) => {
-                let (tx, rx) = mpsc::sync_channel(limit);
+            (Some(cap), Overflow::DropIncoming) => {
+                let (tx, rx) = mpsc::sync_channel(cap.get());
                 (TaskSender::BoundedDrop(tx), rx)
             }
         };
@@ -198,12 +206,12 @@ impl AsyncBuilder {
         let handle = thread::Builder::new()
             .name(thread_name)
             .spawn(move || run_worker(receiver, appends, error_sink))
-            .expect("failed to spawn async appender thread");
+            .map_err(|err| Error::new("failed to spawn async worker thread").with_source(err))?;
 
-        Async {
+        Ok(Async {
             sender: Some(sender),
             handle: Some(handle),
-        }
+        })
     }
 }
 

@@ -31,6 +31,7 @@ All significant changes to this project will be documented in this file.
 * `FileBuilder::rollover_size` in `logforth-append-file` now takes `NonZeroU64` instead of `NonZeroUsize` and rotates before a write would exceed the size limit rather than after; update callers passing `NonZeroUsize` to pass `NonZeroU64`.
 * `FileBuilder::build` in `logforth-append-file` now returns `Err` when `filename` or `filename_suffix` is empty, `.` or `..`, or contains path separators or NUL bytes.
 * Align `GoogleCloudLoggingLayout` in `logforth-layout-google-cloud-logging` with Google Cloud Structured Logging: map all 24 `Level` severities to canonical `LogSeverity` strings (`DEBUG`, `INFO`, `NOTICE`, `WARNING`, `ERROR`, `CRITICAL`, `ALERT`, and `EMERGENCY`), format `logging.googleapis.com/labels` values as JSON strings, and omit `logging.googleapis.com/sourceLocation` when `file`, `line`, and `module_path` are all unset.
+* Replace `AsyncBuilder::buffered_lines_limit(Option<usize>)` with `AsyncBuilder::queue_capacity(NonZeroUsize)` and change `AsyncBuilder::build` to return `Result<Async, Error>` in `logforth-append-async`, returning `Err` instead of panicking when `thread_name` contains NUL bytes or OS thread creation fails; pass a `NonZeroUsize` capacity when bounding the queue (omit `queue_capacity` for an unbounded queue) and handle the `Result` from `build`.
 
 ### New features
 
