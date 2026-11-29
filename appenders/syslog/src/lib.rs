@@ -14,25 +14,56 @@
 
 //! Appender for writing log records to syslog.
 //!
+//! [`SyslogBuilder`] configures a [`Syslog`] appender for RFC 3164 (the default) or RFC 5424.
+//! Both formats support UDP and TCP. Enable the `rustls` or `native-tls` Cargo feature for TLS.
+//! Unix domain sockets are available under `cfg(unix)`. This crate re-exports [`fasyslog`] at its
+//! root.
+//!
+//! # Message format
+//!
+//! Each [`Level`] maps to a syslog severity.
+//!
+//! | Level                             | Syslog severity |
+//! | --------------------------------- | --------------- |
+//! | `Fatal..=Fatal4`                  | `EMERGENCY`     |
+//! | `Error3`, `Error4`                | `ALERT`         |
+//! | `Error2`                          | `CRITICAL`      |
+//! | `Error`                           | `ERROR`         |
+//! | `Warn..=Warn4`                    | `WARNING`       |
+//! | `Info2..=Info4`                   | `NOTICE`        |
+//! | `Info`                            | `INFORMATIONAL` |
+//! | `Debug..=Debug4`, `Trace..=Trace4` | `DEBUG`         |
+//!
+//! By default, the `MSG` body contains only [`Record::payload`]. Use [`SyslogBuilder::layout`]
+//! with a [`Layout`] such as logfmt or JSON to include [`Record::key_values`] and [`Diagnostic`]
+//! entries in `MSG`. RFC 5424 uses `-` for both `MSGID` and `STRUCTURED-DATA` with any layout.
+//!
+//! # Buffering
+//!
+//! UDP and Unix datagram sockets send one datagram per record. TCP, TLS, and Unix stream sockets
+//! buffer writes. [`Logger::flush`](logforth_core::Logger::flush) flushes pending writes.
+//! Dropping the appender also attempts to flush them.
+//!
 //! # Examples
 //!
-//!```rust, no_run
-//! use logforth_append_syslog::Syslog;
+//! ```
+//! use std::net::UdpSocket;
+//!
 //! use logforth_append_syslog::SyslogBuilder;
-//! use logforth_core::record::LevelFilter;
 //!
-//! let append = SyslogBuilder::tcp_well_known().unwrap().build();
-//!
+//! let server = UdpSocket::bind("127.0.0.1:0")?;
+//! let append = SyslogBuilder::udp("127.0.0.1:0", server.local_addr()?)?.build();
 //! let logger = logforth_core::builder()
-//!     .dispatch(|d| d.filter(LevelFilter::All).append(append))
+//!     .dispatch(|d| d.append(append))
 //!     .build();
+//! logforth_core::info!(logger, "server started");
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(missing_docs)]
 
 use std::fmt;
-use std::io;
 use std::io::Write;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
@@ -47,14 +78,16 @@ use logforth_core::Layout;
 use logforth_core::record::Level;
 use logforth_core::record::Record;
 
+/// Syslog formats, senders, and configuration types used by this appender.
 pub extern crate fasyslog;
 
 /// The format of the syslog message.
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default)]
 pub enum SyslogFormat {
-    /// [RFC 3614] (BSD syslog Protocol)
+    /// [RFC 3164] (The BSD Syslog Protocol)
     ///
     /// [RFC 3164]: https://datatracker.ietf.org/doc/html/rfc3164
+    #[default]
     RFC3164,
     /// [RFC 5424] (The Syslog Protocol)
     ///
@@ -100,89 +133,102 @@ impl SyslogBuilder {
         self
     }
 
-    /// Set the layout of the [`Syslog`] appender.
+    /// Sets the layout used to format the syslog `MSG` body.
     ///
-    /// Default to `None`, the message will construct with only [`Record::payload`].
+    /// Without a layout, the body contains only [`Record::payload`].
     pub fn layout(mut self, layout: impl Into<Box<dyn Layout>>) -> Self {
         self.formatter.layout = Some(layout.into());
         self
     }
 
-    /// Create a new syslog writer that sends messages to the well-known TCP port (514).
-    pub fn tcp_well_known() -> io::Result<SyslogBuilder> {
+    /// Connects to `127.0.0.1:601`, using the well-known TCP port from RFC 3195.
+    pub fn tcp_well_known() -> Result<SyslogBuilder, Error> {
         fasyslog::sender::tcp_well_known()
             .map(SyslogSender::Tcp)
             .map(Self::new)
+            .map_err(make_sender_error)
     }
 
     /// Create a new syslog writer that sends messages to the given TCP address.
-    pub fn tcp<A: std::net::ToSocketAddrs>(addr: A) -> io::Result<SyslogBuilder> {
+    pub fn tcp<A: std::net::ToSocketAddrs>(addr: A) -> Result<SyslogBuilder, Error> {
         fasyslog::sender::tcp(addr)
             .map(SyslogSender::Tcp)
             .map(Self::new)
+            .map_err(make_sender_error)
     }
 
     /// Create a new syslog writer that sends messages to the well-known UDP port (514).
-    pub fn udp_well_known() -> io::Result<SyslogBuilder> {
+    pub fn udp_well_known() -> Result<SyslogBuilder, Error> {
         fasyslog::sender::udp_well_known()
             .map(SyslogSender::Udp)
             .map(Self::new)
+            .map_err(make_sender_error)
     }
 
     /// Create a new syslog writer that sends messages to the given UDP address.
     pub fn udp<L: std::net::ToSocketAddrs, R: std::net::ToSocketAddrs>(
         local: L,
         remote: R,
-    ) -> io::Result<SyslogBuilder> {
+    ) -> Result<SyslogBuilder, Error> {
         fasyslog::sender::udp(local, remote)
             .map(SyslogSender::Udp)
             .map(Self::new)
+            .map_err(make_sender_error)
     }
 
     /// Create a new syslog writer that broadcast messages to the well-known UDP port (514).
-    pub fn broadcast_well_known() -> io::Result<SyslogBuilder> {
+    pub fn broadcast_well_known() -> Result<SyslogBuilder, Error> {
         fasyslog::sender::broadcast_well_known()
             .map(SyslogSender::Udp)
             .map(Self::new)
+            .map_err(make_sender_error)
     }
 
     /// Create a new syslog writer that broadcast messages to the given UDP address.
-    pub fn broadcast(port: u16) -> io::Result<SyslogBuilder> {
+    pub fn broadcast(port: u16) -> Result<SyslogBuilder, Error> {
         fasyslog::sender::broadcast(port)
             .map(SyslogSender::Udp)
             .map(Self::new)
+            .map_err(make_sender_error)
     }
+}
+
+fn make_sender_error(err: std::io::Error) -> Error {
+    Error::new("failed to create syslog sender").with_source(err)
 }
 
 #[cfg(feature = "rustls")]
 mod rustls_ext {
-    use std::io;
     use std::net::ToSocketAddrs;
     use std::sync::Arc;
 
     use fasyslog::sender::SyslogSender;
     use fasyslog::sender::rustls::ClientConfig;
+    use logforth_core::Error;
 
     use crate::SyslogBuilder;
+    use crate::make_sender_error;
 
     impl SyslogBuilder {
         /// Create a TLS sender that sends messages to the well-known port (6514).
-        pub fn rustls_well_known<S: Into<String>>(domain: S) -> io::Result<SyslogBuilder> {
+        pub fn rustls_well_known<S: Into<String>>(domain: S) -> Result<SyslogBuilder, Error> {
             fasyslog::sender::rustls_well_known(domain)
                 .map(Box::new)
                 .map(SyslogSender::RustlsSender)
                 .map(Self::new)
+                .map_err(make_sender_error)
         }
 
         /// Create a TLS sender that sends messages to the given address.
         pub fn rustls<A: ToSocketAddrs, S: Into<String>>(
             addr: A,
             domain: S,
-        ) -> io::Result<SyslogBuilder> {
+        ) -> Result<SyslogBuilder, Error> {
             fasyslog::sender::rustls(addr, domain)
                 .map(Box::new)
                 .map(SyslogSender::RustlsSender)
                 .map(Self::new)
+                .map_err(make_sender_error)
         }
 
         /// Create a TLS sender that sends messages to the given address with certificate builder.
@@ -190,41 +236,45 @@ mod rustls_ext {
             addr: A,
             domain: S,
             config: Arc<ClientConfig>,
-        ) -> io::Result<SyslogBuilder> {
+        ) -> Result<SyslogBuilder, Error> {
             fasyslog::sender::rustls_with(addr, domain, config)
                 .map(Box::new)
                 .map(SyslogSender::RustlsSender)
                 .map(Self::new)
+                .map_err(make_sender_error)
         }
     }
 }
 
 #[cfg(feature = "native-tls")]
 mod native_tls_ext {
-    use std::io;
     use std::net::ToSocketAddrs;
 
     use fasyslog::sender::SyslogSender;
     use fasyslog::sender::native_tls::TlsConnectorBuilder;
+    use logforth_core::Error;
 
     use crate::SyslogBuilder;
+    use crate::make_sender_error;
 
     impl SyslogBuilder {
         /// Create a TLS sender that sends messages to the well-known port (6514).
-        pub fn native_tls_well_known<S: AsRef<str>>(domain: S) -> io::Result<SyslogBuilder> {
+        pub fn native_tls_well_known<S: AsRef<str>>(domain: S) -> Result<SyslogBuilder, Error> {
             fasyslog::sender::native_tls_well_known(domain)
                 .map(SyslogSender::NativeTlsSender)
                 .map(Self::new)
+                .map_err(make_sender_error)
         }
 
         /// Create a TLS sender that sends messages to the given address.
         pub fn native_tls<A: ToSocketAddrs, S: AsRef<str>>(
             addr: A,
             domain: S,
-        ) -> io::Result<SyslogBuilder> {
+        ) -> Result<SyslogBuilder, Error> {
             fasyslog::sender::native_tls(addr, domain)
                 .map(SyslogSender::NativeTlsSender)
                 .map(Self::new)
+                .map_err(make_sender_error)
         }
 
         /// Create a TLS sender that sends messages to the given address with certificate builder.
@@ -232,43 +282,48 @@ mod native_tls_ext {
             addr: A,
             domain: S,
             builder: TlsConnectorBuilder,
-        ) -> io::Result<SyslogBuilder> {
+        ) -> Result<SyslogBuilder, Error> {
             fasyslog::sender::native_tls_with(addr, domain, builder)
                 .map(SyslogSender::NativeTlsSender)
                 .map(Self::new)
+                .map_err(make_sender_error)
         }
     }
 }
 
 #[cfg(unix)]
 mod unix_ext {
-    use std::io;
-
     use fasyslog::sender::SyslogSender;
+    use logforth_core::Error;
 
     use crate::SyslogBuilder;
+    use crate::make_sender_error;
 
     impl SyslogBuilder {
         /// Create a new syslog writer that sends messages to the given Unix stream socket.
-        pub fn unix_stream(path: impl AsRef<std::path::Path>) -> io::Result<SyslogBuilder> {
+        pub fn unix_stream(path: impl AsRef<std::path::Path>) -> Result<SyslogBuilder, Error> {
             fasyslog::sender::unix_stream(path)
                 .map(SyslogSender::UnixStream)
                 .map(Self::new)
+                .map_err(make_sender_error)
         }
 
         /// Create a new syslog writer that sends messages to the given Unix datagram socket.
-        pub fn unix_datagram(path: impl AsRef<std::path::Path>) -> io::Result<SyslogBuilder> {
+        pub fn unix_datagram(path: impl AsRef<std::path::Path>) -> Result<SyslogBuilder, Error> {
             fasyslog::sender::unix_datagram(path)
                 .map(SyslogSender::UnixDatagram)
                 .map(Self::new)
+                .map_err(make_sender_error)
         }
 
         /// Create a new syslog writer that sends messages to the given Unix socket.
         ///
         /// This method will automatically choose between `unix_stream` and `unix_datagram` based on
         /// the path.
-        pub fn unix(path: impl AsRef<std::path::Path>) -> io::Result<SyslogBuilder> {
-            fasyslog::sender::unix(path).map(Self::new)
+        pub fn unix(path: impl AsRef<std::path::Path>) -> Result<SyslogBuilder, Error> {
+            fasyslog::sender::unix(path)
+                .map(Self::new)
+                .map_err(make_sender_error)
         }
     }
 }
@@ -356,7 +411,7 @@ impl SyslogFormatter {
         severity: fasyslog::Severity,
         body: impl fmt::Display,
     ) -> Result<Vec<u8>, Error> {
-        let mut buf = Vec::new();
+        let mut buf = Vec::with_capacity(128);
         match self.format {
             SyslogFormat::RFC3164 => {
                 write!(buf, "{}", self.context.format_rfc3164(severity, Some(body)))
@@ -383,11 +438,20 @@ impl SyslogFormatter {
     fn format_message(&self, record: &Record, diags: &dyn Diagnostic) -> Result<Vec<u8>, Error> {
         let severity = log_level_to_syslog_severity(record.level());
         match self.layout {
-            None => self.write_formatted(severity, record.payload()),
+            None => {
+                if let Some(payload) = record.payload_static() {
+                    self.write_formatted(severity, payload)
+                } else {
+                    self.write_formatted(severity, record.payload())
+                }
+            }
             Some(ref layout) => {
-                let mut message = Vec::new();
+                let mut message = Vec::with_capacity(128);
                 layout.format(record, diags, &mut message)?;
-                self.write_formatted(severity, String::from_utf8_lossy(&message))
+                match std::str::from_utf8(&message) {
+                    Ok(s) => self.write_formatted(severity, s),
+                    Err(_) => self.write_formatted(severity, String::from_utf8_lossy(&message)),
+                }
             }
         }
     }

@@ -17,12 +17,13 @@ name = "logforth-append-syslog"
 version = "0.4.0"
 
 description = "Syslog appender for Logforth."
+documentation = "https://docs.rs/logforth-append-syslog"
 keywords = ["logging", "log", "syslog"]
+readme = "README.md"
 
 categories.workspace = true
 edition.workspace = true
 license.workspace = true
-readme.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
