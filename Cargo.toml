@@ -53,6 +53,7 @@ logforth-layout-google-cloud-logging = { version = "0.4.0", path = "layouts/goog
 logforth-layout-json = { version = "0.4.0", path = "layouts/json" }
 logforth-layout-logfmt = { version = "0.4.0", path = "layouts/logfmt" }
 logforth-layout-text = { version = "0.4.0", path = "layouts/text" }
+logforth-logfmt = { version = "0.1.0", path = "libs/logfmt" }
 
 # Crates.io dependencies
 anstyle = { version = "1.0.14" }

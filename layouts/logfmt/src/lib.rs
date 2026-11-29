@@ -18,7 +18,8 @@
 //! `logfmt` originated in Heroku's router and operational log conventions (documented and named by
 //! Brandur Leach in [*logfmt*](https://brandur.org/logfmt) and early Go tooling in
 //! [`kr/logfmt`](https://github.com/kr/logfmt)), with symmetric encoding and decoding conventions
-//! established by [`go-logfmt/logfmt`](https://github.com/go-logfmt/logfmt).
+//! established by [`go-logfmt/logfmt`](https://github.com/go-logfmt/logfmt). Field encoding is
+//! backed by [`logforth_logfmt`].
 //!
 //! [`LogfmtLayout`] implements [`Layout`] by rendering each [`Record`] as space-separated
 //! `key=value` pairs on a single line:
@@ -53,9 +54,6 @@
 
 pub extern crate jiff;
 
-use std::fmt;
-use std::io::Write;
-
 use jiff::Timestamp;
 use jiff::fmt::temporal::DateTimePrinter;
 use jiff::tz::TimeZone;
@@ -65,6 +63,9 @@ use logforth_core::kv::KeyView;
 use logforth_core::kv::ValueView;
 use logforth_core::layout::Layout;
 use logforth_core::record::Record;
+use logforth_logfmt::EncodeErrorKind;
+use logforth_logfmt::Encoder;
+use logforth_logfmt::Value;
 
 /// A [`Layout`] that formats log records as single-line [`logfmt`](https://brandur.org/logfmt)
 /// `key=value` pairs.
@@ -81,14 +82,15 @@ use logforth_core::record::Record;
 ///
 /// # Encoding
 ///
-/// Key and value encoding follows [`go-logfmt/logfmt`](https://github.com/go-logfmt/logfmt):
-/// - Keys strip whitespace, `'='`, `'"'`, and control characters; keys that are empty after
-///   stripping return an [`Error`].
+/// Key and value encoding delegates to [`logforth_logfmt::Encoder`], following
+/// [`go-logfmt/logfmt`](https://github.com/go-logfmt/logfmt) conventions:
+/// - Keys strip whitespace, `'='`, `'"'`, control characters, and `U+FFFD`; keys that are empty
+///   after stripping return an [`Error`].
 /// - [`ValueView::None`] renders as `null`, while the literal string `"null"` is quoted as
 ///   `"null"`.
-/// - Formatted values containing whitespace, `'='`, `'"'`, or control characters are enclosed in
-///   double quotes with `\"`, `\\`, `\n`, `\r`, `\t`, and `\u00XX` escapes; other values are
-///   emitted unquoted.
+/// - Formatted values containing whitespace, `'='`, `'"'`, control characters, or `U+FFFD` are
+///   enclosed in double quotes with `\"`, `\\`, `\n`, `\r`, `\t`, `\u00XX`, and `\ufffd` escapes;
+///   other values are emitted unquoted.
 /// - `module` and `position` are omitted automatically when unset on [`Record`].
 ///
 /// # Timestamps
@@ -99,8 +101,9 @@ use logforth_core::record::Record;
 /// # Errors
 ///
 /// [`Layout::format`] returns an [`Error`] if [`Record::time`] falls outside [`jiff::Timestamp`]'s
-/// representable range, if a structured key is empty after stripping invalid characters, or if
-/// visiting [`Record::key_values`] or [`Diagnostic`] returns an error.
+/// representable range, if a structured key is empty after stripping invalid characters, if a
+/// structured value's formatting implementation fails, or if visiting [`Record::key_values`] or
+/// [`Diagnostic`] returns an error.
 ///
 /// # Examples
 ///
@@ -183,124 +186,54 @@ impl LogfmtLayout {
     }
 }
 
-fn is_special(c: char) -> bool {
-    c.is_whitespace() || c.is_control() || matches!(c, '=' | '"')
+struct TimestampBuf {
+    bytes: [u8; 64],
+    len: usize,
 }
 
-fn needs_quoting(s: &str) -> bool {
-    s == "null" || s.chars().any(is_special)
-}
-
-fn write_quoted_str(buf: &mut Vec<u8>, s: &str) {
-    buf.push(b'"');
-    let mut start = 0;
-    for (i, c) in s.char_indices() {
-        let escaped: &[u8] = match c {
-            '"' => b"\\\"",
-            '\\' => b"\\\\",
-            '\n' => b"\\n",
-            '\r' => b"\\r",
-            '\t' => b"\\t",
-            c if c.is_control() => {
-                if start < i {
-                    buf.extend_from_slice(&s.as_bytes()[start..i]);
-                }
-                write!(buf, "\\u{:04x}", c as u32).unwrap();
-                start = i + c.len_utf8();
-                continue;
-            }
-            _ => continue,
-        };
-        if start < i {
-            buf.extend_from_slice(&s.as_bytes()[start..i]);
-        }
-        buf.extend_from_slice(escaped);
-        start = i + c.len_utf8();
-    }
-    if start < s.len() {
-        buf.extend_from_slice(&s.as_bytes()[start..]);
-    }
-    buf.push(b'"');
-}
-
-fn write_str_value(buf: &mut Vec<u8>, s: &str) {
-    if needs_quoting(s) {
-        write_quoted_str(buf, s);
-    } else {
-        buf.extend_from_slice(s.as_bytes());
-    }
-}
-
-fn write_display_value(buf: &mut Vec<u8>, value: impl fmt::Display) {
-    let start = buf.len();
-    write!(buf, "{value}").unwrap();
-    // Bytes written through `fmt::Display` are always valid UTF-8.
-    let s = std::str::from_utf8(&buf[start..]).unwrap();
-    if !needs_quoting(s) {
-        return;
-    }
-    if !s.chars().any(|c| matches!(c, '"' | '\\') || c.is_control()) {
-        buf.insert(start, b'"');
-        buf.push(b'"');
-        return;
-    }
-    let raw = buf.split_off(start);
-    write_quoted_str(buf, std::str::from_utf8(&raw).unwrap());
-}
-
-fn write_key(buf: &mut Vec<u8>, key: &str) -> Result<(), Error> {
-    if !key.is_empty() && !key.chars().any(is_special) {
-        buf.push(b' ');
-        buf.extend_from_slice(key.as_bytes());
-        buf.push(b'=');
-        return Ok(());
-    }
-
-    if !key.chars().any(|c| !is_special(c)) {
-        return Err(Error::new(format!(
-            "logfmt key is empty after stripping invalid chars: {key:?}"
-        )));
-    }
-
-    buf.push(b' ');
-    let mut start = 0;
-    for (i, c) in key.char_indices() {
-        if is_special(c) {
-            if start < i {
-                buf.extend_from_slice(&key.as_bytes()[start..i]);
-            }
-            start = i + c.len_utf8();
+impl TimestampBuf {
+    const fn new() -> Self {
+        Self {
+            bytes: [0; 64],
+            len: 0,
         }
     }
-    if start < key.len() {
-        buf.extend_from_slice(&key.as_bytes()[start..]);
+
+    fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.bytes[..self.len]).expect("jiff RFC 3339 timestamps are ASCII")
     }
-    buf.push(b'=');
-    Ok(())
 }
 
-// Key/value encoding conventions follow logfmt (https://brandur.org/logfmt) and its Go reference
-// implementation:
-// - https://github.com/go-logfmt/logfmt/blob/804e98ff/encode.go
-// - https://github.com/go-logfmt/logfmt/blob/804e98ff/jsonstring.go
-fn write_kv(buf: &mut Vec<u8>, key: &str, value: ValueView) -> Result<(), Error> {
-    write_key(buf, key)?;
-    match value {
-        ValueView::None => buf.extend_from_slice(b"null"),
-        ValueView::BorrowedStr(s) | ValueView::StaticStr(s) => write_str_value(buf, s),
-        ValueView::Bool(b) => buf.extend_from_slice(if b { b"true" } else { b"false" }),
-        ValueView::I64(v) => write!(buf, "{v}").unwrap(),
-        ValueView::U64(v) => write!(buf, "{v}").unwrap(),
-        ValueView::F64(v) => write!(buf, "{v}").unwrap(),
-        ValueView::I128(v) => write!(buf, "{v}").unwrap(),
-        ValueView::U128(v) => write!(buf, "{v}").unwrap(),
-        ValueView::Char(c) => {
-            let mut utf8 = [0u8; 4];
-            write_str_value(buf, c.encode_utf8(&mut utf8));
-        }
-        other => write_display_value(buf, other),
+impl jiff::fmt::Write for TimestampBuf {
+    fn write_str(&mut self, string: &str) -> Result<(), jiff::Error> {
+        let end = self.len + string.len();
+        self.bytes[self.len..end].copy_from_slice(string.as_bytes());
+        self.len = end;
+        Ok(())
     }
-    Ok(())
+}
+
+fn encode_kv(enc: &mut Encoder<'_, Vec<u8>>, key: &str, value: ValueView<'_>) -> Result<(), Error> {
+    let mapped = match value {
+        ValueView::None => Value::Null,
+        ValueView::BorrowedStr(s) | ValueView::StaticStr(s) => Value::Str(s),
+        ValueView::Bool(b) => Value::Bool(b),
+        ValueView::I64(v) => Value::I64(v),
+        ValueView::U64(v) => Value::U64(v),
+        ValueView::F64(v) => Value::F64(v),
+        ValueView::I128(v) => Value::I128(v),
+        ValueView::U128(v) => Value::U128(v),
+        ValueView::Char(c) => Value::Char(c),
+        _ => Value::display(&value),
+    };
+    enc.encode_pair(key, mapped)
+        .map_err(|err| match err.kind() {
+            EncodeErrorKind::InvalidKey => Error::new(format!(
+                "logfmt key is empty after stripping invalid chars: {key:?}"
+            ))
+            .with_source(err),
+            _ => Error::new("failed to format logfmt value").with_source(err),
+        })
 }
 
 impl Layout for LogfmtLayout {
@@ -312,35 +245,41 @@ impl Layout for LogfmtLayout {
     ) -> Result<(), Error> {
         let ts = Timestamp::try_from(record.time())
             .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
-        buf.extend_from_slice(b"timestamp=");
+        let mut ts_buf = TimestampBuf::new();
         let printer = DateTimePrinter::new().precision(Some(self.precision));
         match &self.timezone {
-            Some(tz) => printer.print_timestamp_with_offset(&ts, tz.to_offset(ts), &mut *buf),
-            None => printer.print_timestamp(&ts, &mut *buf),
+            Some(tz) => printer.print_timestamp_with_offset(&ts, tz.to_offset(ts), &mut ts_buf),
+            None => printer.print_timestamp(&ts, &mut ts_buf),
         }
-        .unwrap();
+        .expect("TimestampBuf has capacity for any RFC 3339 timestamp");
 
-        buf.extend_from_slice(b" level=");
-        buf.extend_from_slice(record.level().name().as_bytes());
+        let mut enc = Encoder::new(buf);
+        enc.encode_pair("timestamp", ts_buf.as_str())
+            .expect("static timestamp key and RFC 3339 string are infallible");
+        enc.encode_pair("level", record.level().name())
+            .expect("static level key and level name are infallible");
 
         if let Some(module) = record.module_path() {
-            buf.extend_from_slice(b" module=");
-            write_str_value(buf, module);
+            enc.encode_pair("module", module)
+                .expect("static module key and str value are infallible");
         }
 
         if let Some(file) = record.filename() {
             let line = record.line().unwrap_or_default();
-            buf.extend_from_slice(b" position=");
-            write_display_value(buf, format_args!("{file}:{line}"));
+            enc.encode_pair("position", format_args!("{file}:{line}"))
+                .expect("static position key and file:line formatting are infallible");
         }
 
-        buf.extend_from_slice(b" message=");
         match record.payload_static() {
-            Some(msg) => write_str_value(buf, msg),
-            None => write_display_value(buf, record.payload()),
+            Some(msg) => enc
+                .encode_pair("message", msg)
+                .expect("static message key and str payload are infallible"),
+            None => enc
+                .encode_pair("message", record.payload())
+                .map_err(|err| Error::new("failed to format record payload").with_source(err))?,
         }
 
-        let mut visit = |key: KeyView, value: ValueView| write_kv(buf, key.as_str(), value);
+        let mut visit = |key: KeyView, value: ValueView| encode_kv(&mut enc, key.as_str(), value);
         record.key_values().visit(&mut visit)?;
         diags.visit(&mut visit)
     }
