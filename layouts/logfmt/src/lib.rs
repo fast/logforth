@@ -33,37 +33,6 @@ use logforth_core::kv::ValueView;
 use logforth_core::layout::Layout;
 use logforth_core::record::Record;
 
-/// Fractional-second precision for formatted RFC 3339 timestamps.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum TimestampPrecision {
-    /// Whole seconds (`0` fractional digits, e.g. `2024-08-11T22:44:57+08:00`).
-    Seconds,
-    /// Milliseconds (`3` fractional digits, e.g. `2024-08-11T22:44:57.172+08:00`).
-    Millis,
-    /// Microseconds (`6` fractional digits, e.g. `2024-08-11T22:44:57.172105+08:00`).
-    #[default]
-    Micros,
-    /// Nanoseconds (`9` fractional digits, e.g. `2024-08-11T22:44:57.172105000+08:00`).
-    Nanos,
-}
-
-impl TimestampPrecision {
-    const fn digits(self) -> u8 {
-        match self {
-            Self::Seconds => 0,
-            Self::Millis => 3,
-            Self::Micros => 6,
-            Self::Nanos => 9,
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-enum TimestampZone {
-    Offset(TimeZone),
-    Utc,
-}
-
 /// A logfmt layout for formatting log records.
 ///
 /// Output format:
@@ -85,8 +54,8 @@ enum TimestampZone {
 /// ```
 #[derive(Debug, Clone)]
 pub struct LogfmtLayout {
-    zone: TimestampZone,
-    precision: TimestampPrecision,
+    precision: u8,
+    timezone: Option<TimeZone>,
 }
 
 impl Default for LogfmtLayout {
@@ -96,13 +65,30 @@ impl Default for LogfmtLayout {
 }
 
 impl LogfmtLayout {
-    /// Creates a new [`LogfmtLayout`] using the system timezone and microsecond timestamp
-    /// precision.
+    /// Creates a new [`LogfmtLayout`] using microsecond timestamp precision and the system
+    /// timezone.
     pub fn new() -> Self {
         Self {
-            zone: TimestampZone::Offset(TimeZone::system()),
-            precision: TimestampPrecision::default(),
+            precision: 6,
+            timezone: Some(TimeZone::system()),
         }
+    }
+
+    /// Sets the number of fractional-second digits for formatted timestamps.
+    ///
+    /// Defaults to `6` (microseconds). `0` omits the fractional component (`3` for milliseconds,
+    /// `9` for nanoseconds); values greater than `9` are clamped to `9`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use logforth_layout_logfmt::LogfmtLayout;
+    ///
+    /// let layout = LogfmtLayout::new().precision(3);
+    /// ```
+    pub fn precision(mut self, precision: u8) -> Self {
+        self.precision = precision;
+        self
     }
 
     /// Formats record timestamps with the numeric offset of `tz` (`+HH:MM`, or `+00:00` for
@@ -119,7 +105,7 @@ impl LogfmtLayout {
     /// let layout = LogfmtLayout::new().timezone(TimeZone::UTC);
     /// ```
     pub fn timezone(mut self, tz: TimeZone) -> Self {
-        self.zone = TimestampZone::Offset(tz);
+        self.timezone = Some(tz);
         self
     }
 
@@ -135,39 +121,8 @@ impl LogfmtLayout {
     /// let layout = LogfmtLayout::new().utc();
     /// ```
     pub fn utc(mut self) -> Self {
-        self.zone = TimestampZone::Utc;
+        self.timezone = None;
         self
-    }
-
-    /// Sets the fractional-second precision for formatted timestamps.
-    ///
-    /// Defaults to [`TimestampPrecision::Micros`].
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use logforth_layout_logfmt::LogfmtLayout;
-    /// use logforth_layout_logfmt::TimestampPrecision;
-    ///
-    /// let layout = LogfmtLayout::new().timestamp_precision(TimestampPrecision::Millis);
-    /// ```
-    pub fn timestamp_precision(mut self, precision: TimestampPrecision) -> Self {
-        self.precision = precision;
-        self
-    }
-
-    fn write_timestamp(&self, ts: Timestamp, buf: &mut Vec<u8>) {
-        let printer = DateTimePrinter::new().precision(Some(self.precision.digits()));
-        match &self.zone {
-            TimestampZone::Offset(tz) => {
-                printer
-                    .print_timestamp_with_offset(&ts, tz.to_offset(ts), buf)
-                    .unwrap();
-            }
-            TimestampZone::Utc => {
-                printer.print_timestamp(&ts, buf).unwrap();
-            }
-        }
     }
 }
 
@@ -202,7 +157,12 @@ impl Layout for LogfmtLayout {
         let ts = Timestamp::try_from(record.time())
             .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
         buf.extend_from_slice(b"timestamp=");
-        self.write_timestamp(ts, buf);
+        let printer = DateTimePrinter::new().precision(Some(self.precision));
+        match &self.timezone {
+            Some(tz) => printer.print_timestamp_with_offset(&ts, tz.to_offset(ts), &mut *buf),
+            None => printer.print_timestamp(&ts, &mut *buf),
+        }
+        .unwrap();
 
         let level = record.level();
         let module = record.module_path().unwrap_or_default();

@@ -26,9 +26,6 @@ use logforth::kv::Visitor;
 use logforth::layout::JsonLayout;
 use logforth::layout::LogfmtLayout;
 use logforth::layout::TextLayout;
-use logforth::layout::json;
-use logforth::layout::logfmt;
-use logforth::layout::text::TimestampPrecision;
 use logforth::layout::text::anstyle::Ansi256Color;
 use logforth::layout::text::anstyle::AnsiColor;
 use logforth::layout::text::anstyle::RgbColor;
@@ -77,7 +74,7 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
     let plus_eight = zulu
         .clone()
         .timezone(tz::offset(8).to_time_zone())
-        .timestamp_precision(TimestampPrecision::Seconds);
+        .precision(0);
     let mut prefixed = b"head|".to_vec();
     plus_eight.format(&full, &diags, &mut prefixed).unwrap();
     assert_eq!(
@@ -85,17 +82,19 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
         "head|2023-11-15T06:13:20+08:00   INFO app::http: http.rs:42 server started port=8080 env=prod",
     );
 
-    // Subsecond precisions (`Seconds`, `Millis`, `Micros`, `Nanos`).
+    // Subsecond precisions (`0`, `1`, `3`, `6`, `9`, and clamping `> 9`).
     let precision_cases = [
-        (TimestampPrecision::Seconds, "2023-11-14T22:13:20Z"),
-        (TimestampPrecision::Millis, "2023-11-14T22:13:20.123Z"),
-        (TimestampPrecision::Micros, "2023-11-14T22:13:20.123456Z"),
-        (TimestampPrecision::Nanos, "2023-11-14T22:13:20.123456700Z"),
+        (0, "2023-11-14T22:13:20Z"),
+        (1, "2023-11-14T22:13:20.1Z"),
+        (3, "2023-11-14T22:13:20.123Z"),
+        (6, "2023-11-14T22:13:20.123456Z"),
+        (9, "2023-11-14T22:13:20.123456700Z"),
+        (12, "2023-11-14T22:13:20.123456700Z"),
     ];
     for (precision, expected_ts) in precision_cases {
         let layout = TextLayout::default()
             .utc()
-            .timestamp_precision(precision)
+            .precision(precision)
             .no_color()
             .no_module_path()
             .no_file();
@@ -170,7 +169,7 @@ fn logfmt_and_json_layouts_share_unified_timezone_utc_and_precision_controls() {
     let logfmt_utc_ms = LogfmtLayout::new()
         .timezone(TimeZone::UTC)
         .utc()
-        .timestamp_precision(logfmt::TimestampPrecision::Millis);
+        .precision(3);
     assert_eq!(
         render(&logfmt_utc_ms, &record, &()),
         "timestamp=2023-11-14T22:13:20.123Z level=INFO module=app position=main.rs:10 message=ready",
@@ -178,24 +177,19 @@ fn logfmt_and_json_layouts_share_unified_timezone_utc_and_precision_controls() {
 
     let logfmt_offset_ns = logfmt_utc_ms
         .timezone(tz::offset(-5).to_time_zone())
-        .timestamp_precision(logfmt::TimestampPrecision::Nanos);
+        .precision(9);
     assert_eq!(
         render(&logfmt_offset_ns, &record, &()),
         "timestamp=2023-11-14T17:13:20.123456700-05:00 level=INFO module=app position=main.rs:10 message=ready",
     );
 
-    let json_utc_sec = JsonLayout::new()
-        .timezone(TimeZone::UTC)
-        .utc()
-        .timestamp_precision(json::TimestampPrecision::Seconds);
+    let json_utc_sec = JsonLayout::new().timezone(TimeZone::UTC).utc().precision(0);
     assert_eq!(
         render(&json_utc_sec, &record, &()),
         r#"{"timestamp":"2023-11-14T22:13:20Z","level":"INFO","module_path":"app","file":"src/main.rs","line":10,"message":"ready"}"#,
     );
 
-    let json_offset_us = json_utc_sec
-        .timezone(TimeZone::UTC)
-        .timestamp_precision(json::TimestampPrecision::Micros);
+    let json_offset_us = json_utc_sec.timezone(TimeZone::UTC).precision(6);
     assert_eq!(
         render(&json_offset_us, &record, &()),
         r#"{"timestamp":"2023-11-14T22:13:20.123456+00:00","level":"INFO","module_path":"app","file":"src/main.rs","line":10,"message":"ready"}"#,

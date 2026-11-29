@@ -160,11 +160,7 @@ pub mod layout {
     #[cfg(feature = "layout-google-cloud-logging")]
     pub use logforth_layout_google_cloud_logging::GoogleCloudLoggingLayout;
     #[cfg(feature = "layout-json")]
-    pub use logforth_layout_json as json;
-    #[cfg(feature = "layout-json")]
     pub use logforth_layout_json::JsonLayout;
-    #[cfg(feature = "layout-logfmt")]
-    pub use logforth_layout_logfmt as logfmt;
     #[cfg(feature = "layout-logfmt")]
     pub use logforth_layout_logfmt::LogfmtLayout;
     #[cfg(feature = "layout-text")]
