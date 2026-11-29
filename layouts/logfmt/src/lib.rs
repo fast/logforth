@@ -25,8 +25,9 @@
 //! - `timestamp`: an RFC 3339 timestamp with configurable fractional-second
 //!   [`LogfmtLayout::precision`] and timezone offset or UTC `Z` suffix;
 //! - `level`: the severity name (`TRACE`..=`FATAL4`);
-//! - `module`: [`Record::module_path`];
-//! - `position`: `{filename}:{line}` derived from [`Record::filename`] and [`Record::line`];
+//! - `module`: [`Record::module_path`] (omitted when unset);
+//! - `position`: `{filename}:{line}` derived from [`Record::filename`] and [`Record::line`]
+//!   (omitted when [`Record::filename`] is unset);
 //! - `message`: [`Record::payload`], followed by [`Record::key_values`] and [`Diagnostic`] entries.
 //!
 //! [`jiff`] is re-exported at the crate root so callers can configure [`TimeZone`] without adding a
@@ -78,6 +79,18 @@ use logforth_core::record::Record;
 /// timestamp=2025-03-31T21:04:28.991277+08:00 level=ERROR module=rs_log position=main.rs:26 message="Hello err!"
 /// ```
 ///
+/// # Encoding
+///
+/// Key and value encoding follows [`go-logfmt/logfmt`](https://github.com/go-logfmt/logfmt):
+/// - Keys strip whitespace, `'='`, `'"'`, and control characters; keys that are empty after
+///   stripping return an [`Error`].
+/// - [`ValueView::None`] renders as `null`, while the literal string `"null"` is quoted as
+///   `"null"`.
+/// - Formatted values containing whitespace, `'='`, `'"'`, or control characters are enclosed in
+///   double quotes with `\"`, `\\`, `\n`, `\r`, `\t`, and `\u00XX` escapes; other values are
+///   emitted unquoted.
+/// - `module` and `position` are omitted automatically when unset on [`Record`].
+///
 /// # Timestamps
 ///
 /// Timestamps can be configured with [`LogfmtLayout::precision`] (default: `6` for microseconds),
@@ -86,8 +99,8 @@ use logforth_core::record::Record;
 /// # Errors
 ///
 /// [`Layout::format`] returns an [`Error`] if [`Record::time`] falls outside [`jiff::Timestamp`]'s
-/// representable range, if a structured key contains control characters, spaces, `'='`, or `'"'`,
-/// or if visiting [`Record::key_values`] or [`Diagnostic`] returns an error.
+/// representable range, if a structured key is empty after stripping invalid characters, or if
+/// visiting [`Record::key_values`] or [`Diagnostic`] returns an error.
 ///
 /// # Examples
 ///
@@ -171,12 +184,48 @@ impl LogfmtLayout {
 }
 
 fn is_special(c: char) -> bool {
-    c.is_control() || matches!(c, ' ' | '=' | '"')
+    c.is_whitespace() || c.is_control() || matches!(c, '=' | '"')
+}
+
+fn needs_quoting(s: &str) -> bool {
+    s == "null" || s.chars().any(is_special)
+}
+
+fn write_quoted_str(buf: &mut Vec<u8>, s: &str) {
+    buf.push(b'"');
+    let mut start = 0;
+    for (i, c) in s.char_indices() {
+        let escaped: &[u8] = match c {
+            '"' => b"\\\"",
+            '\\' => b"\\\\",
+            '\n' => b"\\n",
+            '\r' => b"\\r",
+            '\t' => b"\\t",
+            c if c.is_control() => {
+                if start < i {
+                    buf.extend_from_slice(&s.as_bytes()[start..i]);
+                }
+                write!(buf, "\\u{:04x}", c as u32).unwrap();
+                start = i + c.len_utf8();
+                continue;
+            }
+            _ => continue,
+        };
+        if start < i {
+            buf.extend_from_slice(&s.as_bytes()[start..i]);
+        }
+        buf.extend_from_slice(escaped);
+        start = i + c.len_utf8();
+    }
+    if start < s.len() {
+        buf.extend_from_slice(&s.as_bytes()[start..]);
+    }
+    buf.push(b'"');
 }
 
 fn write_str_value(buf: &mut Vec<u8>, s: &str) {
-    if s.chars().any(is_special) {
-        write!(buf, "\"{}\"", s.escape_debug()).unwrap();
+    if needs_quoting(s) {
+        write_quoted_str(buf, s);
     } else {
         buf.extend_from_slice(s.as_bytes());
     }
@@ -187,33 +236,57 @@ fn write_display_value(buf: &mut Vec<u8>, value: impl fmt::Display) {
     write!(buf, "{value}").unwrap();
     // Bytes written through `fmt::Display` are always valid UTF-8.
     let s = std::str::from_utf8(&buf[start..]).unwrap();
-    if !s.chars().any(is_special) {
+    if !needs_quoting(s) {
         return;
     }
-    if s.bytes()
-        .all(|b| (0x20..0x7f).contains(&b) && !matches!(b, b'\\' | b'\'' | b'"'))
-    {
+    if !s.chars().any(|c| matches!(c, '"' | '\\') || c.is_control()) {
         buf.insert(start, b'"');
         buf.push(b'"');
         return;
     }
     let raw = buf.split_off(start);
-    let s = std::str::from_utf8(&raw).unwrap();
-    write!(buf, "\"{}\"", s.escape_debug()).unwrap();
+    write_quoted_str(buf, std::str::from_utf8(&raw).unwrap());
 }
 
-// Key/value encoding conventions follow logfmt (https://brandur.org/logfmt) and its Go reference
-// implementation (https://github.com/go-logfmt/logfmt/blob/76262ea7/encode.go).
-fn write_kv(buf: &mut Vec<u8>, key: &str, value: ValueView) -> Result<(), Error> {
-    if key.chars().any(is_special) {
-        return Err(Error::new(format!("key contains special chars: {key}")));
+fn write_key(buf: &mut Vec<u8>, key: &str) -> Result<(), Error> {
+    if !key.is_empty() && !key.chars().any(is_special) {
+        buf.push(b' ');
+        buf.extend_from_slice(key.as_bytes());
+        buf.push(b'=');
+        return Ok(());
+    }
+
+    if !key.chars().any(|c| !is_special(c)) {
+        return Err(Error::new(format!(
+            "logfmt key is empty after stripping invalid chars: {key:?}"
+        )));
     }
 
     buf.push(b' ');
-    buf.extend_from_slice(key.as_bytes());
+    let mut start = 0;
+    for (i, c) in key.char_indices() {
+        if is_special(c) {
+            if start < i {
+                buf.extend_from_slice(&key.as_bytes()[start..i]);
+            }
+            start = i + c.len_utf8();
+        }
+    }
+    if start < key.len() {
+        buf.extend_from_slice(&key.as_bytes()[start..]);
+    }
     buf.push(b'=');
+    Ok(())
+}
+
+// Key/value encoding conventions follow logfmt (https://brandur.org/logfmt) and its Go reference
+// implementation:
+// - https://github.com/go-logfmt/logfmt/blob/804e98fff868b206344991c57a8182172e5ba41e/encode.go
+// - https://github.com/go-logfmt/logfmt/blob/804e98fff868b206344991c57a8182172e5ba41e/jsonstring.go
+fn write_kv(buf: &mut Vec<u8>, key: &str, value: ValueView) -> Result<(), Error> {
+    write_key(buf, key)?;
     match value {
-        ValueView::None => buf.extend_from_slice(b"<none>"),
+        ValueView::None => buf.extend_from_slice(b"null"),
         ValueView::BorrowedStr(s) | ValueView::StaticStr(s) => write_str_value(buf, s),
         ValueView::Bool(b) => buf.extend_from_slice(if b { b"true" } else { b"false" }),
         ValueView::I64(v) => write!(buf, "{v}").unwrap(),
@@ -250,13 +323,16 @@ impl Layout for LogfmtLayout {
         buf.extend_from_slice(b" level=");
         buf.extend_from_slice(record.level().name().as_bytes());
 
-        buf.extend_from_slice(b" module=");
-        write_str_value(buf, record.module_path().unwrap_or_default());
+        if let Some(module) = record.module_path() {
+            buf.extend_from_slice(b" module=");
+            write_str_value(buf, module);
+        }
 
-        let file = record.filename().unwrap_or_default();
-        let line = record.line().unwrap_or_default();
-        buf.extend_from_slice(b" position=");
-        write_display_value(buf, format_args!("{file}:{line}"));
+        if let Some(file) = record.filename() {
+            let line = record.line().unwrap_or_default();
+            buf.extend_from_slice(b" position=");
+            write_display_value(buf, format_args!("{file}:{line}"));
+        }
 
         buf.extend_from_slice(b" message=");
         match record.payload_static() {

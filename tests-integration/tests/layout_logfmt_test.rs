@@ -40,7 +40,7 @@ fn render<L: Layout>(layout: &L, record: &Record<'_>, diags: &dyn Diagnostic) ->
 }
 
 #[test]
-fn logfmt_layout_formats_timestamps_precisions_and_preserves_buffer_prefix() {
+fn logfmt_layout_formats_timestamps_precisions_and_location_omission() {
     let ts = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_700);
     let record = RecordBuilder::new()
         .time(ts)
@@ -91,6 +91,23 @@ fn logfmt_layout_formats_timestamps_precisions_and_preserves_buffer_prefix() {
             ),
         );
     }
+
+    // Unset `module_path` and `filename` omit `module` and `position` instead of empty/`:0` fields.
+    let unset_location = RecordBuilder::new()
+        .time(ts)
+        .level(Level::Info)
+        .payload(format_args!("ready"))
+        .build();
+    assert_eq!(
+        render(&zulu, &unset_location, &()),
+        "timestamp=2023-11-14T22:13:20.123456Z level=INFO message=ready",
+    );
+
+    let file_without_line = record.to_builder().module_path(None).line(None).build();
+    assert_eq!(
+        render(&zulu, &file_without_line, &()),
+        "timestamp=2023-11-14T22:13:20.123456Z level=INFO position=http.rs:0 message=ready",
+    );
 }
 
 struct Endpoint(&'static str, u16);
@@ -101,16 +118,29 @@ impl fmt::Display for Endpoint {
     }
 }
 
+struct NullDisplay;
+
+impl fmt::Display for NullDisplay {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("null")
+    }
+}
+
 #[test]
-fn logfmt_layout_formats_scalars_strings_containers_and_dynamic_payloads() {
+fn logfmt_layout_aligns_quoting_escaping_null_and_key_sanitization_with_go_logfmt() {
     let ts = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let layout = LogfmtLayout::new().utc().precision(0);
-    let diags = StaticDiagnostic::new([("env", "prod"), ("region", "us east")]);
+    let diags = StaticDiagnostic::new([("env", "prod"), ("bad diag=key", "us east")]);
 
     let endpoint = Endpoint("0.0.0.0", 8080);
+    let null_disp = NullDisplay;
     let list = [Value::i64(1), Value::str("two")];
     let map = [(Key::new("k"), Value::u64(3))];
     let kvs = [
+        (Key::new("none_val"), Value::none()),
+        (Key::new("null_str"), Value::str("null")),
+        (Key::new("null_disp"), Value::display(&null_disp)),
+        (Key::new("empty_str"), Value::str("")),
         (Key::new("flag"), Value::bool(true)),
         (Key::new("neg"), Value::i64(-42)),
         (Key::new("big_i"), Value::i128(-170_141_183_460_469_231_731)),
@@ -118,12 +148,22 @@ fn logfmt_layout_formats_scalars_strings_containers_and_dynamic_payloads() {
         (Key::new("ratio"), Value::f64(1.5)),
         (Key::new("ch"), Value::char('x')),
         (Key::new("sp_ch"), Value::char(' ')),
-        (Key::new("plain"), Value::str("ok")),
+        (Key::new("win_path"), Value::str(r"C:\app\bin")),
+        (Key::new("quoted_path"), Value::str(r"C:\Program Files\App")),
+        (Key::new("apostrophe"), Value::str("can't connect")),
+        (Key::new("utf8_msg"), Value::str("请求 成功")),
+        (Key::new("fullwidth_ws"), Value::str("东京\u{3000}大阪")),
+        (
+            Key::new("ctrl"),
+            Value::str("a\tb\rc\nd\x00\x1b\x7f\u{0085}"),
+        ),
         (Key::new("eq"), Value::str("a=b")),
         (Key::new("ep"), Value::display(&endpoint)),
         (Key::new("list"), Value::list(&list)),
         (Key::new("map"), Value::map(&map)),
         (Key::new("raw"), Value::bytes(b"hi")),
+        (Key::new(" spaced \"key\"\n="), Value::u64(9)),
+        (Key::new("全角\u{3000}键"), Value::u64(1)),
     ];
 
     let req_id = 7u64;
@@ -136,37 +176,38 @@ fn logfmt_layout_formats_scalars_strings_containers_and_dynamic_payloads() {
             .file_static("src/my worker.rs")
             .line(Some(99))
             .key_values(kvs.as_slice())
-            .payload(format_args!("handled req={req_id}"))
+            .payload(format_args!("can't handle req={req_id}"))
             .build(),
         &diags,
     );
     assert_eq!(
         out,
         concat!(
-            r#"timestamp=2023-11-14T22:13:20Z level=WARN2 module=app::worker position="my worker.rs:99" message="handled req=7""#,
+            r#"timestamp=2023-11-14T22:13:20Z level=WARN2 module=app::worker position="my worker.rs:99" message="can't handle req=7""#,
+            r#" none_val=null null_str="null" null_disp="null" empty_str="#,
             r#" flag=true neg=-42 big_i=-170141183460469231731 big_u=340282366920938463463 ratio=1.5"#,
-            r#" ch=x sp_ch=" " plain=ok eq="a=b" ep="0.0.0.0 port=8080""#,
-            r#" list="[1, \"two\"]" map="{\"k\": 3}" raw="b\"hi\"" env=prod region="us east""#,
+            r#" ch=x sp_ch=" " win_path=C:\app\bin quoted_path="C:\\Program Files\\App""#,
+            r#" apostrophe="can't connect" utf8_msg="请求 成功" fullwidth_ws="东京　大阪" ctrl="a\tb\rc\nd\u0000\u001b\u007f\u0085""#,
+            r#" eq="a=b" ep="0.0.0.0 port=8080""#,
+            r#" list="[1, \"two\"]" map="{\"k\": 3}" raw="b\"hi\"" spacedkey=9 全角键=1 baddiagkey="us east" env=prod"#,
         ),
     );
 
-    // Dynamic payload containing quotes and newlines exercises escaped formatting.
-    let tag = "v1";
+    // Dynamic payload containing quotes, backslashes, and control bytes exercises
+    // `write_display_value` escaping.
+    let tag = "v1\\rc";
     let escaped = render(
         &layout,
         &RecordBuilder::new()
             .time(ts)
             .level(Level::Error)
-            .module_path_static("app")
-            .file_static("main.rs")
-            .line(Some(1))
-            .payload(format_args!("bad \"{tag}\"\nnext"))
+            .payload(format_args!("it's \"{tag}\"\n\x1b"))
             .build(),
         &(),
     );
     assert_eq!(
         escaped,
-        r#"timestamp=2023-11-14T22:13:20Z level=ERROR module=app position=main.rs:1 message="bad \"v1\"\nnext""#,
+        r#"timestamp=2023-11-14T22:13:20Z level=ERROR message="it's \"v1\\rc\"\n\u001b""#,
     );
 }
 
@@ -180,18 +221,12 @@ impl Diagnostic for FailingDiag {
 }
 
 #[test]
-fn logfmt_layout_surfaces_invalid_keys_out_of_range_timestamps_and_diag_errors() {
+fn logfmt_layout_rejects_empty_keys_and_surfaces_timestamp_and_diag_errors() {
     let layout = LogfmtLayout::new().utc();
     let ts = SystemTime::UNIX_EPOCH;
 
-    for bad_key in [
-        "has space",
-        "has=eq",
-        "has\"quote",
-        "has\nnewline",
-        "has\0nul",
-    ] {
-        let kvs = [(Key::new(bad_key), Value::u64(1))];
+    for empty_after_strip in ["", "   ", "===\"\"=", "\n\t\0\x7f", "\u{3000}\u{00a0}"] {
+        let kvs = [(Key::new(empty_after_strip), Value::u64(1))];
         let record = RecordBuilder::new()
             .time(ts)
             .key_values(kvs.as_slice())
@@ -199,8 +234,9 @@ fn logfmt_layout_surfaces_invalid_keys_out_of_range_timestamps_and_diag_errors()
             .build();
         let err = layout.format(&record, &(), &mut Vec::new()).unwrap_err();
         assert!(
-            err.message().starts_with("key contains special chars:"),
-            "unexpected error for {bad_key:?}: {}",
+            err.message()
+                .starts_with("logfmt key is empty after stripping invalid chars:"),
+            "unexpected error for {empty_after_strip:?}: {}",
             err.message()
         );
     }
@@ -224,7 +260,8 @@ fn logfmt_layout_surfaces_invalid_keys_out_of_range_timestamps_and_diag_errors()
         .unwrap_err();
     assert_eq!(diag_err.message(), "diagnostic failure");
 
-    // End-to-end pipeline routes both timestamp and invalid-key errors into `ErrorSink`.
+    // End-to-end pipeline sanitizes dirty keys while routing empty-key and timestamp errors to
+    // `ErrorSink`.
     let errors = RecordingErrorSink::default();
     let sink = RecordingAppender::with_layout(layout);
     let logger = LoggerBuilder::new()
@@ -233,12 +270,18 @@ fn logfmt_layout_surfaces_invalid_keys_out_of_range_timestamps_and_diag_errors()
         .build();
 
     logger.log(&bad_ts_record);
-    logforth::info!(logger, ["bad key" = 1], "dropped");
+    logforth::info!(logger, ["" = 1], "dropped");
+    logforth::info!(logger, ["dirty key" = 42], "kept");
     logger.flush();
 
-    assert!(sink.lines().is_empty());
+    let lines = sink.lines();
+    assert_eq!(lines.len(), 1);
+    assert!(lines[0].ends_with(" message=kept dirtykey=42"));
+
     let recorded = errors.errors();
     assert_eq!(recorded.len(), 2);
     assert!(recorded[0].starts_with("failed to append record: invalid record timestamp"));
-    assert!(recorded[1].starts_with("failed to append record: key contains special chars:"));
+    assert!(recorded[1].starts_with(
+        "failed to append record: logfmt key is empty after stripping invalid chars:"
+    ));
 }
