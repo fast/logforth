@@ -12,6 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#![cfg(unix)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![deny(missing_docs)]
+
 //! Native `systemd-journald` appender for Logforth on Unix systems.
 //!
 //! [`Journald`] encodes each [`Record`] directly in the
@@ -46,10 +50,6 @@
 //! logforth_core::info!(logger, ["request_id" = 42u64], "service started");
 //! # Ok::<(), logforth_core::Error>(())
 //! ```
-
-#![cfg(unix)]
-#![cfg_attr(docsrs, feature(doc_cfg))]
-#![deny(missing_docs)]
 
 use std::borrow::Cow;
 use std::io::Write as _;
