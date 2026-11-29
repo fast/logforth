@@ -37,7 +37,6 @@ logforth = { workspace = true, features = [
   "append-opentelemetry",
   "append-syslog",
   "bridge-log",
-  "bridge-log-serde",
   "diagnostic-fastrace",
   "diagnostic-task-local",
   "filter-rustlog",
@@ -45,6 +44,7 @@ logforth = { workspace = true, features = [
   "layout-json",
   "layout-logfmt",
   "layout-text",
+  "serde",
   "starter-log",
 ] }
 opentelemetry_sdk = { workspace = true, features = ["logs", "testing"] }

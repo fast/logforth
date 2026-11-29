@@ -12,14 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Logforth is a flexible logging framework for Rust applications, providing easy log dispatching
-//! and configuration.
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![deny(missing_docs)]
+
+//! `logforth` is the umbrella facade crate for Logforth. It re-exports [`logforth_core`] APIs
+//! alongside optional appenders, layouts, filters, diagnostics, a [`log`] bridge, and
+//! `starter_log` presets.
 //!
-//! # Overview
-//!
-//! Logforth allows you to set up multiple log dispatches with different filters and appenders. You
-//! can build explicit [`Logger`] instances with built-in appenders, layouts, filters, and
-//! diagnostics using zero optional features:
+//! A native [`Logger`] with multiple dispatches requires no optional features.
 //!
 //! ```shell
 //! cargo add logforth
@@ -50,33 +50,31 @@
 //! logger.flush();
 //! ```
 //!
-//! For crates or applications using the `log` facade, enable the `starter-log` (or `bridge-log`)
-//! feature to bridge an explicit [`Logger`] or install a pipeline globally:
+//! Enable `starter-log` to install a stderr preset for applications that use the [`log`] facade.
 //!
-//! ```
+//! ```no_run
 //! # #[cfg(feature = "starter-log")]
 //! # {
-//! use logforth::append;
-//! use logforth::bridge::log::LogBridge;
-//! use logforth::starter_log::LogStarterExt;
-//!
-//! let logger = logforth::builder()
-//!     .dispatch(|d| d.append(append::Stderr::default()))
-//!     .build();
-//!
-//! // Wrap with `LogBridge::new(logger)` for `log::info!(logger: ...)`, or install globally:
-//! let _bridge = LogBridge::new(logger.clone());
-//! logger.install();
-//! log::info!("Info message via log facade.");
+//! logforth::starter_log::stderr().install();
+//! log::error!("Request failed.");
 //! # }
 //! ```
 //!
-//! See the [README] file for more details and examples.
+//! # Feature flags
 //!
-//! [README]: https://github.com/fast/logforth?tab=readme-ov-file
-
-#![cfg_attr(docsrs, feature(doc_cfg))]
-#![deny(missing_docs)]
+//! | Feature          | Enables                                                  |
+//! | :--------------- | :------------------------------------------------------- |
+//! | `starter-log`    | Presets for installing a global `log` logger.            |
+//! | `append-*`       | Additional log destinations and asynchronous dispatch.   |
+//! | `layout-*`       | Additional output formats.                               |
+//! | `filter-rustlog` | Filtering with `RUST_LOG` directives.                    |
+//! | `diagnostic-*`   | Diagnostic context from traces or task-local values.     |
+//! | `bridge-log`     | A `log` facade adapter for a Logforth logger.            |
+//! | `serde`          | Serde support.                                           |
+//! | `rustls`         | TLS support through rustls for applicable appenders.     |
+//! | `native-tls`     | TLS support through native-tls for applicable appenders. |
+//!
+//! [`log`]: https://docs.rs/log/0.4.31/log/
 
 pub use logforth_core::DispatchBuilder;
 pub use logforth_core::Logger;
@@ -160,7 +158,11 @@ pub mod layout {
     #[cfg(feature = "layout-google-cloud-logging")]
     pub use logforth_layout_google_cloud_logging::GoogleCloudLoggingLayout;
     #[cfg(feature = "layout-json")]
+    pub use logforth_layout_json as json;
+    #[cfg(feature = "layout-json")]
     pub use logforth_layout_json::JsonLayout;
+    #[cfg(feature = "layout-logfmt")]
+    pub use logforth_layout_logfmt as logfmt;
     #[cfg(feature = "layout-logfmt")]
     pub use logforth_layout_logfmt::LogfmtLayout;
     #[cfg(feature = "layout-text")]
