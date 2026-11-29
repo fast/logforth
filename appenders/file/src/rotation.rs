@@ -126,3 +126,74 @@ impl Rotation {
         DateTime::strptime(self.date_format(), text).ok()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn calendar_day_spans_offset_changes_including_midnight_transitions() {
+        for (zone, before, after, start, end) in [
+            (
+                "America/New_York",
+                "2025-03-09T01:59:59-05:00",
+                "2025-03-09T03:00:00-04:00",
+                "2025-03-09T00:00:00-05:00",
+                "2025-03-10T00:00:00-04:00",
+            ),
+            (
+                "America/New_York",
+                "2025-11-02T01:59:59-04:00",
+                "2025-11-02T01:00:00-05:00",
+                "2025-11-02T00:00:00-04:00",
+                "2025-11-03T00:00:00-05:00",
+            ),
+            (
+                "America/Havana",
+                "2025-03-09T01:00:00-04:00",
+                "2025-03-09T12:00:00-04:00",
+                "2025-03-09T01:00:00-04:00",
+                "2025-03-10T00:00:00-04:00",
+            ),
+            (
+                "America/Havana",
+                "2025-11-02T00:30:00-04:00",
+                "2025-11-02T00:30:00-05:00",
+                "2025-11-02T00:00:00-04:00",
+                "2025-11-03T00:00:00-05:00",
+            ),
+        ] {
+            let tz = TimeZone::get(zone).unwrap();
+            let expected = start.parse().unwrap()..end.parse().unwrap();
+            for now in [before, after] {
+                let period = Rotation::Daily
+                    .period_at(now.parse().unwrap(), &tz)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(period.bounds, expected, "{zone} at {now}");
+            }
+        }
+    }
+
+    #[test]
+    fn repeated_hour_can_start_at_half_past() {
+        let tz = TimeZone::get("Australia/Lord_Howe").unwrap();
+        let now = "2025-04-06T01:45:00+10:30".parse().unwrap();
+        let period = Rotation::Hourly.period_at(now, &tz).unwrap().unwrap();
+        assert_eq!(
+            period.bounds,
+            "2025-04-06T01:30:00+10:30".parse().unwrap()
+                .."2025-04-06T02:00:00+10:30".parse().unwrap()
+        );
+        assert_eq!(
+            period.key,
+            "2025-04-06T01:00:00".parse::<DateTime>().unwrap()
+        );
+    }
+
+    #[test]
+    fn rejects_negative_years_without_panicking() {
+        let now = "-000001-12-31T00:00:00Z".parse().unwrap();
+        assert!(Rotation::Daily.period_at(now, &TimeZone::UTC).is_err());
+    }
+}

@@ -1878,6 +1878,7 @@ dependencies = [
  "logforth",
  "logforth-core",
  "serde",
+ "tempfile",
 ]
 
 [[package]]
