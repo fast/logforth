@@ -28,6 +28,7 @@ logforth-core = { workspace = true, features = ["serde"] }
 
 [dev-dependencies]
 fastrace = { workspace = true, features = ["enable"] }
+log = { workspace = true, features = ["kv_serde", "std"] }
 logforth = { workspace = true, features = [
   "append-async",
   "append-fastrace",
