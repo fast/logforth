@@ -214,7 +214,7 @@ struct KvCollector<'a> {
     payload_fields: BTreeMap<KeyOwned, ValueOwned>,
     labels: BTreeMap<KeyOwned, Cow<'static, str>>,
     trace: Option<String>,
-    span_id: Option<String>,
+    span_id: Option<Cow<'static, str>>,
     trace_sampled: Option<bool>,
 }
 
@@ -223,15 +223,16 @@ impl Visitor for KvCollector<'_> {
         let key_str = key.as_str();
 
         if let Some(trace_project_id) = self.layout.trace_project_id.as_ref() {
-            if key_str == KEY_TRACE_ID {
+            if matches!(key_str, KEY_TRACE_ID) {
                 self.trace = Some(format!("projects/{trace_project_id}/traces/{value}"));
                 return Ok(());
             }
 
-            if key_str == KEY_SPAN_ID {
+            if matches!(key_str, KEY_SPAN_ID) {
                 self.span_id = Some(match value {
-                    ValueView::BorrowedStr(s) | ValueView::StaticStr(s) => s.to_owned(),
-                    _ => value.to_string(),
+                    ValueView::StaticStr(s) => Cow::Borrowed(s),
+                    ValueView::BorrowedStr(s) => Cow::Owned(s.to_owned()),
+                    _ => Cow::Owned(value.to_string()),
                 });
                 return Ok(());
             }
@@ -286,7 +287,7 @@ struct RecordLine<'a> {
     trace: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(rename = "logging.googleapis.com/spanId")]
-    span_id: Option<String>,
+    span_id: Option<Cow<'static, str>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(rename = "logging.googleapis.com/trace_sampled")]
     trace_sampled: Option<bool>,
@@ -317,15 +318,14 @@ impl Layout for GoogleCloudLoggingLayout {
         diags.visit(&mut visitor)?;
         record.key_values().visit(&mut visitor)?;
 
-        let file = record.file();
-        let line = record.line();
-        let function = record.module_path();
-        let source_location =
-            (file.is_some() || line.is_some() || function.is_some()).then_some(SourceLocation {
+        let source_location = match (record.file(), record.line(), record.module_path()) {
+            (None, None, None) => None,
+            (file, line, function) => Some(SourceLocation {
                 file,
                 line,
                 function,
-            });
+            }),
+        };
 
         let record_line = RecordLine {
             extra_fields: visitor.payload_fields,
