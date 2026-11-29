@@ -53,7 +53,6 @@
 
 pub extern crate jiff;
 
-use std::fmt;
 use std::io::Write;
 
 use jiff::Timestamp;
@@ -65,6 +64,10 @@ use logforth_core::kv::KeyView;
 use logforth_core::kv::ValueView;
 use logforth_core::layout::Layout;
 use logforth_core::record::Record;
+use logforth_logfmt::write_display_value;
+use logforth_logfmt::write_key;
+use logforth_logfmt::write_null;
+use logforth_logfmt::write_value;
 
 /// A [`Layout`] that formats log records as single-line [`logfmt`](https://brandur.org/logfmt)
 /// `key=value` pairs.
@@ -183,111 +186,17 @@ impl LogfmtLayout {
     }
 }
 
-fn is_special(c: char) -> bool {
-    c.is_whitespace() || c.is_control() || matches!(c, '=' | '"')
-}
-
-fn needs_quoting(s: &str) -> bool {
-    s == "null" || s.chars().any(is_special)
-}
-
-fn write_quoted_str(buf: &mut Vec<u8>, s: &str) {
-    buf.push(b'"');
-    let mut start = 0;
-    for (i, c) in s.char_indices() {
-        let escaped: &[u8] = match c {
-            '"' => b"\\\"",
-            '\\' => b"\\\\",
-            '\n' => b"\\n",
-            '\r' => b"\\r",
-            '\t' => b"\\t",
-            c if c.is_control() => {
-                if start < i {
-                    buf.extend_from_slice(&s.as_bytes()[start..i]);
-                }
-                write!(buf, "\\u{:04x}", c as u32).unwrap();
-                start = i + c.len_utf8();
-                continue;
-            }
-            _ => continue,
-        };
-        if start < i {
-            buf.extend_from_slice(&s.as_bytes()[start..i]);
-        }
-        buf.extend_from_slice(escaped);
-        start = i + c.len_utf8();
-    }
-    if start < s.len() {
-        buf.extend_from_slice(&s.as_bytes()[start..]);
-    }
-    buf.push(b'"');
-}
-
-fn write_str_value(buf: &mut Vec<u8>, s: &str) {
-    if needs_quoting(s) {
-        write_quoted_str(buf, s);
-    } else {
-        buf.extend_from_slice(s.as_bytes());
-    }
-}
-
-fn write_display_value(buf: &mut Vec<u8>, value: impl fmt::Display) {
-    let start = buf.len();
-    write!(buf, "{value}").unwrap();
-    // Bytes written through `fmt::Display` are always valid UTF-8.
-    let s = std::str::from_utf8(&buf[start..]).unwrap();
-    if !needs_quoting(s) {
-        return;
-    }
-    if !s.chars().any(|c| matches!(c, '"' | '\\') || c.is_control()) {
-        buf.insert(start, b'"');
-        buf.push(b'"');
-        return;
-    }
-    let raw = buf.split_off(start);
-    write_quoted_str(buf, std::str::from_utf8(&raw).unwrap());
-}
-
-fn write_key(buf: &mut Vec<u8>, key: &str) -> Result<(), Error> {
-    if !key.is_empty() && !key.chars().any(is_special) {
-        buf.push(b' ');
-        buf.extend_from_slice(key.as_bytes());
-        buf.push(b'=');
-        return Ok(());
-    }
-
-    if !key.chars().any(|c| !is_special(c)) {
-        return Err(Error::new(format!(
-            "logfmt key is empty after stripping invalid chars: {key:?}"
-        )));
-    }
-
-    buf.push(b' ');
-    let mut start = 0;
-    for (i, c) in key.char_indices() {
-        if is_special(c) {
-            if start < i {
-                buf.extend_from_slice(&key.as_bytes()[start..i]);
-            }
-            start = i + c.len_utf8();
-        }
-    }
-    if start < key.len() {
-        buf.extend_from_slice(&key.as_bytes()[start..]);
-    }
-    buf.push(b'=');
-    Ok(())
-}
-
-// Key/value encoding conventions follow logfmt (https://brandur.org/logfmt) and its Go reference
-// implementation:
-// - https://github.com/go-logfmt/logfmt/blob/804e98fff868b206344991c57a8182172e5ba41e/encode.go
-// - https://github.com/go-logfmt/logfmt/blob/804e98fff868b206344991c57a8182172e5ba41e/jsonstring.go
 fn write_kv(buf: &mut Vec<u8>, key: &str, value: ValueView) -> Result<(), Error> {
-    write_key(buf, key)?;
+    buf.push(b' ');
+    write_key(buf, key).map_err(|err| {
+        Error::new(format!(
+            "logfmt key is empty after stripping invalid chars: {key:?}"
+        ))
+        .with_source(err)
+    })?;
     match value {
-        ValueView::None => buf.extend_from_slice(b"null"),
-        ValueView::BorrowedStr(s) | ValueView::StaticStr(s) => write_str_value(buf, s),
+        ValueView::None => write_null(buf),
+        ValueView::BorrowedStr(s) | ValueView::StaticStr(s) => write_value(buf, s),
         ValueView::Bool(b) => buf.extend_from_slice(if b { b"true" } else { b"false" }),
         ValueView::I64(v) => write!(buf, "{v}").unwrap(),
         ValueView::U64(v) => write!(buf, "{v}").unwrap(),
@@ -296,7 +205,7 @@ fn write_kv(buf: &mut Vec<u8>, key: &str, value: ValueView) -> Result<(), Error>
         ValueView::U128(v) => write!(buf, "{v}").unwrap(),
         ValueView::Char(c) => {
             let mut utf8 = [0u8; 4];
-            write_str_value(buf, c.encode_utf8(&mut utf8));
+            write_value(buf, c.encode_utf8(&mut utf8));
         }
         other => write_display_value(buf, other),
     }
@@ -325,7 +234,7 @@ impl Layout for LogfmtLayout {
 
         if let Some(module) = record.module_path() {
             buf.extend_from_slice(b" module=");
-            write_str_value(buf, module);
+            write_value(buf, module);
         }
 
         if let Some(file) = record.filename() {
@@ -336,7 +245,7 @@ impl Layout for LogfmtLayout {
 
         buf.extend_from_slice(b" message=");
         match record.payload_static() {
-            Some(msg) => write_str_value(buf, msg),
+            Some(msg) => write_value(buf, msg),
             None => write_display_value(buf, record.payload()),
         }
 
