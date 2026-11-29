@@ -230,7 +230,7 @@ Users can also provide their own MDC by implementing the [`Diagnostic`] trait.
 
 ### Key-Value Conventions
 
-Keys prefixed with `logforth.` are reserved by Logforth (for example, `"logforth.target"` carries explicit target overrides into `RustLogFilter`), and well-known keys such as `"trace_id"`, `"span_id"`, and `"sampled"` coordinate context across diagnostics and layouts. Avoid using `logforth.*` for application-defined fields; see [DESIGN.md](DESIGN.md#appendix-key-value-naming-conventions) for the full specification.
+Keys prefixed with `logforth.` are reserved by Logforth (for example, `"logforth.log_target"` carries explicit target overrides into `RustLogFilter`), and well-known keys such as `"trace_id"`, `"span_id"`, and `"sampled"` coordinate context across diagnostics and layouts. Avoid using `logforth.*` for application-defined fields; see [DESIGN.md](DESIGN.md#appendix-key-value-naming-conventions) for the full specification.
 
 ### Bridges
 

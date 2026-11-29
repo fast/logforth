@@ -50,7 +50,7 @@
 //!
 //! # Target matching and dispatch semantics
 //!
-//! - **Target precedence**: Prefix rules match an explicit `"logforth.target"` string entry in
+//! - **Target precedence**: Prefix rules match an explicit `"logforth.log_target"` string entry in
 //!   [`Record::key_values`] when present (such as custom targets bridged from `log`), falling back
 //!   to [`Record::module_path`]. Longest matching prefix wins.
 //! - **Default fallback**: Building an empty [`RustLogFilterBuilder`] enables `error` and more
@@ -96,7 +96,7 @@ use logforth_core::record::Record;
 pub const DEFAULT_FILTER_ENV: &str = "RUST_LOG";
 
 // Keep synchronized with "Appendix: Key-Value Naming Conventions" in DESIGN.md.
-const KEY_LOGFORTH_TARGET: &str = "logforth.target";
+const KEY_LOG_TARGET: &str = "logforth.log_target";
 
 const fn level_bit(level: Level) -> u32 {
     1u32 << (level as u8 - 1)
@@ -106,7 +106,7 @@ const fn level_bit(level: Level) -> u32 {
 ///
 /// Each directive specifies a [`LevelFilter`] for a string prefix or as the unmatched fallback.
 /// When evaluating a [`Record`], `RustLogFilter` matches prefixes against an explicit
-/// `"logforth.target"` key-value entry when present and falls back to [`Record::module_path`].
+/// `"logforth.log_target"` key-value entry when present and falls back to [`Record::module_path`].
 ///
 /// Read more from the [crate documentation](self) about the directive syntax and use cases.
 #[derive(Clone, Debug)]
@@ -175,7 +175,7 @@ impl Filter for RustLogFilter {
 
         let target = record
             .key_values()
-            .get(KEY_LOGFORTH_TARGET)
+            .get(KEY_LOG_TARGET)
             .and_then(|v| v.to_str())
             .or_else(|| record.module_path());
 
@@ -426,7 +426,7 @@ impl RustLogFilterBuilder {
         self
     }
 
-    /// Sets the [`LevelFilter`] for records whose `"logforth.target"` (when present) or
+    /// Sets the [`LevelFilter`] for records whose `"logforth.log_target"` (when present) or
     /// [`Record::module_path`] starts with `prefix` (longest prefix match wins).
     ///
     /// Passing an empty `prefix` (`""`) sets the unmatched fallback [`LevelFilter`], equivalent to

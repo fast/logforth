@@ -68,7 +68,7 @@ Logforth's 24 `Level` variants map to syslog/journal priority numbers following 
 
 1. Empty keys become `EMPTY`.
 2. ASCII lowercase letters are uppercased, and characters outside `A`..=`Z`, `0`..=`9`, and `_` are replaced with `_`.
-3. Keys starting with `_` or `0`..=`9` after sanitization are prefixed with `ESCAPED_` (for example, `_pid` becomes `ESCAPED__PID` and `logforth.target` becomes `LOGFORTH_TARGET`).
+3. Keys starting with `_` or `0`..=`9` after sanitization are prefixed with `ESCAPED_` (for example, `_pid` becomes `ESCAPED__PID` and `logforth.log_target` becomes `LOGFORTH_LOG_TARGET`).
 4. Names exceeding 64 bytes are truncated to 64 bytes.
 
 ## Operational notes

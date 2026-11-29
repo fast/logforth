@@ -25,7 +25,7 @@ use logforth_core::Logger;
 use logforth_core::record::Level;
 
 // Keep synchronized with "Appendix: Key-Value Naming Conventions" in DESIGN.md.
-const KEY_LOGFORTH_TARGET: &str = "logforth.target";
+const KEY_LOG_TARGET: &str = "logforth.log_target";
 
 /// Adapter to use a [`Logger`] instance as a `log` crate logger.
 #[derive(Debug, Clone)]
@@ -98,7 +98,7 @@ impl LogBridge {
             };
 
             let target_kv = [(
-                logforth_core::kv::Key::new(KEY_LOGFORTH_TARGET),
+                logforth_core::kv::Key::new(KEY_LOG_TARGET),
                 logforth_core::kv::Value::str(target),
             )];
             builder = builder.key_values(logforth_core::kv::KeyValues::from(target_kv.as_slice()));
@@ -156,7 +156,7 @@ fn level_to_level(level: log::Level) -> Level {
 
 #[cfg(not(feature = "serde"))]
 mod kv {
-    use crate::KEY_LOGFORTH_TARGET;
+    use crate::KEY_LOG_TARGET;
 
     pub struct KeyValuesStageOne<'a> {
         kvs: Vec<(KeyStageOne<'a>, ValueStageOne<'a>)>,
@@ -285,7 +285,7 @@ mod kv {
         let mut new_kvs = Vec::with_capacity(kvs.kvs.len() + usize::from(custom_target.is_some()));
         if let Some(target) = custom_target {
             new_kvs.push((
-                logforth_core::kv::Key::new(KEY_LOGFORTH_TARGET),
+                logforth_core::kv::Key::new(KEY_LOG_TARGET),
                 logforth_core::kv::Value::str(target),
             ));
         }
@@ -310,7 +310,7 @@ mod kv {
     use logforth_core::kv::KeyOwned;
     use logforth_core::kv::ValueOwned;
 
-    use crate::KEY_LOGFORTH_TARGET;
+    use crate::KEY_LOG_TARGET;
 
     pub struct KeyValues {
         kvs: Vec<(KeyOwned, ValueOwned)>,
@@ -350,7 +350,7 @@ mod kv {
         let mut kvs = Vec::with_capacity(count + usize::from(custom_target.is_some()));
         if let Some(target) = custom_target {
             kvs.push((
-                KeyOwned::new(KEY_LOGFORTH_TARGET),
+                KeyOwned::new(KEY_LOG_TARGET),
                 ValueOwned::from(target.to_owned()),
             ));
         }
