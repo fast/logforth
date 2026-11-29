@@ -15,19 +15,26 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(missing_docs)]
 
-//! `logforth` is the umbrella facade crate for Logforth. It re-exports [`logforth_core`] APIs
-//! alongside optional appenders, layouts, filters, diagnostics, a [`log`] bridge, and
-//! `starter_log` presets.
+//! Composable, multi-dispatch structured logging for Rust.
 //!
-//! A native [`Logger`] with multiple dispatches requires no optional features.
+//! Logforth routes structured log events through explicit [`Logger`] pipelines built from
+//! independent dispatch branches. Each branch pairs its own filtering and contextual diagnostics
+//! with formatted streams or protocol-native destinations, without requiring a process-wide
+//! singleton.
+//!
+//! Applications can emit typed key-value records directly through Logforth's native macros with
+//! zero optional features enabled, or install Logforth as the global [`log`] backend to collect
+//! records from the wider Rust ecosystem.
+//!
+//! # Getting started
+//!
+//! Native logging requires no optional features:
 //!
 //! ```shell
 //! cargo add logforth
 //! ```
 //!
-//! # Examples
-//!
-//! Configure a native [`Logger`] with multiple dispatches and structured key-value logging:
+//! Build a [`Logger`] with one or more dispatch branches and emit structured events:
 //!
 //! ```
 //! use logforth::append;
@@ -50,7 +57,8 @@
 //! logger.flush();
 //! ```
 //!
-//! Enable `starter-log` to install a stderr preset for applications that use the [`log`] facade.
+//! To also collect records emitted via the [`log`] facade, enable `starter-log` and install a
+//! `RUST_LOG`-driven preset:
 //!
 //! ```no_run
 //! # #[cfg(feature = "starter-log")]
@@ -64,16 +72,16 @@
 //!
 //! | Feature            | Enables                                                                                    |
 //! | :----------------- | :----------------------------------------------------------------------------------------- |
-//! | `starter-log`      | Starter pack: `starter_log`, `bridge-log`, `filter-rustlog`, text/JSON, and `append-file`. |
 //! | `append-*`         | Additional log destinations and asynchronous dispatch.                                     |
 //! | `layout-*`         | Additional output formats.                                                                 |
-//! | `filter-rustlog`   | Filtering with `RUST_LOG` directives.                                                      |
 //! | `diagnostic-*`     | Diagnostic context from traces or task-local values.                                       |
-//! | `bridge-log`       | `log` facade adapter (`LogBridge`).                                                        |
-//! | `bridge-log-serde` | Structured `log/kv_serde` value bridging in `bridge-log`.                                  |
+//! | `filter-rustlog`   | Filtering with `RUST_LOG` directives.                                                      |
 //! | `serde`            | `serde` for `logforth_core::kv` types without enabling `log/kv_serde`.                     |
 //! | `rustls`           | TLS support via `rustls` for applicable appenders.                                         |
 //! | `native-tls`       | TLS support via `native-tls` for applicable appenders.                                     |
+//! | `starter-log`      | Starter pack: `starter_log`, `bridge-log`, `filter-rustlog`, text/JSON, and `append-file`. |
+//! | `bridge-log`       | `log` facade adapter (`LogBridge`).                                                        |
+//! | `bridge-log-serde` | Structured `log/kv_serde` value bridging in `bridge-log`.                                  |
 //!
 //! [`log`]: https://docs.rs/log/0.4.31/log/
 
