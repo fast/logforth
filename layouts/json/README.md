@@ -1,0 +1,50 @@
+# Logforth JSON Layout
+
+`logforth-layout-json` provides [`JsonLayout`](https://docs.rs/logforth-layout-json/latest/logforth_layout_json/struct.JsonLayout.html), implementing `logforth_core::Layout` as single-line JSON objects (JSON Lines / NDJSON when paired with a newline-delimited appender) with timezone-aware [`jiff`](https://crates.io/crates/jiff) timestamps.
+
+Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `layout-json` feature. Depend on `logforth-layout-json` directly when composing split `logforth-*` crates onto `logforth-core`.
+
+## Quick start
+
+```shell
+cargo add logforth-core logforth-layout-json
+```
+
+```rust
+use logforth_core::LoggerBuilder;
+use logforth_core::append::Stderr;
+use logforth_layout_json::JsonLayout;
+
+let logger = LoggerBuilder::new()
+    .dispatch(|d| d.append(Stderr::new().with_layout(JsonLayout::new().utc())))
+    .build();
+
+logforth_core::info!(logger, ["port" = 8080], "server listening");
+```
+
+## Output format and options
+
+By default, `JsonLayout` serializes each record as a single-line JSON object containing an RFC 3339 `timestamp` with microsecond precision and timezone offset, `level`, `module_path`, `file`, `line`, `message`, and optional `kvs` and `diags` objects (omitted when empty):
+
+```json
+{"timestamp":"2024-08-11T22:44:57.172246+08:00","level":"INFO","module_path":"app::http","file":"src/server.rs","line":53,"message":"server listening","kvs":{"port":8080}}
+```
+
+| Method         | Effect                                                                              |
+| :------------- | :---------------------------------------------------------------------------------- |
+| `precision(p)` | Sets fractional-second digits (`0`..=`9`, default: `6` for microseconds).           |
+| `timezone(tz)` | Sets the [`TimeZone`] for numeric `+HH:MM` offsets (default: `TimeZone::system()`). |
+| `utc()`        | Formats timestamps in UTC with the `Z` suffix instead of a numeric offset.          |
+
+`jiff` is re-exported at `logforth_layout_json::jiff` so callers do not need a direct Cargo dependency to configure [`TimeZone`].
+
+[`TimeZone`]: https://docs.rs/jiff/latest/jiff/tz/struct.TimeZone.html
+
+## Documentation
+
+- [Rust API documentation](https://docs.rs/logforth-layout-json)
+- [Logforth facade crate](https://docs.rs/logforth)
+
+## License
+
+Licensed under the Apache License, Version 2.0.
