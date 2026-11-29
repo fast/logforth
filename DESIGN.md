@@ -54,9 +54,9 @@ Logforth separates three concerns into distinct primitives:
 
 - Keys prefixed with `logforth.` are reserved by Logforth. Adding new `logforth.*` keys in minor releases is SemVer-compatible; application code must not emit `logforth.*` keys for domain fields unless intentionally invoking a documented behavior.
 
-| Key                 | Value Type | Producers                                  | Consumers and Semantics                                                 |
-| :------------------ | :--------- | :----------------------------------------- | :---------------------------------------------------------------------- |
-| `"logforth.target"` | `str`      | `LogBridge` (when `target != module_path`) | Matched by `RustLogFilter` before falling back to `Record::module_path` |
+| Key                     | Value Type | Producers                                  | Consumers and Semantics                                                 |
+| :---------------------- | :--------- | :----------------------------------------- | :---------------------------------------------------------------------- |
+| `"logforth.log_target"` | `str`      | `LogBridge` (when `target != module_path`) | Matched by `RustLogFilter` before falling back to `Record::module_path` |
 
 ### Well-Known Shared Keys
 
