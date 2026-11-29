@@ -46,9 +46,9 @@ use tests_integration::RecordingAppender;
 use tests_integration::RecordingErrorSink;
 
 #[test]
-fn facade_native_macros_async_promotion_and_layout_module_reexports() {
+fn native_macros_async_promotion_and_layout_module_reexports() {
     let sink = RecordingAppender::default();
-    let appender = AsyncBuilder::new("facade")
+    let appender = AsyncBuilder::new("logforth")
         .append(sink.clone())
         .build()
         .unwrap();
@@ -224,7 +224,7 @@ fn starter_log_custom_layout_filter_and_error_sink_wiring() {
 }
 
 fn in_child(test: &str, rust_log: &str, check: impl FnOnce()) {
-    const CHILD: &str = "LOGFORTH_FACADE_CHILD";
+    const CHILD: &str = "LOGFORTH_TEST_CHILD";
     if std::env::var(CHILD).as_deref() == Ok(test) {
         check();
     } else {
