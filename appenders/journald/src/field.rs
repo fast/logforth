@@ -12,49 +12,50 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// This field is derived from https://github.com/swsnr/systemd-journal-logger.rs/blob/v2.2.0/src/fields.rs.
-
 //! Write well-formatted journal fields to buffers.
 
 use std::io::Write as _;
 
 use logforth_core::kv::ValueView;
 
+const MAX_FIELD_NAME_LEN: usize = 64;
+
 pub enum FieldName<'a> {
     WellFormed(&'a str),
     WriteEscaped(&'a str),
 }
 
-/// Whether `c` is a valid character in the key of a journal field.
-///
-/// Journal field keys may only contain ASCII uppercase letters A to Z,
-/// numbers 0 to 9 and the underscore.
-fn is_valid_key_char(c: char) -> bool {
-    matches!(c, 'A'..='Z' | '0'..='9' | '_')
+fn sanitize_key_char(c: char) -> u8 {
+    match c {
+        'A'..='Z' | '0'..='9' | '_' => c as u8,
+        'a'..='z' => c.to_ascii_uppercase() as u8,
+        _ => b'_',
+    }
 }
 
-/// Write an escaped `key` for use in a systemd journal field.
+/// Write an escaped `key` for use in a systemd journal field without intermediate allocations.
 ///
-/// See [`crate::Journald`] for the rules.
+/// Journal field keys may only contain ASCII uppercase letters `A`..=`Z`, digits `0`..=`9`, and
+/// `_`, must start with an ASCII uppercase letter, and are capped at 64 bytes.
 fn write_escaped_key(key: &str, buffer: &mut Vec<u8>) {
-    // Key length is limited to 64 bytes
-    let mut remaining = 64;
+    let mut chars = key.chars();
+    let Some(first_char) = chars.next() else {
+        buffer.extend_from_slice(b"EMPTY");
+        return;
+    };
 
-    let escaped = key
-        .to_ascii_uppercase()
-        .replace(|c| !is_valid_key_char(c), "_");
-
-    if escaped.starts_with(|c: char| matches!(c, '_' | '0'..='9')) {
+    let first = sanitize_key_char(first_char);
+    let mut remaining = MAX_FIELD_NAME_LEN;
+    if matches!(first, b'_' | b'0'..=b'9') {
         buffer.extend_from_slice(b"ESCAPED_");
-        remaining -= 8;
+        remaining -= b"ESCAPED_".len();
     }
 
-    for b in escaped.into_bytes() {
-        if remaining == 0 {
-            break;
-        }
-        buffer.push(b);
-        remaining -= 1;
+    buffer.push(first);
+    remaining -= 1;
+
+    for c in chars.take(remaining) {
+        buffer.push(sanitize_key_char(c));
     }
 }
 
@@ -72,29 +73,35 @@ pub trait PutAsFieldValue {
 
 impl PutAsFieldValue for &[u8] {
     fn put_field_value(self, buffer: &mut Vec<u8>) {
-        buffer.extend_from_slice(self)
+        buffer.extend_from_slice(self);
     }
 }
 
 impl PutAsFieldValue for &str {
     fn put_field_value(self, buffer: &mut Vec<u8>) {
-        buffer.extend_from_slice(self.as_bytes())
+        buffer.extend_from_slice(self.as_bytes());
     }
 }
 
 impl PutAsFieldValue for std::fmt::Arguments<'_> {
     fn put_field_value(self, buffer: &mut Vec<u8>) {
-        // SAFETY: no more than an allocate-less version
-        //  buffer.extend_from_slice(format!("{}", self))
         write!(buffer, "{self}").unwrap();
     }
 }
 
 impl PutAsFieldValue for ValueView<'_> {
     fn put_field_value(self, buffer: &mut Vec<u8>) {
-        // SAFETY: no more than an allocate-less version
-        //  buffer.extend_from_slice(format!("{}", self))
-        write!(buffer, "{self}").unwrap();
+        match self {
+            ValueView::BorrowedStr(s) | ValueView::StaticStr(s) => {
+                buffer.extend_from_slice(s.as_bytes());
+            }
+            ValueView::Bytes(bytes) => {
+                buffer.extend_from_slice(bytes);
+            }
+            other => {
+                write!(buffer, "{other}").unwrap();
+            }
+        }
     }
 }
 
@@ -105,12 +112,11 @@ pub fn put_field_length_encoded<V: PutAsFieldValue>(
 ) {
     put_field_name(buffer, name);
     buffer.push(b'\n');
-    // Reserve the length tag
+    // Reserve the 8-byte little-endian length tag.
     buffer.extend_from_slice(&[0; 8]);
     let value_start = buffer.len();
     value.put_field_value(buffer);
     let value_end = buffer.len();
-    // Fill the length tag
     let length_bytes = ((value_end - value_start) as u64).to_le_bytes();
     buffer[value_start - 8..value_start].copy_from_slice(&length_bytes);
     buffer.push(b'\n');
@@ -118,7 +124,6 @@ pub fn put_field_length_encoded<V: PutAsFieldValue>(
 
 pub fn put_field_bytes(buffer: &mut Vec<u8>, name: FieldName<'_>, value: &[u8]) {
     if value.contains(&b'\n') {
-        // Write as length encoded field
         put_field_length_encoded(buffer, name, value);
     } else {
         put_field_name(buffer, name);

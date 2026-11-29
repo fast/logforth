@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Large journal entries are sent over the socket with an empty payload, but with a single memfd
-//! file descriptor that contains the literal journal entry data. See also
+//! Large journal entries are sent over the socket with an empty payload and a single sealed
+//! `memfd` file descriptor containing the literal journal entry data. See
 //! [JOURNAL_NATIVE_PROTOCOL].
 //!
 //! [JOURNAL_NATIVE_PROTOCOL]: https://systemd.io/JOURNAL_NATIVE_PROTOCOL/
@@ -30,18 +30,17 @@ use std::os::unix::net::UnixDatagram;
 use std::path::Path;
 use std::ptr;
 
-use crate::JOURNALD_PATH;
-
-// If the payload's too large for a single datagram, send it through a memfd, see
-// https://systemd.io/JOURNAL_NATIVE_PROTOCOL/
-pub fn send_large_payload(socket: &UnixDatagram, payload: &[u8]) -> io::Result<usize> {
-    // Write the whole payload to a memfd
+pub fn send_large_payload(
+    socket: &UnixDatagram,
+    socket_path: &Path,
+    payload: &[u8],
+) -> io::Result<usize> {
     let mut mem = create_sealable()?;
     mem.write_all(payload)?;
     // Fully seal the memfd to signal journald that its backing data won't resize anymore
-    // and so is safe to mmap.
+    // and is safe to mmap.
     seal_fully(mem.as_raw_fd())?;
-    send_one_fd_to(socket, mem.as_raw_fd(), JOURNALD_PATH)
+    send_one_fd_to(socket, mem.as_raw_fd(), socket_path)
 }
 
 fn create(flags: libc::c_uint) -> io::Result<File> {
@@ -53,12 +52,10 @@ fn create(flags: libc::c_uint) -> io::Result<File> {
     }
 }
 
-/// Make the `memfd_create` syscall ourselves instead of going through `libc`;
-/// `memfd_create` isn't supported on `glibc<2.27` so this allows us to
-/// support old-but-still-used distros like Ubuntu 16.04, Debian Stretch,
-/// RHEL 7, etc.
+/// Invoke `SYS_memfd_create` directly so binaries built against older `glibc` (< 2.27) still work
+/// on kernels supporting `memfd_create`.
 ///
-/// See: https://github.com/tokio-rs/tracing/issues/1879
+/// See: <https://github.com/tokio-rs/tracing/issues/1879>
 fn memfd_create_syscall(flags: libc::c_uint) -> libc::c_int {
     unsafe {
         libc::syscall(
@@ -92,21 +89,25 @@ union AlignedBuffer<T: Copy + Clone> {
     align: libc::cmsghdr,
 }
 
-fn assert_cmsg_bufsize() {
-    let space_one_fd = unsafe { libc::CMSG_SPACE(mem::size_of::<RawFd>() as u32) };
-    assert!(
-        space_one_fd <= CMSG_BUFSIZE as u32,
-        "cmsghdr buffer too small (< {space_one_fd}) to hold a single fd",
-    );
-}
+fn send_one_fd_to(socket: &UnixDatagram, fd: RawFd, path: &Path) -> io::Result<usize> {
+    let cmsg_space = unsafe { libc::CMSG_SPACE(mem::size_of::<RawFd>() as u32) } as usize;
+    if cmsg_space > CMSG_BUFSIZE {
+        return Err(io::Error::other(
+            "cmsghdr buffer too small to hold a single fd",
+        ));
+    }
 
-fn send_one_fd_to<P: AsRef<Path>>(socket: &UnixDatagram, fd: RawFd, path: P) -> io::Result<usize> {
-    assert_cmsg_bufsize();
+    let path_bytes = path.as_os_str().as_bytes();
+    if path_bytes.is_empty() || path_bytes.contains(&0) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "socket path must not be empty or contain NUL bytes",
+        ));
+    }
 
     let mut addr: libc::sockaddr_un = unsafe { mem::zeroed() };
-    let path_bytes = path.as_ref().as_os_str().as_bytes();
-    // path_bytes may have at most sun_path + 1 bytes, to account for the trailing NUL byte.
-    if addr.sun_path.len() <= path_bytes.len() {
+    // Leave at least one trailing NUL byte in `sun_path`.
+    if path_bytes.len() >= addr.sun_path.len() {
         return Err(io::Error::from_raw_os_error(libc::ENAMETOOLONG));
     }
 
@@ -114,42 +115,43 @@ fn send_one_fd_to<P: AsRef<Path>>(socket: &UnixDatagram, fd: RawFd, path: P) -> 
     unsafe {
         ptr::copy_nonoverlapping(
             path_bytes.as_ptr(),
-            addr.sun_path.as_mut_ptr() as *mut u8,
+            addr.sun_path.as_mut_ptr().cast::<u8>(),
             path_bytes.len(),
-        )
-    };
+        );
+    }
 
     let mut msg: libc::msghdr = unsafe { mem::zeroed() };
-    // Set the target address.
-    msg.msg_name = &mut addr as *mut _ as *mut libc::c_void;
+    msg.msg_name = (&raw mut addr).cast::<libc::c_void>();
     msg.msg_namelen = mem::size_of::<libc::sockaddr_un>() as libc::socklen_t;
-
-    // We send no data body with this message.
     msg.msg_iov = ptr::null_mut();
     msg.msg_iovlen = 0;
 
-    // Create and fill the control message buffer with our file descriptor
     let mut cmsg_buffer = AlignedBuffer {
         buffer: [0u8; CMSG_BUFSIZE],
     };
-    msg.msg_control = unsafe { cmsg_buffer.buffer.as_mut_ptr() as _ };
-    msg.msg_controllen = unsafe { libc::CMSG_SPACE(mem::size_of::<RawFd>() as _) as _ };
+    msg.msg_control = unsafe { cmsg_buffer.buffer.as_mut_ptr().cast::<libc::c_void>() };
+    msg.msg_controllen = cmsg_space as _;
 
-    let cmsg: &mut libc::cmsghdr =
-        unsafe { libc::CMSG_FIRSTHDR(&msg).as_mut() }.expect("Control message buffer exhausted");
+    let cmsg = unsafe { libc::CMSG_FIRSTHDR(&raw const msg) };
+    if cmsg.is_null() {
+        return Err(io::Error::other("control message buffer exhausted"));
+    }
 
-    cmsg.cmsg_level = libc::SOL_SOCKET;
-    cmsg.cmsg_type = libc::SCM_RIGHTS;
-    cmsg.cmsg_len = unsafe { libc::CMSG_LEN(mem::size_of::<RawFd>() as _) as _ };
+    unsafe {
+        (*cmsg).cmsg_level = libc::SOL_SOCKET;
+        (*cmsg).cmsg_type = libc::SCM_RIGHTS;
+        (*cmsg).cmsg_len = libc::CMSG_LEN(mem::size_of::<RawFd>() as u32) as _;
+        ptr::write_unaligned(libc::CMSG_DATA(cmsg).cast::<RawFd>(), fd);
+    }
 
-    unsafe { ptr::write(libc::CMSG_DATA(cmsg) as *mut RawFd, fd) };
-
-    let result = unsafe { libc::sendmsg(socket.as_raw_fd(), &msg, libc::MSG_NOSIGNAL) };
-
-    if result < 0 {
-        Err(io::Error::last_os_error())
-    } else {
-        // sendmsg returns the number of bytes written
-        Ok(result as usize)
+    loop {
+        let result = unsafe { libc::sendmsg(socket.as_raw_fd(), &msg, libc::MSG_NOSIGNAL) };
+        if result >= 0 {
+            return Ok(result as usize);
+        }
+        let err = io::Error::last_os_error();
+        if err.raw_os_error() != Some(libc::EINTR) {
+            return Err(err);
+        }
     }
 }
