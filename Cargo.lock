@@ -1076,6 +1076,7 @@ version = "0.4.0"
 dependencies = [
  "jiff 1.0.2",
  "logforth-core",
+ "logforth-logfmt",
 ]
 
 [[package]]
@@ -1086,6 +1087,10 @@ dependencies = [
  "jiff 1.0.2",
  "logforth-core",
 ]
+
+[[package]]
+name = "logforth-logfmt"
+version = "0.1.0"
 
 [[package]]
 name = "memchr"
@@ -1877,6 +1882,7 @@ dependencies = [
  "fastrace",
  "logforth",
  "logforth-core",
+ "logforth-logfmt",
  "serde",
 ]
 
