@@ -6,6 +6,7 @@ This document states the workspace-wide architectural direction, pipeline invari
 
 - `logforth-core` carries zero mandatory third-party dependencies so stabilizing `logforth-core 1.0` freezes the core pipeline, structured event model, and extension traits without coupling SemVer stability to external SDKs.
 - The `logforth` umbrella facade and peripheral appenders, layouts, filters, diagnostics, and ecosystem bridges evolve on independent `0.x` tracks so external integrations (`opentelemetry`, `jiff`, `fastrace`, `log`, and system daemons) can upgrade at their own pace.
+- Standalone crates under `libs/*` do not depend on `logforth-core` so external Rust projects can adopt them independently while peripheral `logforth-*` crates reuse the same implementations.
 
 ## Pipeline Topology and Composition
 

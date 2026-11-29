@@ -20,6 +20,7 @@ members = [
   "diagnostics/*",
   "filters/*",
   "layouts/*",
+  "libs/*",
   "logforth",
   "tests-integration",
   "xtask",
