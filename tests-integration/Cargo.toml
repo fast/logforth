@@ -46,6 +46,7 @@ logforth = { workspace = true, features = [
   "layout-text",
   "starter-log",
 ] }
+opentelemetry_sdk = { workspace = true, features = ["logs", "testing"] }
 serde = { workspace = true }
 tempfile = { workspace = true }
 
