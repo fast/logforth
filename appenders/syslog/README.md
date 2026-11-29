@@ -45,15 +45,15 @@ fn main() -> Result<(), logforth_core::Error> {
 
 `SyslogBuilder` provides constructors across network and local transports:
 
-| Constructor                                                                  | Transport, framing, and well-known target                                                                              |
-| :--------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------- |
-| `udp_well_known()` / `udp(local, remote)`                                    | Unbuffered UDP datagrams (`0.0.0.0:0` -> `127.0.0.1:514` per RFC 5426 §3.3 for `udp_well_known`).                      |
-| `broadcast_well_known()` / `broadcast(port)`                                 | Unbuffered UDP broadcast datagrams (`0.0.0.0:0` -> `255.255.255.255:514` per RFC 5426 §3.3 for `broadcast_well_known`). |
-| `tcp_well_known()` / `tcp(addr)`                                             | Buffered `\r\n`-framed TCP stream (`127.0.0.1:601` per RFC 3195 §9.2 for `tcp_well_known`).                            |
-| `rustls_well_known(domain)` / `rustls(addr, domain)` / `rustls_with(...)`    | Buffered `\r\n`-framed TLS stream (`{domain}:6514` per RFC 5425 §4.1; requires the `rustls` Cargo feature).            |
-| `native_tls_well_known(domain)` / `native_tls(addr, domain)` / `..._with`    | Buffered `\r\n`-framed TLS stream (`{domain}:6514` per RFC 5425 §4.1; requires the `native-tls` Cargo feature).        |
-| `unix(path)` / `unix_datagram(path)` / `unix_stream(path)`                   | Unix domain socket (`cfg(unix)`; `unix(path)` probes datagram first and falls back to stream on `EPROTOTYPE`).         |
-| `new(sender)`                                                                | Wraps a preconfigured `fasyslog::sender::SyslogSender` (`fasyslog` is re-exported at the crate root).                  |
+| Constructor                                                                           | Transport, framing, and well-known target                                                                                     |
+| :------------------------------------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------- |
+| `udp_well_known()` / `udp(local, remote)`                                             | Unbuffered UDP datagrams (bound to `0.0.0.0:0` and sending to `127.0.0.1:514` per RFC 5426 §3.3 for `udp_well_known`).        |
+| `broadcast_well_known()` / `broadcast(port)`                                          | Unbuffered UDP broadcast datagrams (bound to `0.0.0.0:0` and sending to `255.255.255.255:514` per RFC 5426 §3.3).             |
+| `tcp_well_known()` / `tcp(addr)`                                                      | Buffered `\r\n`-framed TCP stream (connected to `127.0.0.1:601` per RFC 3195 §9.2 for `tcp_well_known`).                      |
+| `rustls_well_known(domain)` / `rustls(addr, domain)` / `rustls_with(...)`             | Buffered `\r\n`-framed TLS stream (connected to `{domain}:6514` per RFC 5425 §4.1; requires the `rustls` Cargo feature).      |
+| `native_tls_well_known(domain)` / `native_tls(addr, domain)` / `native_tls_with(...)` | Buffered `\r\n`-framed TLS stream (connected to `{domain}:6514` per RFC 5425 §4.1; requires the `native-tls` Cargo feature).  |
+| `unix(path)` / `unix_datagram(path)` / `unix_stream(path)`                            | Unix domain socket (`cfg(unix)`; `unix(path)` probes datagram first and falls back to stream on `EPROTOTYPE`).                |
+| `new(sender)`                                                                         | Wraps a preconfigured `fasyslog::sender::SyslogSender` (`fasyslog` is re-exported at the crate root).                         |
 
 Datagram transports (`udp*`, `broadcast*`, `unix_datagram`) send one unbuffered packet per record. Stream transports (`tcp*`, `rustls*`, `native_tls*`, `unix_stream`) append `\r\n` after each message and buffer writes in user space; call `logger.flush()` before process exit when storing a `Logger` in a `static` (`Drop` also flushes pending writes).
 

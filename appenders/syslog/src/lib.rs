@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![deny(missing_docs)]
+
 //! [`Syslog`] formats log records as [RFC 3164] (default) or [RFC 5424] syslog messages and sends
 //! them over UDP, TCP, TLS (`rustls` or `native-tls` Cargo feature), or Unix domain sockets
 //! (`cfg(unix)`) configured via [`SyslogBuilder`]. [`fasyslog`] is re-exported at the crate root.
@@ -24,7 +27,10 @@
 //! Datagram transports (`udp*`, `broadcast*`, `unix_datagram`) send one unbuffered packet per
 //! record.
 //!
-//! Stream transports (`tcp*`, `rustls*`, `native_tls*`, `unix_stream`) append `\r\n` after each message and buffer writes in user space. When storing a logger in a `static`, call [`Logger::flush`](logforth_core::Logger::flush) before process exit. `Drop` also flushes pending writes.
+//! Stream transports (`tcp*`, `rustls*`, `native_tls*`, `unix_stream`) append `\r\n` after each
+//! message and buffer writes in user space. When storing a logger in a `static`, call
+//! [`Logger::flush`](logforth_core::Logger::flush) before process exit. `Drop` also flushes pending
+//! writes.
 //!
 //! # Message format and severity mapping
 //!
@@ -60,9 +66,6 @@
 //! logforth_core::info!(logger, "server started");
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
-
-#![cfg_attr(docsrs, feature(doc_cfg))]
-#![deny(missing_docs)]
 
 use std::fmt;
 use std::io::Write;
