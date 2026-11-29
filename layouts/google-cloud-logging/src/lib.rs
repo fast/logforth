@@ -187,7 +187,7 @@ impl GoogleCloudLoggingLayout {
 }
 
 // Aligns OpenTelemetry SeverityNumber 1..=24 (`Level`) with Google Cloud `LogSeverity`:
-// https://github.com/GoogleCloudPlatform/opentelemetry-operations-go/blob/0a988c5b9c1ccb6ee20212c325071d466dd0e17c/exporter/collector/logs.go#L78-L106
+// https://github.com/GoogleCloudPlatform/opentelemetry-operations-go/blob/0a988c5b/exporter/collector/logs.go#L78-L106
 const fn level_to_gcp_severity(level: Level) -> &'static str {
     match level {
         Level::Trace

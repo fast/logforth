@@ -281,8 +281,8 @@ fn write_key(buf: &mut Vec<u8>, key: &str) -> Result<(), Error> {
 
 // Key/value encoding conventions follow logfmt (https://brandur.org/logfmt) and its Go reference
 // implementation:
-// - https://github.com/go-logfmt/logfmt/blob/804e98fff868b206344991c57a8182172e5ba41e/encode.go
-// - https://github.com/go-logfmt/logfmt/blob/804e98fff868b206344991c57a8182172e5ba41e/jsonstring.go
+// - https://github.com/go-logfmt/logfmt/blob/804e98ff/encode.go
+// - https://github.com/go-logfmt/logfmt/blob/804e98ff/jsonstring.go
 fn write_kv(buf: &mut Vec<u8>, key: &str, value: ValueView) -> Result<(), Error> {
     write_key(buf, key)?;
     match value {
