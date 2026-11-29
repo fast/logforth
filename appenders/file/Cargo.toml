@@ -17,12 +17,13 @@ name = "logforth-append-file"
 version = "0.4.0"
 
 description = "File appender for Logforth with optional rollover strategy."
+documentation = "https://docs.rs/logforth-append-file"
 keywords = ["logging", "log", "file-appender"]
+readme = "README.md"
 
 categories.workspace = true
 edition.workspace = true
 license.workspace = true
-readme.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
