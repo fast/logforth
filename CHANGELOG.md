@@ -44,6 +44,7 @@ All significant changes to this project will be documented in this file.
 * Add `ThreadLocalDiagnostic::scope` and `ThreadLocalDiagnosticGuard` in `logforth-core` for `!Send` RAII scoped thread-local diagnostics that restore shadowed entries on drop.
 * Add `kv::LogValue`, `Value::{owned, to_owned}`, `Key::{as_str, to_owned}`, `KeyOwned::as_str`, `DebugValue::new`, `DisplayValue::new`, `KeyView::to_static_str`, and `ValueView::{is_none, to_bytes}` in `logforth-core`, and implement `From` on `kv::{KeyOwned, ValueOwned}` across scalars (including `NonZero*` integers), strings, byte slices, `Option<T>`, and borrowed `kv::{Key, KeyView, Value, ValueView}`.
 * Add `TextLayout::{no_timestamp, no_module_path, no_file}` in `logforth-layout-text` to omit the timestamp, module path, or source filename and line number, add `.utc()` and `.precision(u8)` across `TextLayout`, `LogfmtLayout`, and `JsonLayout` for zero-allocation RFC 3339 timestamp formatting, and omit unset location segments in `PlainTextLayout`, `TextLayout`, `LogfmtLayout`, and `JsonLayout` instead of formatting empty or `0` placeholders.
+* Add the standalone `logforth-logfmt` crate, a dependency-free `logfmt` codec following `go-logfmt/logfmt` conventions: `write_key`, `write_value`, `write_null`, and `write_display_value` append keys and values to a caller-supplied buffer, and `Decoder` iterates over a line's key/value pairs, borrowing from the input unless unescaping is needed and reporting `SyntaxError`s with byte offsets.
 
 ### Improvements
 
