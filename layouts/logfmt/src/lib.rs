@@ -65,7 +65,6 @@ use logforth_core::layout::Layout;
 use logforth_core::record::Record;
 use logforth_logfmt::EncodeErrorKind;
 use logforth_logfmt::Encoder;
-use logforth_logfmt::Value;
 
 /// A [`Layout`] that formats log records as single-line [`logfmt`](https://brandur.org/logfmt)
 /// `key=value` pairs.
@@ -84,13 +83,13 @@ use logforth_logfmt::Value;
 ///
 /// Key and value encoding delegates to [`logforth_logfmt::Encoder`], following
 /// [`go-logfmt/logfmt`](https://github.com/go-logfmt/logfmt) conventions:
-/// - Keys strip whitespace, `'='`, `'"'`, control characters, and `U+FFFD`; keys that are empty
-///   after stripping return an [`Error`].
+/// - Keys strip whitespace, `'='`, `'"'`, and control characters. Keys that are empty after
+///   stripping return an [`Error`].
 /// - [`ValueView::None`] renders as `null`, while the literal string `"null"` is quoted as
 ///   `"null"`.
-/// - Formatted values containing whitespace, `'='`, `'"'`, control characters, or `U+FFFD` are
-///   enclosed in double quotes with `\"`, `\\`, `\n`, `\r`, `\t`, `\u00XX`, and `\ufffd` escapes;
-///   other values are emitted unquoted.
+/// - Formatted values containing whitespace, `'='`, `'"'`, or control characters are enclosed in
+///   double quotes with `\"`, `\\`, `\n`, `\r`, `\t`, and `\u00XX` escapes; other values are
+///   emitted unquoted.
 /// - `module` and `position` are omitted automatically when unset on [`Record`].
 ///
 /// # Timestamps
@@ -213,27 +212,19 @@ impl jiff::fmt::Write for TimestampBuf {
     }
 }
 
-fn encode_kv(enc: &mut Encoder<'_, Vec<u8>>, key: &str, value: ValueView<'_>) -> Result<(), Error> {
-    let mapped = match value {
-        ValueView::None => Value::Null,
-        ValueView::BorrowedStr(s) | ValueView::StaticStr(s) => Value::Str(s),
-        ValueView::Bool(b) => Value::Bool(b),
-        ValueView::I64(v) => Value::I64(v),
-        ValueView::U64(v) => Value::U64(v),
-        ValueView::F64(v) => Value::F64(v),
-        ValueView::I128(v) => Value::I128(v),
-        ValueView::U128(v) => Value::U128(v),
-        ValueView::Char(c) => Value::Char(c),
-        _ => Value::display(&value),
-    };
-    enc.encode_pair(key, mapped)
-        .map_err(|err| match err.kind() {
-            EncodeErrorKind::InvalidKey => Error::new(format!(
-                "logfmt key is empty after stripping invalid chars: {key:?}"
-            ))
-            .with_source(err),
-            _ => Error::new("failed to format logfmt value").with_source(err),
-        })
+fn encode_kv(enc: &mut Encoder<'_>, key: &str, value: ValueView<'_>) -> Result<(), Error> {
+    match value {
+        ValueView::None => enc.encode_null(key),
+        ValueView::BorrowedStr(s) | ValueView::StaticStr(s) => enc.encode_str(key, s),
+        _ => enc.encode(key, value),
+    }
+    .map_err(|err| match err.kind() {
+        EncodeErrorKind::InvalidKey => Error::new(format!(
+            "logfmt key is empty after stripping invalid chars: {key:?}"
+        ))
+        .with_source(err),
+        _ => Error::new("failed to format logfmt value").with_source(err),
+    })
 }
 
 impl Layout for LogfmtLayout {
@@ -254,28 +245,28 @@ impl Layout for LogfmtLayout {
         .expect("TimestampBuf has capacity for any RFC 3339 timestamp");
 
         let mut enc = Encoder::new(buf);
-        enc.encode_pair("timestamp", ts_buf.as_str())
+        enc.encode_str("timestamp", ts_buf.as_str())
             .expect("static timestamp key and RFC 3339 string are infallible");
-        enc.encode_pair("level", record.level().name())
+        enc.encode_str("level", record.level().name())
             .expect("static level key and level name are infallible");
 
         if let Some(module) = record.module_path() {
-            enc.encode_pair("module", module)
+            enc.encode_str("module", module)
                 .expect("static module key and str value are infallible");
         }
 
         if let Some(file) = record.filename() {
             let line = record.line().unwrap_or_default();
-            enc.encode_pair("position", format_args!("{file}:{line}"))
+            enc.encode("position", format_args!("{file}:{line}"))
                 .expect("static position key and file:line formatting are infallible");
         }
 
         match record.payload_static() {
             Some(msg) => enc
-                .encode_pair("message", msg)
+                .encode_str("message", msg)
                 .expect("static message key and str payload are infallible"),
             None => enc
-                .encode_pair("message", record.payload())
+                .encode("message", record.payload())
                 .map_err(|err| Error::new("failed to format record payload").with_source(err))?,
         }
 

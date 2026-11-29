@@ -45,7 +45,7 @@ impl<'a> Decoder<'a> {
 }
 
 impl<'a> Iterator for Decoder<'a> {
-    type Item = Result<(&'a str, DecodedValue<'a>), DecodeError>;
+    type Item = Result<(&'a str, Cow<'a, str>), DecodeError>;
 
     fn next(&mut self) -> Option<Self::Item> {
         let input = self.input;
@@ -69,18 +69,12 @@ impl<'a> Iterator for Decoder<'a> {
             pos += 1;
         }
         let key = &input[key_start..pos];
-        if let Some(rel) = key.find('\u{fffd}') {
-            return fail(DecodeError::new(
-                DecodeErrorKind::InvalidKey,
-                key_start + rel,
-            ));
-        }
         if bytes.get(pos) == Some(&b'"') {
             return fail(DecodeError::new(DecodeErrorKind::UnexpectedQuote, pos));
         }
         if bytes.get(pos) != Some(&b'=') {
             self.pos = pos;
-            return Some(Ok((key, DecodedValue::Bare)));
+            return Some(Ok((key, Cow::Borrowed(""))));
         }
         if key.is_empty() {
             return fail(DecodeError::new(DecodeErrorKind::UnexpectedEquals, pos));
@@ -89,7 +83,7 @@ impl<'a> Iterator for Decoder<'a> {
 
         let value = if bytes.get(pos) == Some(&b'"') {
             match read_quoted(input, &mut pos) {
-                Ok(s) => DecodedValue::Str(s),
+                Ok(s) => s,
                 Err(err) => return fail(err),
             }
         } else {
@@ -101,10 +95,7 @@ impl<'a> Iterator for Decoder<'a> {
                     _ => pos += 1,
                 }
             }
-            match &input[val_start..pos] {
-                "null" => DecodedValue::Null,
-                s => DecodedValue::Str(Cow::Borrowed(s)),
-            }
+            Cow::Borrowed(&input[val_start..pos])
         };
         self.pos = pos;
         Some(Ok((key, value)))
@@ -206,59 +197,6 @@ fn hex_unit(input: &str) -> Option<u16> {
     Some(acc)
 }
 
-/// The decoded value of a `logfmt` pair yielded by [`Decoder`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum DecodedValue<'a> {
-    /// A standalone key with no `=` (such as `retry` in `level=info retry`).
-    Bare,
-    /// An unquoted `null` token (`key=null`), distinct from the quoted string `key="null"`.
-    Null,
-    /// A decoded string value from `key=value`, `key="value"`, `key=`, or `key=""`.
-    ///
-    /// Borrowed from the input slice when no backslash escapes are present, or owned when
-    /// unescaped.
-    Str(Cow<'a, str>),
-}
-
-impl<'a> DecodedValue<'a> {
-    /// Returns the flat string view of this value following `go-logfmt` and Grafana Loki
-    /// conventions (`""` for [`DecodedValue::Bare`], `"null"` for [`DecodedValue::Null`], and the
-    /// unescaped string slice for [`DecodedValue::Str`]).
-    pub fn as_str(&self) -> &str {
-        match self {
-            Self::Bare => "",
-            Self::Null => "null",
-            Self::Str(s) => s.as_ref(),
-        }
-    }
-
-    /// Converts this value into a [`Cow<str>`] using the same conventions as
-    /// [`DecodedValue::as_str`], preserving zero-copy borrows when possible.
-    pub fn into_cow(self) -> Cow<'a, str> {
-        match self {
-            Self::Bare => Cow::Borrowed(""),
-            Self::Null => Cow::Borrowed("null"),
-            Self::Str(s) => s,
-        }
-    }
-
-    /// Returns `true` if this value came from a standalone key with no `=`.
-    pub const fn is_bare(&self) -> bool {
-        matches!(self, Self::Bare)
-    }
-
-    /// Returns `true` if this value came from an unquoted `null` token (`key=null`).
-    pub const fn is_null(&self) -> bool {
-        matches!(self, Self::Null)
-    }
-}
-
-impl fmt::Display for DecodedValue<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
 /// A syntax error returned by [`Decoder`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DecodeError {
@@ -302,8 +240,6 @@ pub enum DecodeErrorKind {
     UnexpectedEquals,
     /// A `'"'` appeared inside a key or inside an unquoted value.
     UnexpectedQuote,
-    /// A key contained `U+FFFD REPLACEMENT CHARACTER`.
-    InvalidKey,
     /// A quoted value was not closed before the end of the input.
     UnterminatedQuote,
     /// A quoted value contained an invalid or truncated backslash escape sequence.
@@ -317,7 +253,6 @@ impl fmt::Display for DecodeErrorKind {
         f.write_str(match self {
             Self::UnexpectedEquals => "unexpected '='",
             Self::UnexpectedQuote => "unexpected '\"'",
-            Self::InvalidKey => "invalid key",
             Self::UnterminatedQuote => "unterminated quoted value",
             Self::InvalidEscape => "invalid escape sequence",
             Self::UnescapedControlChar => "unescaped control character in quoted value",
