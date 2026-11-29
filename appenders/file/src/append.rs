@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::cell::Cell;
 use std::num::NonZeroU64;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
@@ -148,6 +149,13 @@ pub struct File {
     layout: Box<dyn Layout>,
 }
 
+const INITIAL_BUFFER_CAPACITY: usize = 256;
+const MAX_BUFFER_CAPACITY: usize = 8 * 1024;
+
+thread_local! {
+    static FORMAT_BUFFER: Cell<Vec<u8>> = const { Cell::new(Vec::new()) };
+}
+
 impl File {
     fn new(writer: RollingFileWriter, layout: Box<dyn Layout>) -> Self {
         let writer = Mutex::new(writer);
@@ -157,15 +165,33 @@ impl File {
     fn writer(&self) -> MutexGuard<'_, RollingFileWriter> {
         self.writer.lock().unwrap_or_else(|e| e.into_inner())
     }
+
+    fn format_and_write(
+        &self,
+        record: &Record,
+        diags: &dyn Diagnostic,
+        bytes: &mut Vec<u8>,
+    ) -> Result<(), Error> {
+        self.layout.format(record, diags, bytes)?;
+        bytes.push(b'\n');
+        let mut writer = self.writer();
+        writer.write_all(bytes)
+    }
 }
 
 impl Append for File {
     fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
-        let mut bytes = Vec::new();
-        self.layout.format(record, diags, &mut bytes)?;
-        bytes.push(b'\n');
-        let mut writer = self.writer();
-        writer.write_all(&bytes)
+        let mut bytes = FORMAT_BUFFER.try_with(Cell::take).unwrap_or_default();
+        bytes.clear();
+        if bytes.capacity() < INITIAL_BUFFER_CAPACITY {
+            bytes.reserve(INITIAL_BUFFER_CAPACITY);
+        }
+        let result = self.format_and_write(record, diags, &mut bytes);
+        if bytes.capacity() <= MAX_BUFFER_CAPACITY {
+            bytes.clear();
+            let _ = FORMAT_BUFFER.try_with(|cell| cell.set(bytes));
+        }
+        result
     }
 
     fn flush(&self) -> Result<(), Error> {
