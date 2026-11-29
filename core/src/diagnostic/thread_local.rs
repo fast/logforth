@@ -152,6 +152,13 @@ impl Diagnostic for ThreadLocalDiagnostic {
     }
 }
 
+#[cfg(feature = "serde")]
+impl serde::Serialize for ThreadLocalDiagnostic {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        (self as &dyn Diagnostic).serialize(serializer)
+    }
+}
+
 fn is_shadowed(
     key: &KeyOwned,
     rest_in_frame: &[(KeyOwned, ValueOwned)],

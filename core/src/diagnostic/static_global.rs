@@ -76,3 +76,10 @@ impl Diagnostic for StaticDiagnostic {
         Ok(())
     }
 }
+
+#[cfg(feature = "serde")]
+impl serde::Serialize for StaticDiagnostic {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.kvs.serialize(serializer)
+    }
+}

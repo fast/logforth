@@ -69,3 +69,24 @@ impl<T: Diagnostic + ?Sized> Diagnostic for &T {
         (**self).visit(visitor)
     }
 }
+
+#[cfg(feature = "serde")]
+impl serde::Serialize for dyn Diagnostic + '_ {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+
+        let mut map = serializer.serialize_map(None)?;
+        let mut ser_err = None;
+        self.visit(&mut |key: kv::KeyView, value: kv::ValueView| {
+            map.serialize_entry(&key, &value).map_err(|err| {
+                ser_err = Some(err);
+                Error::new("failed to serialize diagnostic entry")
+            })
+        })
+        .map_err(|err| match ser_err.take() {
+            Some(ser_err) => ser_err,
+            None => serde::ser::Error::custom(err),
+        })?;
+        map.end()
+    }
+}

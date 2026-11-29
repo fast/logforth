@@ -182,6 +182,19 @@ impl Diagnostic for PartialFailingDiag {
     }
 }
 
+#[derive(Debug)]
+struct SecondPassFailingDiag(AtomicUsize);
+
+impl Diagnostic for SecondPassFailingDiag {
+    fn visit(&self, visitor: &mut dyn Visitor) -> Result<(), Error> {
+        if self.0.fetch_add(1, Ordering::Relaxed) == 0 {
+            visitor.visit(Key::new("k").view(), Value::u64(1).view())
+        } else {
+            Err(Error::new("mid-serialize diagnostic failure"))
+        }
+    }
+}
+
 #[test]
 fn json_layout_rolls_back_buffer_on_errors_without_panicking_and_routes_to_error_sink() {
     let layout = JsonLayout::new().utc();
@@ -207,14 +220,20 @@ fn json_layout_rolls_back_buffer_on_errors_without_panicking_and_routes_to_error
     assert_eq!(diag_err.message(), "diagnostic failure");
     assert_eq!(buf, b"untouched");
 
-    // Diagnostics are visited in a single pass; if traversal fails after emitting entries,
-    // partial JSON bytes are rolled back and the original diagnostic error is preserved.
+    // Deterministic diagnostic errors are caught upfront before touching `buf`, preserving the
+    // original `Error`; if serialization fails mid-stream, partial JSON bytes are rolled back.
     let partial_diag = PartialFailingDiag(AtomicUsize::new(0));
-    let mid_err = layout
+    let upfront_err = layout
         .format(&valid_record, &partial_diag, &mut buf)
         .unwrap_err();
-    assert_eq!(mid_err.message(), "partial diagnostic failure");
-    assert_eq!(partial_diag.0.load(Ordering::Relaxed), 1);
+    assert_eq!(upfront_err.message(), "partial diagnostic failure");
+    assert_eq!(buf, b"untouched");
+
+    let second_pass_diag = SecondPassFailingDiag(AtomicUsize::new(0));
+    let mid_err = layout
+        .format(&valid_record, &second_pass_diag, &mut buf)
+        .unwrap_err();
+    assert_eq!(mid_err.message(), "failed to serialize log record");
     assert_eq!(buf, b"untouched");
 
     let errors = RecordingErrorSink::default();
