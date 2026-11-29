@@ -12,7 +12,27 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Appenders and utilities for integrating with OpenTelemetry.
+//! OpenTelemetry Logs integration for Logforth.
+//!
+//! [`OpentelemetryLog`] converts each Logforth [`Record`] into an OpenTelemetry
+//! [`SdkLogRecord`](opentelemetry_sdk::logs::SdkLogRecord) and batches exports through any
+//! [`LogExporter`]:
+//! - `timestamp` is set from [`Record::time`] (event creation time) and `observed_timestamp` is set
+//!   from [`SystemTime::now`] when appended;
+//! - `severity_number` and `severity_text` map 1-to-1 across all 24 OpenTelemetry-aligned [`Level`]
+//!   variants;
+//! - `body` defaults to the formatted [`Record::payload`] string, or custom bytes/values produced
+//!   by [`MakeBody`] (such as [`MakeBodyLayout`]);
+//! - `module_path`, `file`, `line`, and `column` are attached as attributes when present;
+//! - [`Record::key_values`] and [`Diagnostic`] entries are mapped to typed [`AnyValue`] attributes,
+//!   with explicit record key-values taking precedence over diagnostics;
+//! - Well-known `"trace_id"` (32-digit non-zero hex), `"span_id"` (16-digit non-zero hex), and
+//!   optional boolean `"sampled"` / `"trace_sampled"` entries are extracted into
+//!   [`LogRecord::set_trace_context`] instead of duplicating them in `attributes`.
+//!
+//! [`opentelemetry`] and [`opentelemetry_sdk`] are re-exported at the crate root. Call
+//! [`Logger::flush`](logforth_core::Logger::flush) before process exit when storing a logger in a
+//! `static` so pending batches are flushed.
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(missing_docs)]
