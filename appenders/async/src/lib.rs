@@ -12,12 +12,57 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! A composable appender, logging and flushing asynchronously.
+//! Composable asynchronous [`Append`] decorator backed by a dedicated worker thread.
+//!
+//! [`Async`] (constructed via [`AsyncBuilder`]) decouples log producers from slow or blocking
+//! downstream sinks by snapshotting each [`Record`] and its [`Diagnostic`] context on the calling
+//! thread and delivering them in FIFO order on a single background worker thread:
+//! - **Callsite context preservation**: payload formatting, structured [`Record::key_values`]
+//!   cloning, and [`Diagnostic`] traversal happen before enqueueing so thread-local and task-local
+//!   diagnostics reflect the emitting callsite and user formatting runs outside downstream I/O
+//!   locks.
+//! - **Configurable backpressure**: buffering is unbounded by default, or bounded via
+//!   [`AsyncBuilder::max_buffered_records`] with either blocking backpressure
+//!   ([`AsyncBuilder::overflow_block`], default) or non-blocking load shedding
+//!   ([`AsyncBuilder::overflow_drop_incoming`]).
+//! - **Fault isolation**: operational errors and panics inside worker-side appenders are caught and
+//!   routed to [`AsyncBuilder::error_sink`] (default: [`StderrErrorSink`]) without terminating the
+//!   worker thread.
+//! - **Ordered flushing and shutdown**: [`Append::flush`] waits for all queued records ahead of it
+//!   to be written and flushed; dropping [`Async`] drains remaining queued records, flushes all
+//!   inner appenders, and joins the worker thread. Because Rust does not run destructors on
+//!   `static` items at process exit, call `flush()` explicitly before shutdown when [`Async`] lives
+//!   in a `static` logger.
+//!
+//! # Examples
+//!
+//! ```
+//! use std::num::NonZeroUsize;
+//!
+//! use logforth_append_async::AsyncBuilder;
+//! use logforth_core::LoggerBuilder;
+//! use logforth_core::append::Testing;
+//!
+//! let async_append = AsyncBuilder::new("logforth-async")
+//!     .max_buffered_records(NonZeroUsize::new(1024).unwrap())
+//!     .overflow_drop_incoming()
+//!     .append(Testing::new())
+//!     .build()?;
+//!
+//! let logger = LoggerBuilder::new()
+//!     .dispatch(|d| d.append(async_append))
+//!     .build();
+//!
+//! logforth_core::info!(logger, ["port" = 8080], "server started");
+//! logger.flush();
+//! # Ok::<(), logforth_core::Error>(())
+//! ```
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(missing_docs)]
 
 use std::any::Any;
+use std::num::NonZeroUsize;
 use std::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
 use std::sync::mpsc;
@@ -33,7 +78,20 @@ use logforth_core::kv;
 use logforth_core::record::Record;
 use logforth_core::record::RecordOwned;
 
-/// A composable appender, logging and flushing asynchronously.
+/// An asynchronous [`Append`] decorator that dispatches records on a background worker thread.
+///
+/// Construct an instance with [`AsyncBuilder`].
+///
+/// # Flushing and Shutdown
+///
+/// [`Append::flush`] enqueues a barrier and blocks until all previously queued records have been
+/// appended and every inner appender has been flushed. Dropping [`Async`] closes the queue, drains
+/// all pending records, flushes every inner appender, and joins the worker thread (unless dropped
+/// on the worker thread itself).
+///
+/// Because Rust does not run [`Drop`] on `static` items at process exit, applications storing a
+/// [`Logger`][logforth_core::Logger] in a `static` should call `flush()` before exiting so buffered
+/// records are not lost.
 ///
 /// # Examples
 ///
@@ -43,44 +101,43 @@ use logforth_core::record::RecordOwned;
 ///
 /// let async_append = AsyncBuilder::new("logforth-async-append")
 ///     .overflow_drop_incoming()
-///     // for demonstration purposes; in practice, this can be a file appender, etc.
-///     .append(Stderr::default())
-///     .build();
+///     .append(Stderr::new())
+///     .build()?;
+/// # Ok::<(), logforth_core::Error>(())
 /// ```
-///
-/// # Caveats
-///
-/// The caller or application should ensure that the `flush` method is called before the program
-/// exits to write out any buffered events, especially when this appender is used in a global
-/// context.
-///
-/// The drop glue will also flush the appender. But, in Rust, static items do not call `drop`
-/// at the end of the program.
 #[derive(Debug)]
 pub struct Async {
-    sender: TaskSender,
+    sender: Option<TaskSender>,
     handle: Option<JoinHandle<()>>,
 }
 
 impl Append for Async {
     fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
+        let Some(sender) = &self.sender else {
+            return Ok(());
+        };
+
         let mut entries = Vec::new();
         diags.visit(&mut |key: kv::KeyView, value: kv::ValueView| {
             entries.push((key.to_owned(), value.to_owned()));
             Ok(())
         })?;
 
-        let task = Task::Log {
-            record: Box::new(record.to_owned()),
+        let task = Task::Log(Box::new(LogTask {
+            record: record.to_owned(),
             diags: OwnedDiagnostic(entries),
-        };
-        self.sender.send_log(task)
+        }));
+        sender.send_log(task)
     }
 
     fn flush(&self) -> Result<(), Error> {
+        let Some(sender) = &self.sender else {
+            return Ok(());
+        };
+
         let (done_tx, done_rx) = mpsc::sync_channel(1);
 
-        self.sender
+        sender
             .send_blocking(Task::Flush { done: done_tx })
             .map_err(|_| Error::new("failed to send flush task to async appender"))?;
 
@@ -92,56 +149,71 @@ impl Append for Async {
 
 impl Drop for Async {
     fn drop(&mut self) {
+        drop(self.sender.take());
         if let Some(handle) = self.handle.take()
             && handle.thread().id() != thread::current().id()
         {
-            let _ = self.sender.send_blocking(Task::Shutdown);
             let _ = handle.join();
         }
     }
 }
 
-/// A builder for configuring an async appender.
+/// Builder for configuring and spawning an [`Async`] appender.
 #[derive(Debug)]
 pub struct AsyncBuilder {
     thread_name: String,
     appends: Vec<Box<dyn Append>>,
-    buffered_lines_limit: Option<usize>,
+    max_buffered_records: Option<NonZeroUsize>,
     error_sink: Box<dyn ErrorSink>,
     overflow: Overflow,
 }
 
 impl AsyncBuilder {
-    /// Create a new async appender builder.
+    /// Creates a new [`AsyncBuilder`] whose worker thread will be named `thread_name`.
+    ///
+    /// By default, buffering is unbounded, overflow policy is [`AsyncBuilder::overflow_block`], and
+    /// worker errors route to [`StderrErrorSink`].
     pub fn new(thread_name: impl Into<String>) -> AsyncBuilder {
         AsyncBuilder {
             thread_name: thread_name.into(),
             appends: Vec::new(),
-            buffered_lines_limit: None,
-            error_sink: Box::new(StderrErrorSink::default()),
+            max_buffered_records: None,
+            error_sink: Box::new(StderrErrorSink::new()),
             overflow: Overflow::Block,
         }
     }
 
-    /// Set the buffer size of pending messages.
-    pub fn buffered_lines_limit(mut self, buffered_lines_limit: Option<usize>) -> Self {
-        self.buffered_lines_limit = buffered_lines_limit;
+    /// Sets the maximum number of pending records buffered in memory before backpressure applies.
+    ///
+    /// When omitted, buffering is unbounded. Combine with [`AsyncBuilder::overflow_block`] (the
+    /// default) or [`AsyncBuilder::overflow_drop_incoming`] to control behavior when `n` records
+    /// are already buffered.
+    pub fn max_buffered_records(mut self, n: NonZeroUsize) -> Self {
+        self.max_buffered_records = Some(n);
         self
     }
 
-    /// Set the overflow policy to block when the buffer is full.
+    /// Configures [`Append::append`] to block the calling thread when the record buffer is full
+    /// (default).
+    ///
+    /// Has no effect when [`AsyncBuilder::max_buffered_records`] is not set.
     pub fn overflow_block(mut self) -> Self {
         self.overflow = Overflow::Block;
         self
     }
 
-    /// Set the overflow policy to drop incoming messages when the buffer is full.
+    /// Configures [`Append::append`] to drop incoming records without error when the record buffer
+    /// is full.
+    ///
+    /// [`Append::flush`] still blocks until space is available and all previously buffered records
+    /// have been processed. Has no effect when [`AsyncBuilder::max_buffered_records`] is not set.
     pub fn overflow_drop_incoming(mut self) -> Self {
         self.overflow = Overflow::DropIncoming;
         self
     }
 
-    /// Configure the [`ErrorSink`] used when worker appenders fail to emit or flush records.
+    /// Configures the [`ErrorSink`] that receives errors and caught panics from inner appenders on
+    /// the worker thread.
     ///
     /// Defaults to [`StderrErrorSink`].
     pub fn error_sink(mut self, error_sink: impl Into<Box<dyn ErrorSink>>) -> Self {
@@ -149,33 +221,54 @@ impl AsyncBuilder {
         self
     }
 
-    /// Add an appender to this async appender.
+    /// Registers a downstream [`Append`] executed sequentially on the worker thread.
     pub fn append(mut self, append: impl Into<Box<dyn Append>>) -> Self {
         self.appends.push(append.into());
         self
     }
 
-    /// Build the async appender.
-    pub fn build(self) -> Async {
+    /// Validates configuration and spawns the background worker thread.
+    ///
+    /// If no inner appenders were registered via [`AsyncBuilder::append`], returns an inert
+    /// [`Async`] instance without spawning a thread.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`] if `thread_name` contains a NUL (`\0`) byte or if spawning the OS
+    /// worker thread fails.
+    pub fn build(self) -> Result<Async, Error> {
         let Self {
             thread_name,
             appends,
-            buffered_lines_limit,
+            max_buffered_records,
             error_sink,
             overflow,
         } = self;
 
-        let (sender, receiver) = match (buffered_lines_limit, overflow) {
+        if thread_name.contains('\0') {
+            return Err(Error::new(
+                "async worker thread name must not contain NUL bytes",
+            ));
+        }
+
+        if appends.is_empty() {
+            return Ok(Async {
+                sender: None,
+                handle: None,
+            });
+        }
+
+        let (sender, receiver) = match (max_buffered_records, overflow) {
             (None, _) => {
                 let (tx, rx) = mpsc::channel();
                 (TaskSender::Unbounded(tx), rx)
             }
-            (Some(limit), Overflow::Block) => {
-                let (tx, rx) = mpsc::sync_channel(limit);
+            (Some(cap), Overflow::Block) => {
+                let (tx, rx) = mpsc::sync_channel(cap.get());
                 (TaskSender::BoundedBlock(tx), rx)
             }
-            (Some(limit), Overflow::DropIncoming) => {
-                let (tx, rx) = mpsc::sync_channel(limit);
+            (Some(cap), Overflow::DropIncoming) => {
+                let (tx, rx) = mpsc::sync_channel(cap.get());
                 (TaskSender::BoundedDrop(tx), rx)
             }
         };
@@ -183,12 +276,12 @@ impl AsyncBuilder {
         let handle = thread::Builder::new()
             .name(thread_name)
             .spawn(move || run_worker(receiver, appends, error_sink))
-            .expect("failed to spawn async appender thread");
+            .map_err(|err| Error::new("failed to spawn async worker thread").with_source(err))?;
 
-        Async {
-            sender,
+        Ok(Async {
+            sender: Some(sender),
             handle: Some(handle),
-        }
+        })
     }
 }
 
@@ -227,15 +320,15 @@ impl TaskSender {
 }
 
 #[derive(Debug)]
+struct LogTask {
+    record: RecordOwned,
+    diags: OwnedDiagnostic,
+}
+
+#[derive(Debug)]
 enum Task {
-    Log {
-        record: Box<RecordOwned>,
-        diags: OwnedDiagnostic,
-    },
-    Flush {
-        done: mpsc::SyncSender<()>,
-    },
-    Shutdown,
+    Log(Box<LogTask>),
+    Flush { done: mpsc::SyncSender<()> },
 }
 
 #[derive(Debug)]
@@ -250,6 +343,19 @@ impl Diagnostic for OwnedDiagnostic {
     }
 }
 
+fn sink_error(error_sink: &dyn ErrorSink, err: &Error) {
+    let _ = catch_unwind(AssertUnwindSafe(|| error_sink.sink(err)));
+}
+
+fn flush_appends(appends: &[Box<dyn Append>], error_sink: &dyn ErrorSink) {
+    for append in appends {
+        if let Err(err) = catch_panic(|| append.flush()) {
+            let err = Error::new("failed to flush appender").with_source(err);
+            sink_error(error_sink, &err);
+        }
+    }
+}
+
 fn run_worker(
     receiver: mpsc::Receiver<Task>,
     appends: Vec<Box<dyn Append>>,
@@ -257,28 +363,24 @@ fn run_worker(
 ) {
     while let Ok(task) = receiver.recv() {
         match task {
-            Task::Log { record, diags } => {
+            Task::Log(log_task) => {
+                let LogTask { record, diags } = *log_task;
                 record.with(|record| {
                     for append in &appends {
                         if let Err(err) = catch_panic(|| append.append(&record, &diags)) {
                             let err = Error::new("failed to append record").with_source(err);
-                            error_sink.sink(&err);
+                            sink_error(&*error_sink, &err);
                         }
                     }
                 });
             }
             Task::Flush { done } => {
-                for append in &appends {
-                    if let Err(err) = catch_panic(|| append.flush()) {
-                        let err = Error::new("failed to flush appender").with_source(err);
-                        error_sink.sink(&err);
-                    }
-                }
+                flush_appends(&appends, &*error_sink);
                 let _ = done.send(());
             }
-            Task::Shutdown => break,
         }
     }
+    flush_appends(&appends, &*error_sink);
 }
 
 fn catch_panic(f: impl FnOnce() -> Result<(), Error>) -> Result<(), Error> {
