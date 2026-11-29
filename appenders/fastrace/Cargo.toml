@@ -32,7 +32,6 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
 fastrace = { workspace = true }
-jiff = { workspace = true }
 logforth-core = { workspace = true }
 
 [lints]
