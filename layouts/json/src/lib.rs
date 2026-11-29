@@ -12,7 +12,37 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! A JSON layout for formatting log records.
+//! Single-line JSON layout for formatting structured log records.
+//!
+//! [`JsonLayout`] implements [`Layout`] by serializing each [`Record`] directly into the caller's
+//! byte buffer as a single-line JSON object containing:
+//! - `timestamp`: an RFC 3339 timestamp with configurable fractional-second
+//!   [`JsonLayout::precision`] and timezone offset or UTC `Z` suffix;
+//! - `level`: the severity name (`TRACE`..=`FATAL4`);
+//! - `module_path`: [`Record::module_path`] (omitted when unset);
+//! - `file`: [`Record::file`] (omitted when unset);
+//! - `line`: [`Record::line`] (omitted when unset);
+//! - `message`: [`Record::payload`];
+//! - `kvs`: structured [`Record::key_values`] in callsite insertion order (omitted when empty);
+//! - `diags`: structured [`Diagnostic`] entries (omitted when empty).
+//!
+//! [`jiff`] is re-exported at the crate root so callers can configure [`TimeZone`] without adding a
+//! separate dependency.
+//!
+//! # Examples
+//!
+//! ```
+//! use logforth_core::LoggerBuilder;
+//! use logforth_core::append::Testing;
+//! use logforth_layout_json::JsonLayout;
+//!
+//! let layout = JsonLayout::new().utc();
+//! let logger = LoggerBuilder::new()
+//!     .dispatch(|d| d.append(Testing::new().with_layout(layout)))
+//!     .build();
+//!
+//! logforth_core::info!(logger, ["port" = 8080], "server started");
+//! ```
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(missing_docs)]
@@ -25,14 +55,14 @@ use jiff::fmt::temporal::DateTimePrinter;
 use jiff::tz::TimeZone;
 use logforth_core::Diagnostic;
 use logforth_core::Error;
+use logforth_core::kv::KeyValues;
 use logforth_core::kv::KeyView;
 use logforth_core::kv::ValueView;
 use logforth_core::layout::Layout;
 use logforth_core::record::Record;
 use serde::Serialize;
-use serde_json::Map;
 
-/// A JSON layout for formatting log records.
+/// A [`Layout`] that formats log records as single-line JSON objects.
 ///
 /// Output format:
 ///
@@ -44,12 +74,29 @@ use serde_json::Map;
 /// {"timestamp":"2024-08-11T22:44:57.172353+08:00","level":"TRACE","module_path":"file","file":"examples/file.rs","line":55,"message":"Hello trace!"}
 /// ```
 ///
+/// # Envelope and Structured Fields
+///
+/// [`Record::key_values`] and [`Diagnostic`] entries are isolated under the `kvs` and `diags`
+/// sub-objects (each omitted when empty) so user keys never collide with top-level envelope fields,
+/// and are streamed directly into the output buffer without intermediate map allocations.
+///
+/// # Timestamps
+///
+/// Timestamps can be configured with [`JsonLayout::precision`] (default: `6` for microseconds),
+/// [`JsonLayout::timezone`] (default: [`TimeZone::system`]), and [`JsonLayout::utc`].
+///
+/// # Errors
+///
+/// [`Layout::format`] returns an [`Error`] without modifying `buf` if [`Record::time`] falls
+/// outside [`jiff::Timestamp`]'s representable range, if visiting [`Record::key_values`] or
+/// [`Diagnostic`] fails, or if JSON serialization fails.
+///
 /// # Examples
 ///
 /// ```
 /// use logforth_layout_json::JsonLayout;
 ///
-/// let json_layout = JsonLayout::new();
+/// let json_layout = JsonLayout::new().utc();
 /// ```
 #[derive(Debug, Clone)]
 pub struct JsonLayout {
@@ -124,18 +171,7 @@ impl JsonLayout {
     }
 }
 
-fn collect_kv(
-    kvs: &mut Map<String, serde_json::Value>,
-    key: KeyView,
-    value: ValueView,
-) -> Result<(), Error> {
-    let key = key.to_string();
-    let value = serde_json::to_value(value).unwrap_or_else(|_| value.to_string().into());
-    kvs.insert(key, value);
-    Ok(())
-}
-
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 struct FormattedTimestamp<'a> {
     ts: Timestamp,
     precision: u8,
@@ -161,18 +197,19 @@ impl Serialize for FormattedTimestamp<'_> {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Serialize)]
 struct RecordLine<'a> {
     timestamp: FormattedTimestamp<'a>,
     level: &'a str,
-    module_path: &'a str,
-    file: &'a str,
-    line: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    module_path: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    line: Option<u32>,
     message: std::fmt::Arguments<'a>,
-    #[serde(skip_serializing_if = "Map::is_empty")]
-    kvs: Map<String, serde_json::Value>,
-    #[serde(skip_serializing_if = "Map::is_empty")]
-    diags: Map<String, serde_json::Value>,
+    #[serde(skip_serializing_if = "KeyValues::is_empty")]
+    kvs: KeyValues<'a>,
 }
 
 impl Layout for JsonLayout {
@@ -185,30 +222,48 @@ impl Layout for JsonLayout {
         let ts = Timestamp::try_from(record.time())
             .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
 
-        let mut record_line = RecordLine {
+        let record_line = RecordLine {
             timestamp: FormattedTimestamp {
                 ts,
                 precision: self.precision,
                 timezone: self.timezone.as_ref(),
             },
             level: record.level().name(),
-            module_path: record.module_path().unwrap_or_default(),
-            file: record.file().unwrap_or_default(),
-            line: record.line().unwrap_or_default(),
+            module_path: record.module_path(),
+            file: record.file(),
+            line: record.line(),
             message: record.payload(),
-            kvs: Map::new(),
-            diags: Map::new(),
+            kvs: record.key_values(),
         };
 
-        let kvs = record.key_values();
-        kvs.visit(&mut |key: KeyView, value: ValueView| {
-            collect_kv(&mut record_line.kvs, key, value)
-        })?;
-        diags.visit(&mut |key: KeyView, value: ValueView| {
-            collect_kv(&mut record_line.diags, key, value)
-        })?;
+        let start_len = buf.len();
+        if let Err(err) = serde_json::to_writer(&mut *buf, &record_line) {
+            buf.truncate(start_len);
+            return Err(Error::new("failed to serialize log record").with_source(err));
+        }
 
-        serde_json::to_writer(&mut *buf, &record_line)
-            .map_err(|err| Error::new("failed to serialize log record").with_source(err))
+        let mut has_diag = false;
+        if let Err(err) = diags.visit(&mut |key: KeyView, value: ValueView| {
+            if !has_diag {
+                has_diag = true;
+                let popped = buf.pop();
+                debug_assert_eq!(popped, Some(b'}'));
+                buf.extend_from_slice(b",\"diags\":{");
+            } else {
+                buf.push(b',');
+            }
+            serde_json::to_writer(&mut *buf, &key)
+                .map_err(|e| Error::new("failed to serialize log record").with_source(e))?;
+            buf.push(b':');
+            serde_json::to_writer(&mut *buf, &value)
+                .map_err(|e| Error::new("failed to serialize log record").with_source(e))
+        }) {
+            buf.truncate(start_len);
+            return Err(err);
+        }
+        if has_diag {
+            buf.extend_from_slice(b"}}");
+        }
+        Ok(())
     }
 }

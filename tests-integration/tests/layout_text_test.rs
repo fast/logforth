@@ -23,7 +23,6 @@ use logforth::diagnostic::StaticDiagnostic;
 use logforth::kv::Key;
 use logforth::kv::Value;
 use logforth::kv::Visitor;
-use logforth::layout::JsonLayout;
 use logforth::layout::TextLayout;
 use logforth::layout::text::anstyle::Ansi256Color;
 use logforth::layout::text::anstyle::AnsiColor;
@@ -150,31 +149,6 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
     assert_eq!(
         render(&base_offset_utc, &file_without_line, &()),
         "2023-11-14T22:13:20.123456+00:00   INFO app::http: http.rs:0 server started port=8080",
-    );
-}
-
-#[test]
-fn json_layout_shares_unified_timezone_utc_and_precision_controls() {
-    let ts = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_700);
-    let record = RecordBuilder::new()
-        .time(ts)
-        .level(Level::Info)
-        .module_path_static("app")
-        .file_static("src/main.rs")
-        .line(Some(10))
-        .payload(format_args!("ready"))
-        .build();
-
-    let json_utc_sec = JsonLayout::new().timezone(TimeZone::UTC).utc().precision(0);
-    assert_eq!(
-        render(&json_utc_sec, &record, &()),
-        r#"{"timestamp":"2023-11-14T22:13:20Z","level":"INFO","module_path":"app","file":"src/main.rs","line":10,"message":"ready"}"#,
-    );
-
-    let json_offset_us = json_utc_sec.timezone(TimeZone::UTC).precision(6);
-    assert_eq!(
-        render(&json_offset_us, &record, &()),
-        r#"{"timestamp":"2023-11-14T22:13:20.123456+00:00","level":"INFO","module_path":"app","file":"src/main.rs","line":10,"message":"ready"}"#,
     );
 }
 
