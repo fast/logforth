@@ -12,14 +12,47 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! A logfmt layout for formatting log records.
+//! Single-line [`logfmt`](https://brandur.org/logfmt) (`key=value`) layout for formatting log
+//! records.
+//!
+//! `logfmt` originated in Heroku's router and operational log conventions (documented and named by
+//! Brandur Leach in [*logfmt*](https://brandur.org/logfmt) and early Go tooling in
+//! [`kr/logfmt`](https://github.com/kr/logfmt)), with symmetric encoding and decoding conventions
+//! established by [`go-logfmt/logfmt`](https://github.com/go-logfmt/logfmt).
+//!
+//! [`LogfmtLayout`] implements [`Layout`] by rendering each [`Record`] as space-separated
+//! `key=value` pairs on a single line:
+//! - `timestamp`: an RFC 3339 timestamp with configurable fractional-second
+//!   [`LogfmtLayout::precision`] and timezone offset or UTC `Z` suffix;
+//! - `level`: the severity name (`TRACE`..=`FATAL4`);
+//! - `module`: [`Record::module_path`];
+//! - `position`: `{filename}:{line}` derived from [`Record::filename`] and [`Record::line`];
+//! - `message`: [`Record::payload`], followed by [`Record::key_values`] and [`Diagnostic`] entries.
+//!
+//! [`jiff`] is re-exported at the crate root so callers can configure [`TimeZone`] without adding a
+//! separate dependency.
+//!
+//! # Examples
+//!
+//! ```
+//! use logforth_core::LoggerBuilder;
+//! use logforth_core::append::Testing;
+//! use logforth_layout_logfmt::LogfmtLayout;
+//!
+//! let layout = LogfmtLayout::new().utc();
+//! let logger = LoggerBuilder::new()
+//!     .dispatch(|d| d.append(Testing::new().with_layout(layout)))
+//!     .build();
+//!
+//! logforth_core::info!(logger, ["port" = 8080], "server started");
+//! ```
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(missing_docs)]
 
 pub extern crate jiff;
 
-use std::borrow::Cow;
+use std::fmt;
 use std::io::Write;
 
 use jiff::Timestamp;
@@ -27,13 +60,13 @@ use jiff::fmt::temporal::DateTimePrinter;
 use jiff::tz::TimeZone;
 use logforth_core::Diagnostic;
 use logforth_core::Error;
-use logforth_core::kv::DisplayValue;
 use logforth_core::kv::KeyView;
 use logforth_core::kv::ValueView;
 use logforth_core::layout::Layout;
 use logforth_core::record::Record;
 
-/// A logfmt layout for formatting log records.
+/// A [`Layout`] that formats log records as single-line [`logfmt`](https://brandur.org/logfmt)
+/// `key=value` pairs.
 ///
 /// Output format:
 ///
@@ -45,12 +78,23 @@ use logforth_core::record::Record;
 /// timestamp=2025-03-31T21:04:28.991277+08:00 level=ERROR module=rs_log position=main.rs:26 message="Hello err!"
 /// ```
 ///
+/// # Timestamps
+///
+/// Timestamps can be configured with [`LogfmtLayout::precision`] (default: `6` for microseconds),
+/// [`LogfmtLayout::timezone`] (default: [`TimeZone::system`]), and [`LogfmtLayout::utc`].
+///
+/// # Errors
+///
+/// [`Layout::format`] returns an [`Error`] if [`Record::time`] falls outside [`jiff::Timestamp`]'s
+/// representable range, if a structured key contains control characters, spaces, `'='`, or `'"'`,
+/// or if visiting [`Record::key_values`] or [`Diagnostic`] returns an error.
+///
 /// # Examples
 ///
 /// ```
 /// use logforth_layout_logfmt::LogfmtLayout;
 ///
-/// let layout = LogfmtLayout::new();
+/// let layout = LogfmtLayout::new().utc();
 /// ```
 #[derive(Debug, Clone)]
 pub struct LogfmtLayout {
@@ -126,25 +170,64 @@ impl LogfmtLayout {
     }
 }
 
-// The encode logic is copied from https://github.com/go-logfmt/logfmt/blob/76262ea7/encode.go.
-fn write_kv(buf: &mut Vec<u8>, key: &str, value: ValueView) -> Result<(), Error> {
-    let is_special = |c: char| c.is_control() || matches!(c, ' ' | '=' | '"');
+fn is_special(c: char) -> bool {
+    c.is_control() || matches!(c, ' ' | '=' | '"')
+}
 
+fn write_str_value(buf: &mut Vec<u8>, s: &str) {
+    if s.chars().any(is_special) {
+        write!(buf, "\"{}\"", s.escape_debug()).unwrap();
+    } else {
+        buf.extend_from_slice(s.as_bytes());
+    }
+}
+
+fn write_display_value(buf: &mut Vec<u8>, value: impl fmt::Display) {
+    let start = buf.len();
+    write!(buf, "{value}").unwrap();
+    // Bytes written through `fmt::Display` are always valid UTF-8.
+    let s = std::str::from_utf8(&buf[start..]).unwrap();
+    if !s.chars().any(is_special) {
+        return;
+    }
+    if s.bytes()
+        .all(|b| (0x20..0x7f).contains(&b) && !matches!(b, b'\\' | b'\'' | b'"'))
+    {
+        buf.insert(start, b'"');
+        buf.push(b'"');
+        return;
+    }
+    let raw = buf.split_off(start);
+    let s = std::str::from_utf8(&raw).unwrap();
+    write!(buf, "\"{}\"", s.escape_debug()).unwrap();
+}
+
+// Key/value encoding conventions follow logfmt (https://brandur.org/logfmt) and its Go reference
+// implementation (https://github.com/go-logfmt/logfmt/blob/76262ea7/encode.go).
+fn write_kv(buf: &mut Vec<u8>, key: &str, value: ValueView) -> Result<(), Error> {
     if key.chars().any(is_special) {
         return Err(Error::new(format!("key contains special chars: {key}")));
     }
 
-    let value = match value.to_str() {
-        Some(s) => Cow::Borrowed(s),
-        None => Cow::Owned(value.to_string()),
-    };
-
-    if value.chars().any(is_special) {
-        write!(buf, " {key}=\"{}\"", value.escape_debug())
-    } else {
-        write!(buf, " {key}={value}")
+    buf.push(b' ');
+    buf.extend_from_slice(key.as_bytes());
+    buf.push(b'=');
+    match value {
+        ValueView::None => buf.extend_from_slice(b"<none>"),
+        ValueView::BorrowedStr(s) | ValueView::StaticStr(s) => write_str_value(buf, s),
+        ValueView::Bool(b) => buf.extend_from_slice(if b { b"true" } else { b"false" }),
+        ValueView::I64(v) => write!(buf, "{v}").unwrap(),
+        ValueView::U64(v) => write!(buf, "{v}").unwrap(),
+        ValueView::F64(v) => write!(buf, "{v}").unwrap(),
+        ValueView::I128(v) => write!(buf, "{v}").unwrap(),
+        ValueView::U128(v) => write!(buf, "{v}").unwrap(),
+        ValueView::Char(c) => {
+            let mut utf8 = [0u8; 4];
+            write_str_value(buf, c.encode_utf8(&mut utf8));
+        }
+        other => write_display_value(buf, other),
     }
-    .map_err(|err| Error::new("failed to format key-value pair").with_source(err))
+    Ok(())
 }
 
 impl Layout for LogfmtLayout {
@@ -164,24 +247,22 @@ impl Layout for LogfmtLayout {
         }
         .unwrap();
 
-        let level = record.level();
-        let module = record.module_path().unwrap_or_default();
+        buf.extend_from_slice(b" level=");
+        buf.extend_from_slice(record.level().name().as_bytes());
+
+        buf.extend_from_slice(b" module=");
+        write_str_value(buf, record.module_path().unwrap_or_default());
+
         let file = record.filename().unwrap_or_default();
         let line = record.line().unwrap_or_default();
-        let payload = record.payload();
-        let message = match record.payload_static() {
-            Some(msg) => ValueView::StaticStr(msg),
-            None => ValueView::Display(DisplayValue::new(&payload)),
-        };
+        buf.extend_from_slice(b" position=");
+        write_display_value(buf, format_args!("{file}:{line}"));
 
-        write_kv(buf, "level", ValueView::StaticStr(level.name()))?;
-        write_kv(buf, "module", ValueView::BorrowedStr(module))?;
-        write_kv(
-            buf,
-            "position",
-            ValueView::Display(DisplayValue::new(&format_args!("{file}:{line}"))),
-        )?;
-        write_kv(buf, "message", message)?;
+        buf.extend_from_slice(b" message=");
+        match record.payload_static() {
+            Some(msg) => write_str_value(buf, msg),
+            None => write_display_value(buf, record.payload()),
+        }
 
         let mut visit = |key: KeyView, value: ValueView| write_kv(buf, key.as_str(), value);
         record.key_values().visit(&mut visit)?;
