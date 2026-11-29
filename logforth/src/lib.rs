@@ -62,17 +62,18 @@
 //!
 //! # Feature flags
 //!
-//! | Feature          | Enables                                                  |
-//! | :--------------- | :------------------------------------------------------- |
-//! | `starter-log`    | Presets for installing a global `log` logger.            |
-//! | `append-*`       | Additional log destinations and asynchronous dispatch.   |
-//! | `layout-*`       | Additional output formats.                               |
-//! | `filter-rustlog` | Filtering with `RUST_LOG` directives.                    |
-//! | `diagnostic-*`   | Diagnostic context from traces or task-local values.     |
-//! | `bridge-log`     | A `log` facade adapter for a Logforth logger.            |
-//! | `serde`          | Serde support.                                           |
-//! | `rustls`         | TLS support through rustls for applicable appenders.     |
-//! | `native-tls`     | TLS support through native-tls for applicable appenders. |
+//! | Feature            | Enables                                                                                    |
+//! | :----------------- | :----------------------------------------------------------------------------------------- |
+//! | `starter-log`      | Starter pack: `starter_log`, `bridge-log`, `filter-rustlog`, text/JSON, and `append-file`. |
+//! | `append-*`         | Additional log destinations and asynchronous dispatch.                                     |
+//! | `layout-*`         | Additional output formats.                                                                 |
+//! | `filter-rustlog`   | Filtering with `RUST_LOG` directives.                                                      |
+//! | `diagnostic-*`     | Diagnostic context from traces or task-local values.                                       |
+//! | `bridge-log`       | `log` facade adapter (`LogBridge`).                                                        |
+//! | `bridge-log-serde` | Structured `log/kv_serde` value bridging in `bridge-log`.                                  |
+//! | `serde`            | `serde` for `logforth_core::kv` types without enabling `log/kv_serde`.                     |
+//! | `rustls`           | TLS support via `rustls` for applicable appenders.                                         |
+//! | `native-tls`       | TLS support via `native-tls` for applicable appenders.                                     |
 //!
 //! [`log`]: https://docs.rs/log/0.4.31/log/
 

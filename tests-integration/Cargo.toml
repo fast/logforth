@@ -37,6 +37,7 @@ logforth = { workspace = true, features = [
   "append-opentelemetry",
   "append-syslog",
   "bridge-log",
+  "bridge-log-serde",
   "diagnostic-fastrace",
   "diagnostic-task-local",
   "filter-rustlog",
