@@ -47,6 +47,7 @@ logforth = { workspace = true, features = [
   "starter-log",
 ] }
 serde = { workspace = true }
+tempfile = { workspace = true }
 
 [lib]
 bench = false

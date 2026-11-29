@@ -20,8 +20,10 @@ use std::io::Write;
 use std::num::NonZeroU64;
 use std::num::NonZeroUsize;
 use std::ops::Range;
+use std::path;
 use std::path::Path;
 use std::path::PathBuf;
+use std::time::SystemTime;
 
 use jiff::SignedDuration;
 use jiff::Timestamp;
@@ -29,7 +31,6 @@ use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
 use logforth_core::Error;
 
-use crate::clock::Clock;
 use crate::rotation::Rotation;
 
 const RETRY_COOLDOWN: SignedDuration = SignedDuration::from_secs(1);
@@ -39,7 +40,6 @@ pub struct RollingFileWriter {
     files: SegmentFiles,
     max_files: Option<NonZeroUsize>,
     timezone: TimeZone,
-    clock: Clock,
     active: Segment,
     period_bounds: Option<Range<Timestamp>>,
     retry_cooldown: Option<Range<Timestamp>>,
@@ -47,13 +47,38 @@ pub struct RollingFileWriter {
 
 impl RollingFileWriter {
     pub fn write_all(&mut self, buf: &[u8]) -> Result<(), Error> {
-        let now = self.clock.now();
-        if let Err(err) = self.rotate_if_needed(now, buf.len()) {
-            self.retry_cooldown = Some(retry_window(now));
-            self.write_record(buf)?;
-            return Err(err);
+        if self.files.rotation == Rotation::Never
+            && self.retry_cooldown.is_none()
+            && !self.size_exceeded(buf.len())
+        {
+            return self.write_record(buf);
         }
-        self.write_record(buf)
+        let now = match current_timestamp() {
+            Ok(now) => now,
+            Err(err) => {
+                self.write_record(buf)?;
+                return Err(err);
+            }
+        };
+        self.write_all_at(buf, now)
+    }
+
+    fn write_all_at(&mut self, buf: &[u8], now: Timestamp) -> Result<(), Error> {
+        match self.rotate_if_needed(now, buf.len()) {
+            Ok(rotated) => {
+                let write_res = self.write_record(buf);
+                if rotated {
+                    let prune_res = self.prune_if_needed();
+                    return write_res.and(prune_res);
+                }
+                write_res
+            }
+            Err(err) => {
+                self.retry_cooldown = Some(retry_window(now));
+                self.write_record(buf)?;
+                Err(err)
+            }
+        }
     }
 
     fn size_exceeded(&self, buf_len: usize) -> bool {
@@ -88,24 +113,14 @@ impl RollingFileWriter {
             self.retry_cooldown = None;
             return Ok(false);
         }
-        let segment = if self.files.max_size.is_some() {
-            let previous = if key == self.active.name.period {
-                self.active.name.seq
-            } else {
-                None
-            };
-            self.files.create_segment(key, previous)?
+        let segment = if key == self.active.name.period {
+            self.files.create_segment(key, self.active.name.seq)?
         } else {
-            let name = SegmentName {
-                period: key,
-                seq: None,
-            };
-            Segment::open(self.files.path(name), name, 0)?
+            self.files.open_segment(key, buf_len)?
         };
         self.active = segment;
         self.period_bounds = bounds;
         self.retry_cooldown = None;
-        self.prune_if_needed()?;
         Ok(true)
     }
 
@@ -138,16 +153,27 @@ impl RollingFileWriter {
             return Ok(());
         }
         matching.sort_unstable_by_key(|(name, _)| *name);
+        let mut removed = 0;
+        let mut first_err = None;
         for (_, path) in matching
             .into_iter()
             .filter(|(_, path)| *path != self.active.path)
-            .take(excess)
         {
-            match fs::remove_file(&path) {
-                Ok(()) => {}
-                Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-                Err(err) => return Err(file_error("remove old log file", &path, err)),
+            if removed >= excess {
+                break;
             }
+            match fs::remove_file(&path) {
+                Ok(()) => removed += 1,
+                Err(err) if err.kind() == io::ErrorKind::NotFound => removed += 1,
+                Err(err) => {
+                    if first_err.is_none() {
+                        first_err = Some(file_error("remove old log file", &path, err));
+                    }
+                }
+            }
+        }
+        if let Some(err) = first_err {
+            return Err(err);
         }
         Ok(())
     }
@@ -158,7 +184,6 @@ pub struct RollingFileWriterBuilder {
     files: SegmentFiles,
     max_files: Option<NonZeroUsize>,
     timezone: TimeZone,
-    clock: Clock,
 }
 
 impl RollingFileWriterBuilder {
@@ -173,7 +198,6 @@ impl RollingFileWriterBuilder {
             },
             max_files: None,
             timezone: TimeZone::system(),
-            clock: Clock::DefaultClock,
         }
     }
 
@@ -208,25 +232,37 @@ impl RollingFileWriterBuilder {
     }
 
     pub fn build(self) -> Result<RollingFileWriter, Error> {
+        let now = if self.files.rotation == Rotation::Never {
+            Timestamp::UNIX_EPOCH
+        } else {
+            current_timestamp()?
+        };
+        self.build_at(now)
+    }
+
+    fn build_at(self, now: Timestamp) -> Result<RollingFileWriter, Error> {
         let Self {
-            files,
+            mut files,
             max_files,
             timezone,
-            clock,
         } = self;
         validate_component("filename", &files.filename)?;
         if let Some(suffix) = &files.filename_suffix {
             validate_component("filename suffix", suffix)?;
         }
+        if files.basedir.as_os_str().is_empty() {
+            files.basedir = PathBuf::from(".");
+        }
+        files.basedir = path::absolute(&files.basedir)
+            .map_err(|err| file_error("resolve log directory", &files.basedir, err))?;
         fs::create_dir_all(&files.basedir)
             .map_err(|err| file_error("create log directory", &files.basedir, err))?;
-        let period = files.rotation.period_at(clock.now(), &timezone)?;
-        let active = files.open_initial(period.as_ref().map(|p| p.key))?;
+        let period = files.rotation.period_at(now, &timezone)?;
+        let active = files.open_segment(period.as_ref().map(|p| p.key), 1)?;
         let writer = RollingFileWriter {
             files,
             max_files,
             timezone,
-            clock,
             active,
             period_bounds: period.map(|p| p.bounds),
             retry_cooldown: None,
@@ -237,6 +273,11 @@ impl RollingFileWriterBuilder {
         }
         Ok(writer)
     }
+}
+
+fn current_timestamp() -> Result<Timestamp, Error> {
+    Timestamp::try_from(SystemTime::now())
+        .map_err(|err| Error::new("failed to read system timestamp").with_source(err))
 }
 
 fn retry_window(now: Timestamp) -> Range<Timestamp> {
@@ -311,7 +352,11 @@ impl SegmentFiles {
         self.basedir.join(filename)
     }
 
-    fn open_initial(&self, period: Option<DateTime>) -> Result<Segment, Error> {
+    fn open_segment(
+        &self,
+        period: Option<DateTime>,
+        incoming_len: usize,
+    ) -> Result<Segment, Error> {
         let Some(max) = self.max_size else {
             let name = SegmentName { period, seq: None };
             return Segment::open(self.path(name), name, 0);
@@ -323,13 +368,19 @@ impl SegmentFiles {
             .max_by_key(|(name, _)| name.seq);
         let mut previous = None;
         if let Some((name, path)) = highest {
-            let size = fs::metadata(&path)
-                .map_err(|err| file_error("read log file metadata", &path, err))?
-                .len();
-            if size < max.get() {
-                return Segment::open(path, name, size);
+            match fs::metadata(&path) {
+                Ok(metadata) => {
+                    let size = metadata.len();
+                    if size == 0 || size.saturating_add(incoming_len as u64) <= max.get() {
+                        return Segment::open(path, name, size);
+                    }
+                    previous = name.seq;
+                }
+                Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                    previous = name.seq;
+                }
+                Err(err) => return Err(file_error("read log file metadata", &path, err)),
             }
-            previous = name.seq;
         }
         self.create_segment(period, previous)
     }
@@ -408,4 +459,259 @@ fn parse_seq(s: &str) -> Option<NonZeroU64> {
         return None;
     }
     s.parse().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error as _;
+
+    use tempfile::TempDir;
+    use tempfile::tempdir;
+
+    use super::*;
+
+    fn builder_at(
+        dir: &TempDir,
+        rotation: Rotation,
+        now: &str,
+    ) -> (RollingFileWriterBuilder, Timestamp) {
+        let builder = RollingFileWriterBuilder::new(dir.path(), "my_app")
+            .filename_suffix("log")
+            .rotation(rotation)
+            .timezone(TimeZone::UTC);
+        (builder, now.parse().unwrap())
+    }
+
+    #[test]
+    fn build_anchors_relative_basedir_to_absolute_path() {
+        let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+        fs::create_dir_all(&target).unwrap();
+        let target = fs::canonicalize(target).unwrap();
+        let dir = tempfile::Builder::new()
+            .prefix("lf-rel-")
+            .tempdir_in(&target)
+            .unwrap();
+        let name = dir.path().file_name().unwrap();
+        let rel = if Path::new("target").join(name).is_dir() {
+            Path::new("target").join(name).join("logs")
+        } else {
+            Path::new("../../target").join(name).join("logs")
+        };
+        assert!(rel.is_relative());
+
+        let writer = RollingFileWriterBuilder::new(&rel, "my_app")
+            .rotation(Rotation::Never)
+            .build_at(Timestamp::UNIX_EPOCH)
+            .unwrap();
+        assert!(writer.files.basedir.is_absolute());
+        assert!(dir.path().join("logs/my_app").is_file());
+    }
+
+    #[test]
+    fn fall_back_reuses_the_local_hour_then_rotates_at_its_second_end() {
+        let tz = TimeZone::get("America/New_York").unwrap();
+        for max_size in [None, NonZeroU64::new(100)] {
+            let dir = tempdir().unwrap();
+            let mut b = RollingFileWriterBuilder::new(dir.path(), "my_app")
+                .filename_suffix("log")
+                .rotation(Rotation::Hourly)
+                .timezone(tz.clone());
+            if let Some(max) = max_size {
+                b = b.max_file_size(max);
+            }
+            let mut writer = b
+                .build_at("2025-11-02T01:00:00-04:00".parse().unwrap())
+                .unwrap();
+            writer
+                .write_all_at(b"EDT ", "2025-11-02T01:00:00-04:00".parse().unwrap())
+                .unwrap();
+            writer
+                .write_all_at(b"EST", "2025-11-02T01:00:00-05:00".parse().unwrap())
+                .unwrap();
+            writer
+                .write_all_at(b"later", "2025-11-02T02:00:00-05:00".parse().unwrap())
+                .unwrap();
+
+            let (first, second) = if max_size.is_some() {
+                ("my_app.2025-11-02-01.1.log", "my_app.2025-11-02-02.1.log")
+            } else {
+                ("my_app.2025-11-02-01.log", "my_app.2025-11-02-02.log")
+            };
+            assert_eq!(fs::read(dir.path().join(first)).unwrap(), b"EDT EST");
+            assert_eq!(fs::read(dir.path().join(second)).unwrap(), b"later");
+            assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+        }
+    }
+
+    #[test]
+    fn revisiting_period_after_pruning_preserves_ascending_sequence_order() {
+        let dir = tempdir().unwrap();
+        let tz = TimeZone::get("America/New_York").unwrap();
+        let mut writer = RollingFileWriterBuilder::new(dir.path(), "my_app")
+            .filename_suffix("log")
+            .rotation(Rotation::Minutely)
+            .timezone(tz)
+            .max_file_size(NonZeroU64::new(4).unwrap())
+            .max_log_files(NonZeroUsize::new(3).unwrap())
+            .build_at("2025-11-02T01:00:00-04:00".parse().unwrap())
+            .unwrap();
+
+        // First 01:00 EDT occurrence creates .1 ("aaaa") and .2 ("bb").
+        writer
+            .write_all_at(b"aaaa", "2025-11-02T01:00:10-04:00".parse().unwrap())
+            .unwrap();
+        writer
+            .write_all_at(b"bb", "2025-11-02T01:00:20-04:00".parse().unwrap())
+            .unwrap();
+        // Subsequent minutes prune 01-00.1.log while keeping 01-00.2.log.
+        writer
+            .write_all_at(b"c", "2025-11-02T01:01:00-04:00".parse().unwrap())
+            .unwrap();
+        writer
+            .write_all_at(b"d", "2025-11-02T01:02:00-04:00".parse().unwrap())
+            .unwrap();
+        assert!(!dir.path().join("my_app.2025-11-02-01-00.1.log").exists());
+        assert!(dir.path().join("my_app.2025-11-02-01-00.2.log").exists());
+
+        // Second 01:00 EST occurrence after fall-back exceeds .2's remaining room ("bb" + "eee" >
+        // 4) and must allocate .3 rather than recreating .1 out of order.
+        writer
+            .write_all_at(b"eee", "2025-11-02T01:00:05-05:00".parse().unwrap())
+            .unwrap();
+        assert!(!dir.path().join("my_app.2025-11-02-01-00.1.log").exists());
+        assert_eq!(
+            fs::read(dir.path().join("my_app.2025-11-02-01-00.3.log")).unwrap(),
+            b"eee"
+        );
+    }
+
+    #[test]
+    fn pruning_keeps_the_active_file_when_the_clock_moves_back() {
+        let dir = tempdir().unwrap();
+        let future = dir.path().join("my_app.2026-11-27.log");
+        let today = dir.path().join("my_app.2026-11-26.log");
+        let past = dir.path().join("my_app.2026-11-25.log");
+        fs::write(&future, b"future").unwrap();
+
+        let (b, now) = builder_at(&dir, Rotation::Daily, "2026-11-26T05:00:00Z");
+        let mut writer = b.max_log_files(NonZeroUsize::MIN).build_at(now).unwrap();
+        writer.write_all_at(b"today", now).unwrap();
+        assert!(!future.exists());
+        assert_eq!(fs::read(&today).unwrap(), b"today");
+
+        fs::write(&past, b"existing ").unwrap();
+        writer
+            .write_all_at(b"past", "2026-11-25T05:00:00Z".parse().unwrap())
+            .unwrap();
+        assert_eq!(fs::read(past).unwrap(), b"existing past");
+        assert!(!today.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_rollover_appends_record_and_waits_one_second_before_retrying() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempdir().unwrap();
+        let (b, start) = builder_at(&dir, Rotation::Minutely, "2026-11-25T17:00:59Z");
+        let mut writer = b.build_at(start).unwrap();
+        let initial = dir.path().join("my_app.2026-11-25-17-00.log");
+        let blocked = dir.path().join("my_app.2026-11-25-17-02.log");
+        writer.write_all_at(b"first ", start).unwrap();
+
+        let permissions = fs::metadata(dir.path()).unwrap().permissions();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o555)).unwrap();
+        let blocker = fs::create_dir(&blocked);
+        let fail_at = "2026-11-25T17:02:00Z".parse().unwrap();
+        let result = writer.write_all_at(b"failed ", fail_at);
+        fs::set_permissions(dir.path(), permissions).unwrap();
+        let err = result.unwrap_err();
+        let cause = err.source().unwrap().downcast_ref::<io::Error>().unwrap();
+        match blocker {
+            Ok(()) => fs::remove_dir(&blocked).unwrap(),
+            Err(e) => {
+                assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+                assert_eq!(cause.kind(), io::ErrorKind::PermissionDenied);
+            }
+        }
+        assert_eq!(fs::read(&initial).unwrap(), b"first failed ");
+
+        writer
+            .write_all_at(b"cooldown", "2026-11-25T17:02:00.999Z".parse().unwrap())
+            .unwrap();
+        assert!(!blocked.exists());
+
+        writer
+            .write_all_at(b"retried", "2026-11-25T17:02:01Z".parse().unwrap())
+            .unwrap();
+        assert_eq!(fs::read(initial).unwrap(), b"first failed cooldown");
+        assert_eq!(fs::read(blocked).unwrap(), b"retried");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn post_rollover_prune_error_does_not_arm_cooldown_on_new_segment() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempdir().unwrap();
+        let old_seg = dir.path().join("my_app.2026-11-25.1.log");
+        let precreated_new = dir.path().join("my_app.2026-11-26.1.log");
+        fs::write(&precreated_new, b"").unwrap();
+
+        let (b, start) = builder_at(&dir, Rotation::Daily, "2026-11-25T12:00:00Z");
+        let mut writer = b
+            .max_file_size(NonZeroU64::new(10).unwrap())
+            .max_log_files(NonZeroUsize::MIN)
+            .build_at(start)
+            .unwrap();
+        writer.write_all_at(b"old", start).unwrap();
+        // Re-create the empty next-day segment after startup pruning removed it.
+        fs::write(&precreated_new, b"").unwrap();
+
+        let permissions = fs::metadata(dir.path()).unwrap().permissions();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o555)).unwrap();
+        let next_day: Timestamp = "2026-11-26T00:00:00Z".parse().unwrap();
+        let prune_res = writer.write_all_at(b"0123456789", next_day);
+        fs::set_permissions(dir.path(), permissions).unwrap();
+
+        // Only non-root environments fail `unlink` in a 0555 directory.
+        if let Err(err) = prune_res {
+            assert_eq!(
+                err.source()
+                    .unwrap()
+                    .downcast_ref::<io::Error>()
+                    .unwrap()
+                    .kind(),
+                io::ErrorKind::PermissionDenied
+            );
+            assert!(old_seg.exists());
+        }
+        assert_eq!(fs::read(&precreated_new).unwrap(), b"0123456789");
+
+        // Writing 100ms later must rotate to .2 immediately without waiting for a 1s cooldown.
+        writer
+            .write_all_at(b"next", "2026-11-26T00:00:00.100Z".parse().unwrap())
+            .unwrap();
+        assert_eq!(
+            fs::read(dir.path().join("my_app.2026-11-26.2.log")).unwrap(),
+            b"next"
+        );
+        assert!(!old_seg.exists());
+        assert!(!precreated_new.exists());
+    }
+
+    #[test]
+    fn timestamp_overflow_reports_calendar_error_after_writing() {
+        let dir = tempdir().unwrap();
+        let (b, start) = builder_at(&dir, Rotation::Daily, "2026-11-25T00:00:00Z");
+        let mut writer = b.build_at(start).unwrap();
+        let err = writer
+            .write_all_at(b"still here", Timestamp::MAX)
+            .unwrap_err();
+        assert!(err.source().unwrap().is::<jiff::Error>());
+        assert_eq!(
+            fs::read(dir.path().join("my_app.2026-11-25.log")).unwrap(),
+            b"still here"
+        );
+    }
 }

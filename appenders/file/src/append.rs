@@ -119,8 +119,11 @@ impl FileBuilder {
         self
     }
 
-    /// Validates the builder configuration, creates `basedir` if needed, and opens the initial log
-    /// file.
+    /// Validates the builder configuration, creates and anchors `basedir`, and opens the initial
+    /// log file.
+    ///
+    /// Relative `basedir` paths are resolved against [`std::env::current_dir`] during `build` so
+    /// subsequent working-directory changes do not redirect segment creation or retention scans.
     ///
     /// # Errors
     ///
@@ -128,8 +131,10 @@ impl FileBuilder {
     /// * `filename` is empty, `.`, `..`, or contains `/`, `\`, or `\0`.
     /// * `filename_suffix` (after stripping at most one leading `.`) is `.`, `..`, or contains `/`,
     ///   `\`, or `\0`.
-    /// * The initial rotation period cannot be represented in `jiff`.
-    /// * Creating `basedir`, scanning existing segments, or opening the initial segment file fails.
+    /// * Time-based rotation is enabled and the system clock or initial rotation period cannot be
+    ///   represented in `jiff`.
+    /// * Creating or resolving `basedir`, scanning existing segments, or opening the initial
+    ///   segment file fails.
     pub fn build(self) -> Result<File, Error> {
         let FileBuilder { builder, layout } = self;
         let writer = builder.build()?;
@@ -161,7 +166,7 @@ impl File {
 
 impl Append for File {
     fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
-        let mut bytes = Vec::new();
+        let mut bytes = Vec::with_capacity(256);
         self.layout.format(record, diags, &mut bytes)?;
         bytes.push(b'\n');
         let mut writer = self.writer();
