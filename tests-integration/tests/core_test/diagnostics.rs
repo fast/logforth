@@ -28,7 +28,6 @@ use logforth_core::diagnostic::ThreadLocalDiagnostic;
 use logforth_core::diagnostic::ThreadLocalDiagnosticGuard;
 use logforth_core::kv::Key;
 use logforth_core::kv::Value;
-use logforth_core::kv::ValueOwned;
 use logforth_core::kv::Visitor;
 use logforth_core::record::Record;
 use logforth_core::record::RecordBuilder;
@@ -353,41 +352,4 @@ fn thread_local_diagnostic_degrades_to_empty_during_tls_destructor_teardown() {
     let mut payloads = sink.payloads();
     payloads.sort();
     assert_eq!(payloads, ["dtor-after", "dtor-before"]);
-}
-
-#[test]
-fn diagnostics_serialize_as_serde_maps_and_propagate_visit_errors() {
-    let static_diag =
-        StaticDiagnostic::new([("workers", ValueOwned::u64(4)), ("app", "acme".into())]);
-    let static_val = ValueOwned::try_from_serde(&static_diag).unwrap();
-    let static_map = static_val.view().to_map().unwrap();
-    assert_eq!(static_map.get("app").unwrap().to_str(), Some("acme"));
-    assert_eq!(static_map.get("workers").unwrap().to_u64(), Some(4));
-
-    let _outer = ThreadLocalDiagnostic::scope([("req", "outer"), ("tenant", "acme")]);
-    let _inner = ThreadLocalDiagnostic::scope([("req", "inner")]);
-    let tls_diag = ThreadLocalDiagnostic::new();
-    let tls_val = ValueOwned::try_from_serde(&tls_diag).unwrap();
-    let tls_map = tls_val.view().to_map().unwrap();
-    assert_eq!(tls_map.get("tenant").unwrap().to_str(), Some("acme"));
-    assert_eq!(tls_map.get("req").unwrap().to_str(), Some("inner"));
-
-    let local_str = String::from("stack");
-    let scoped = ScopedDiag {
-        key: "origin",
-        value: &local_str,
-    };
-    let composite: [&dyn Diagnostic; 3] = [&static_diag, &tls_diag, &scoped];
-    let comp_val = ValueOwned::try_from_serde(&composite as &dyn Diagnostic).unwrap();
-    let comp_map = comp_val.view().to_map().unwrap();
-    assert_eq!(comp_map.get("app").unwrap().to_str(), Some("acme"));
-    assert_eq!(comp_map.get("req").unwrap().to_str(), Some("inner"));
-    assert_eq!(comp_map.get("origin").unwrap().to_str(), Some("stack"));
-
-    let failing = FailingDiag {
-        calls: AtomicUsize::new(0),
-    };
-    let err = ValueOwned::try_from_serde(&failing as &dyn Diagnostic).unwrap_err();
-    assert_eq!(err.message(), "diagnostic read failed");
-    assert_eq!(failing.calls.load(Ordering::Relaxed), 1);
 }

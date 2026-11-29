@@ -210,8 +210,6 @@ struct RecordLine<'a> {
     message: std::fmt::Arguments<'a>,
     #[serde(skip_serializing_if = "KeyValues::is_empty")]
     kvs: KeyValues<'a>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    diags: Option<&'a dyn Diagnostic>,
 }
 
 impl Layout for JsonLayout {
@@ -223,12 +221,6 @@ impl Layout for JsonLayout {
     ) -> Result<(), Error> {
         let ts = Timestamp::try_from(record.time())
             .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
-
-        let mut has_diags = false;
-        diags.visit(&mut |_: KeyView, _: ValueView| {
-            has_diags = true;
-            Ok(())
-        })?;
 
         let record_line = RecordLine {
             timestamp: FormattedTimestamp {
@@ -242,13 +234,35 @@ impl Layout for JsonLayout {
             line: record.line(),
             message: record.payload(),
             kvs: record.key_values(),
-            diags: has_diags.then_some(diags),
         };
 
         let start_len = buf.len();
         if let Err(err) = serde_json::to_writer(&mut *buf, &record_line) {
             buf.truncate(start_len);
             return Err(Error::new("failed to serialize log record").with_source(err));
+        }
+
+        let mut has_diag = false;
+        if let Err(err) = diags.visit(&mut |key: KeyView, value: ValueView| {
+            if !has_diag {
+                has_diag = true;
+                let popped = buf.pop();
+                debug_assert_eq!(popped, Some(b'}'));
+                buf.extend_from_slice(b",\"diags\":{");
+            } else {
+                buf.push(b',');
+            }
+            serde_json::to_writer(&mut *buf, &key)
+                .map_err(|e| Error::new("failed to serialize log record").with_source(e))?;
+            buf.push(b':');
+            serde_json::to_writer(&mut *buf, &value)
+                .map_err(|e| Error::new("failed to serialize log record").with_source(e))
+        }) {
+            buf.truncate(start_len);
+            return Err(err);
+        }
+        if has_diag {
+            buf.extend_from_slice(b"}}");
         }
         Ok(())
     }
