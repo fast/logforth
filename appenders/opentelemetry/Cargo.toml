@@ -33,7 +33,6 @@ rustdoc-args = ["--cfg", "docsrs"]
 [dependencies]
 logforth-core = { workspace = true }
 opentelemetry = { workspace = true, features = ["logs"] }
-opentelemetry-otlp = { workspace = true, features = ["http-proto", "logs"] }
 opentelemetry_sdk = { workspace = true, features = ["logs"] }
 
 [dev-dependencies]

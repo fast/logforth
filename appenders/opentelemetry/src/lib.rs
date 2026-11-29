@@ -17,6 +17,9 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(missing_docs)]
 
+pub extern crate opentelemetry;
+pub extern crate opentelemetry_sdk;
+
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
@@ -34,11 +37,14 @@ use logforth_core::record::Level;
 use logforth_core::record::Record;
 use opentelemetry::InstrumentationScope;
 use opentelemetry::Key;
+use opentelemetry::KeyValue;
 use opentelemetry::logs::AnyValue;
 use opentelemetry::logs::LogRecord;
 use opentelemetry::logs::Logger;
 use opentelemetry::logs::LoggerProvider;
-use opentelemetry_otlp::LogExporter;
+use opentelemetry_sdk::Resource;
+use opentelemetry_sdk::logs::LogExporter;
+use opentelemetry_sdk::logs::LoggerProviderBuilder;
 use opentelemetry_sdk::logs::SdkLogRecord;
 use opentelemetry_sdk::logs::SdkLoggerProvider;
 
@@ -46,13 +52,13 @@ use opentelemetry_sdk::logs::SdkLoggerProvider;
 #[derive(Debug)]
 pub struct OpentelemetryLogBuilder {
     name: String,
-    log_exporter: LogExporter,
+    provider_builder: LoggerProviderBuilder,
     labels: Vec<(Cow<'static, str>, Cow<'static, str>)>,
     make_body: Option<Box<dyn MakeBody>>,
 }
 
 impl OpentelemetryLogBuilder {
-    /// Creates a new [`OpentelemetryLogBuilder`].
+    /// Creates a new [`OpentelemetryLogBuilder`] backed by a batch processor over `log_exporter`.
     ///
     /// # Examples
     ///
@@ -68,10 +74,10 @@ impl OpentelemetryLogBuilder {
     ///     .unwrap();
     /// let builder = OpentelemetryLogBuilder::new("my_service", log_exporter);
     /// ```
-    pub fn new(name: impl Into<String>, log_exporter: impl Into<LogExporter>) -> Self {
+    pub fn new(name: impl Into<String>, log_exporter: impl LogExporter + 'static) -> Self {
         OpentelemetryLogBuilder {
             name: name.into(),
-            log_exporter: log_exporter.into(),
+            provider_builder: SdkLoggerProvider::builder().with_batch_exporter(log_exporter),
             labels: vec![],
             make_body: None,
         }
@@ -174,23 +180,20 @@ impl OpentelemetryLogBuilder {
     pub fn build(self) -> OpentelemetryLog {
         let OpentelemetryLogBuilder {
             name,
-            log_exporter,
+            provider_builder,
             labels,
             make_body,
         } = self;
 
-        let resource = opentelemetry_sdk::Resource::builder()
+        let resource = Resource::builder()
             .with_attributes(
                 labels
                     .into_iter()
-                    .map(|(key, value)| opentelemetry::KeyValue::new(key, value)),
+                    .map(|(key, value)| KeyValue::new(key, value)),
             )
             .build();
 
-        let provider = SdkLoggerProvider::builder()
-            .with_batch_exporter(log_exporter)
-            .with_resource(resource)
-            .build();
+        let provider = provider_builder.with_resource(resource).build();
 
         let library = InstrumentationScope::builder(name).build();
 
@@ -284,7 +287,7 @@ impl Append for OpentelemetryLog {
 
 impl Drop for OpentelemetryLog {
     fn drop(&mut self) {
-        let _ = self.provider.force_flush();
+        let _ = self.provider.shutdown();
     }
 }
 
