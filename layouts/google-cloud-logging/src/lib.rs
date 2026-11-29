@@ -25,6 +25,7 @@ use logforth_core::Diagnostic;
 use logforth_core::Error;
 use logforth_core::kv::KeyOwned;
 use logforth_core::kv::KeyView;
+use logforth_core::kv::ValueOwned;
 use logforth_core::kv::ValueView;
 use logforth_core::kv::Visitor;
 use logforth_core::layout::Layout;
@@ -133,7 +134,7 @@ const fn level_to_gcp_severity(level: Level) -> &'static str {
 struct KvCollector<'a> {
     layout: &'a GoogleCloudLoggingLayout,
 
-    payload_fields: BTreeMap<String, serde_json::Value>,
+    payload_fields: BTreeMap<KeyOwned, ValueOwned>,
     labels: BTreeMap<KeyOwned, Cow<'static, str>>,
     trace: Option<String>,
     span_id: Option<String>,
@@ -176,18 +177,14 @@ impl Visitor for KvCollector<'_> {
             };
             self.labels.insert(key.to_owned(), label_value);
         } else {
-            let value = match serde_json::to_value(value) {
-                Ok(value) => value,
-                Err(_) => value.to_string().into(),
-            };
-            self.payload_fields.insert(key_str.to_owned(), value);
+            self.payload_fields.insert(key.to_owned(), value.to_owned());
         }
 
         Ok(())
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Serialize)]
 struct SourceLocation<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     file: Option<&'a str>,
@@ -197,10 +194,10 @@ struct SourceLocation<'a> {
     function: Option<&'a str>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Serialize)]
 struct RecordLine<'a> {
     #[serde(flatten)]
-    extra_fields: BTreeMap<String, serde_json::Value>,
+    extra_fields: BTreeMap<KeyOwned, ValueOwned>,
     severity: &'a str,
     timestamp: jiff::Timestamp,
     message: std::fmt::Arguments<'a>,
@@ -265,7 +262,11 @@ impl Layout for GoogleCloudLoggingLayout {
             source_location,
         };
 
-        serde_json::to_writer(&mut *buf, &record_line)
-            .map_err(|err| Error::new("failed to serialize log record").with_source(err))
+        let start_len = buf.len();
+        if let Err(err) = serde_json::to_writer(&mut *buf, &record_line) {
+            buf.truncate(start_len);
+            return Err(Error::new("failed to serialize log record").with_source(err));
+        }
+        Ok(())
     }
 }
