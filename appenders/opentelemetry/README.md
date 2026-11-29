@@ -2,9 +2,11 @@
 
 `logforth-append-opentelemetry` provides [`OpentelemetryLog`](https://docs.rs/logforth-append-opentelemetry/latest/logforth_append_opentelemetry/struct.OpentelemetryLog.html) and [`OpentelemetryLogBuilder`](https://docs.rs/logforth-append-opentelemetry/latest/logforth_append_opentelemetry/struct.OpentelemetryLogBuilder.html), a `logforth_core::Append` implementation that batches and exports structured [`opentelemetry`](https://crates.io/crates/opentelemetry) log records through any `opentelemetry_sdk::logs::LogExporter`.
 
-Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-opentelemetry` feature (exposed as `logforth::append::OpentelemetryLog` and `logforth::append::opentelemetry`). Depend on `logforth-append-opentelemetry` directly when composing split `logforth-*` crates onto `logforth-core`, and add an exporter crate such as [`opentelemetry-otlp`](https://crates.io/crates/opentelemetry-otlp) with your chosen transport (`http-proto` or `grpc-tonic`).
+Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-opentelemetry` feature (exposed as `logforth::append::OpentelemetryLog` and `logforth::append::opentelemetry`). Depend on `logforth-append-opentelemetry` directly when composing split `logforth-*` crates onto `logforth-core`.
 
 ## Quick start
+
+Neither `logforth` nor `logforth-append-opentelemetry` bundles a concrete transport exporter. Add an exporter crate such as [`opentelemetry-otlp`](https://crates.io/crates/opentelemetry-otlp) with your chosen protocol features alongside Logforth:
 
 ```shell
 cargo add logforth-core logforth-append-opentelemetry
