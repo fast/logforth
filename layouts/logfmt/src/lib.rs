@@ -82,13 +82,13 @@ use logforth_core::record::Record;
 /// # Encoding
 ///
 /// Key and value encoding follows [`go-logfmt/logfmt`](https://github.com/go-logfmt/logfmt):
-/// - Keys strip spaces, `'='`, `'"'`, and control characters; keys that are empty after stripping
-///   return an [`Error`].
+/// - Keys strip whitespace, `'='`, `'"'`, and control characters; keys that are empty after
+///   stripping return an [`Error`].
 /// - [`ValueView::None`] renders as `null`, while the literal string `"null"` is quoted as
 ///   `"null"`.
-/// - Formatted values containing spaces, `'='`, `'"'`, or control characters are enclosed in double
-///   quotes with `\"`, `\\`, `\n`, `\r`, `\t`, and `\u00XX` escapes; other values are emitted
-///   unquoted.
+/// - Formatted values containing whitespace, `'='`, `'"'`, or control characters are enclosed in
+///   double quotes with `\"`, `\\`, `\n`, `\r`, `\t`, and `\u00XX` escapes; other values are
+///   emitted unquoted.
 /// - `module` and `position` are omitted automatically when unset on [`Record`].
 ///
 /// # Timestamps
@@ -184,7 +184,7 @@ impl LogfmtLayout {
 }
 
 fn is_special(c: char) -> bool {
-    c <= ' ' || matches!(c, '=' | '"') || c.is_control()
+    c.is_whitespace() || c.is_control() || matches!(c, '=' | '"')
 }
 
 fn needs_quoting(s: &str) -> bool {
@@ -280,7 +280,9 @@ fn write_key(buf: &mut Vec<u8>, key: &str) -> Result<(), Error> {
 }
 
 // Key/value encoding conventions follow logfmt (https://brandur.org/logfmt) and its Go reference
-// implementation (https://github.com/go-logfmt/logfmt/blob/main/encode.go and jsonstring.go).
+// implementation:
+// - https://github.com/go-logfmt/logfmt/blob/804e98fff868b206344991c57a8182172e5ba41e/encode.go
+// - https://github.com/go-logfmt/logfmt/blob/804e98fff868b206344991c57a8182172e5ba41e/jsonstring.go
 fn write_kv(buf: &mut Vec<u8>, key: &str, value: ValueView) -> Result<(), Error> {
     write_key(buf, key)?;
     match value {

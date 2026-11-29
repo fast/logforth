@@ -152,6 +152,7 @@ fn logfmt_layout_aligns_quoting_escaping_null_and_key_sanitization_with_go_logfm
         (Key::new("quoted_path"), Value::str(r"C:\Program Files\App")),
         (Key::new("apostrophe"), Value::str("can't connect")),
         (Key::new("utf8_msg"), Value::str("请求 成功")),
+        (Key::new("fullwidth_ws"), Value::str("东京\u{3000}大阪")),
         (
             Key::new("ctrl"),
             Value::str("a\tb\rc\nd\x00\x1b\x7f\u{0085}"),
@@ -162,6 +163,7 @@ fn logfmt_layout_aligns_quoting_escaping_null_and_key_sanitization_with_go_logfm
         (Key::new("map"), Value::map(&map)),
         (Key::new("raw"), Value::bytes(b"hi")),
         (Key::new(" spaced \"key\"\n="), Value::u64(9)),
+        (Key::new("全角\u{3000}键"), Value::u64(1)),
     ];
 
     let req_id = 7u64;
@@ -185,9 +187,9 @@ fn logfmt_layout_aligns_quoting_escaping_null_and_key_sanitization_with_go_logfm
             r#" none_val=null null_str="null" null_disp="null" empty_str="#,
             r#" flag=true neg=-42 big_i=-170141183460469231731 big_u=340282366920938463463 ratio=1.5"#,
             r#" ch=x sp_ch=" " win_path=C:\app\bin quoted_path="C:\\Program Files\\App""#,
-            r#" apostrophe="can't connect" utf8_msg="请求 成功" ctrl="a\tb\rc\nd\u0000\u001b\u007f\u0085""#,
+            r#" apostrophe="can't connect" utf8_msg="请求 成功" fullwidth_ws="东京　大阪" ctrl="a\tb\rc\nd\u0000\u001b\u007f\u0085""#,
             r#" eq="a=b" ep="0.0.0.0 port=8080""#,
-            r#" list="[1, \"two\"]" map="{\"k\": 3}" raw="b\"hi\"" spacedkey=9 baddiagkey="us east" env=prod"#,
+            r#" list="[1, \"two\"]" map="{\"k\": 3}" raw="b\"hi\"" spacedkey=9 全角键=1 baddiagkey="us east" env=prod"#,
         ),
     );
 
@@ -223,7 +225,7 @@ fn logfmt_layout_rejects_empty_keys_and_surfaces_timestamp_and_diag_errors() {
     let layout = LogfmtLayout::new().utc();
     let ts = SystemTime::UNIX_EPOCH;
 
-    for empty_after_strip in ["", "   ", "===\"\"=", "\n\t\0\x7f"] {
+    for empty_after_strip in ["", "   ", "===\"\"=", "\n\t\0\x7f", "\u{3000}\u{00a0}"] {
         let kvs = [(Key::new(empty_after_strip), Value::u64(1))];
         let record = RecordBuilder::new()
             .time(ts)
