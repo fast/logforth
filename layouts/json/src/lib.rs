@@ -88,7 +88,7 @@ use serde::Serialize;
 /// # Errors
 ///
 /// [`Layout::format`] returns an [`Error`] without modifying `buf` if [`Record::time`] falls
-/// outside [`jiff::Timestamp`]'s representable range, if visiting [`Record::key_values`] or
+/// outside [`Timestamp`]'s representable range, if visiting [`Record::key_values`] or
 /// [`Diagnostic`] fails, or if JSON serialization fails.
 ///
 /// # Examples
@@ -236,10 +236,14 @@ impl Layout for JsonLayout {
             kvs: record.key_values(),
         };
 
+        fn make_error(src: impl Into<Box<dyn std::error::Error + Send + Sync + 'static>>) -> Error {
+            Error::new("failed to serialize log record").with_source(src)
+        }
+
         let start_len = buf.len();
         if let Err(err) = serde_json::to_writer(&mut *buf, &record_line) {
             buf.truncate(start_len);
-            return Err(Error::new("failed to serialize log record").with_source(err));
+            return Err(make_error(err));
         }
 
         let mut has_diag = false;
@@ -252,11 +256,10 @@ impl Layout for JsonLayout {
             } else {
                 buf.push(b',');
             }
-            serde_json::to_writer(&mut *buf, &key)
-                .map_err(|e| Error::new("failed to serialize log record").with_source(e))?;
+            serde_json::to_writer(&mut *buf, &key).map_err(make_error)?;
             buf.push(b':');
-            serde_json::to_writer(&mut *buf, &value)
-                .map_err(|e| Error::new("failed to serialize log record").with_source(e))
+            serde_json::to_writer(&mut *buf, &value).map_err(make_error)?;
+            Ok(())
         }) {
             buf.truncate(start_len);
             return Err(err);
