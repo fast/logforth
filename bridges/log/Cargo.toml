@@ -17,12 +17,13 @@ name = "logforth-bridge-log"
 version = "0.4.1"
 
 description = "Bridge Logforth with the log crate."
+documentation = "https://docs.rs/logforth-bridge-log"
 keywords = ["logging", "log"]
 
 categories.workspace = true
 edition.workspace = true
 license.workspace = true
-readme.workspace = true
+readme = "README.md"
 repository.workspace = true
 rust-version.workspace = true
 

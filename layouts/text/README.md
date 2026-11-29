@@ -45,8 +45,8 @@ By default, `TextLayout` renders an RFC 3339 timestamp with microsecond precisio
 
 `anstyle` and `jiff` are re-exported at `logforth_layout_text::anstyle` and `logforth_layout_text::jiff` so callers do not need direct Cargo dependencies to configure [`Color`] or [`TimeZone`]. By default, `TextLayout` emits ANSI colors deterministically; pass `no_color()` when targeting file sinks or non-terminal streams (for example, `if !std::io::stderr().is_terminal() { layout = layout.no_color(); }`).
 
-[`Color`]: https://docs.rs/anstyle/latest/anstyle/enum.Color.html
-[`TimeZone`]: https://docs.rs/jiff/latest/jiff/tz/struct.TimeZone.html
+[`Color`]: https://docs.rs/anstyle/1.0.14/anstyle/enum.Color.html
+[`TimeZone`]: https://docs.rs/jiff/1.0.2/jiff/tz/struct.TimeZone.html
 
 ## Documentation
 

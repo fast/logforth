@@ -12,10 +12,33 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Appenders and utilities for integrating with OpenTelemetry.
+//! OpenTelemetry Logs integration for Logforth.
+//!
+//! [`OpentelemetryLog`] converts each Logforth [`Record`] into an OpenTelemetry
+//! [`SdkLogRecord`](opentelemetry_sdk::logs::SdkLogRecord) and batches exports through any
+//! [`LogExporter`]:
+//! - `timestamp` is set from [`Record::time`] (event creation time) and `observed_timestamp` is set
+//!   from [`SystemTime::now`] when appended;
+//! - `severity_number` and `severity_text` map 1-to-1 across all 24 OpenTelemetry-aligned [`Level`]
+//!   variants;
+//! - `body` defaults to the formatted [`Record::payload`] string, or custom bytes/values produced
+//!   by [`MakeBody`] (such as [`MakeBodyLayout`]);
+//! - `module_path`, `file`, `line`, and `column` are attached as attributes when present;
+//! - [`Record::key_values`] and [`Diagnostic`] entries are mapped to typed [`AnyValue`] attributes,
+//!   with explicit record key-values taking precedence over diagnostics;
+//! - Well-known `"trace_id"` (32-digit non-zero hex), `"span_id"` (16-digit non-zero hex), and
+//!   optional boolean `"sampled"` / `"trace_sampled"` entries are extracted into
+//!   [`LogRecord::set_trace_context`] instead of duplicating them in `attributes`.
+//!
+//! [`opentelemetry`] and [`opentelemetry_sdk`] are re-exported at the crate root. Call
+//! [`Logger::flush`](logforth_core::Logger::flush) before process exit when storing a logger in a
+//! `static` so pending batches are flushed.
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(missing_docs)]
+
+pub extern crate opentelemetry;
+pub extern crate opentelemetry_sdk;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -27,32 +50,43 @@ use logforth_core::Diagnostic;
 use logforth_core::Error;
 use logforth_core::Layout;
 use logforth_core::append::Append;
+use logforth_core::kv::KeyValues;
 use logforth_core::kv::KeyView;
 use logforth_core::kv::ValueView;
-use logforth_core::kv::Visitor;
 use logforth_core::record::Level;
 use logforth_core::record::Record;
 use opentelemetry::InstrumentationScope;
 use opentelemetry::Key;
+use opentelemetry::KeyValue;
+use opentelemetry::SpanId;
+use opentelemetry::TraceFlags;
+use opentelemetry::TraceId;
 use opentelemetry::logs::AnyValue;
 use opentelemetry::logs::LogRecord;
 use opentelemetry::logs::Logger;
 use opentelemetry::logs::LoggerProvider;
-use opentelemetry_otlp::LogExporter;
-use opentelemetry_sdk::logs::SdkLogRecord;
+use opentelemetry_sdk::Resource;
+use opentelemetry_sdk::logs::LogExporter;
+use opentelemetry_sdk::logs::LoggerProviderBuilder;
 use opentelemetry_sdk::logs::SdkLoggerProvider;
+
+// Keep synchronized with "Appendix: Key-Value Naming Conventions" in DESIGN.md.
+const KEY_TRACE_ID: &str = "trace_id";
+const KEY_SPAN_ID: &str = "span_id";
+const KEY_SAMPLED: &str = "sampled";
+const KEY_TRACE_SAMPLED: &str = "trace_sampled";
 
 /// A builder to configure and create an [`OpentelemetryLog`] appender.
 #[derive(Debug)]
 pub struct OpentelemetryLogBuilder {
     name: String,
-    log_exporter: LogExporter,
+    provider_builder: LoggerProviderBuilder,
     labels: Vec<(Cow<'static, str>, Cow<'static, str>)>,
     make_body: Option<Box<dyn MakeBody>>,
 }
 
 impl OpentelemetryLogBuilder {
-    /// Creates a new [`OpentelemetryLogBuilder`].
+    /// Creates a new [`OpentelemetryLogBuilder`] backed by a batch processor over `log_exporter`.
     ///
     /// # Examples
     ///
@@ -68,10 +102,10 @@ impl OpentelemetryLogBuilder {
     ///     .unwrap();
     /// let builder = OpentelemetryLogBuilder::new("my_service", log_exporter);
     /// ```
-    pub fn new(name: impl Into<String>, log_exporter: impl Into<LogExporter>) -> Self {
+    pub fn new(name: impl Into<String>, log_exporter: impl LogExporter + 'static) -> Self {
         OpentelemetryLogBuilder {
             name: name.into(),
-            log_exporter: log_exporter.into(),
+            provider_builder: SdkLoggerProvider::builder().with_batch_exporter(log_exporter),
             labels: vec![],
             make_body: None,
         }
@@ -174,23 +208,20 @@ impl OpentelemetryLogBuilder {
     pub fn build(self) -> OpentelemetryLog {
         let OpentelemetryLogBuilder {
             name,
-            log_exporter,
+            provider_builder,
             labels,
             make_body,
         } = self;
 
-        let resource = opentelemetry_sdk::Resource::builder()
+        let resource = Resource::builder()
             .with_attributes(
                 labels
                     .into_iter()
-                    .map(|(key, value)| opentelemetry::KeyValue::new(key, value)),
+                    .map(|(key, value)| KeyValue::new(key, value)),
             )
             .build();
 
-        let provider = SdkLoggerProvider::builder()
-            .with_batch_exporter(log_exporter)
-            .with_resource(resource)
-            .build();
+        let provider = provider_builder.with_resource(resource).build();
 
         let library = InstrumentationScope::builder(name).build();
 
@@ -229,11 +260,9 @@ pub struct OpentelemetryLog {
 
 impl Append for OpentelemetryLog {
     fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
-        let now = SystemTime::now();
-
         let mut log_record = self.logger.create_log_record();
-        log_record.set_timestamp(now);
-        log_record.set_observed_timestamp(now);
+        log_record.set_timestamp(record.time());
+        log_record.set_observed_timestamp(SystemTime::now());
         log_record.set_severity_number(log_level_to_otel_severity(record.level()));
         log_record.set_severity_text(record.level().name());
 
@@ -265,11 +294,31 @@ impl Append for OpentelemetryLog {
             log_record.add_attribute("column", column);
         }
 
-        let mut extractor = KvExtractor {
-            record: &mut log_record,
-        };
-        record.key_values().visit(&mut extractor)?;
-        diags.visit(&mut extractor)?;
+        let kvs = record.key_values();
+        let has_trace_context =
+            if let Some((trace_id, span_id, flags)) = extract_trace_context(kvs, diags)? {
+                log_record.set_trace_context(trace_id, span_id, flags);
+                true
+            } else {
+                false
+            };
+
+        kvs.visit(&mut |key: KeyView, value: ValueView| {
+            if has_trace_context && is_consumed_trace_field(key.as_str(), value) {
+                return Ok(());
+            }
+            log_record.add_attribute(key_to_key(key), value_to_any_value(value));
+            Ok(())
+        })?;
+        diags.visit(&mut |key: KeyView, value: ValueView| {
+            if kvs.get(key.as_str()).is_some()
+                || (has_trace_context && is_consumed_trace_field(key.as_str(), value))
+            {
+                return Ok(());
+            }
+            log_record.add_attribute(key_to_key(key), value_to_any_value(value));
+            Ok(())
+        })?;
 
         self.logger.emit(log_record);
         Ok(())
@@ -284,7 +333,7 @@ impl Append for OpentelemetryLog {
 
 impl Drop for OpentelemetryLog {
     fn drop(&mut self) {
-        let _ = self.provider.force_flush();
+        let _ = self.provider.shutdown();
     }
 }
 
@@ -364,17 +413,71 @@ impl MakeBody for MakeBodyLayout {
     }
 }
 
-struct KvExtractor<'a> {
-    record: &'a mut SdkLogRecord,
+fn extract_trace_context(
+    kvs: KeyValues<'_>,
+    diags: &dyn Diagnostic,
+) -> Result<Option<(TraceId, SpanId, Option<TraceFlags>)>, Error> {
+    let mut trace_id = None;
+    let mut span_id = None;
+    let mut sampled = None;
+
+    let mut visit = |key: KeyView, value: ValueView| {
+        match key.as_str() {
+            KEY_TRACE_ID => {
+                trace_id = parse_trace_id(value);
+            }
+            KEY_SPAN_ID => {
+                span_id = parse_span_id(value);
+            }
+            KEY_SAMPLED | KEY_TRACE_SAMPLED => {
+                if let Some(flag) = value.to_bool() {
+                    sampled = Some(flag);
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    };
+    diags.visit(&mut visit)?;
+    kvs.visit(&mut visit)?;
+
+    let (Some(trace_id), Some(span_id)) = (trace_id, span_id) else {
+        return Ok(None);
+    };
+    let flags = sampled.map(|flag| {
+        if flag {
+            TraceFlags::SAMPLED
+        } else {
+            TraceFlags::NOT_SAMPLED
+        }
+    });
+    Ok(Some((trace_id, span_id, flags)))
 }
 
-impl Visitor for KvExtractor<'_> {
-    fn visit(&mut self, key: KeyView, value: ValueView) -> Result<(), Error> {
-        let key = key_to_key(key);
-        let value = value_to_any_value(value);
-        self.record.add_attribute(key, value);
-        Ok(())
+fn is_consumed_trace_field(key: &str, value: ValueView<'_>) -> bool {
+    match key {
+        KEY_TRACE_ID | KEY_SPAN_ID => true,
+        KEY_SAMPLED | KEY_TRACE_SAMPLED => value.to_bool().is_some(),
+        _ => false,
     }
+}
+
+fn parse_trace_id(value: ValueView<'_>) -> Option<TraceId> {
+    let s = value.to_str()?;
+    if s.len() != 32 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    TraceId::from_hex(s)
+        .ok()
+        .filter(|id| *id != TraceId::INVALID)
+}
+
+fn parse_span_id(value: ValueView<'_>) -> Option<SpanId> {
+    let s = value.to_str()?;
+    if s.len() != 16 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    SpanId::from_hex(s).ok().filter(|id| *id != SpanId::INVALID)
 }
 
 fn key_to_key(key: KeyView) -> Key {

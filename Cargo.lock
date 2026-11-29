@@ -1261,6 +1261,7 @@ dependencies = [
  "portable-atomic",
  "rand 0.9.5",
  "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -1879,8 +1880,11 @@ name = "tests-integration"
 version = "0.0.0"
 dependencies = [
  "fastrace",
+ "libc",
+ "log",
  "logforth",
  "logforth-core",
+ "opentelemetry_sdk",
  "serde",
  "tempfile",
 ]

@@ -12,22 +12,29 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Logforth is a flexible logging framework for Rust applications, providing easy log dispatching
-//! and configuration.
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![deny(missing_docs)]
+
+//! Composable, multi-dispatch structured logging for Rust.
 //!
-//! # Overview
+//! Logforth routes structured log events through explicit [`Logger`] pipelines built from
+//! independent dispatch branches. Each branch pairs its own filtering and contextual diagnostics
+//! with formatted streams or protocol-native destinations, without requiring a process-wide
+//! singleton.
 //!
-//! Logforth allows you to set up multiple log dispatches with different filters and appenders. You
-//! can build explicit [`Logger`] instances with built-in appenders, layouts, filters, and
-//! diagnostics using zero optional features:
+//! Applications can emit typed key-value records directly through Logforth's native macros with
+//! zero optional features enabled, or install Logforth as the global [`log`] backend to collect
+//! records from the wider Rust ecosystem.
+//!
+//! # Getting started
+//!
+//! Native logging requires no optional features:
 //!
 //! ```shell
 //! cargo add logforth
 //! ```
 //!
-//! # Examples
-//!
-//! Configure a native [`Logger`] with multiple dispatches and structured key-value logging:
+//! Build a [`Logger`] with one or more dispatch branches and emit structured events:
 //!
 //! ```
 //! use logforth::append;
@@ -50,33 +57,33 @@
 //! logger.flush();
 //! ```
 //!
-//! For crates or applications using the `log` facade, enable the `starter-log` (or `bridge-log`)
-//! feature to bridge an explicit [`Logger`] or install a pipeline globally:
+//! To also collect records emitted via the [`log`] facade, enable `starter-log` and install a
+//! `RUST_LOG`-driven preset:
 //!
-//! ```
+//! ```no_run
 //! # #[cfg(feature = "starter-log")]
 //! # {
-//! use logforth::append;
-//! use logforth::bridge::log::LogBridge;
-//! use logforth::starter_log::LogStarterExt;
-//!
-//! let logger = logforth::builder()
-//!     .dispatch(|d| d.append(append::Stderr::default()))
-//!     .build();
-//!
-//! // Wrap with `LogBridge::new(logger)` for `log::info!(logger: ...)`, or install globally:
-//! let _bridge = LogBridge::new(logger.clone());
-//! logger.install();
-//! log::info!("Info message via log facade.");
+//! logforth::starter_log::stderr().install();
+//! log::error!("Request failed.");
 //! # }
 //! ```
 //!
-//! See the [README] file for more details and examples.
+//! # Feature flags
 //!
-//! [README]: https://github.com/fast/logforth?tab=readme-ov-file
-
-#![cfg_attr(docsrs, feature(doc_cfg))]
-#![deny(missing_docs)]
+//! | Feature            | Enables                                                                                    |
+//! | :----------------- | :----------------------------------------------------------------------------------------- |
+//! | `append-*`         | Additional log destinations and asynchronous dispatch.                                     |
+//! | `layout-*`         | Additional output formats.                                                                 |
+//! | `diagnostic-*`     | Diagnostic context from traces or task-local values.                                       |
+//! | `filter-rustlog`   | Filtering with `RUST_LOG` directives.                                                      |
+//! | `serde`            | `serde` for `logforth_core::kv` types without enabling `log/kv_serde`.                     |
+//! | `rustls`           | TLS support via `rustls` for applicable appenders.                                         |
+//! | `native-tls`       | TLS support via `native-tls` for applicable appenders.                                     |
+//! | `starter-log`      | Starter pack: `starter_log`, `bridge-log`, `filter-rustlog`, text/JSON, and `append-file`. |
+//! | `bridge-log`       | `log` facade adapter (`LogBridge`).                                                        |
+//! | `bridge-log-serde` | Structured `log/kv_serde` value bridging in `bridge-log`.                                  |
+//!
+//! [`log`]: https://docs.rs/log/0.4.31/log/
 
 pub use logforth_core::DispatchBuilder;
 pub use logforth_core::Logger;
@@ -127,7 +134,7 @@ pub mod append {
 pub mod bridge {
     /// Bridge logforth with [`log`].
     ///
-    /// [`log`]: https://docs.rs/log
+    /// [`log`]: https://docs.rs/log/0.4.31/log/
     #[cfg(feature = "bridge-log")]
     pub mod log {
         pub use logforth_bridge_log::*;
@@ -160,7 +167,11 @@ pub mod layout {
     #[cfg(feature = "layout-google-cloud-logging")]
     pub use logforth_layout_google_cloud_logging::GoogleCloudLoggingLayout;
     #[cfg(feature = "layout-json")]
+    pub use logforth_layout_json as json;
+    #[cfg(feature = "layout-json")]
     pub use logforth_layout_json::JsonLayout;
+    #[cfg(feature = "layout-logfmt")]
+    pub use logforth_layout_logfmt as logfmt;
     #[cfg(feature = "layout-logfmt")]
     pub use logforth_layout_logfmt::LogfmtLayout;
     #[cfg(feature = "layout-text")]

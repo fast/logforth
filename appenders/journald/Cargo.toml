@@ -17,12 +17,13 @@ name = "logforth-append-journald"
 version = "0.4.0"
 
 description = "Journald appender for Logforth."
+documentation = "https://docs.rs/logforth-append-journald"
 keywords = ["logging", "log", "journald"]
+readme = "README.md"
 
 categories.workspace = true
 edition.workspace = true
 license.workspace = true
-readme.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
@@ -30,7 +31,7 @@ rust-version.workspace = true
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
-[dependencies]
+[target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
 logforth-core = { workspace = true }
 

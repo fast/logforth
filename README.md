@@ -158,7 +158,7 @@ Logforth supports a wide range of built-in appenders implemented as separate cra
 * [`File`] appender for logging to optionally rolling files.
 * [`OpentelemetryLog`] appender for exporting logs to OpenTelemetry backends.
 * [`Testing`] appender that writes log records that can be captured by a test harness.
-* [`FastraceEvent`] appender that writes log records to the [Fastrace](https://docs.rs/fastrace/*/fastrace/) tracing system.
+* [`FastraceEvent`] appender that writes log records to the [Fastrace](https://docs.rs/fastrace/0.7.19/fastrace/) tracing system.
 * [`Async`] combiner appender that makes another appender asynchronous.
 * `Syslog` and `Journald` appenders for logging to system log services.
 
@@ -217,7 +217,7 @@ Logforth supports providing a mapped diagnostic context (MDC) for stamping each 
 * [`StaticDiagnostic`] allows you to set static key-value pairs for the entire application, like application version or hostname.
 * [`ThreadLocalDiagnostic`] provides scoped thread-local key-value pairs via `ThreadLocalDiagnostic::scope`, returning an RAII guard that restores shadowed entries on drop.
 * [`TaskLocalDiagnostic`] allows you to set task-local key-value pairs for async tasks.
-* [`FastraceDiagnostic`] integrates with the [Fastrace](https://docs.rs/fastrace/*/fastrace/) tracing system to provide tracing context (TraceId, SpanId, etc.) as diagnostics.
+* [`FastraceDiagnostic`] integrates with the [Fastrace](https://docs.rs/fastrace/0.7.19/fastrace/) tracing system to provide tracing context (TraceId, SpanId, etc.) as diagnostics.
 
 [`StaticDiagnostic`]: https://docs.rs/logforth/*/logforth/diagnostic/struct.StaticDiagnostic.html
 [`ThreadLocalDiagnostic`]: https://docs.rs/logforth/*/logforth/diagnostic/struct.ThreadLocalDiagnostic.html
@@ -230,7 +230,7 @@ Users can also provide their own MDC by implementing the [`Diagnostic`] trait.
 
 ### Key-Value Conventions
 
-Keys prefixed with `logforth.` are reserved by Logforth (for example, `"logforth.target"` carries explicit target overrides into `RustLogFilter`), and well-known keys such as `"trace_id"`, `"span_id"`, and `"sampled"` coordinate context across diagnostics and layouts. Avoid using `logforth.*` for application-defined fields; see [DESIGN.md](DESIGN.md#appendix-key-value-naming-conventions) for the full specification.
+Keys prefixed with `logforth.` are reserved by Logforth (for example, `"logforth.log_target"` carries explicit target overrides into `RustLogFilter`), and well-known keys such as `"trace_id"`, `"span_id"`, and `"sampled"` coordinate context across diagnostics and layouts. Avoid using `logforth.*` for application-defined fields; see [DESIGN.md](DESIGN.md#appendix-key-value-naming-conventions) for the full specification.
 
 ### Bridges
 

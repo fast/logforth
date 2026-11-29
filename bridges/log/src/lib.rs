@@ -12,23 +12,77 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! A bridge to forward logs from the `log` crate to `logforth`.
-
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(missing_docs)]
 
-use std::ops::Deref;
+//! [`LogBridge`] adapts a [`Logger`] to [`log::Log`], forwarding records from the [`log`] facade
+//! into a Logforth pipeline.
+//!
+//! Most applications do **not** need to depend on `logforth-bridge-log` or construct [`LogBridge`]
+//! directly. Prefer the [`logforth`](https://docs.rs/logforth/0.30.1/logforth/) facade crate with
+//! the `starter-log`
+//! feature. Its [`logforth::starter_log`] module provides `RUST_LOG`-driven presets (`stdout()`,
+//! `stderr()`, and `testing()`) and adds `.install()` and `.try_install()` directly to
+//! `LoggerBuilder` and `Logger`.
+//!
+//! Use `logforth-bridge-log` when composing split `logforth-*` crates on top of `logforth-core`
+//! without the `logforth` facade, or when passing an explicit [`LogBridge`] to
+//! `log::info!(logger: bridge, ...)`.
+//!
+//! [`logforth::starter_log`]: https://docs.rs/logforth/0.30.1/logforth/starter_log/index.html
+//!
+//! # Mapping semantics
+//!
+//! | [`log::Level`] | [`Level`]      |
+//! | :------------- | :------------- |
+//! | `Error`        | `Error`        |
+//! | `Warn`         | `Warn`         |
+//! | `Info`         | `Info`         |
+//! | `Debug`        | `Debug`        |
+//! | `Trace`        | `Trace`        |
+//!
+//! - **Filtering**. `Log::enabled` performs a conservative [`Logger::enabled`] level check. Each
+//!   dispatch branch handles module/target prefix and diagnostic filtering.
+//! - **Target overrides**. When `record.target()` differs from `record.module_path()`,
+//!   [`LogBridge`] prepends the `"logforth.log_target"` field so `logforth-filter-rustlog` matches
+//!   explicit `target: "..."` overrides while preserving `Record::module_path()`.
+//! - **Structured [`log::kv`]**. The bridge forwards primitives and borrowed strings without
+//!   per-field heap allocations. The optional `serde` Cargo feature preserves nested maps, lists,
+//!   byte buffers, and enum variants captured via `:serde`. Without it, those values fall back to
+//!   `Display` formatting.
+//!
+//! # Examples
+//!
+//! ```no_run
+//! use logforth_bridge_log::LogBridge;
+//! use logforth_core::append::Stderr;
+//!
+//! let logger = logforth_core::builder()
+//!     .dispatch(|d| d.append(Stderr::default()))
+//!     .build();
+//! LogBridge::new(logger).try_install()?;
+//! log::info!("listening");
+//! # Ok::<(), logforth_core::Error>(())
+//! ```
+//!
+//! To use `log::info!(logger: bridge, ...)` without installing a global logger, also raise the
+//! process-wide [`log::max_level()`] (default `Off`), for example with
+//! `log::set_max_level(log::max_level().max(bridge.max_level()))`.
 
 use log::Metadata;
 use log::Record;
+use logforth_core::Error;
 use logforth_core::Logger;
+use logforth_core::kv::Key;
+use logforth_core::kv::KeyValues;
+use logforth_core::kv::Value;
 use logforth_core::record::Level;
 
 // Keep synchronized with "Appendix: Key-Value Naming Conventions" in DESIGN.md.
-const KEY_LOGFORTH_TARGET: &str = "logforth.target";
+const KEY_LOG_TARGET: &str = "logforth.log_target";
 
 /// Adapter to use a [`Logger`] instance as a `log` crate logger.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct LogBridge {
     logger: Logger,
 }
@@ -37,6 +91,16 @@ impl LogBridge {
     /// Creates a new [`LogBridge`] wrapping `logger`.
     pub const fn new(logger: Logger) -> Self {
         Self { logger }
+    }
+
+    /// Returns a reference to the wrapped logger.
+    pub const fn logger(&self) -> &Logger {
+        &self.logger
+    }
+
+    /// Consumes the bridge and returns the wrapped logger.
+    pub fn into_logger(self) -> Logger {
+        self.logger
     }
 
     /// Returns the maximum [`log::LevelFilter`] enabled by the underlying [`Logger`].
@@ -56,8 +120,28 @@ impl LogBridge {
         }
     }
 
-    fn forward_enabled(&self, metadata: &Metadata) -> bool {
-        self.logger.enabled(level_to_level(metadata.level()))
+    /// Installs the bridge as the global [`log`] logger and sets the maximum level.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`] wrapping [`log::SetLoggerError`] if a global [`log`] logger has
+    /// already been set. In that case, [`log::max_level()`] is unchanged.
+    pub fn try_install(self) -> Result<(), Error> {
+        let max_level = self.max_level();
+        log::set_boxed_logger(Box::new(self))
+            .map_err(|err| Error::new("failed to set global log logger").with_source(err))?;
+        log::set_max_level(max_level);
+        Ok(())
+    }
+
+    /// Installs the bridge as the global [`log`] logger and sets the maximum level.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a global [`log`] logger has already been set.
+    pub fn install(self) {
+        self.try_install()
+            .expect("failed to install global log logger");
     }
 
     fn forward_log(&self, record: &Record) {
@@ -89,50 +173,41 @@ impl LogBridge {
         // payload
         builder = builder.payload(*record.args());
 
-        // key-values
-        let kv_source = record.key_values();
-        let kv_count = kv_source.count();
-        if kv_count == 0 {
-            let Some(target) = custom_target else {
-                return Logger::log(&self.logger, &builder.build());
-            };
-
-            let target_kv = [(
-                logforth_core::kv::Key::new(KEY_LOGFORTH_TARGET),
-                logforth_core::kv::Value::str(target),
-            )];
-            builder = builder.key_values(logforth_core::kv::KeyValues::from(target_kv.as_slice()));
-            return Logger::log(&self.logger, &builder.build());
+        let collector = kv::KvCollector::collect(record.key_values(), custom_target);
+        let owned_keys = collector.owned_keys;
+        let owned_values = collector.owned_values;
+        let mut kvs = collector.kvs;
+        if kvs.is_empty() {
+            if let Some(target) = custom_target {
+                let fields = [(Key::new(KEY_LOG_TARGET), Value::str(target))];
+                builder = builder.key_values(KeyValues::from(fields.as_slice()));
+                self.logger.log(&builder.build());
+            } else {
+                self.logger.log(&builder.build());
+            }
+            return;
         }
 
-        #[cfg(not(feature = "serde"))]
-        {
-            let kvs = kv::key_values_stage_one(kv_source, kv_count);
-            let new_kvs = kv::key_value_stage_two(&kvs, custom_target);
-            builder = builder.key_values(new_kvs.to_key_values());
-            Logger::log(&self.logger, &builder.build());
+        for (idx, key) in &owned_keys {
+            kvs[*idx].0 = Key::borrowed(key.as_str());
         }
-
-        #[cfg(feature = "serde")]
-        {
-            let kvs = kv::key_values(kv_source, kv_count, custom_target);
-            builder = builder.key_values(kvs.to_key_values());
-            Logger::log(&self.logger, &builder.build());
+        for (idx, value) in &owned_values {
+            kvs[*idx].1 = Value::owned(value);
         }
+        builder = builder.key_values(KeyValues::from(kvs.as_slice()));
+        self.logger.log(&builder.build());
     }
 }
 
-impl Deref for LogBridge {
-    type Target = Logger;
-
-    fn deref(&self) -> &Self::Target {
-        &self.logger
+impl From<Logger> for LogBridge {
+    fn from(logger: Logger) -> Self {
+        Self::new(logger)
     }
 }
 
 impl log::Log for LogBridge {
     fn enabled(&self, metadata: &Metadata) -> bool {
-        self.forward_enabled(metadata)
+        self.logger.enabled(level_to_level(metadata.level()))
     }
 
     fn log(&self, record: &Record) {
@@ -154,49 +229,70 @@ fn level_to_level(level: log::Level) -> Level {
     }
 }
 
-#[cfg(not(feature = "serde"))]
 mod kv {
-    use crate::KEY_LOGFORTH_TARGET;
+    use std::fmt::Write as _;
 
-    pub struct KeyValuesStageOne<'a> {
-        kvs: Vec<(KeyStageOne<'a>, ValueStageOne<'a>)>,
+    use logforth_core::kv::Key;
+    use logforth_core::kv::Value;
+    use logforth_core::kv::ValueOwned;
+
+    use crate::KEY_LOG_TARGET;
+
+    pub struct KvCollector<'a> {
+        custom_target: Option<&'a str>,
+        pub kvs: Vec<(Key<'a>, Value<'a>)>,
+        pub owned_keys: Vec<(usize, String)>,
+        pub owned_values: Vec<(usize, ValueOwned)>,
     }
 
-    struct KeyStageOne<'a>(log::kv::Key<'a>);
+    impl<'a> KvCollector<'a> {
+        pub fn collect(source: &'a dyn log::kv::Source, custom_target: Option<&'a str>) -> Self {
+            let mut collector = Self {
+                custom_target,
+                kvs: Vec::new(),
+                owned_keys: Vec::new(),
+                owned_values: Vec::new(),
+            };
+            let _ = log::kv::Source::visit(source, &mut collector);
+            collector
+        }
+    }
 
-    struct ValueStageOne<'a>(MaybeOwnedValue<'a>);
+    impl<'a> log::kv::VisitSource<'a> for KvCollector<'a> {
+        fn visit_pair(
+            &mut self,
+            key: log::kv::Key<'a>,
+            value: log::kv::Value<'a>,
+        ) -> Result<(), log::kv::Error> {
+            if let Some(target) = self.custom_target.take() {
+                self.kvs
+                    .push((Key::new(KEY_LOG_TARGET), Value::str(target)));
+            }
+
+            let idx = self.kvs.len();
+            let key = if let Some(k) = key.to_static_str() {
+                Key::new(k)
+            } else if let Some(k) = key.to_borrowed_str() {
+                Key::borrowed(k)
+            } else {
+                self.owned_keys.push((idx, key.as_str().to_owned()));
+                Key::new("")
+            };
+            let value = match value_to_value(value) {
+                MaybeOwnedValue::Borrowed(v) => v,
+                MaybeOwnedValue::Owned(v) => {
+                    self.owned_values.push((idx, v));
+                    Value::none()
+                }
+            };
+            self.kvs.push((key, value));
+            Ok(())
+        }
+    }
 
     enum MaybeOwnedValue<'a> {
-        Borrowed(logforth_core::kv::Value<'a>),
-        Owned(String),
-    }
-
-    pub fn key_values_stage_one<'a>(
-        source: &'a dyn log::kv::Source,
-        count: usize,
-    ) -> KeyValuesStageOne<'a> {
-        let mut kvs = Vec::with_capacity(count);
-
-        struct KeyValueVisitor<'a, 'b> {
-            kvs: &'b mut Vec<(KeyStageOne<'a>, ValueStageOne<'a>)>,
-        }
-
-        impl<'a, 'b> log::kv::VisitSource<'a> for KeyValueVisitor<'a, 'b> {
-            fn visit_pair(
-                &mut self,
-                key: log::kv::Key<'a>,
-                value: log::kv::Value<'a>,
-            ) -> Result<(), log::kv::Error> {
-                let key = KeyStageOne(key);
-                let value = ValueStageOne(value_to_value(value));
-                self.kvs.push((key, value));
-                Ok(())
-            }
-        }
-
-        let mut visitor = KeyValueVisitor { kvs: &mut kvs };
-        log::kv::Source::visit(source, &mut visitor).unwrap();
-        KeyValuesStageOne { kvs }
+        Borrowed(Value<'a>),
+        Owned(ValueOwned),
     }
 
     fn value_to_value(value: log::kv::Value) -> MaybeOwnedValue {
@@ -204,160 +300,111 @@ mod kv {
 
         impl<'a> log::kv::VisitValue<'a> for ValueVisitor<'a> {
             fn visit_any(&mut self, value: log::kv::Value) -> Result<(), log::kv::Error> {
-                self.0 = MaybeOwnedValue::Owned(value.to_string());
+                #[cfg(feature = "serde")]
+                let owned = ValueOwned::from_serde(&value);
+                #[cfg(not(feature = "serde"))]
+                let owned = {
+                    let mut buf = String::new();
+                    match write!(&mut buf, "{value}") {
+                        Ok(()) => ValueOwned::str(buf),
+                        Err(_) => ValueOwned::str("<fmt error>"),
+                    }
+                };
+                self.0 = MaybeOwnedValue::Owned(owned);
                 Ok(())
             }
 
             fn visit_null(&mut self) -> Result<(), log::kv::Error> {
-                self.0 = MaybeOwnedValue::Borrowed(logforth_core::kv::Value::none());
+                self.0 = MaybeOwnedValue::Borrowed(Value::none());
                 Ok(())
             }
 
             fn visit_u64(&mut self, value: u64) -> Result<(), log::kv::Error> {
-                self.0 = MaybeOwnedValue::Borrowed(logforth_core::kv::Value::u64(value));
+                self.0 = MaybeOwnedValue::Borrowed(Value::u64(value));
                 Ok(())
             }
 
             fn visit_i64(&mut self, value: i64) -> Result<(), log::kv::Error> {
-                self.0 = MaybeOwnedValue::Borrowed(logforth_core::kv::Value::i64(value));
+                self.0 = MaybeOwnedValue::Borrowed(Value::i64(value));
                 Ok(())
             }
 
             fn visit_u128(&mut self, value: u128) -> Result<(), log::kv::Error> {
-                self.0 = MaybeOwnedValue::Borrowed(logforth_core::kv::Value::u128(value));
+                self.0 = MaybeOwnedValue::Borrowed(Value::u128(value));
                 Ok(())
             }
 
             fn visit_i128(&mut self, value: i128) -> Result<(), log::kv::Error> {
-                self.0 = MaybeOwnedValue::Borrowed(logforth_core::kv::Value::i128(value));
+                self.0 = MaybeOwnedValue::Borrowed(Value::i128(value));
                 Ok(())
             }
 
             fn visit_f64(&mut self, value: f64) -> Result<(), log::kv::Error> {
-                self.0 = MaybeOwnedValue::Borrowed(logforth_core::kv::Value::f64(value));
+                self.0 = MaybeOwnedValue::Borrowed(Value::f64(value));
                 Ok(())
             }
 
             fn visit_bool(&mut self, value: bool) -> Result<(), log::kv::Error> {
-                self.0 = MaybeOwnedValue::Borrowed(logforth_core::kv::Value::bool(value));
+                self.0 = MaybeOwnedValue::Borrowed(Value::bool(value));
                 Ok(())
             }
 
             fn visit_str(&mut self, value: &str) -> Result<(), log::kv::Error> {
-                self.0 = MaybeOwnedValue::Owned(value.to_owned());
+                self.0 = MaybeOwnedValue::Owned(ValueOwned::str(value.to_owned()));
                 Ok(())
             }
 
             fn visit_borrowed_str(&mut self, value: &'a str) -> Result<(), log::kv::Error> {
-                self.0 = MaybeOwnedValue::Borrowed(logforth_core::kv::Value::str(value));
+                self.0 = MaybeOwnedValue::Borrowed(Value::str(value));
                 Ok(())
             }
 
             fn visit_char(&mut self, value: char) -> Result<(), log::kv::Error> {
-                self.0 = MaybeOwnedValue::Borrowed(logforth_core::kv::Value::char(value));
+                self.0 = MaybeOwnedValue::Borrowed(Value::char(value));
                 Ok(())
             }
         }
 
-        let mut visitor = ValueVisitor(MaybeOwnedValue::Borrowed(logforth_core::kv::Value::none()));
-        value.visit(&mut visitor).unwrap();
-        visitor.0
-    }
-
-    pub struct KeyValuesStageTwo<'a> {
-        kvs: Vec<(KeyStageTwo<'a>, ValueStageTwo<'a>)>,
-    }
-
-    impl<'a> KeyValuesStageTwo<'a> {
-        pub fn to_key_values(&self) -> logforth_core::kv::KeyValues<'_> {
-            logforth_core::kv::KeyValues::from(self.kvs.as_slice())
-        }
-    }
-
-    type KeyStageTwo<'a> = logforth_core::kv::Key<'a>;
-
-    type ValueStageTwo<'a> = logforth_core::kv::Value<'a>;
-
-    pub fn key_value_stage_two<'a>(
-        kvs: &'a KeyValuesStageOne<'a>,
-        custom_target: Option<&'a str>,
-    ) -> KeyValuesStageTwo<'a> {
-        let mut new_kvs = Vec::with_capacity(kvs.kvs.len() + usize::from(custom_target.is_some()));
-        if let Some(target) = custom_target {
-            new_kvs.push((
-                logforth_core::kv::Key::new(KEY_LOGFORTH_TARGET),
-                logforth_core::kv::Value::str(target),
-            ));
-        }
-        for (k, v) in &kvs.kvs {
-            let k = if let Some(k) = k.0.to_static_str() {
-                logforth_core::kv::Key::new(k)
-            } else {
-                logforth_core::kv::Key::borrowed(k.0.as_str())
-            };
-            let v = match &v.0 {
-                MaybeOwnedValue::Borrowed(v) => *v,
-                MaybeOwnedValue::Owned(s) => logforth_core::kv::Value::str(s.as_str()),
-            };
-            new_kvs.push((k, v));
-        }
-        KeyValuesStageTwo { kvs: new_kvs }
-    }
-}
-
-#[cfg(feature = "serde")]
-mod kv {
-    use logforth_core::kv::KeyOwned;
-    use logforth_core::kv::ValueOwned;
-
-    use crate::KEY_LOGFORTH_TARGET;
-
-    pub struct KeyValues {
-        kvs: Vec<(KeyOwned, ValueOwned)>,
-    }
-
-    impl KeyValues {
-        pub fn to_key_values(&self) -> logforth_core::kv::KeyValues<'_> {
-            logforth_core::kv::KeyValues::from(self.kvs.as_slice())
-        }
-    }
-
-    pub fn key_values(
-        source: &dyn log::kv::Source,
-        count: usize,
-        custom_target: Option<&str>,
-    ) -> KeyValues {
-        struct KeyValueVisitor {
-            kvs: Vec<(KeyOwned, ValueOwned)>,
-        }
-
-        impl<'kvs> log::kv::VisitSource<'kvs> for KeyValueVisitor {
-            fn visit_pair(
-                &mut self,
-                key: log::kv::Key<'kvs>,
-                value: log::kv::Value<'kvs>,
-            ) -> Result<(), log::kv::Error> {
-                let key = if let Some(key) = key.to_static_str() {
-                    KeyOwned::new(key)
-                } else {
-                    KeyOwned::from(key.as_str().to_owned())
+        let mut visitor = ValueVisitor(MaybeOwnedValue::Borrowed(Value::none()));
+        match value.visit(&mut visitor) {
+            Ok(()) => visitor.0,
+            Err(err) => {
+                let mut buf = String::new();
+                let value = match write!(&mut buf, "<kv error: {err}>") {
+                    Ok(()) => ValueOwned::str(buf),
+                    Err(_) => ValueOwned::str("<kv error>"),
                 };
-                self.kvs.push((key, ValueOwned::from_serde(&value)));
-                Ok(())
+                MaybeOwnedValue::Owned(value)
             }
         }
+    }
 
-        let mut kvs = Vec::with_capacity(count + usize::from(custom_target.is_some()));
-        if let Some(target) = custom_target {
-            kvs.push((
-                KeyOwned::new(KEY_LOGFORTH_TARGET),
-                ValueOwned::from(target.to_owned()),
-            ));
+    #[cfg(all(test, not(feature = "serde")))]
+    mod tests {
+        use std::fmt;
+
+        use super::*;
+
+        #[test]
+        fn display_values_render_text_or_a_formatting_error() {
+            struct FailingDisplay;
+
+            impl fmt::Display for FailingDisplay {
+                fn fmt(&self, _: &mut fmt::Formatter<'_>) -> fmt::Result {
+                    Err(fmt::Error)
+                }
+            }
+
+            for (input, expected) in [
+                (log::kv::Value::from_display(&"hello"), "hello"),
+                (log::kv::Value::from_display(&FailingDisplay), "<fmt error>"),
+            ] {
+                let value = match value_to_value(input) {
+                    MaybeOwnedValue::Owned(value) => value,
+                    MaybeOwnedValue::Borrowed(value) => value.to_owned(),
+                };
+                assert_eq!(value.view().to_str(), Some(expected));
+            }
         }
-
-        let mut visitor = KeyValueVisitor { kvs };
-        log::kv::Source::visit(source, &mut visitor).unwrap();
-
-        KeyValues { kvs: visitor.kvs }
     }
 }
