@@ -1,6 +1,6 @@
 # Logforth Syslog Appender
 
-`logforth-append-syslog` provides [`Syslog`](https://docs.rs/logforth-append-syslog/latest/logforth_append_syslog/struct.Syslog.html) and [`SyslogBuilder`](https://docs.rs/logforth-append-syslog/latest/logforth_append_syslog/struct.SyslogBuilder.html), a `logforth_core::Append` implementation backed by [`fasyslog`](https://docs.rs/fasyslog) that formats log records as [RFC 3164](https://datatracker.ietf.org/doc/html/rfc3164) (default) or [RFC 5424](https://datatracker.ietf.org/doc/html/rfc5424) syslog messages over UDP, TCP, TLS, and Unix domain sockets.
+`logforth-append-syslog` provides [`Syslog`](https://docs.rs/logforth-append-syslog/latest/logforth_append_syslog/struct.Syslog.html) and [`SyslogBuilder`](https://docs.rs/logforth-append-syslog/latest/logforth_append_syslog/struct.SyslogBuilder.html), a `logforth_core::Append` implementation backed by [`fasyslog`](https://docs.rs/fasyslog/1.0.1/fasyslog/) that formats log records as [RFC 3164](https://datatracker.ietf.org/doc/html/rfc3164) (default) or [RFC 5424](https://datatracker.ietf.org/doc/html/rfc5424) syslog messages over UDP, TCP, TLS, and Unix domain sockets.
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-syslog` feature (exposed as `logforth::append::Syslog` and `logforth::append::syslog`). Depend on `logforth-append-syslog` directly when composing split `logforth-*` crates onto `logforth-core`.
 

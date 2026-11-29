@@ -49,7 +49,7 @@ On each `Append::append` call, `Async` snapshots the record payload, structured 
 - `Append::flush` enqueues a barrier onto the worker queue (blocking even under `overflow_drop_incoming`) and waits until all preceding records have been processed and every inner appender has completed `Append::flush`.
 - Dropping `Async` closes the queue, drains all pending records, flushes every inner appender, and joins the worker thread (unless dropped on the worker thread itself). Because Rust does not run `Drop` on `static` items at process exit, call `logger.flush()` explicitly before shutdown when storing a logger in a `static`.
 
-The single-worker queue design is adapted from [`spdlog-rs`'s `AsyncPoolSink`](https://docs.rs/spdlog-rs/latest/spdlog/sink/struct.AsyncPoolSink.html), simplified to a single ordered drain thread with synchronous `flush` barriers.
+The single-worker queue design is adapted from [`spdlog-rs`'s `AsyncPoolSink`](https://docs.rs/spdlog-rs/0.5.3/spdlog/sink/struct.AsyncPoolSink.html), simplified to a single ordered drain thread with synchronous `flush` barriers.
 
 ## Documentation
 
