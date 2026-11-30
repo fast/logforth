@@ -16,42 +16,92 @@
 [actions-badge]: https://github.com/fast/logforth/workflows/CI/badge.svg
 [actions-url]: https://github.com/fast/logforth/actions?query=workflow%3ACI
 
-Logforth is a composable structured logging framework for Rust. Configure multiple dispatches in a single logger to route different modules or log levels to console streams, rotating files, journald, syslog, or OpenTelemetry.
+Logforth is a structured logging framework for Rust built around composable logger pipelines.
+
+A logger pipeline consists of one or more dispatches, each of which filters, enriches, and routes log records to one or more appenders. The same call site can send terse alerts to the terminal, detailed JSON lines to rotated files, and structured events to telemetry backends like OpenTelemetry without duplicating logging code.
+
+Loggers are ordinary values rather than a mandatory global singleton. Applications and libraries can pass separate `Logger` instances to subsystems or tests, or install one globally to collect [`log`] records from the wider Rust ecosystem.
 
 ## Getting started
 
 ### Native structured logging
 
+Logforth is self-contained for structured logging with no mandatory external dependencies.
+
+Add it to your `Cargo.toml` with `layout-text` for human-readable timestamps and colored levels:
+
 ```shell
-cargo add logforth
+cargo add logforth --features layout-text
 ```
 
+The native logging macros take a `Logger` directly:
+
 ```rust
-use logforth::append;
-use logforth::record::Level;
-use logforth::record::LevelFilter;
+use logforth::append::Stderr;
+use logforth::layout::TextLayout;
 
 fn main() {
     let logger = logforth::builder()
+        .dispatch(|d| d.append(Stderr::new().with_layout(TextLayout::new())))
+        .build();
+
+    logforth::info!(logger, ["port" = 8080, "tls" = false], "server listening");
+    logger.flush();
+}
+```
+
+The line written to standard error will look like this:
+
+```text
+2024-08-11T22:44:57.172105+08:00   INFO server: main.rs:9 server listening port=8080 tls=false
+```
+
+### Composing pipelines
+
+Combine independent dispatches to write all events to daily-rotated JSON files while printing only warnings and errors to standard error:
+
+```shell
+cargo add logforth --features append-file,layout-json,layout-text
+```
+
+```rust
+use logforth::append::Stderr;
+use logforth::append::file::FileBuilder;
+use logforth::layout::JsonLayout;
+use logforth::layout::TextLayout;
+use logforth::record::Level;
+use logforth::record::LevelFilter;
+
+fn main() -> Result<(), logforth::Error> {
+    let json_file = FileBuilder::new("logs", "checkout")
+        .filename_suffix("jsonl")
+        .layout(JsonLayout::new())
+        .rollover_daily()
+        .build()?;
+
+    let stderr = Stderr::new().with_layout(TextLayout::new());
+
+    let logger = logforth::builder()
+        .dispatch(|d| d.append(json_file))
         .dispatch(|d| {
-            d.filter(LevelFilter::MoreSevereEqual(Level::Error))
-                .append(append::Stderr::new())
-        })
-        .dispatch(|d| {
-            d.filter(LevelFilter::MoreSevereEqual(Level::Info))
-                .append(append::Stdout::new())
+            d.filter(LevelFilter::MoreSevereEqual(Level::Warn))
+                .append(stderr)
         })
         .build();
 
-    // Written to both stderr and stdout:
-    logforth::error!(logger, "failed to load config, using defaults");
-    // Written to stdout only:
-    logforth::info!(logger, ["port" = 8080, "tls" = false], "server listening");
-    // Filtered out by both dispatches:
-    logforth::debug!(logger, "request headers validated");
+    logforth::info!(logger, ["order_id" = 42], "order accepted");
+    logforth::warn!(logger, ["order_id" = 42, "retry" = 1], "payment gateway slow");
 
     logger.flush();
+    Ok(())
 }
+```
+
+Only `payment gateway slow` appears on standard error, while `logs/checkout.<date>.jsonl` records both events:
+
+```json
+{"timestamp":"2024-08-11T22:44:57.172246+08:00","level":"INFO","module_path":"checkout","file":"src/main.rs","line":25,"message":"order accepted","kvs":{"order_id":42}}
+{"timestamp":"2024-08-11T22:44:57.172310+08:00","level":"WARN","module_path":"checkout","file":"src/main.rs","line":26,"message":"payment gateway slow","kvs":{"order_id":42,"retry":1}}
 ```
 
 ### Working with the `log` crate
@@ -75,79 +125,16 @@ fn main() {
 Custom pipelines can also be installed as the global `log` backend:
 
 ```rust
-use logforth::append;
+use logforth::append::Stderr;
 use logforth::starter_log::LogStarterExt;
 
 fn main() {
     logforth::builder()
-        .dispatch(|d| d.append(append::Stderr::new()))
+        .dispatch(|d| d.append(Stderr::new()))
         .install();
 
     log::info!("routed through a custom Logforth pipeline");
     log::logger().flush();
-}
-```
-
-## Composing pipelines
-
-Combine independent dispatches to pair console warnings with background JSON file rotation and trace correlation:
-
-```shell
-cargo add logforth --features append-async,append-file,diagnostic-fastrace,filter-rustlog,layout-json,layout-text
-```
-
-```rust
-use std::num::NonZeroUsize;
-
-use logforth::append::Stderr;
-use logforth::append::asynchronous::AsyncBuilder;
-use logforth::append::file::FileBuilder;
-use logforth::diagnostic::FastraceDiagnostic;
-use logforth::diagnostic::StaticDiagnostic;
-use logforth::filter::rustlog::RustLogFilterBuilder;
-use logforth::layout::JsonLayout;
-use logforth::layout::TextLayout;
-use logforth::record::Level;
-use logforth::record::LevelFilter;
-
-fn main() -> Result<(), logforth::Error> {
-    let env_filter = RustLogFilterBuilder::from_default_env_or("info")?.build();
-    let json_file = FileBuilder::new("logs", "my_app")
-        .filename_suffix("jsonl")
-        .layout(JsonLayout::new().utc())
-        .rollover_daily()
-        .build()?;
-    let async_file = AsyncBuilder::new("logforth-file")
-        .max_buffered_records(NonZeroUsize::new(4096).unwrap())
-        .append(json_file)
-        .build()?;
-
-    let logger = logforth::builder()
-        // Dispatch 1: write RUST_LOG-filtered JSON logs with trace context to daily files in the background.
-        .dispatch(|d| {
-            d.filter(env_filter)
-                .diagnostic(FastraceDiagnostic::new())
-                .diagnostic(StaticDiagnostic::new([("service", "checkout")]))
-                .append(async_file)
-        })
-        // Dispatch 2: print warnings and errors as colored text to stderr.
-        .dispatch(|d| {
-            d.filter(LevelFilter::MoreSevereEqual(Level::Warn))
-                .append(Stderr::new().with_layout(TextLayout::new()))
-        })
-        .build();
-
-    // Written only to the JSON log file because stderr requires Warn or higher:
-    logforth::info!(logger, ["order_id" = 42], "order accepted");
-
-    // Written to both the JSON log file and stderr:
-    logforth::warn!(logger, ["order_id" = 42, "retry" = 1], "payment gateway slow");
-
-    // Filtered out by default; set `RUST_LOG=debug` to write it to the JSON log file:
-    logforth::debug!(logger, "raw gateway payload validated");
-
-    logger.flush();
-    Ok(())
 }
 ```
 
