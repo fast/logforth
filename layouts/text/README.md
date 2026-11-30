@@ -1,6 +1,6 @@
 # Logforth Text Layout
 
-`logforth-layout-text` provides [`TextLayout`](https://docs.rs/logforth-layout-text/0.4.0/logforth_layout_text/struct.TextLayout.html), implementing `logforth_core::Layout` as single-line human-readable text with timezone-aware [`jiff`](https://crates.io/crates/jiff) timestamps and zero-allocation [`anstyle`](https://crates.io/crates/anstyle) ANSI severity coloring.
+`logforth-layout-text` provides [`TextLayout`](https://docs.rs/logforth-layout-text/0.5.0/logforth_layout_text/struct.TextLayout.html), implementing `logforth_core::Layout` as single-line human-readable text with timezone-aware [`jiff`](https://crates.io/crates/jiff) timestamps and zero-allocation [`anstyle`](https://crates.io/crates/anstyle) ANSI severity coloring.
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `layout-text` feature (included in `starter-log`). Depend on `logforth-layout-text` directly when composing split `logforth-*` crates onto `logforth-core`.
 
@@ -50,8 +50,8 @@ By default, `TextLayout` renders an RFC 3339 timestamp with microsecond precisio
 
 ## Documentation
 
-- [Rust API documentation](https://docs.rs/logforth-layout-text/0.4.0/logforth_layout_text/)
-- [Logforth facade crate](https://docs.rs/logforth/0.30.1/logforth/)
+- [Rust API documentation](https://docs.rs/logforth-layout-text/0.5.0/logforth_layout_text/)
+- [Logforth facade crate](https://docs.rs/logforth/0.31.0/logforth/)
 
 ## License
 

@@ -1,6 +1,6 @@
 # Logforth Logfmt Layout
 
-`logforth-layout-logfmt` provides [`LogfmtLayout`](https://docs.rs/logforth-layout-logfmt/0.4.0/logforth_layout_logfmt/struct.LogfmtLayout.html), implementing `logforth_core::Layout` in the single-line [`logfmt`](https://brandur.org/logfmt) (`key=value`) format with timezone-aware [`jiff`](https://crates.io/crates/jiff) timestamps.
+`logforth-layout-logfmt` provides [`LogfmtLayout`](https://docs.rs/logforth-layout-logfmt/0.5.0/logforth_layout_logfmt/struct.LogfmtLayout.html), implementing `logforth_core::Layout` in the single-line [`logfmt`](https://brandur.org/logfmt) (`key=value`) format with timezone-aware [`jiff`](https://crates.io/crates/jiff) timestamps.
 
 `logfmt` originated in Heroku's structured operational logging conventions (named and documented by Brandur Leach in [*logfmt*](https://brandur.org/logfmt) and formalized by [`kr/logfmt`](https://github.com/kr/logfmt) and [`go-logfmt/logfmt`](https://github.com/go-logfmt/logfmt)) to balance human readability with machine parsing.
 
@@ -44,8 +44,8 @@ timestamp=2025-03-31T21:04:28.991239+08:00 level=INFO module=app::http position=
 
 ## Documentation
 
-- [Rust API documentation](https://docs.rs/logforth-layout-logfmt/0.4.0/logforth_layout_logfmt/)
-- [Logforth facade crate](https://docs.rs/logforth/0.30.1/logforth/)
+- [Rust API documentation](https://docs.rs/logforth-layout-logfmt/0.5.0/logforth_layout_logfmt/)
+- [Logforth facade crate](https://docs.rs/logforth/0.31.0/logforth/)
 
 ## License
 

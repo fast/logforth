@@ -1,6 +1,6 @@
 # Logforth `RUST_LOG` Filter
 
-`logforth-filter-rustlog` provides [`RustLogFilter`](https://docs.rs/logforth-filter-rustlog/0.4.0/logforth_filter_rustlog/struct.RustLogFilter.html) and [`RustLogFilterBuilder`](https://docs.rs/logforth-filter-rustlog/0.4.0/logforth_filter_rustlog/struct.RustLogFilterBuilder.html), implementing `logforth_core::Filter` with `RUST_LOG`-style prefix and fallback directives.
+`logforth-filter-rustlog` provides [`RustLogFilter`](https://docs.rs/logforth-filter-rustlog/0.5.0/logforth_filter_rustlog/struct.RustLogFilter.html) and [`RustLogFilterBuilder`](https://docs.rs/logforth-filter-rustlog/0.5.0/logforth_filter_rustlog/struct.RustLogFilterBuilder.html), implementing `logforth_core::Filter` with `RUST_LOG`-style prefix and fallback directives.
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `filter-rustlog` feature (included in `starter-log`). Depend on `logforth-filter-rustlog` directly when composing split `logforth-*` crates onto `logforth-core`.
 
@@ -55,8 +55,8 @@ Directive syntax and prefix matching are adapted from [`env_filter`](https://cra
 
 ## Documentation
 
-- [Rust API documentation](https://docs.rs/logforth-filter-rustlog/0.4.0/logforth_filter_rustlog/)
-- [Logforth facade crate](https://docs.rs/logforth/0.30.1/logforth/)
+- [Rust API documentation](https://docs.rs/logforth-filter-rustlog/0.5.0/logforth_filter_rustlog/)
+- [Logforth facade crate](https://docs.rs/logforth/0.31.0/logforth/)
 
 ## License
 
