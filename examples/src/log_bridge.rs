@@ -1,0 +1,68 @@
+// Copyright 2024 FastLabs Developers
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! How to route `log` crate records and native `logforth` events into one pipeline?
+//!
+//! Build a single `Logger`, clone it into `LogBridge::new(logger.clone()).try_install()` to
+//! collect records from `log`-based dependencies, and continue passing `logger` to native
+//! `logforth` macros. `RustLogFilter` matches both Rust module paths and explicit `log` `target:`
+//! overrides, while `bridge-log-serde` preserves structured `log::kv` values.
+
+use logforth::append::Stdout;
+use logforth::bridge::log::LogBridge;
+use logforth::filter::rustlog::RustLogFilterBuilder;
+use logforth::layout::LogfmtLayout;
+use logforth::record::Level;
+use logforth::record::LevelFilter;
+
+mod http_pool {
+    pub fn connect() {
+        log::info!("checking out pooled connection");
+        log::warn!("replacing stale connection");
+    }
+}
+
+#[derive(serde::Serialize)]
+struct QueryStats {
+    rows: usize,
+    elapsed_ms: u64,
+}
+
+fn main() -> Result<(), logforth::Error> {
+    let filter = RustLogFilterBuilder::from_default_env_or("info")?
+        .prefix(
+            concat!(module_path!(), "::http_pool"),
+            LevelFilter::MoreSevereEqual(Level::Warn),
+        )
+        .prefix("sql.query", LevelFilter::MoreSevereEqual(Level::Debug))
+        .build();
+    let logger = logforth::builder()
+        .dispatch(|d| {
+            d.filter(filter)
+                .append(Stdout::new().with_layout(LogfmtLayout::new().utc()))
+        })
+        .build();
+    LogBridge::new(logger.clone()).try_install()?;
+
+    logforth::info!(logger, "loading orders");
+    http_pool::connect();
+    let stats = QueryStats {
+        rows: 12,
+        elapsed_ms: 3,
+    };
+    log::debug!(target: "sql.query", stats:serde = stats; "query completed");
+
+    logger.flush();
+    Ok(())
+}
