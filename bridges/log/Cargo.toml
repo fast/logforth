@@ -14,7 +14,7 @@
 
 [package]
 name = "logforth-bridge-log"
-version = "0.4.1"
+version = "0.5.0"
 
 description = "Bridge Logforth with the log crate."
 documentation = "https://docs.rs/logforth-bridge-log"

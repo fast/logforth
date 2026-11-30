@@ -4,6 +4,29 @@ All significant changes to this project will be documented in this file.
 
 ## Unreleased
 
+## v0.31.0
+
+| Crate                                  | Version  |
+| :------------------------------------- | :------- |
+| `logforth`                             | `0.31.0` |
+| `logforth-core`                        | `0.5.0`  |
+| `logforth-logfmt`                      | `0.1.0`  |
+| `logforth-syslog`                      | `0.1.0`  |
+| `logforth-append-async`                | `0.5.0`  |
+| `logforth-append-fastrace`             | `0.5.0`  |
+| `logforth-append-file`                 | `0.5.0`  |
+| `logforth-append-journald`             | `0.5.0`  |
+| `logforth-append-opentelemetry`        | `0.5.0`  |
+| `logforth-append-syslog`               | `0.5.0`  |
+| `logforth-bridge-log`                  | `0.5.0`  |
+| `logforth-diagnostic-fastrace`         | `0.5.0`  |
+| `logforth-diagnostic-task-local`       | `0.5.0`  |
+| `logforth-filter-rustlog`              | `0.5.0`  |
+| `logforth-layout-google-cloud-logging` | `0.5.0`  |
+| `logforth-layout-json`                 | `0.5.0`  |
+| `logforth-layout-logfmt`               | `0.5.0`  |
+| `logforth-layout-text`                 | `0.5.0`  |
+
 ### Breaking changes
 
 * Raise the minimum supported Rust version (MSRV) from 1.89.0 to 1.91.0.

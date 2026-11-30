@@ -114,7 +114,7 @@ On Unix systems (including macOS Unified Logging / Apple System Log where `/var/
 ## Documentation
 
 - [Rust API documentation](https://docs.rs/logforth-syslog/0.1.0/logforth_syslog/)
-- [`logforth-append-syslog`](https://docs.rs/logforth-append-syslog/0.4.0/logforth_append_syslog/) (`Append` integration for `logforth-core`)
+- [`logforth-append-syslog`](https://docs.rs/logforth-append-syslog/0.5.0/logforth_append_syslog/) (`Append` integration for `logforth-core`)
 
 ## License
 

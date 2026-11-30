@@ -14,7 +14,7 @@
 
 [package]
 name = "logforth-append-syslog"
-version = "0.4.0"
+version = "0.5.0"
 
 description = "Syslog appender for Logforth."
 documentation = "https://docs.rs/logforth-append-syslog"

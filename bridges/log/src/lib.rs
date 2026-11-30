@@ -19,7 +19,7 @@
 //! into a Logforth pipeline.
 //!
 //! Most applications do **not** need to depend on `logforth-bridge-log` or construct [`LogBridge`]
-//! directly. Prefer the [`logforth`](https://docs.rs/logforth/0.30.1/logforth/) facade crate with
+//! directly. Prefer the [`logforth`](https://docs.rs/logforth/0.31.0/logforth/) facade crate with
 //! the `starter-log`
 //! feature. Its [`logforth::starter_log`] module provides `RUST_LOG`-driven presets (`stdout()`,
 //! `stderr()`, and `testing()`) and adds `.install()` and `.try_install()` directly to
@@ -29,7 +29,7 @@
 //! without the `logforth` facade, or when passing an explicit [`LogBridge`] to
 //! `log::info!(logger: bridge, ...)`.
 //!
-//! [`logforth::starter_log`]: https://docs.rs/logforth/0.30.1/logforth/starter_log/index.html
+//! [`logforth::starter_log`]: https://docs.rs/logforth/0.31.0/logforth/starter_log/index.html
 //!
 //! # Mapping semantics
 //!
