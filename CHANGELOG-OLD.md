@@ -1,12 +1,12 @@
 # Historical Changelog
 
-## [0.30.1] 2026-06-03
+## v0.30.1 (2026-06-03)
 
 ### Improvements
 
 * Leverage `log::kv::Key::to_static_str` when possible.
 
-## [0.30.0] 2026-06-03
+## v0.30.0 (2026-06-03)
 
 ### Breaking changes
 
@@ -19,13 +19,13 @@
 * `logforth_core::kv` has been totally redesigned to decouple from `value-bag`. See [PR-229](https://github.com/fast/logforth/pull/229) for details.
 * `logforth_core::filter::env_filter` is now factored out into `logforth-filter-rustlog` crate. `EnvFilter` is renamed to `RustLogFilter`. So do other related types and feature flags.
 
-## [0.29.1] 2025-11-03
+## v0.29.1 (2025-11-03)
 
 ### Bug fixes
 
 * `Record::target_static` should return `&'static str` instead of `&str`.
 
-## [0.29.0] 2025-11-03
+## v0.29.0 (2025-11-03)
 
 ### Breaking changes
 
@@ -46,13 +46,13 @@
 
 * Fix `FastraceDiagnostic` does not format `trace_id` and `span_id` as hex strings.
 
-## [0.28.1] 2025-10-06
+## v0.28.1 (2025-10-06)
 
 ### Documentation changes
 
 * `doc_auto_cfg` is now `doc_cfg`.
 
-## [0.28.0] 2025-10-06
+## v0.28.0 (2025-10-06)
 
 ### Breaking changes
 
@@ -121,26 +121,26 @@
 * `Async` appender is added to support async logging with configurable buffer size and worker threads.
 * `Trap` trait and a default `DefaultTrap` is added to support handling internal errors.
 
-## [0.27.0] 2025-08-18
+## v0.27.0 (2025-08-18)
 
 ### Notable changes
 
 * Bump the Rust edition to 2024.
 * Claim stabilize targets for the crate.
 
-## [0.26.2] 2025-07-13
+## v0.26.2 (2025-07-13)
 
 ### Bug fixes
 
 * `RollingFile` appender now correctly delete old files on systems where `create_time` is not available ([#142](https://github.com/fast/logforth/pull/142))
 
-## [0.26.1] 2025-06-05
+## v0.26.1 (2025-06-05)
 
 ### New features
 
 * Implement `Testing` appender that sends logs to `eprintln!`.
 
-## [0.26.0] 2025-06-04
+## v0.26.0 (2025-06-04)
 
 ### Breaking changes
 
@@ -150,7 +150,7 @@
 * `OpenTelemetryLog` appender now accepts `MakeBody` over `Layout`.
 * `Filter::matches` and `Filter::enabled` now take an extra `&[Box<dyn Diagnostic>]` argument to retrieve the mapped diagnostics context.
 
-## [0.25.0] 2025-05-15
+## v0.25.0 (2025-05-15)
 
 ### Breaking changes
 
@@ -161,7 +161,7 @@
 
 * `FastraceDiagnostic` now exports `sampled` attribute.
 
-## [0.24.0] 2025-04-09
+## v0.24.0 (2025-04-09)
 
 ### Breaking changes
 
@@ -238,13 +238,13 @@ fn construct_syslog() {
 * Add `GoogleStructuredLogLayout` to support Google structured log format.
 * `LoggerBuilder` now has a `build` method to construct the `Logger` for use.
 
-## [0.23.1] 2025-03-23
+## v0.23.1 (2025-03-23)
 
 ### Improvements
 
 * Upgrade to opentelemetry 0.29.0 to avoid transitive dependency to axum.
 
-## [0.23.0] 2025-03-17
+## v0.23.0 (2025-03-17)
 
 ### Breaking changes
 
@@ -255,7 +255,7 @@ fn construct_syslog() {
 
 * Add `StaticDiagnostic` for globally configuring context.
 
-## [0.22.1] 2025-02-20
+## v0.22.1 (2025-02-20)
 
 ### Refactor
 
@@ -263,19 +263,19 @@ fn construct_syslog() {
   * Expose `Layout::format` and all layout impls `format` method.
   * Expose `Nonblocking` methods to make it usable outside this crate.
 
-## [0.22.0] 2025-02-13
+## v0.22.0 (2025-02-13)
 
 ### Breaking changes
 
 * Upgrade `jiff` to 0.2.0 and `opentelemetry` to 0.28.0.
 
-## [0.21.0] 2025-01-15
+## v0.21.0 (2025-01-15)
 
 ### Breaking changes
 
 * Re-export `colored` to decouple the dependency. In addition, replace the `no-color` feature flag with the `colored` feature flag.
 
-## [0.20.0] 2025-01-08
+## v0.20.0 (2025-01-08)
 
 ### Breaking changes
 
@@ -287,32 +287,32 @@ fn construct_syslog() {
 * Add `logforth::diagnostic::FastraceDiagnostic` to support attaching trace id to as key-value context.
 * Add `logforth::diagnostic::ThreadLocalDiagnostic` to support attaching thread local key-value context.
 
-## [0.19.2] 2025-01-03
+## v0.19.2 (2025-01-03)
 
 ### Fixes
 
 * Fix minimum version required for env_filter should be 0.1.1 ([#87](https://github.com/fast/logforth/pull/87)).
 
-## [0.19.1] 2024-12-20
+## v0.19.1 (2024-12-20)
 
 ### Refactor
 
 * Migrate from `log`'s `kv_unstable` feature to `kv` feature ([#85](https://github.com/fast/logforth/pull/85)).
 
-## [0.19.0] 2024-12-07
+## v0.19.0 (2024-12-07)
 
 ### Breaking Changes
 
 * `module_path` is replaced by `target` in `JsonLayout` and `TextLayout` ([#82](https://github.com/fast/logforth/pull/82)).
 * Error perform logging now prints error in Debug format ([#84](https://github.com/fast/logforth/pull/84))
 
-## [0.18.1] 2024-11-17
+## v0.18.1 (2024-11-17)
 
 ### New features
 
 * Re-export `broadcast` and `native_tls` constructors from fasyslog ([#81](https://github.com/fast/logforth/pull/81)).
 
-## [0.18.0] 2024-11-14
+## v0.18.0 (2024-11-14)
 
 ### Breaking changes
 
@@ -327,13 +327,13 @@ fn construct_syslog() {
 
 * Add `journald` feature to support journald appenders ([#80](https://github.com/fast/logforth/pull/80)).
 
-## [0.17.1] 2024-11-12
+## v0.17.1 (2024-11-12)
 
 ### Refactors
 
 * Change the re-export of `syslog` to `logforth::syslog::fasyslog` ([#74](https://github.com/fast/logforth/pull/74))
 
-## [0.17.0] 2024-11-12
+## v0.17.0 (2024-11-12)
 
 ### New features
 
@@ -383,7 +383,7 @@ fn main() {
 
 Note that each `NonBlocking` now has a type parameter to ensure that they match the corresponding appenders.
 
-## [0.16.0] 2024-10-30
+## v0.16.0 (2024-10-30)
 
 ### Breaking changes
 
@@ -392,7 +392,7 @@ Two minor breaking changes in [#71](https://github.com/fast/logforth/pull/71):
 1. `JsonLayout`'s field `tz` is now private. You can change it with the new `timezone` method, like `JsonLayout::default().timezone(TimeZone::UTC)`.
 2. `DispatchBuilder` now always accepts `filter` first, and then `append`. Once an `append` is configured, no more `filter` can be added. This is for a strict order on config so that the code is more consistent.
 
-## [0.15.0] 2024-10-30
+## v0.15.0 (2024-10-30)
 
 ### Breaking changes
 
@@ -422,7 +422,7 @@ fn main() {
 }
 ```
 
-## [0.14.0] 2024-10-28
+## v0.14.0 (2024-10-28)
 
 ### Breaking changes
 
