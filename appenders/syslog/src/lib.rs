@@ -121,6 +121,12 @@ pub use logforth_syslog::Framing;
 pub use logforth_syslog::ParseError;
 pub use logforth_syslog::Severity;
 pub use logforth_syslog::SyslogContext;
+#[cfg(unix)]
+pub use logforth_syslog::posix::LogOptions as PosixSyslogOptions;
+#[cfg(unix)]
+pub use logforth_syslog::posix::closelog as posix_closelog;
+#[cfg(unix)]
+pub use logforth_syslog::posix::openlog as posix_openlog;
 
 mod socket;
 pub use self::socket::SocketSyslog;
@@ -129,13 +135,6 @@ pub use self::socket::SyslogFormat;
 
 #[cfg(unix)]
 mod posix;
-#[cfg(unix)]
-pub use logforth_syslog::posix::LogOptions as PosixSyslogOptions;
-#[cfg(unix)]
-pub use logforth_syslog::posix::closelog as posix_closelog;
-#[cfg(unix)]
-pub use logforth_syslog::posix::openlog as posix_openlog;
-
 #[cfg(unix)]
 pub use self::posix::PosixSyslog;
 #[cfg(unix)]

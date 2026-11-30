@@ -1,8 +1,8 @@
 # Logforth Syslog Appender
 
-`logforth-append-syslog` provides two `logforth_core::Append` implementations backed by [`logforth-syslog`](../../libs/syslog): [`SocketSyslog`](https://docs.rs/logforth-append-syslog/latest/logforth_append_syslog/struct.SocketSyslog.html) for [RFC 3164](https://datatracker.ietf.org/doc/html/rfc3164) and [RFC 5424](https://datatracker.ietf.org/doc/html/rfc5424) messages over UDP, TCP, TCP+TLS ([RFC 5425](https://datatracker.ietf.org/doc/html/rfc5425)), and Unix domain sockets, and [`PosixSyslog`](https://docs.rs/logforth-append-syslog/latest/logforth_append_syslog/struct.PosixSyslog.html) (`cfg(unix)`) for POSIX `<syslog.h>` (`syslog(3)`) via `libc`.
+`logforth-append-syslog` provides two `logforth_core::Append` implementations backed by [`logforth-syslog`](https://crates.io/crates/logforth-syslog): [`SocketSyslog`](https://docs.rs/logforth-append-syslog/latest/logforth_append_syslog/struct.SocketSyslog.html) for [RFC 3164](https://datatracker.ietf.org/doc/html/rfc3164) and [RFC 5424](https://datatracker.ietf.org/doc/html/rfc5424) messages over UDP, TCP, TCP+TLS ([RFC 5425](https://datatracker.ietf.org/doc/html/rfc5425)), and Unix domain sockets, and [`PosixSyslog`](https://docs.rs/logforth-append-syslog/latest/logforth_append_syslog/struct.PosixSyslog.html) (`cfg(unix)`) for POSIX `<syslog.h>` (`syslog(3)`) via `libc`.
 
-Most applications can enable this crate through the [`logforth`](../../logforth) facade crate with the `append-syslog` feature (exposed as `logforth::append::SocketSyslog`, `logforth::append::PosixSyslog` on Unix, and `logforth::append::syslog`). Depend on `logforth-append-syslog` directly when composing split `logforth-*` crates onto `logforth-core`.
+Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-syslog` feature (exposed as `logforth::append::SocketSyslog`, `logforth::append::PosixSyslog` on Unix, and `logforth::append::syslog`). Depend on `logforth-append-syslog` directly when composing split `logforth-*` crates onto `logforth-core`.
 
 ## Quick start
 
@@ -139,8 +139,8 @@ Each `Level` maps to one of the 8 syslog severities following the OpenTelemetry 
 ## Documentation
 
 - [Rust API documentation](https://docs.rs/logforth-append-syslog)
-- [`logforth-syslog`](../../libs/syslog)
-- [`logforth` facade crate](../../logforth)
+- [`logforth-syslog`](https://docs.rs/logforth-syslog)
+- [Logforth facade crate](https://docs.rs/logforth)
 
 ## License
 

@@ -14,7 +14,7 @@
 [license-badge]: https://img.shields.io/crates/l/logforth
 [license-url]: LICENSE
 [actions-badge]: https://github.com/fast/logforth/workflows/CI/badge.svg
-[actions-url]:https://github.com/fast/logforth/actions?query=workflow%3ACI
+[actions-url]: https://github.com/fast/logforth/actions?query=workflow%3ACI
 
 Logforth is a versatile, extensible, and easy-to-use logging framework for Rust applications. It allows you to configure multiple dispatches, filters, and appenders to customize your logging setup according to your needs.
 
@@ -110,8 +110,11 @@ fn main() {
 Configure OpenTelemetry appender to export logs to an OpenTelemetry backend ([full example](https://github.com/scopedb/percas/blob/d01db13b/crates/server/src/telemetry.rs#L131-L227)):
 
 ```rust
+use logforth::append;
+use logforth::diagnostic::FastraceDiagnostic;
 use logforth::diagnostic::StaticDiagnostic;
 use logforth::starter_log::LogStarterExt;
+use opentelemetry_otlp::WithExportConfig;
 
 fn main() {
     let static_diagnostic = StaticDiagnostic::new([("node_id", node_id), ("nodegroup", nodegroup)]);
@@ -134,7 +137,7 @@ fn main() {
     logforth::builder()
         .dispatch(|b| {
             b.filter(filter)
-                .diagnostic(FastraceDiagnostic::default())
+                .diagnostic(FastraceDiagnostic::new())
                 .diagnostic(static_diagnostic)
                 .append(appender)
         })
@@ -160,7 +163,7 @@ Logforth supports a wide range of built-in appenders implemented as separate cra
 * [`Testing`] appender that writes log records that can be captured by a test harness.
 * [`FastraceEvent`] appender that writes log records to the [Fastrace](https://docs.rs/fastrace/0.7.19/fastrace/) tracing system.
 * [`Async`] combiner appender that makes another appender asynchronous.
-* `Syslog` and `Journald` appenders for logging to system log services.
+* [`SocketSyslog`], [`PosixSyslog`], and [`Journald`] appenders for logging to system log services.
 
 [`Stdout`]: https://docs.rs/logforth/*/logforth/append/struct.Stdout.html
 [`Stderr`]: https://docs.rs/logforth/*/logforth/append/struct.Stderr.html
@@ -169,6 +172,9 @@ Logforth supports a wide range of built-in appenders implemented as separate cra
 [`Testing`]: https://docs.rs/logforth/*/logforth/append/struct.Testing.html
 [`FastraceEvent`]: https://docs.rs/logforth/*/logforth/append/struct.FastraceEvent.html
 [`Async`]: https://docs.rs/logforth/*/logforth/append/struct.Async.html
+[`SocketSyslog`]: https://docs.rs/logforth/*/logforth/append/struct.SocketSyslog.html
+[`PosixSyslog`]: https://docs.rs/logforth/*/logforth/append/struct.PosixSyslog.html
+[`Journald`]: https://docs.rs/logforth/*/logforth/append/struct.Journald.html
 
 Users can also create their own appenders by implementing the [`Append`] trait.
 
@@ -196,6 +202,7 @@ The following appenders do *not* use layouts:
 
 * `Async` appender simply forwards log records to another appender; layouts are determined by the inner appender.
 * `FastraceEvent` appender converts log records into tracing events; layouts are not applicable.
+* `Journald` appender encodes structured key-values directly in the native journald protocol; layouts are not applicable.
 * `OpentelemetryLog` appender uses `MakeBody` trait for converting log records into OpenTelemetry log bodies. The `MakeBody` trait is more flexible and may optionally use a `Layout` implementation internally.
 
 ### Filters
@@ -266,6 +273,9 @@ Components are organized into several crates:
   * [`logforth-diagnostic-task-local`](https://docs.rs/logforth-diagnostic-task-local)
 * Bridges: `logforth-bridge-*`
   * [`logforth-bridge-log`](https://docs.rs/logforth-bridge-log)
+* Standalone libraries: `libs/*`
+  * [`logforth-logfmt`](https://docs.rs/logforth-logfmt)
+  * [`logforth-syslog`](https://docs.rs/logforth-syslog)
 
 ## Minimum Rust version policy
 
@@ -277,7 +287,7 @@ The policy is that the minimum Rust version required to use this crate can be in
 
 This crate has been in development since 2024-08. It is being used in several production systems stable enough to be considered mature, but it is still evolving.
 
-All modular components are factored out into separate crates. We are working to stabilize the core APIs and several core components, and then release them as `logforth-core` 1.0. Other components will be released as separate crates that depend on `logforth-core`.
+All modular components (`logforth-core`, peripheral appenders, layouts, filters, diagnostics, ecosystem bridges, and standalone libraries) are published as separate `0.x` crates while `logforth-core` matures toward a long-term `1.0` contract.
 
 ## License and Origin
 

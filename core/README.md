@@ -57,7 +57,7 @@ use logforth_layout_json::JsonLayout;
 
 fn build_json_logger() -> Result<Logger, logforth_core::Error> {
     let filter = RustLogFilterBuilder::from_default_env_or("info")?.build();
-    let appender = Stderr::default().with_layout(JsonLayout::default());
+    let appender = Stderr::new().with_layout(JsonLayout::new());
 
     Ok(logforth_core::builder()
         .dispatch(|d| d.filter(filter).append(appender))
