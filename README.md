@@ -138,6 +138,10 @@ fn main() {
 }
 ```
 
+## Examples
+
+Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate.
+
 ## Built-in components and feature flags
 
 `logforth` enables no optional features by default. Enable only the components your application uses:

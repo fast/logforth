@@ -16,6 +16,7 @@ For workspace architectural direction and cross-crate conventions, see [DESIGN.m
 | `diagnostics/*`     | Built-in diagnostic context crates (`fastrace`, `task-local`).                                                                    |
 | `bridges/*`         | Ecosystem bridge crates (`log`).                                                                                                  |
 | `libs/*`            | Standalone utility crates that do not depend on `logforth-core`.                                                                  |
+| `examples`          | Runnable end-to-end usage scenarios built over the `logforth` facade.                                                             |
 | `tests-integration` | End-to-end and cross-crate integration tests (`logforth` and `logforth-core` across feature flags).                               |
 | `xtask` (`x`)       | Workspace automation entrypoint exposed via the `cargo x` alias defined in `.cargo/config.toml`.                                  |
 

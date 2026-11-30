@@ -18,6 +18,7 @@ members = [
   "bridges/*",
   "core",
   "diagnostics/*",
+  "examples",
   "filters/*",
   "layouts/*",
   "libs/*",
@@ -70,6 +71,7 @@ opentelemetry_sdk = { version = "0.33.1", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0" }
 tempfile = { version = "3.16" }
+tokio = { version = "1.53.1", default-features = false }
 which = { version = "8.0.0" }
 
 [workspace.lints.rust]
