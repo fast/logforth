@@ -148,8 +148,8 @@ fn syslog_delivers_nested_records_from_display() {
         }
     }
 
-    let (reader, writer) = io::pipe().unwrap();
-    let appender = SocketSyslogBuilder::stream(move || writer.try_clone(), Framing::LineFeed)
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let appender = SocketSyslogBuilder::tcp(listener.local_addr().unwrap())
         .unwrap()
         .context(billing_context())
         .build();
@@ -164,6 +164,8 @@ fn syslog_delivers_nested_records_from_display() {
     });
     completed.recv_timeout(Duration::from_secs(5)).unwrap();
     worker.join().unwrap();
+    let (reader, _) = listener.accept().unwrap();
+    reader.set_read_timeout(TIMEOUT).unwrap();
     let mut lines = BufReader::new(reader).lines();
     for body in ["inner", "outer"] {
         let message = lines.next().unwrap().unwrap();
@@ -275,7 +277,8 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_routes_errors() {
 #[test]
 fn tls_flushes_octet_counted_records_and_reconnects_after_failure() {
     struct BufferedConnection {
-        frames: mpsc::Sender<Vec<u8>>,
+        tcp: std::net::TcpStream,
+        fail_next_flush: bool,
         pending: Vec<u8>,
     }
 
@@ -285,18 +288,21 @@ fn tls_flushes_octet_counted_records_and_reconnects_after_failure() {
         }
 
         fn flush(&mut self) -> io::Result<()> {
-            self.frames
-                .send(std::mem::take(&mut self.pending))
-                .map_err(|_| io::ErrorKind::BrokenPipe.into())
+            if self.fail_next_flush {
+                return Err(io::ErrorKind::BrokenPipe.into());
+            }
+            self.tcp.write_all(&self.pending)?;
+            self.pending.clear();
+            self.fail_next_flush = true;
+            self.tcp.flush()
         }
     }
 
-    let (tx, rx) = mpsc::channel();
-    let appender = SocketSyslogBuilder::tls(move || {
-        let (frames, collector) = mpsc::channel();
-        tx.send(collector).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let appender = SocketSyslogBuilder::tcp_tls(listener.local_addr().unwrap(), move |tcp| {
         Ok(BufferedConnection {
-            frames,
+            tcp,
+            fail_next_flush: false,
             pending: Vec::new(),
         })
     })
@@ -310,18 +316,29 @@ fn tls_flushes_octet_counted_records_and_reconnects_after_failure() {
         .build();
     let msg = "<134>1 1970-01-01T00:00:00.000000Z node-1 billing 777 - - audit\ncomplete";
     let expected = format!("{} {msg}", msg.len());
-    let first = rx.try_recv().unwrap();
+    let (mut first, _) = listener.accept().unwrap();
+    first.set_read_timeout(TIMEOUT).unwrap();
     appender.append(&record, &()).unwrap();
     appender.flush().unwrap();
-    assert_eq!(first.try_recv().unwrap(), expected.as_bytes());
-    drop(first);
+    let mut frame = vec![0; expected.len()];
+    first.read_exact(&mut frame).unwrap();
+    assert_eq!(frame, expected.as_bytes());
     appender.append(&record, &()).unwrap();
     assert!(appender.flush().is_err());
-    assert!(rx.try_recv().is_err());
+    assert_eq!(first.read(&mut [0]).unwrap(), 0);
+    listener.set_nonblocking(true).unwrap();
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    listener.set_nonblocking(false).unwrap();
     appender.append(&record, &()).unwrap();
-    let second = rx.try_recv().unwrap();
+    let (mut second, _) = listener.accept().unwrap();
+    second.set_read_timeout(TIMEOUT).unwrap();
     drop(appender);
-    assert_eq!(second.try_recv().unwrap(), expected.as_bytes());
+    frame.clear();
+    second.read_to_end(&mut frame).unwrap();
+    assert_eq!(frame, expected.as_bytes());
 }
 
 #[cfg(unix)]

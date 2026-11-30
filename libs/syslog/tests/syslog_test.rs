@@ -27,8 +27,8 @@ use logforth_syslog::ParseError;
 use logforth_syslog::SdElement;
 use logforth_syslog::SdParam;
 use logforth_syslog::Severity;
-use logforth_syslog::StreamSender;
 use logforth_syslog::SyslogContext;
+use logforth_syslog::TcpTlsSender;
 use logforth_syslog::UdpSender;
 use logforth_syslog::format_rfc3164;
 use logforth_syslog::format_rfc5424;
@@ -305,7 +305,7 @@ fn stream_framing_preserves_only_non_delimiters() {
         (Framing::OctetCounting, b"6 a\r\nb\0c"),
     ] {
         let (tx, rx) = mpsc::channel();
-        let mut sender = StreamSender::from_writer(CollectorWriter(tx), framing);
+        let mut sender = TcpTlsSender::from_stream(CollectorWriter(tx), framing);
         sender.send(b"a\r\nb\0c").unwrap();
         drop(sender);
         assert_eq!(rx.into_iter().flatten().collect::<Vec<_>>(), expected);
@@ -313,19 +313,39 @@ fn stream_framing_preserves_only_non_delimiters() {
 }
 
 #[test]
-fn stream_reconnects_on_next_send_after_write_or_flush_failure() {
+fn tcp_tls_reconnects_on_next_send_after_write_or_flush_failure() {
+    use std::io::Read;
+    use std::net::TcpListener;
+    use std::net::TcpStream;
+
+    struct Connection {
+        tcp: TcpStream,
+        fail_write: bool,
+    }
+
+    impl io::Write for Connection {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            if self.fail_write {
+                return Err(io::ErrorKind::ConnectionReset.into());
+            }
+            self.tcp.write(bytes)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Err(io::ErrorKind::ConnectionReset.into())
+        }
+    }
+
     for fail_on_flush in [false, true] {
-        let (connections, collectors) = mpsc::channel();
-        let mut sender = StreamSender::connect(
-            move || {
-                let (tx, rx) = mpsc::channel();
-                connections.send(rx).unwrap();
-                Ok(CollectorWriter(tx))
-            },
-            Framing::LineFeed,
-        )
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut first = true;
+        let mut sender = TcpTlsSender::connect(listener.local_addr().unwrap(), move |tcp| {
+            let fail_write = std::mem::take(&mut first) && !fail_on_flush;
+            Ok(Connection { tcp, fail_write })
+        })
         .unwrap();
-        drop(collectors.try_recv().unwrap());
+        let (mut peer, _) = listener.accept().unwrap();
+        peer.set_read_timeout(TIMEOUT).unwrap();
         let error = if fail_on_flush {
             sender.flush()
         } else {
@@ -333,12 +353,22 @@ fn stream_reconnects_on_next_send_after_write_or_flush_failure() {
         }
         .unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::ConnectionReset);
+        assert_eq!(peer.read(&mut [0]).unwrap(), 0);
         sender.flush().unwrap();
-        assert!(collectors.try_recv().is_err());
+        listener.set_nonblocking(true).unwrap();
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        listener.set_nonblocking(false).unwrap();
+
         sender.send(b"next").unwrap();
-        let second = collectors.try_recv().unwrap();
         drop(sender);
-        assert_eq!(second.into_iter().flatten().collect::<Vec<_>>(), b"next\n");
+        let (mut peer, _) = listener.accept().unwrap();
+        peer.set_read_timeout(TIMEOUT).unwrap();
+        let mut frame = Vec::new();
+        peer.read_to_end(&mut frame).unwrap();
+        assert_eq!(frame, b"4 next");
     }
 }
 
@@ -367,6 +397,7 @@ fn tcp_reconnects_on_next_send_after_write_failure() {
         listener.accept().unwrap_err().kind(),
         io::ErrorKind::WouldBlock
     );
+    listener.set_nonblocking(false).unwrap();
     sender.set_framing(Framing::OctetCounting);
     sender.send(b"next").unwrap();
     drop(sender);
@@ -385,9 +416,13 @@ fn supplied_unix_stream_stays_disconnected_after_failure() {
     use logforth_syslog::UnixStreamSender;
 
     let (stream, peer) = UnixStream::pair().unwrap();
-    let mut sender = UnixStreamSender::from_stream(stream, Framing::LineFeed);
+    stream.shutdown(std::net::Shutdown::Write).unwrap();
     drop(peer);
-    assert!(sender.send(b"failed").is_err());
+    let mut sender = UnixStreamSender::from_stream(stream, Framing::LineFeed);
+    assert_eq!(
+        sender.send(b"failed").unwrap_err().kind(),
+        io::ErrorKind::BrokenPipe
+    );
     assert_eq!(
         sender.send(b"next").unwrap_err().kind(),
         io::ErrorKind::BrokenPipe
@@ -395,10 +430,10 @@ fn supplied_unix_stream_stays_disconnected_after_failure() {
 }
 
 #[test]
-fn writer_without_connector_stays_disconnected() {
+fn supplied_tls_stream_stays_disconnected_after_failure() {
     let (tx, rx) = mpsc::channel();
     drop(rx);
-    let mut sender = StreamSender::from_writer(CollectorWriter(tx), Framing::LineFeed);
+    let mut sender = TcpTlsSender::from_stream(CollectorWriter(tx), Framing::LineFeed);
     assert_eq!(
         sender.send(b"failed").unwrap_err().kind(),
         io::ErrorKind::ConnectionReset

@@ -16,8 +16,9 @@
 //!
 //! Combine a [`Facility`] and [`Severity`] to encode the priority of an RFC 3164 or
 //! RFC 5424 message. Both formatters append to a caller-owned byte buffer. [`Sender`]
-//! delivers these bytes over datagram sockets or framed, reconnectable streams. On Unix,
-//! the `posix` module also provides the process-global POSIX `syslog(3)` backend.
+//! delivers these bytes over datagram sockets or framed, reconnectable streams. [`TcpTlsSender`]
+//! supports RFC 5425 TLS over TCP. On Unix, the `posix` module also provides the process-global
+//! POSIX `syslog(3)` backend.
 //!
 //! ```
 //! use std::time::UNIX_EPOCH;
@@ -69,8 +70,8 @@ pub use self::priority::Severity;
 mod sender;
 pub use self::sender::Framing;
 pub use self::sender::Sender;
-pub use self::sender::StreamSender;
 pub use self::sender::TcpSender;
+pub use self::sender::TcpTlsSender;
 pub use self::sender::UdpSender;
 #[cfg(unix)]
 pub use self::sender::UnixDatagramSender;

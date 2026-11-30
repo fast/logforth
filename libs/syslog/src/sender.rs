@@ -248,64 +248,102 @@ impl TcpSender {
 }
 
 type Writer = Box<dyn Write + Send>;
-type Connector = Box<dyn FnMut() -> io::Result<Writer> + Send>;
+type Handshake = Box<dyn FnMut(TcpStream) -> io::Result<Writer> + Send>;
 
-/// A framed syslog stream, optionally reconnectable after I/O failures.
-pub struct StreamSender {
+/// A framed syslog sender for TLS over TCP.
+pub struct TcpTlsSender {
     stream: Option<Writer>,
-    connector: Option<Connector>,
+    addrs: Option<Box<[SocketAddr]>>,
+    handshake: Option<Handshake>,
     framing: Framing,
     frame_buf: Vec<u8>,
 }
 
-impl fmt::Debug for StreamSender {
+impl fmt::Debug for TcpTlsSender {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("StreamSender")
+        f.debug_struct("TcpTlsSender")
             .field("connected", &self.stream.is_some())
-            .field("reconnectable", &self.connector.is_some())
+            .field("reconnectable", &self.handshake.is_some())
             .field("framing", &self.framing)
             .finish()
     }
 }
 
-impl StreamSender {
-    /// Opens the initial stream and retains its connector for subsequent connections.
+impl TcpTlsSender {
+    /// Resolves the collector address once, connects a TCP stream, and passes it to
+    /// `handshake` to establish TLS using the caller's TLS library. Framing defaults to
+    /// RFC 5425 §4.3 octet counting. After a write or flush error, the next send opens
+    /// another TCP connection using the retained addresses and calls `handshake` again.
     ///
     /// # Errors
     ///
-    /// Returns the initial connection error.
-    pub fn connect<W, F>(mut connector: F, framing: Framing) -> io::Result<Self>
+    /// Returns an address resolution, TCP connection, or TLS handshake error.
+    ///
+    /// # Examples
+    ///
+    /// With an application-configured rustls client:
+    ///
+    /// ```rust,ignore
+    /// use std::io;
+    /// use std::sync::Arc;
+    ///
+    /// use logforth_syslog::TcpTlsSender;
+    /// use rustls::pki_types::ServerName;
+    /// use rustls::{ClientConfig, ClientConnection, StreamOwned};
+    ///
+    /// fn connect(config: Arc<ClientConfig>) -> io::Result<TcpTlsSender> {
+    ///     let name = ServerName::try_from("logs.example.com").map_err(io::Error::other)?;
+    ///     TcpTlsSender::connect("logs.example.com:6514", move |mut tcp| {
+    ///         tcp.set_nodelay(true)?;
+    ///         let mut conn = ClientConnection::new(Arc::clone(&config), name.clone())
+    ///             .map_err(io::Error::other)?;
+    ///         conn.complete_io(&mut tcp)?;
+    ///         Ok(StreamOwned::new(conn, tcp))
+    ///     })
+    /// }
+    /// ```
+    ///
+    /// With a native-tls connector:
+    ///
+    /// ```rust,ignore
+    /// use std::io;
+    ///
+    /// use logforth_syslog::TcpTlsSender;
+    /// use native_tls::TlsConnector;
+    ///
+    /// fn connect(connector: TlsConnector) -> io::Result<TcpTlsSender> {
+    ///     TcpTlsSender::connect("logs.example.com:6514", move |tcp| {
+    ///         connector.connect("logs.example.com", tcp).map_err(io::Error::other)
+    ///     })
+    /// }
+    /// ```
+    pub fn connect<S, F>(addr: impl ToSocketAddrs, mut handshake: F) -> io::Result<Self>
     where
-        W: Write + Send + 'static,
-        F: FnMut() -> io::Result<W> + Send + 'static,
+        S: Write + Send + 'static,
+        F: FnMut(TcpStream) -> io::Result<S> + Send + 'static,
     {
-        let writer = connector()?;
-        let mut sender = Self::from_writer(writer, framing);
-        sender.connector = Some(Box::new(move || Ok(Box::new(connector()?))));
-        Ok(sender)
+        let addrs: Vec<SocketAddr> = addr.to_socket_addrs()?.collect();
+        if addrs.is_empty() {
+            return Err(no_addresses());
+        }
+        let tcp = TcpStream::connect(addrs.as_slice())?;
+        let tls = handshake(tcp)?;
+        Ok(Self {
+            addrs: Some(addrs.into_boxed_slice()),
+            handshake: Some(Box::new(move |tcp| Ok(Box::new(handshake(tcp)?)))),
+            ..Self::from_stream(tls, Framing::OctetCounting)
+        })
     }
 
-    /// Wraps a writer for framed delivery without reconnection.
-    pub fn from_writer<W: Write + Send + 'static>(writer: W, framing: Framing) -> Self {
+    /// Wraps an open TLS stream for framed delivery without reconnection.
+    pub fn from_stream<S: Write + Send + 'static>(stream: S, framing: Framing) -> Self {
         Self {
-            stream: Some(Box::new(writer)),
-            connector: None,
+            stream: Some(Box::new(stream)),
+            addrs: None,
+            handshake: None,
             framing,
             frame_buf: Vec::new(),
         }
-    }
-
-    /// Opens a caller-provided TLS stream using RFC 5425 octet counting.
-    ///
-    /// # Errors
-    ///
-    /// Returns the initial TLS connector error.
-    pub fn tls<W, F>(connector: F) -> io::Result<Self>
-    where
-        W: Write + Send + 'static,
-        F: FnMut() -> io::Result<W> + Send + 'static,
-    {
-        Self::connect(connector, Framing::OctetCounting)
     }
 
     /// Returns the framing used for subsequent messages.
@@ -328,10 +366,14 @@ impl StreamSender {
         let stream = match &mut self.stream {
             Some(stream) => stream,
             slot @ None => {
-                let connector = self.connector.as_mut().ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::BrokenPipe, "stream disconnected")
-                })?;
-                slot.insert(connector()?)
+                let Some((addrs, handshake)) = self.addrs.as_deref().zip(self.handshake.as_mut())
+                else {
+                    return Err(io::Error::new(
+                        io::ErrorKind::BrokenPipe,
+                        "stream disconnected",
+                    ));
+                };
+                slot.insert(handshake(TcpStream::connect(addrs)?)?)
             }
         };
         encode_frame(&mut self.frame_buf, self.framing, message);
@@ -492,8 +534,8 @@ pub enum Sender {
     Udp(UdpSender),
     /// Framed TCP socket.
     Tcp(TcpSender),
-    /// Caller-provided byte stream.
-    Stream(StreamSender),
+    /// Framed TLS session over TCP.
+    TcpTls(TcpTlsSender),
     /// Unix domain datagram socket.
     #[cfg(unix)]
     UnixDatagram(UnixDatagramSender),
@@ -528,7 +570,7 @@ impl Sender {
         match self {
             Self::Udp(s) => s.send(message),
             Self::Tcp(s) => s.send(message),
-            Self::Stream(s) => s.send(message),
+            Self::TcpTls(s) => s.send(message),
             #[cfg(unix)]
             Self::UnixStream(s) => s.send(message),
             #[cfg(unix)]
@@ -545,7 +587,7 @@ impl Sender {
         match self {
             Self::Udp(_) => Ok(()),
             Self::Tcp(s) => s.flush(),
-            Self::Stream(s) => s.flush(),
+            Self::TcpTls(s) => s.flush(),
             #[cfg(unix)]
             Self::UnixDatagram(_) => Ok(()),
             #[cfg(unix)]
@@ -558,7 +600,7 @@ impl Sender {
         match self {
             Self::Udp(_) => (),
             Self::Tcp(s) => s.set_framing(framing),
-            Self::Stream(s) => s.set_framing(framing),
+            Self::TcpTls(s) => s.set_framing(framing),
             #[cfg(unix)]
             Self::UnixDatagram(_) => (),
             #[cfg(unix)]
@@ -573,9 +615,9 @@ impl From<UdpSender> for Sender {
     }
 }
 
-impl From<StreamSender> for Sender {
-    fn from(sender: StreamSender) -> Self {
-        Self::Stream(sender)
+impl From<TcpTlsSender> for Sender {
+    fn from(sender: TcpTlsSender) -> Self {
+        Self::TcpTls(sender)
     }
 }
 

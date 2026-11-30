@@ -16,18 +16,56 @@
 #![deny(missing_docs)]
 
 //! [`SocketSyslog`] formats log records as [RFC 3164] (default) or [RFC 5424] syslog messages and
-//! sends them over UDP, TCP, caller-provided streams, or Unix domain sockets. On Unix,
+//! sends them over UDP, TCP, TLS over TCP, or Unix domain sockets. On Unix,
 //! `PosixSyslog` delivers records through the process-wide POSIX `syslog(3)` facility.
 //!
 //! [RFC 3164]: https://datatracker.ietf.org/doc/html/rfc3164
 //! [RFC 5424]: https://datatracker.ietf.org/doc/html/rfc5424
 //!
-//! # Transports and framing
+//! # Transports, framing, and TLS
 //!
-//! Datagrams carry one message per packet. TCP and Unix streams default to line-feed framing.
-//! For TLS, pass a closure that establishes a TLS session to [`SocketSyslogBuilder::tls`]. The
-//! sender uses RFC 5424 messages and octet-counting framing by default and can reconnect using the
-//! same closure. [`SocketSyslogBuilder::stream`] accepts custom stream connectors.
+//! Datagrams carry one message per packet. Plain TCP and Unix streams default to line-feed framing.
+//! [`SocketSyslogBuilder::tcp_tls`] resolves the address once and connects over TCP. Its closure
+//! wraps each connected [`TcpStream`] in a TLS session and can set socket options first.
+//! After a write or flush error, the next record opens a new TCP connection and runs the closure
+//! again. TLS defaults to RFC 5424 messages with RFC 5425 octet-counting framing.
+//!
+//! With an application-configured rustls client:
+//!
+//! ```rust,ignore
+//! use std::io;
+//! use std::sync::Arc;
+//!
+//! use logforth_append_syslog::{SocketSyslog, SocketSyslogBuilder};
+//! use rustls::pki_types::ServerName;
+//! use rustls::{ClientConfig, ClientConnection, StreamOwned};
+//!
+//! fn connect(config: Arc<ClientConfig>) -> Result<SocketSyslog, Box<dyn std::error::Error>> {
+//!     let name = ServerName::try_from("logs.example.com").map_err(io::Error::other)?;
+//!     Ok(SocketSyslogBuilder::tcp_tls("logs.example.com:6514", move |mut tcp| {
+//!         tcp.set_nodelay(true)?;
+//!         let mut conn = ClientConnection::new(Arc::clone(&config), name.clone())
+//!             .map_err(io::Error::other)?;
+//!         conn.complete_io(&mut tcp)?;
+//!         Ok(StreamOwned::new(conn, tcp))
+//!     })?.build())
+//! }
+//! ```
+//!
+//! With a native-tls connector:
+//!
+//! ```rust,ignore
+//! use std::io;
+//!
+//! use logforth_append_syslog::{SocketSyslog, SocketSyslogBuilder};
+//! use native_tls::TlsConnector;
+//!
+//! fn connect(connector: TlsConnector) -> Result<SocketSyslog, Box<dyn std::error::Error>> {
+//!     Ok(SocketSyslogBuilder::tcp_tls("logs.example.com:6514", move |tcp| {
+//!         connector.connect("logs.example.com", tcp).map_err(io::Error::other)
+//!     })?.build())
+//! }
+//! ```
 //!
 //! # Message format and severity mapping
 //!
@@ -69,6 +107,7 @@
 use std::fmt::Write as _;
 use std::io;
 use std::io::Write as _;
+use std::net::TcpStream;
 use std::net::ToSocketAddrs;
 use std::net::UdpSocket;
 #[cfg(unix)]
@@ -87,9 +126,9 @@ pub use logforth_syslog::Framing;
 pub use logforth_syslog::ParseError;
 use logforth_syslog::Sender;
 pub use logforth_syslog::Severity;
-use logforth_syslog::StreamSender;
 pub use logforth_syslog::SyslogContext;
 use logforth_syslog::TcpSender;
+use logforth_syslog::TcpTlsSender;
 use logforth_syslog::UdpSender;
 #[cfg(unix)]
 use logforth_syslog::UnixDatagramSender;
@@ -233,33 +272,61 @@ impl SocketSyslogBuilder {
             .map_err(make_sender_error)
     }
 
-    /// Connects a caller-provided TLS stream with RFC 5424 formatting and octet counting.
+    /// Connects over TCP using RFC 5424 messages and RFC 5425 octet-counting framing.
+    ///
+    /// The closure wraps each connected [`TcpStream`] in a TLS session and can configure socket
+    /// options first. After a write or flush error, the next record reconnects to the resolved
+    /// addresses and calls the closure with the new stream.
     ///
     /// # Errors
     ///
-    /// Returns the initial TLS connection error.
-    pub fn tls<W, F>(connector: F) -> Result<Self, Error>
+    /// Returns an error if address resolution, TCP connection, or the TLS handshake fails.
+    ///
+    /// # Examples
+    ///
+    /// With an application-configured rustls client:
+    ///
+    /// ```rust,ignore
+    /// use std::io;
+    /// use std::sync::Arc;
+    ///
+    /// use logforth_append_syslog::{SocketSyslog, SocketSyslogBuilder};
+    /// use rustls::pki_types::ServerName;
+    /// use rustls::{ClientConfig, ClientConnection, StreamOwned};
+    ///
+    /// fn connect(config: Arc<ClientConfig>) -> Result<SocketSyslog, Box<dyn std::error::Error>> {
+    ///     let name = ServerName::try_from("logs.example.com").map_err(io::Error::other)?;
+    ///     Ok(SocketSyslogBuilder::tcp_tls("logs.example.com:6514", move |mut tcp| {
+    ///         tcp.set_nodelay(true)?;
+    ///         let mut conn = ClientConnection::new(Arc::clone(&config), name.clone())
+    ///             .map_err(io::Error::other)?;
+    ///         conn.complete_io(&mut tcp)?;
+    ///         Ok(StreamOwned::new(conn, tcp))
+    ///     })?.build())
+    /// }
+    /// ```
+    ///
+    /// With a native-tls connector:
+    ///
+    /// ```rust,ignore
+    /// use std::io;
+    ///
+    /// use logforth_append_syslog::{SocketSyslog, SocketSyslogBuilder};
+    /// use native_tls::TlsConnector;
+    ///
+    /// fn connect(connector: TlsConnector) -> Result<SocketSyslog, Box<dyn std::error::Error>> {
+    ///     Ok(SocketSyslogBuilder::tcp_tls("logs.example.com:6514", move |tcp| {
+    ///         connector.connect("logs.example.com", tcp).map_err(io::Error::other)
+    ///     })?.build())
+    /// }
+    /// ```
+    pub fn tcp_tls<S, F>(addr: impl ToSocketAddrs, handshake: F) -> Result<Self, Error>
     where
-        W: io::Write + Send + 'static,
-        F: FnMut() -> io::Result<W> + Send + 'static,
+        S: io::Write + Send + 'static,
+        F: FnMut(TcpStream) -> io::Result<S> + Send + 'static,
     {
-        StreamSender::tls(connector)
+        TcpTlsSender::connect(addr, handshake)
             .map(|sender| Self::new(sender).format(SyslogFormat::Rfc5424))
-            .map_err(make_sender_error)
-    }
-
-    /// Opens a custom stream and retains its connector for reconnection.
-    ///
-    /// # Errors
-    ///
-    /// Returns the initial connection error.
-    pub fn stream<W, F>(connector: F, framing: Framing) -> Result<Self, Error>
-    where
-        W: io::Write + Send + 'static,
-        F: FnMut() -> io::Result<W> + Send + 'static,
-    {
-        StreamSender::connect(connector, framing)
-            .map(Self::new)
             .map_err(make_sender_error)
     }
 
