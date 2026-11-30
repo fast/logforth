@@ -15,10 +15,9 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(missing_docs)]
 
-//! [`Syslog`] formats log records as [RFC 3164] (default) or [RFC 5424] syslog messages and sends
-//! them over UDP, TCP, caller-provided streams, or Unix domain sockets. On Unix, `NativeSyslog`
-//! delivers records through the process-wide POSIX `syslog(3)` facility. The underlying
-//! transports, formatters, and native API are available through [`logforth_syslog`].
+//! [`SocketSyslog`] formats log records as [RFC 3164] (default) or [RFC 5424] syslog messages and
+//! sends them over UDP, TCP, caller-provided streams, or Unix domain sockets. On Unix,
+//! `PosixSyslog` delivers records through the process-wide POSIX `syslog(3)` facility.
 //!
 //! [RFC 3164]: https://datatracker.ietf.org/doc/html/rfc3164
 //! [RFC 5424]: https://datatracker.ietf.org/doc/html/rfc5424
@@ -26,9 +25,9 @@
 //! # Transports and framing
 //!
 //! Datagrams carry one message per packet. TCP and Unix streams default to line-feed framing.
-//! For TLS, pass a closure that establishes a TLS session to [`SyslogBuilder::tls`]. The sender
-//! uses RFC 5424 messages and octet-counting framing by default and can reconnect using the
-//! same closure. [`SyslogBuilder::stream`] and [`SyslogBuilder::writer`] accept custom streams.
+//! For TLS, pass a closure that establishes a TLS session to [`SocketSyslogBuilder::tls`]. The
+//! sender uses RFC 5424 messages and octet-counting framing by default and can reconnect using the
+//! same closure. [`SocketSyslogBuilder::stream`] accepts custom stream connectors.
 //!
 //! # Message format and severity mapping
 //!
@@ -45,19 +44,20 @@
 //! | `Info`                             | `INFORMATIONAL` | 6    |
 //! | `Debug..=Debug4`, `Trace..=Trace4` | `DEBUG`         | 7    |
 //!
-//! Without [`SyslogBuilder::layout`], the `MSG` body contains only [`Record::payload`]. Configure a
-//! [`Layout`] such as logfmt or JSON to serialize [`Record::key_values`] and [`Diagnostic`] entries
-//! into `MSG`. In [`SyslogFormat::Rfc5424`], `MSGID` and `STRUCTURED-DATA` are emitted as `-`.
+//! Without [`SocketSyslogBuilder::layout`], the `MSG` body contains only [`Record::payload`].
+//! Configure a [`Layout`] such as logfmt or JSON to serialize [`Record::key_values`] and
+//! [`Diagnostic`] entries into `MSG`. In [`SyslogFormat::Rfc5424`], `MSGID` and `STRUCTURED-DATA`
+//! are emitted as `-`.
 //!
 //! # Examples
 //!
 //! ```
 //! use std::net::UdpSocket;
 //!
-//! use logforth_append_syslog::SyslogBuilder;
+//! use logforth_append_syslog::SocketSyslogBuilder;
 //!
 //! let server = UdpSocket::bind("127.0.0.1:0")?;
-//! let append = SyslogBuilder::udp(server.local_addr()?)?.build();
+//! let append = SocketSyslogBuilder::udp(server.local_addr()?)?.build();
 //! let logger = logforth_core::builder()
 //!     .dispatch(|d| d.append(append))
 //!     .build();
@@ -70,10 +70,12 @@ use std::fmt::Write as _;
 use std::io;
 use std::io::Write as _;
 use std::net::ToSocketAddrs;
+use std::net::UdpSocket;
 #[cfg(unix)]
 use std::path::Path;
 use std::sync::Mutex;
 
+use jiff::tz::TimeZone;
 use logforth_core::Append;
 use logforth_core::Diagnostic;
 use logforth_core::Error;
@@ -81,17 +83,28 @@ use logforth_core::Layout;
 use logforth_core::record::Level;
 use logforth_core::record::Record;
 pub use logforth_syslog::Facility;
+pub use logforth_syslog::Framing;
+pub use logforth_syslog::ParseError;
+use logforth_syslog::Sender;
 pub use logforth_syslog::Severity;
-pub use logforth_syslog::StreamFraming;
 use logforth_syslog::StreamSender;
 pub use logforth_syslog::SyslogContext;
+use logforth_syslog::TcpSender;
 use logforth_syslog::UdpSender;
 #[cfg(unix)]
 use logforth_syslog::UnixDatagramSender;
-use logforth_syslog::WireSender;
-use logforth_syslog::jiff::tz::TimeZone;
+#[cfg(unix)]
+use logforth_syslog::UnixStreamSender;
 
-pub extern crate logforth_syslog;
+pub extern crate jiff;
+
+#[cfg(unix)]
+pub mod posix {
+    //! Process-global POSIX `<syslog.h>` configuration hooks (`openlog(3)` and `closelog(3)`).
+    pub use logforth_syslog::posix::LogOptions;
+    pub use logforth_syslog::posix::closelog;
+    pub use logforth_syslog::posix::openlog;
+}
 
 /// Wire format of emitted syslog messages.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default)]
@@ -105,8 +118,8 @@ pub enum SyslogFormat {
 
 /// A builder for a wire syslog appender.
 #[derive(Debug)]
-pub struct SyslogBuilder {
-    sender: WireSender,
+pub struct SocketSyslogBuilder {
+    sender: Sender,
     format: SyslogFormat,
     context: Option<SyslogContext>,
     local_unix: bool,
@@ -114,9 +127,9 @@ pub struct SyslogBuilder {
     layout: Option<Box<dyn Layout>>,
 }
 
-impl SyslogBuilder {
+impl SocketSyslogBuilder {
     /// Wraps a sender with RFC 3164 formatting and system header fields.
-    pub fn new(sender: impl Into<WireSender>) -> Self {
+    fn new(sender: impl Into<Sender>) -> Self {
         Self {
             sender: sender.into(),
             format: SyslogFormat::Rfc3164,
@@ -128,7 +141,7 @@ impl SyslogBuilder {
     }
 
     #[cfg(unix)]
-    fn local(sender: impl Into<WireSender>) -> Self {
+    fn local(sender: impl Into<Sender>) -> Self {
         Self {
             local_unix: true,
             ..Self::new(sender)
@@ -157,6 +170,11 @@ impl SyslogBuilder {
             .map_err(make_sender_error)
     }
 
+    /// Wraps a caller-provided connected UDP socket.
+    pub fn udp_socket(socket: UdpSocket) -> Self {
+        Self::new(UdpSender::from_socket(socket))
+    }
+
     /// Sends IPv4 broadcast datagrams to the given port.
     ///
     /// # Errors
@@ -174,7 +192,7 @@ impl SyslogBuilder {
     ///
     /// Returns an error if the socket cannot be established.
     pub fn tcp(addr: impl ToSocketAddrs) -> Result<Self, Error> {
-        StreamSender::tcp(addr, StreamFraming::LineFeed)
+        TcpSender::connect(addr, Framing::LineFeed)
             .map(Self::new)
             .map_err(make_sender_error)
     }
@@ -186,7 +204,7 @@ impl SyslogBuilder {
     /// Returns an error if the socket cannot be established.
     #[cfg(unix)]
     pub fn unix(path: impl AsRef<Path>) -> Result<Self, Error> {
-        WireSender::unix(path)
+        Sender::unix(path)
             .map(Self::local)
             .map_err(make_sender_error)
     }
@@ -210,7 +228,7 @@ impl SyslogBuilder {
     /// Returns an error if the socket cannot be established.
     #[cfg(unix)]
     pub fn unix_stream(path: impl AsRef<Path>) -> Result<Self, Error> {
-        StreamSender::unix_stream(path, StreamFraming::LineFeed)
+        UnixStreamSender::connect(path, Framing::LineFeed)
             .map(Self::local)
             .map_err(make_sender_error)
     }
@@ -235,7 +253,7 @@ impl SyslogBuilder {
     /// # Errors
     ///
     /// Returns the initial connection error.
-    pub fn stream<W, F>(connector: F, framing: StreamFraming) -> Result<Self, Error>
+    pub fn stream<W, F>(connector: F, framing: Framing) -> Result<Self, Error>
     where
         W: io::Write + Send + 'static,
         F: FnMut() -> io::Result<W> + Send + 'static,
@@ -243,11 +261,6 @@ impl SyslogBuilder {
         StreamSender::connect(connector, framing)
             .map(Self::new)
             .map_err(make_sender_error)
-    }
-
-    /// Wraps an open writer for framed delivery without reconnection.
-    pub fn writer<W: io::Write + Send + 'static>(writer: W, framing: StreamFraming) -> Self {
-        Self::new(StreamSender::from_writer(writer, framing))
     }
 
     /// Sets the wire format.
@@ -263,7 +276,7 @@ impl SyslogBuilder {
     }
 
     /// Sets the framing for stream transports.
-    pub fn framing(mut self, framing: StreamFraming) -> Self {
+    pub fn framing(mut self, framing: Framing) -> Self {
         self.sender.set_framing(framing);
         self
     }
@@ -281,13 +294,13 @@ impl SyslogBuilder {
     }
 
     /// Builds the appender.
-    pub fn build(self) -> Syslog {
-        Syslog {
+    pub fn build(self) -> SocketSyslog {
+        SocketSyslog {
             sender: Mutex::new(self.sender),
             format: self.format,
             context: self.context.unwrap_or_else(|| {
                 if self.local_unix && self.format == SyslogFormat::Rfc3164 {
-                    SyslogContext::local_system()
+                    SyslogContext::from_system().without_hostname()
                 } else {
                     SyslogContext::from_system()
                 }
@@ -304,15 +317,15 @@ fn make_sender_error(err: io::Error) -> Error {
 
 /// An appender that sends formatted records to a syslog server.
 #[derive(Debug)]
-pub struct Syslog {
-    sender: Mutex<WireSender>,
+pub struct SocketSyslog {
+    sender: Mutex<Sender>,
     format: SyslogFormat,
     context: SyslogContext,
     timezone: TimeZone,
     layout: Option<Box<dyn Layout>>,
 }
 
-impl Append for Syslog {
+impl Append for SocketSyslog {
     fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
         let mut msg_buf = Vec::new();
         let text;
@@ -370,7 +383,7 @@ impl Append for Syslog {
     }
 }
 
-impl Drop for Syslog {
+impl Drop for SocketSyslog {
     fn drop(&mut self) {
         let sender = self.sender.get_mut().unwrap_or_else(|e| e.into_inner());
         let _ = sender.flush();
@@ -380,13 +393,13 @@ impl Drop for Syslog {
 /// An appender that writes through POSIX `syslog(3)`.
 #[cfg(unix)]
 #[derive(Debug, Default)]
-pub struct NativeSyslog {
+pub struct PosixSyslog {
     facility: Option<Facility>,
     layout: Option<Box<dyn Layout>>,
 }
 
 #[cfg(unix)]
-impl NativeSyslog {
+impl PosixSyslog {
     /// Uses the process-default facility and the record payload.
     pub const fn new() -> Self {
         Self {
@@ -395,25 +408,25 @@ impl NativeSyslog {
         }
     }
 
-    /// Creates a builder for native syslog delivery.
-    pub const fn builder() -> NativeSyslogBuilder {
-        NativeSyslogBuilder::new()
+    /// Creates a builder for POSIX syslog delivery.
+    pub const fn builder() -> PosixSyslogBuilder {
+        PosixSyslogBuilder::new()
     }
 }
 
-/// A builder for native syslog delivery.
+/// A builder for POSIX syslog delivery.
 #[cfg(unix)]
 #[derive(Debug, Default)]
-pub struct NativeSyslogBuilder {
-    appender: NativeSyslog,
+pub struct PosixSyslogBuilder {
+    appender: PosixSyslog,
 }
 
 #[cfg(unix)]
-impl NativeSyslogBuilder {
+impl PosixSyslogBuilder {
     /// Uses the process-default facility and the record payload.
     pub const fn new() -> Self {
         Self {
-            appender: NativeSyslog::new(),
+            appender: PosixSyslog::new(),
         }
     }
 
@@ -430,26 +443,26 @@ impl NativeSyslogBuilder {
     }
 
     /// Builds the appender.
-    pub fn build(self) -> NativeSyslog {
+    pub fn build(self) -> PosixSyslog {
         self.appender
     }
 }
 
 #[cfg(unix)]
-impl Append for NativeSyslog {
+impl Append for PosixSyslog {
     fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
         let severity = log_level_to_syslog_severity(record.level());
         if let Some(layout) = &self.layout {
             let mut buf = Vec::new();
             layout.format(record, diags, &mut buf)?;
-            logforth_syslog::native::write(self.facility, severity, &String::from_utf8_lossy(&buf));
+            logforth_syslog::posix::syslog(self.facility, severity, &String::from_utf8_lossy(&buf));
         } else if let Some(payload) = record.payload_static() {
-            logforth_syslog::native::write(self.facility, severity, payload);
+            logforth_syslog::posix::syslog(self.facility, severity, payload);
         } else {
             let mut buf = String::new();
             write!(buf, "{}", record.payload())
                 .map_err(|err| Error::new("failed to format syslog message").with_source(err))?;
-            logforth_syslog::native::write(self.facility, severity, &buf);
+            logforth_syslog::posix::syslog(self.facility, severity, &buf);
         }
         Ok(())
     }

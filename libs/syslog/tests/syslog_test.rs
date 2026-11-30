@@ -22,11 +22,11 @@ use jiff::tz::TimeZone;
 use jiff::tz::offset;
 use logforth_syslog::Facility;
 use logforth_syslog::FormatErrorKind;
+use logforth_syslog::Framing;
 use logforth_syslog::ParseError;
 use logforth_syslog::SdElement;
 use logforth_syslog::SdParam;
 use logforth_syslog::Severity;
-use logforth_syslog::StreamFraming;
 use logforth_syslog::StreamSender;
 use logforth_syslog::SyslogContext;
 use logforth_syslog::UdpSender;
@@ -44,7 +44,7 @@ fn standard_codes_names_and_priorities_round_trip() {
         assert_eq!(facility.code(), code);
         assert_eq!(facility.to_string(), name);
         assert_eq!(name.to_uppercase().parse(), Ok(facility));
-        let context = SyslogContext::new().with_facility(facility);
+        let context = SyslogContext::empty().with_facility(facility);
         for (rank, name) in (0u8..).zip(severities.split_whitespace()) {
             let severity = Severity::from_code(rank).unwrap();
             assert_eq!(severity.code(), rank);
@@ -85,7 +85,7 @@ fn standard_codes_names_and_priorities_round_trip() {
 
 #[test]
 fn rfc3164_local_time_and_optional_header_fields() {
-    let empty = SyslogContext::new();
+    let empty = SyslogContext::empty();
     let app = empty.clone().with_app_name("app");
     let daemon = app.clone().with_proc_id("777");
     let long_tag = format!(":a[b]{}", "x".repeat(40));
@@ -126,7 +126,7 @@ fn rfc3164_local_time_and_optional_header_fields() {
 #[test]
 fn rfc5424_filters_header_fields_and_escapes_structured_data() {
     let field = format!(" \né{}\x7f", "x".repeat(256));
-    let context = SyslogContext::new()
+    let context = SyslogContext::empty()
         .with_hostname(&field)
         .with_app_name(&field)
         .with_proc_id(&field);
@@ -181,7 +181,7 @@ fn invalid_structured_data_and_timestamps_preserve_previous_output() {
     let mut buf = b"previous record".to_vec();
     let err = format_rfc5424(
         &mut buf,
-        &SyslogContext::new(),
+        &SyslogContext::empty(),
         Severity::Notice,
         UNIX_EPOCH,
         None,
@@ -192,7 +192,7 @@ fn invalid_structured_data_and_timestamps_preserve_previous_output() {
     assert_eq!(err.kind(), FormatErrorKind::DuplicateSdId);
     assert_eq!(buf, b"previous record");
 
-    let context = SyslogContext::new();
+    let context = SyslogContext::empty();
     for offset in [
         Duration::from_secs(62_167_219_201),
         Duration::new(62_167_219_200, 1_000),
@@ -238,7 +238,7 @@ fn rfc5424_marks_only_unmarked_utf8_and_omits_absent_message() {
         let mut buf = Vec::new();
         format_rfc5424(
             &mut buf,
-            &SyslogContext::new(),
+            &SyslogContext::empty(),
             Severity::Notice,
             UNIX_EPOCH,
             None,
@@ -299,10 +299,10 @@ impl io::Write for CollectorWriter {
 #[test]
 fn stream_framing_preserves_only_non_delimiters() {
     for (framing, expected) in [
-        (StreamFraming::LineFeed, b"a  b\0c\n".as_slice()),
-        (StreamFraming::CarriageReturnLineFeed, b"a  b\0c\r\n"),
-        (StreamFraming::Nul, b"a\r\nb c\0"),
-        (StreamFraming::OctetCounting, b"6 a\r\nb\0c"),
+        (Framing::LineFeed, b"a  b\0c\n".as_slice()),
+        (Framing::CarriageReturnLineFeed, b"a  b\0c\r\n"),
+        (Framing::Nul, b"a\r\nb c\0"),
+        (Framing::OctetCounting, b"6 a\r\nb\0c"),
     ] {
         let (tx, rx) = mpsc::channel();
         let mut sender = StreamSender::from_writer(CollectorWriter(tx), framing);
@@ -322,7 +322,7 @@ fn stream_reconnects_on_next_send_after_write_or_flush_failure() {
                 connections.send(rx).unwrap();
                 Ok(CollectorWriter(tx))
             },
-            StreamFraming::LineFeed,
+            Framing::LineFeed,
         )
         .unwrap();
         drop(collectors.try_recv().unwrap());
@@ -343,10 +343,62 @@ fn stream_reconnects_on_next_send_after_write_or_flush_failure() {
 }
 
 #[test]
+fn tcp_reconnects_on_next_send_after_write_failure() {
+    use std::io::Read;
+    use std::net::TcpListener;
+
+    use logforth_syslog::TcpSender;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut sender = TcpSender::connect(listener.local_addr().unwrap(), Framing::LineFeed).unwrap();
+    let (peer, _) = listener.accept().unwrap();
+    // Close with unread data to reset the first connection.
+    sender.send(b"first").unwrap();
+    peer.set_read_timeout(TIMEOUT).unwrap();
+    assert_eq!(peer.peek(&mut [0]).unwrap(), 1);
+    drop(peer);
+    let started = std::time::Instant::now();
+    while sender.send(b"discarded").is_ok() {
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+    sender.flush().unwrap();
+    listener.set_nonblocking(true).unwrap();
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    sender.set_framing(Framing::OctetCounting);
+    sender.send(b"next").unwrap();
+    drop(sender);
+    let (mut peer, _) = listener.accept().unwrap();
+    peer.set_read_timeout(TIMEOUT).unwrap();
+    let mut bytes = Vec::new();
+    peer.read_to_end(&mut bytes).unwrap();
+    assert_eq!(bytes, b"4 next");
+}
+
+#[cfg(unix)]
+#[test]
+fn supplied_unix_stream_stays_disconnected_after_failure() {
+    use std::os::unix::net::UnixStream;
+
+    use logforth_syslog::UnixStreamSender;
+
+    let (stream, peer) = UnixStream::pair().unwrap();
+    let mut sender = UnixStreamSender::from_stream(stream, Framing::LineFeed);
+    drop(peer);
+    assert!(sender.send(b"failed").is_err());
+    assert_eq!(
+        sender.send(b"next").unwrap_err().kind(),
+        io::ErrorKind::BrokenPipe
+    );
+}
+
+#[test]
 fn writer_without_connector_stays_disconnected() {
     let (tx, rx) = mpsc::channel();
     drop(rx);
-    let mut sender = StreamSender::from_writer(CollectorWriter(tx), StreamFraming::LineFeed);
+    let mut sender = StreamSender::from_writer(CollectorWriter(tx), Framing::LineFeed);
     assert_eq!(
         sender.send(b"failed").unwrap_err().kind(),
         io::ErrorKind::ConnectionReset
@@ -364,15 +416,15 @@ fn unix_delivery_detects_socket_type_and_recovers_after_rebind() {
     use std::os::unix::net::UnixDatagram;
     use std::os::unix::net::UnixListener;
 
+    use logforth_syslog::Sender;
     use logforth_syslog::UnixDatagramSender;
-    use logforth_syslog::WireSender;
 
     let dir = tempfile::tempdir_in("/tmp").unwrap();
     let path = dir.path().join("collector");
     let receiver = UnixDatagram::bind(&path).unwrap();
     receiver.set_read_timeout(TIMEOUT).unwrap();
     let sender = UnixDatagramSender::connect(&path).unwrap();
-    WireSender::unix(&path).unwrap().send(b"first").unwrap();
+    Sender::unix(&path).unwrap().send(b"first").unwrap();
     let mut buf = [0; 32];
     let n = receiver.recv(&mut buf).unwrap();
     assert_eq!(&buf[..n], b"first");
@@ -386,7 +438,7 @@ fn unix_delivery_detects_socket_type_and_recovers_after_rebind() {
 
     let path = dir.path().join("stream");
     let listener = UnixListener::bind(&path).unwrap();
-    let mut stream_sender = WireSender::unix(&path).unwrap();
+    let mut stream_sender = Sender::unix(&path).unwrap();
     stream_sender.send(b"stream").unwrap();
     let (mut stream, _) = listener.accept().unwrap();
     stream.set_read_timeout(TIMEOUT).unwrap();
@@ -398,9 +450,9 @@ fn unix_delivery_detects_socket_type_and_recovers_after_rebind() {
 
 #[cfg(unix)]
 #[test]
-fn concurrent_native_writes_handle_short_and_long_messages() {
-    use logforth_syslog::native;
-    use logforth_syslog::native::LogOptions;
+fn concurrent_posix_writes_handle_short_and_long_messages() {
+    use logforth_syslog::posix;
+    use logforth_syslog::posix::LogOptions;
 
     let mut options = LogOptions::PID;
     options |= LogOptions::NDELAY;
@@ -410,12 +462,12 @@ fn concurrent_native_writes_handle_short_and_long_messages() {
     // Capture libc's stderr copy in a child so other tests keep their own stderr.
     #[cfg(any(target_os = "linux", target_vendor = "apple"))]
     {
-        const CHILD: &str = "LOGFORTH_SYSLOG_NATIVE_TEST_CHILD";
+        const CHILD: &str = "LOGFORTH_SYSLOG_POSIX_TEST_CHILD";
         if std::env::var_os(CHILD).is_none() {
             let output = std::process::Command::new(std::env::current_exe().unwrap())
                 .args([
                     "--exact",
-                    "concurrent_native_writes_handle_short_and_long_messages",
+                    "concurrent_posix_writes_handle_short_and_long_messages",
                     "--nocapture",
                 ])
                 .env(CHILD, "1")
@@ -433,14 +485,14 @@ fn concurrent_native_writes_handle_short_and_long_messages() {
         }
         options |= LogOptions::PERROR;
     }
-    native::open(Some(c"syslog-test"), options, Facility::Daemon);
+    posix::openlog(Some(c"syslog-test"), options, Facility::Daemon);
     std::thread::scope(|scope| {
         for size in [511, 512] {
             scope.spawn(move || {
                 let body = format!("size={size}{}\0end", "x".repeat(size - 12));
-                native::write(Some(Facility::Local0), Severity::Notice, &body);
+                posix::syslog(Some(Facility::Local0), Severity::Notice, &body);
             });
         }
     });
-    native::close();
+    posix::closelog();
 }

@@ -124,9 +124,9 @@ pub mod append {
     #[cfg(feature = "append-syslog")]
     pub use logforth_append_syslog as syslog;
     #[cfg(all(unix, feature = "append-syslog"))]
-    pub use logforth_append_syslog::NativeSyslog;
+    pub use logforth_append_syslog::PosixSyslog;
     #[cfg(feature = "append-syslog")]
-    pub use logforth_append_syslog::Syslog;
+    pub use logforth_append_syslog::SocketSyslog;
     pub use logforth_core::append::*;
 }
 

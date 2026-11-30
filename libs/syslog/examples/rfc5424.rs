@@ -24,18 +24,18 @@ use std::net::TcpListener;
 use std::time::SystemTime;
 
 use logforth_syslog::Facility;
+use logforth_syslog::Framing;
 use logforth_syslog::SdElement;
 use logforth_syslog::SdParam;
 use logforth_syslog::Severity;
-use logforth_syslog::StreamFraming;
-use logforth_syslog::StreamSender;
 use logforth_syslog::SyslogContext;
+use logforth_syslog::TcpSender;
 use logforth_syslog::format_rfc5424;
 
 fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let addr = listener.local_addr()?;
-    let mut sender = StreamSender::tcp(addr, StreamFraming::OctetCounting)?;
+    let mut sender = TcpSender::connect(addr, Framing::OctetCounting)?;
 
     std::thread::scope(move |scope| {
         let collector = scope.spawn(move || -> Result<(), Box<dyn Error + Send + Sync>> {
@@ -56,7 +56,7 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             }
         });
 
-        let context = SyslogContext::new()
+        let context = SyslogContext::empty()
             .with_facility(Facility::Local0)
             .with_hostname("payments-01")
             .with_app_name("payment-worker")

@@ -18,26 +18,28 @@
 fn main() {
     use logforth_syslog::Facility;
     use logforth_syslog::Severity;
-    use logforth_syslog::native;
-    use logforth_syslog::native::LogOptions;
+    use logforth_syslog::posix::LogOptions;
+    use logforth_syslog::posix::closelog;
+    use logforth_syslog::posix::openlog;
+    use logforth_syslog::posix::syslog;
 
-    native::open(
+    openlog(
         Some(c"payment-worker"),
         LogOptions::PID | LogOptions::NDELAY,
         Facility::Daemon,
     );
-    native::write(None, Severity::Informational, "Payment worker ready");
-    native::write(
+    syslog(None, Severity::Informational, "Payment worker ready");
+    syslog(
         Some(Facility::Auth),
         Severity::Warning,
         "Refund rejected: operator lacks refund permission",
     );
-    native::write(
+    syslog(
         None,
         Severity::Notice,
         "Payment queue drained; worker stopping",
     );
-    native::close();
+    closelog();
 }
 
 #[cfg(not(unix))]

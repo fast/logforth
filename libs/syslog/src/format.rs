@@ -22,7 +22,7 @@ use jiff::tz::TimeZone;
 use crate::Facility;
 use crate::Severity;
 #[cfg(unix)]
-use crate::native::system_hostname;
+use crate::posix::system_hostname;
 
 /// A failure to encode a syslog message or structured-data field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,7 +73,7 @@ pub struct SyslogContext {
 
 impl SyslogContext {
     /// Creates a user-facility context with empty header fields.
-    pub const fn new() -> Self {
+    pub const fn empty() -> Self {
         Self {
             facility: Facility::User,
             hostname: None,
@@ -84,7 +84,6 @@ impl SyslogContext {
 
     /// Reads the hostname, executable basename, and process ID.
     pub fn from_system() -> Self {
-        let context = Self::local_system();
         #[cfg(unix)]
         let hostname = system_hostname();
         #[cfg(not(unix))]
@@ -92,15 +91,8 @@ impl SyslogContext {
             .ok()
             .or_else(|| std::env::var("HOSTNAME").ok());
 
-        match hostname {
-            Some(host) => context.with_hostname(host),
-            None => context,
-        }
-    }
-
-    /// Reads the executable basename and process ID, omitting the hostname for local delivery.
-    pub fn local_system() -> Self {
-        let mut context = Self::new().with_proc_id(std::process::id().to_string());
+        let mut context = Self::empty().with_proc_id(std::process::id().to_string());
+        context.hostname = hostname;
         if let Ok(path) = std::env::current_exe()
             && let Some(name) = path.file_name()
         {

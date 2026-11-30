@@ -16,7 +16,7 @@
 name = "logforth-syslog"
 version = "0.1.0"
 
-description = "Syslog RFC 3164/5424 wire formatters, transports, and Unix libc backend."
+description = "Syslog RFC 3164/5424 formatters, socket senders, and POSIX <syslog.h> backend."
 documentation = "https://docs.rs/logforth-syslog"
 keywords = ["logging", "log", "syslog", "rfc5424", "rfc3164"]
 readme = "README.md"

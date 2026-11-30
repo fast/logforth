@@ -27,13 +27,13 @@ use logforth::Diagnostic;
 use logforth::Error;
 use logforth::Layout;
 use logforth::LoggerBuilder;
-use logforth::append::Syslog;
+use logforth::append::SocketSyslog;
 use logforth::append::syslog::Facility;
-use logforth::append::syslog::StreamFraming;
-use logforth::append::syslog::SyslogBuilder;
+use logforth::append::syslog::Framing;
+use logforth::append::syslog::SocketSyslogBuilder;
 use logforth::append::syslog::SyslogContext;
 use logforth::append::syslog::SyslogFormat;
-use logforth::append::syslog::logforth_syslog::jiff::tz::TimeZone;
+use logforth::append::syslog::jiff::tz::TimeZone;
 use logforth::diagnostic::StaticDiagnostic;
 use logforth::layout::JsonLayout;
 use logforth::record::Level;
@@ -44,7 +44,7 @@ use tests_integration::RecordingErrorSink;
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
 
 fn billing_context() -> SyslogContext {
-    SyslogContext::new()
+    SyslogContext::empty()
         .with_facility(Facility::Local0)
         .with_hostname("node-1")
         .with_app_name("billing")
@@ -63,7 +63,7 @@ fn syslog_udp_formats_rfc3164_and_rfc5424_and_maps_all_24_levels() {
     socket.set_read_timeout(TIMEOUT).unwrap();
     let addr = socket.local_addr().unwrap();
     assert_eq!(SyslogFormat::default(), SyslogFormat::Rfc3164);
-    let appender: Syslog = SyslogBuilder::udp(addr)
+    let appender: SocketSyslog = SocketSyslogBuilder::udp(addr)
         .unwrap()
         .timezone(TimeZone::UTC)
         .context(billing_context())
@@ -107,15 +107,16 @@ fn syslog_udp_formats_rfc3164_and_rfc5424_and_maps_all_24_levels() {
     }
 
     for (context, prefix, suffix) in [
-        (SyslogContext::new(), "<14>1 ", " - - - - - rfc5424-body"),
+        (SyslogContext::empty(), "<14>1 ", " - - - - - rfc5424-body"),
         (
             billing_context(),
             "<134>1 ",
             " node-1 billing 777 - - rfc5424-body",
         ),
     ] {
-        let appender = SyslogBuilder::udp(addr)
-            .unwrap()
+        let client = UdpSocket::bind("127.0.0.1:0").unwrap();
+        client.connect(addr).unwrap();
+        let appender = SocketSyslogBuilder::udp_socket(client)
             .format(SyslogFormat::Rfc5424)
             .context(context)
             .build();
@@ -148,7 +149,8 @@ fn syslog_delivers_nested_records_from_display() {
     }
 
     let (reader, writer) = io::pipe().unwrap();
-    let appender = SyslogBuilder::writer(writer, StreamFraming::LineFeed)
+    let appender = SocketSyslogBuilder::stream(move || writer.try_clone(), Framing::LineFeed)
+        .unwrap()
         .context(billing_context())
         .build();
     let logger = LoggerBuilder::new()
@@ -192,7 +194,7 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_routes_errors() {
     }
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let appender = SyslogBuilder::tcp(listener.local_addr().unwrap())
+    let appender = SocketSyslogBuilder::tcp(listener.local_addr().unwrap())
         .unwrap()
         .format(SyslogFormat::Rfc5424)
         .context(billing_context())
@@ -200,7 +202,7 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_routes_errors() {
         .build();
     let (stream, client_addr) = listener.accept().unwrap();
     // The connected client holds its port open without listening for connections.
-    let err = SyslogBuilder::tcp(client_addr).unwrap_err();
+    let err = SocketSyslogBuilder::tcp(client_addr).unwrap_err();
     assert!(std::error::Error::source(&err).is_some());
 
     stream.set_read_timeout(TIMEOUT).unwrap();
@@ -241,10 +243,10 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_routes_errors() {
         ),
         (SyslogFormat::Rfc5424, b"billing 777 - - bad-\xff-utf8\n"),
     ] {
-        let appender = SyslogBuilder::tcp(addr)
+        let appender = SocketSyslogBuilder::tcp(addr)
             .unwrap()
             .context(billing_context())
-            .framing(StreamFraming::LineFeed)
+            .framing(Framing::LineFeed)
             .format(format)
             .layout(InvalidUtf8)
             .build();
@@ -257,7 +259,7 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_routes_errors() {
         assert!(frame.ends_with(suffix), "{frame:?}");
     }
 
-    let failing = SyslogBuilder::tcp(addr)
+    let failing = SocketSyslogBuilder::tcp(addr)
         .unwrap()
         .layout(FailingLayout)
         .build();
@@ -290,7 +292,7 @@ fn tls_flushes_octet_counted_records_and_reconnects_after_failure() {
     }
 
     let (tx, rx) = mpsc::channel();
-    let appender = SyslogBuilder::tls(move || {
+    let appender = SocketSyslogBuilder::tls(move || {
         let (frames, collector) = mpsc::channel();
         tx.send(collector).unwrap();
         Ok(BufferedConnection {
@@ -338,14 +340,14 @@ mod unix {
         let dgram_path = dir.path().join("dgram.sock");
         let socket = UnixDatagram::bind(&dgram_path).unwrap();
         socket.set_read_timeout(TIMEOUT).unwrap();
-        let appender = SyslogBuilder::unix(&dgram_path).unwrap().build();
+        let appender = SocketSyslogBuilder::unix(&dgram_path).unwrap().build();
         let logger = LoggerBuilder::new()
             .dispatch(|d| d.append(appender))
             .build();
         logforth::info!(logger, "datagram message");
         let mut buf = [0; 1024];
         let len = socket.recv(&mut buf).unwrap();
-        let local = SyslogContext::local_system();
+        let local = SyslogContext::from_system().without_hostname();
         let app: String = local
             .app_name()
             .unwrap()
@@ -365,7 +367,7 @@ mod unix {
 
         let stream_path = dir.path().join("stream.sock");
         let listener = UnixListener::bind(&stream_path).unwrap();
-        let appender = SyslogBuilder::unix(&stream_path)
+        let appender = SocketSyslogBuilder::unix(&stream_path)
             .unwrap()
             .format(SyslogFormat::Rfc5424)
             .build();
@@ -392,16 +394,16 @@ mod unix {
     }
 
     #[test]
-    fn native_syslog_dispatches_default_and_configured_appenders() {
-        use logforth::append::NativeSyslog;
+    fn posix_syslog_dispatches_default_and_configured_appenders() {
+        use logforth::append::PosixSyslog;
 
         let sink = RecordingErrorSink::default();
         let logger = LoggerBuilder::new()
             .error_sink(sink.clone())
-            .dispatch(|d| d.append(NativeSyslog::new()))
+            .dispatch(|d| d.append(PosixSyslog::new()))
             .dispatch(|d| {
                 d.append(
-                    NativeSyslog::builder()
+                    PosixSyslog::builder()
                         .facility(Facility::Local0)
                         .layout(JsonLayout::new())
                         .build(),

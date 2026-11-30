@@ -15,9 +15,9 @@
 //! Syslog priorities, message formatting, and delivery.
 //!
 //! Combine a [`Facility`] and [`Severity`] to encode the priority of an RFC 3164 or
-//! RFC 5424 message. Both formatters append to a caller-owned byte buffer. [`WireSender`]
+//! RFC 5424 message. Both formatters append to a caller-owned byte buffer. [`Sender`]
 //! delivers these bytes over datagram sockets or framed, reconnectable streams. On Unix,
-//! the `native` module also provides the process-global POSIX `syslog(3)` backend.
+//! the `posix` module also provides the process-global POSIX `syslog(3)` backend.
 //!
 //! ```
 //! use std::time::UNIX_EPOCH;
@@ -29,7 +29,7 @@
 //! let mut buf = Vec::new();
 //! format_rfc5424(
 //!     &mut buf,
-//!     &SyslogContext::new(),
+//!     &SyslogContext::empty(),
 //!     Severity::Notice,
 //!     UNIX_EPOCH,
 //!     None,
@@ -50,7 +50,7 @@ pub extern crate jiff;
     unsafe_code,
     reason = "POSIX syslog(3) and gethostname(3) FFI require libc calls"
 )]
-pub mod native;
+pub mod posix;
 
 mod format;
 pub use self::format::FormatError;
@@ -66,10 +66,13 @@ pub use self::priority::Facility;
 pub use self::priority::ParseError;
 pub use self::priority::Severity;
 
-mod wire;
-pub use self::wire::StreamFraming;
-pub use self::wire::StreamSender;
-pub use self::wire::UdpSender;
+mod sender;
+pub use self::sender::Framing;
+pub use self::sender::Sender;
+pub use self::sender::StreamSender;
+pub use self::sender::TcpSender;
+pub use self::sender::UdpSender;
 #[cfg(unix)]
-pub use self::wire::UnixDatagramSender;
-pub use self::wire::WireSender;
+pub use self::sender::UnixDatagramSender;
+#[cfg(unix)]
+pub use self::sender::UnixStreamSender;

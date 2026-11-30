@@ -32,7 +32,7 @@ use std::path::PathBuf;
 
 /// Record boundaries for syslog stream transports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum StreamFraming {
+pub enum Framing {
     /// Replaces CR and LF bytes with spaces and appends LF.
     #[default]
     LineFeed,
@@ -126,6 +126,127 @@ fn check_datagram(written: usize, len: usize) -> io::Result<()> {
     }
 }
 
+fn encode_frame(buf: &mut Vec<u8>, framing: Framing, message: &[u8]) {
+    buf.clear();
+    match framing {
+        Framing::OctetCounting => {
+            let mut len = message.len();
+            loop {
+                buf.push(b'0' + (len % 10) as u8);
+                len /= 10;
+                if len == 0 {
+                    break;
+                }
+            }
+            buf.reverse();
+            buf.push(b' ');
+            buf.extend_from_slice(message);
+        }
+        Framing::Nul => {
+            buf.extend(message.iter().map(|&b| if b == 0 { b' ' } else { b }));
+            buf.push(0);
+        }
+        Framing::LineFeed | Framing::CarriageReturnLineFeed => {
+            buf.extend(
+                message
+                    .iter()
+                    .map(|&b| if matches!(b, b'\r' | b'\n') { b' ' } else { b }),
+            );
+            if framing == Framing::CarriageReturnLineFeed {
+                buf.push(b'\r');
+            }
+            buf.push(b'\n');
+        }
+    }
+}
+
+/// A framed TCP stream sender.
+#[derive(Debug)]
+pub struct TcpSender {
+    stream: Option<TcpStream>,
+    addrs: Option<Box<[SocketAddr]>>,
+    framing: Framing,
+    frame_buf: Vec<u8>,
+}
+
+impl TcpSender {
+    /// Opens a TCP stream and retains the resolved addresses for reconnection.
+    ///
+    /// # Errors
+    ///
+    /// Returns the initial connection error.
+    pub fn connect(addr: impl ToSocketAddrs, framing: Framing) -> io::Result<Self> {
+        let addrs: Vec<SocketAddr> = addr.to_socket_addrs()?.collect();
+        if addrs.is_empty() {
+            return Err(no_addresses());
+        }
+        let stream = TcpStream::connect(addrs.as_slice())?;
+        Ok(Self {
+            addrs: Some(addrs.into_boxed_slice()),
+            ..Self::from_stream(stream, framing)
+        })
+    }
+
+    /// Wraps an open stream for framed delivery without reconnection.
+    pub const fn from_stream(stream: TcpStream, framing: Framing) -> Self {
+        Self {
+            stream: Some(stream),
+            addrs: None,
+            framing,
+            frame_buf: Vec::new(),
+        }
+    }
+
+    /// Returns the framing used for subsequent messages.
+    pub const fn framing(&self) -> Framing {
+        self.framing
+    }
+
+    /// Sets the framing for subsequent messages.
+    pub fn set_framing(&mut self, framing: Framing) {
+        self.framing = framing;
+    }
+
+    /// Writes one frame, reconnecting first if the previous stream failed.
+    ///
+    /// # Errors
+    ///
+    /// Returns connection or write errors, or a broken-pipe error if reconnection is unavailable.
+    /// A failed write drops the stream without replaying the possibly partial frame.
+    pub fn send(&mut self, message: &[u8]) -> io::Result<()> {
+        let stream = match &mut self.stream {
+            Some(stream) => stream,
+            slot @ None => {
+                let addrs = self.addrs.as_deref().ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::BrokenPipe, "stream disconnected")
+                })?;
+                slot.insert(TcpStream::connect(addrs)?)
+            }
+        };
+        encode_frame(&mut self.frame_buf, self.framing, message);
+        if let Err(err) = stream.write_all(&self.frame_buf) {
+            self.stream = None;
+            return Err(err);
+        }
+        Ok(())
+    }
+
+    /// Flushes the current stream, if connected.
+    ///
+    /// # Errors
+    ///
+    /// Returns the flush error and drops the failed stream.
+    pub fn flush(&mut self) -> io::Result<()> {
+        if let Some(stream) = &mut self.stream
+            && let Err(err) = stream.flush()
+        {
+            self.stream = None;
+            return Err(err);
+        }
+        Ok(())
+    }
+}
+
 type Writer = Box<dyn Write + Send>;
 type Connector = Box<dyn FnMut() -> io::Result<Writer> + Send>;
 
@@ -133,7 +254,7 @@ type Connector = Box<dyn FnMut() -> io::Result<Writer> + Send>;
 pub struct StreamSender {
     stream: Option<Writer>,
     connector: Option<Connector>,
-    framing: StreamFraming,
+    framing: Framing,
     frame_buf: Vec<u8>,
 }
 
@@ -153,7 +274,7 @@ impl StreamSender {
     /// # Errors
     ///
     /// Returns the initial connection error.
-    pub fn connect<W, F>(mut connector: F, framing: StreamFraming) -> io::Result<Self>
+    pub fn connect<W, F>(mut connector: F, framing: Framing) -> io::Result<Self>
     where
         W: Write + Send + 'static,
         F: FnMut() -> io::Result<W> + Send + 'static,
@@ -165,26 +286,13 @@ impl StreamSender {
     }
 
     /// Wraps a writer for framed delivery without reconnection.
-    pub fn from_writer<W: Write + Send + 'static>(writer: W, framing: StreamFraming) -> Self {
+    pub fn from_writer<W: Write + Send + 'static>(writer: W, framing: Framing) -> Self {
         Self {
             stream: Some(Box::new(writer)),
             connector: None,
             framing,
             frame_buf: Vec::new(),
         }
-    }
-
-    /// Opens a TCP stream and retains the resolved addresses for reconnection.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if resolution fails, yields no addresses, or connection fails.
-    pub fn tcp(addr: impl ToSocketAddrs, framing: StreamFraming) -> io::Result<Self> {
-        let addrs: Vec<SocketAddr> = addr.to_socket_addrs()?.collect();
-        if addrs.is_empty() {
-            return Err(no_addresses());
-        }
-        Self::connect(move || TcpStream::connect(addrs.as_slice()), framing)
     }
 
     /// Opens a caller-provided TLS stream using RFC 5425 octet counting.
@@ -197,27 +305,16 @@ impl StreamSender {
         W: Write + Send + 'static,
         F: FnMut() -> io::Result<W> + Send + 'static,
     {
-        Self::connect(connector, StreamFraming::OctetCounting)
-    }
-
-    /// Opens a reconnectable Unix domain stream.
-    ///
-    /// # Errors
-    ///
-    /// Returns the initial socket connection error.
-    #[cfg(unix)]
-    pub fn unix_stream(path: impl AsRef<Path>, framing: StreamFraming) -> io::Result<Self> {
-        let path = path.as_ref().to_owned();
-        Self::connect(move || UnixStream::connect(&path), framing)
+        Self::connect(connector, Framing::OctetCounting)
     }
 
     /// Returns the framing used for subsequent messages.
-    pub const fn framing(&self) -> StreamFraming {
+    pub const fn framing(&self) -> Framing {
         self.framing
     }
 
     /// Sets the framing for subsequent messages.
-    pub fn set_framing(&mut self, framing: StreamFraming) {
+    pub fn set_framing(&mut self, framing: Framing) {
         self.framing = framing;
     }
 
@@ -237,30 +334,8 @@ impl StreamSender {
                 slot.insert(connector()?)
             }
         };
-        let buf = &mut self.frame_buf;
-        buf.clear();
-        match self.framing {
-            StreamFraming::OctetCounting => {
-                write!(buf, "{} ", message.len())?;
-                buf.extend_from_slice(message);
-            }
-            StreamFraming::Nul => {
-                buf.extend(message.iter().map(|&b| if b == 0 { b' ' } else { b }));
-                buf.push(0);
-            }
-            StreamFraming::LineFeed | StreamFraming::CarriageReturnLineFeed => {
-                buf.extend(
-                    message
-                        .iter()
-                        .map(|&b| if matches!(b, b'\r' | b'\n') { b' ' } else { b }),
-                );
-                if self.framing == StreamFraming::CarriageReturnLineFeed {
-                    buf.push(b'\r');
-                }
-                buf.push(b'\n');
-            }
-        }
-        if let Err(err) = stream.write_all(buf) {
+        encode_frame(&mut self.frame_buf, self.framing, message);
+        if let Err(err) = stream.write_all(&self.frame_buf) {
             self.stream = None;
             return Err(err);
         }
@@ -323,20 +398,111 @@ impl UnixDatagramSender {
     }
 }
 
+/// A framed Unix domain stream sender.
+#[cfg(unix)]
+#[derive(Debug)]
+pub struct UnixStreamSender {
+    stream: Option<UnixStream>,
+    path: Option<PathBuf>,
+    framing: Framing,
+    frame_buf: Vec<u8>,
+}
+
+#[cfg(unix)]
+impl UnixStreamSender {
+    /// Opens a Unix domain stream and retains its path for reconnection.
+    ///
+    /// # Errors
+    ///
+    /// Returns the initial connection error.
+    pub fn connect(path: impl AsRef<Path>, framing: Framing) -> io::Result<Self> {
+        let path = path.as_ref();
+        let stream = UnixStream::connect(path)?;
+        Ok(Self {
+            path: Some(path.to_owned()),
+            ..Self::from_stream(stream, framing)
+        })
+    }
+
+    /// Wraps an open stream for framed delivery without reconnection.
+    pub const fn from_stream(stream: UnixStream, framing: Framing) -> Self {
+        Self {
+            stream: Some(stream),
+            path: None,
+            framing,
+            frame_buf: Vec::new(),
+        }
+    }
+
+    /// Returns the framing used for subsequent messages.
+    pub const fn framing(&self) -> Framing {
+        self.framing
+    }
+
+    /// Sets the framing for subsequent messages.
+    pub fn set_framing(&mut self, framing: Framing) {
+        self.framing = framing;
+    }
+
+    /// Writes one frame, reconnecting first if the previous stream failed.
+    ///
+    /// # Errors
+    ///
+    /// Returns connection or write errors, or a broken-pipe error if reconnection is unavailable.
+    /// A failed write drops the stream without replaying the possibly partial frame.
+    pub fn send(&mut self, message: &[u8]) -> io::Result<()> {
+        let stream = match &mut self.stream {
+            Some(stream) => stream,
+            slot @ None => {
+                let path = self.path.as_deref().ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::BrokenPipe, "stream disconnected")
+                })?;
+                slot.insert(UnixStream::connect(path)?)
+            }
+        };
+        encode_frame(&mut self.frame_buf, self.framing, message);
+        if let Err(err) = stream.write_all(&self.frame_buf) {
+            self.stream = None;
+            return Err(err);
+        }
+        Ok(())
+    }
+
+    /// Flushes the current stream, if connected.
+    ///
+    /// # Errors
+    ///
+    /// Returns the flush error and drops the failed stream.
+    pub fn flush(&mut self) -> io::Result<()> {
+        if let Some(stream) = &mut self.stream
+            && let Err(err) = stream.flush()
+        {
+            self.stream = None;
+            return Err(err);
+        }
+        Ok(())
+    }
+}
+
 /// A syslog wire transport.
 #[derive(Debug)]
 #[non_exhaustive]
-pub enum WireSender {
+pub enum Sender {
     /// Connected UDP socket.
     Udp(UdpSender),
-    /// Framed byte stream.
+    /// Framed TCP socket.
+    Tcp(TcpSender),
+    /// Caller-provided byte stream.
     Stream(StreamSender),
     /// Unix domain datagram socket.
     #[cfg(unix)]
     UnixDatagram(UnixDatagramSender),
+    /// Framed Unix domain stream socket.
+    #[cfg(unix)]
+    UnixStream(UnixStreamSender),
 }
 
-impl WireSender {
+impl Sender {
     /// Connects to a Unix socket, using LF framing when the receiver requires a stream.
     ///
     /// # Errors
@@ -347,7 +513,7 @@ impl WireSender {
         match UnixDatagramSender::connect(&path) {
             Ok(sender) => Ok(Self::UnixDatagram(sender)),
             Err(err) if err.raw_os_error() == Some(libc::EPROTOTYPE) => {
-                StreamSender::unix_stream(path, StreamFraming::LineFeed).map(Self::Stream)
+                UnixStreamSender::connect(path, Framing::LineFeed).map(Self::UnixStream)
             }
             Err(err) => Err(err),
         }
@@ -361,7 +527,10 @@ impl WireSender {
     pub fn send(&mut self, message: &[u8]) -> io::Result<()> {
         match self {
             Self::Udp(s) => s.send(message),
+            Self::Tcp(s) => s.send(message),
             Self::Stream(s) => s.send(message),
+            #[cfg(unix)]
+            Self::UnixStream(s) => s.send(message),
             #[cfg(unix)]
             Self::UnixDatagram(s) => s.send(message),
         }
@@ -373,35 +542,59 @@ impl WireSender {
     ///
     /// Returns the underlying stream flush error.
     pub fn flush(&mut self) -> io::Result<()> {
-        if let Self::Stream(s) = self {
-            s.flush()?;
+        match self {
+            Self::Udp(_) => Ok(()),
+            Self::Tcp(s) => s.flush(),
+            Self::Stream(s) => s.flush(),
+            #[cfg(unix)]
+            Self::UnixDatagram(_) => Ok(()),
+            #[cfg(unix)]
+            Self::UnixStream(s) => s.flush(),
         }
-        Ok(())
     }
 
     /// Sets stream framing. Datagram transports retain their native message boundaries.
-    pub fn set_framing(&mut self, framing: StreamFraming) {
-        if let Self::Stream(s) = self {
-            s.set_framing(framing);
+    pub fn set_framing(&mut self, framing: Framing) {
+        match self {
+            Self::Udp(_) => (),
+            Self::Tcp(s) => s.set_framing(framing),
+            Self::Stream(s) => s.set_framing(framing),
+            #[cfg(unix)]
+            Self::UnixDatagram(_) => (),
+            #[cfg(unix)]
+            Self::UnixStream(s) => s.set_framing(framing),
         }
     }
 }
 
-impl From<UdpSender> for WireSender {
+impl From<UdpSender> for Sender {
     fn from(sender: UdpSender) -> Self {
         Self::Udp(sender)
     }
 }
 
-impl From<StreamSender> for WireSender {
+impl From<StreamSender> for Sender {
     fn from(sender: StreamSender) -> Self {
         Self::Stream(sender)
     }
 }
 
 #[cfg(unix)]
-impl From<UnixDatagramSender> for WireSender {
+impl From<UnixDatagramSender> for Sender {
     fn from(sender: UnixDatagramSender) -> Self {
         Self::UnixDatagram(sender)
+    }
+}
+
+impl From<TcpSender> for Sender {
+    fn from(sender: TcpSender) -> Self {
+        Self::Tcp(sender)
+    }
+}
+
+#[cfg(unix)]
+impl From<UnixStreamSender> for Sender {
+    fn from(sender: UnixStreamSender) -> Self {
+        Self::UnixStream(sender)
     }
 }
