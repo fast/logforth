@@ -12,7 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Checkout normally logs at Info. A per-record or request-scoped flag also enables Debug.
+//! How to dynamically enable `DEBUG` logs for flagged requests while keeping `INFO` globally?
+//!
+//! Register a custom `Filter` ahead of `LevelFilter::MoreSevereEqual(Level::Info)`. Returning
+//! `FilterResult::Accept` from `filter_level` keeps `DEBUG` active in the logger's precomputed
+//! level mask, and returning `FilterResult::Accept` from `filter` when a request diagnostic flag
+//! is set bypasses the downstream `INFO` filter; returning `FilterResult::Neutral` defers all
+//! other traffic to `LevelFilter`.
 
 use logforth::Diagnostic;
 use logforth::Logger;
@@ -21,7 +27,6 @@ use logforth::diagnostic::ThreadLocalDiagnostic;
 use logforth::filter::Filter;
 use logforth::filter::FilterResult;
 use logforth::kv::KeyView;
-use logforth::kv::ValueOwned;
 use logforth::kv::ValueView;
 use logforth::layout::TextLayout;
 use logforth::record::Level;
@@ -29,12 +34,11 @@ use logforth::record::LevelFilter;
 use logforth::record::Record;
 
 #[derive(Debug)]
-struct DebugFlagFilter;
+struct DebugRequestFilter;
 
-impl Filter for DebugFlagFilter {
+impl Filter for DebugRequestFilter {
     fn filter_level(&self, level: Level) -> FilterResult {
-        // Keep Debug in the logger's level mask until the request flag is available.
-        if LevelFilter::MoreSevereEqual(Level::Debug).test(level) {
+        if level >= Level::Debug {
             FilterResult::Accept
         } else {
             FilterResult::Neutral
@@ -42,25 +46,14 @@ impl Filter for DebugFlagFilter {
     }
 
     fn filter(&self, record: &Record, diags: &dyn Diagnostic) -> FilterResult {
-        if !LevelFilter::MoreSevereEqual(Level::Debug).test(record.level()) {
-            return FilterResult::Neutral;
-        }
-        if record
-            .key_values()
-            .get("debug_trace")
-            .and_then(|v| v.to_bool())
-            == Some(true)
-        {
-            return FilterResult::Accept;
-        }
-        let mut flagged = false;
-        let result = diags.visit(&mut |key: KeyView, value: ValueView| {
-            if key.as_str() == "debug_trace" {
-                flagged = value.to_bool() == Some(true);
+        let mut debug_enabled = false;
+        let _ = diags.visit(&mut |key: KeyView, value: ValueView| {
+            if key.as_str() == "debug" && value.to_bool() == Some(true) {
+                debug_enabled = true;
             }
             Ok(())
         });
-        if result.is_ok() && flagged {
+        if debug_enabled && record.level() >= Level::Debug {
             FilterResult::Accept
         } else {
             FilterResult::Neutral
@@ -76,7 +69,7 @@ fn handle_checkout(logger: &Logger, order_id: &str) {
 fn main() {
     let logger = logforth::builder()
         .dispatch(|d| {
-            d.filter(DebugFlagFilter)
+            d.filter(DebugRequestFilter)
                 .filter(LevelFilter::MoreSevereEqual(Level::Info))
                 .diagnostic(ThreadLocalDiagnostic::new())
                 .append(Stdout::new().with_layout(TextLayout::new().no_color().utc()))
@@ -85,10 +78,7 @@ fn main() {
 
     handle_checkout(&logger, "ord-100");
     {
-        let _guard = ThreadLocalDiagnostic::scope([
-            ("request_id", ValueOwned::from("req-debug-42")),
-            ("debug_trace", ValueOwned::from(true)),
-        ]);
+        let _debug = ThreadLocalDiagnostic::scope([("debug", true)]);
         handle_checkout(&logger, "ord-101");
     }
     logger.flush();

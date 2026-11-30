@@ -12,8 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Logs a structured webhook attempt as JSON, masking credentials in record and diagnostic
-//! fields wherever they occur in maps or lists.
+//! How to log `serde` structs and redact sensitive fields in a custom `Layout`?
+//!
+//! Convert `serde::Serialize` values into structured fields with `ValueOwned::from_serde`, then
+//! wrap an inner `Layout` with a custom `Layout` that walks record key-values and diagnostics via
+//! `ValueView`, replacing sensitive keys across top-level and nested maps or lists before
+//! delegating formatting.
 
 use std::collections::BTreeMap;
 
@@ -50,12 +54,6 @@ impl RedactingJsonLayout {
         Self {
             inner: JsonLayout::new().utc(),
         }
-    }
-}
-
-impl Default for RedactingJsonLayout {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -127,7 +125,7 @@ fn main() {
                 ("tenant", "acme"),
                 ("api_key", "tenant-key"),
             ]))
-            .append(Stdout::new().with_layout(RedactingJsonLayout::default()))
+            .append(Stdout::new().with_layout(RedactingJsonLayout::new()))
         })
         .build();
     let attempt = WebhookAttempt {

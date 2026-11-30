@@ -12,119 +12,81 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! A cache client accepts a caller-owned logger. Separate clients can use different filters,
-//! diagnostics, and layouts, while worker threads can share a pipeline.
+//! How to accept a `Logger` in a library without requiring a global logger?
+//!
+//! Store a `Logger` value on the library type and default to `Logger::noop()`, which drops records
+//! with zero allocation when callers do not configure logging. Callers that want logs pass in
+//! their own `Logger`, allowing separate instances in the same process to use independent filters,
+//! diagnostics, and outputs.
 
-use std::collections::HashMap;
-use std::thread;
-
-use logforth::Logger;
 use logforth::append::Stdout;
 use logforth::diagnostic::StaticDiagnostic;
-use logforth::layout::LogfmtLayout;
 use logforth::layout::TextLayout;
 use logforth::record::Level;
 use logforth::record::LevelFilter;
 
-struct CacheClientBuilder {
-    logger: Logger,
-}
+mod http_client {
+    use logforth::Logger;
 
-impl Default for CacheClientBuilder {
-    fn default() -> Self {
-        Self::new()
+    pub struct Client {
+        logger: Logger,
     }
-}
 
-impl CacheClientBuilder {
-    fn new() -> Self {
-        Self {
-            logger: Logger::noop(),
+    impl Default for Client {
+        fn default() -> Self {
+            Self::new()
         }
     }
 
-    fn logger(mut self, logger: Logger) -> Self {
-        self.logger = logger;
-        self
-    }
-
-    fn build(self) -> CacheClient {
-        CacheClient {
-            logger: self.logger,
-            entries: HashMap::new(),
+    impl Client {
+        pub const fn new() -> Self {
+            Self {
+                logger: Logger::noop(),
+            }
         }
-    }
-}
 
-struct CacheClient {
-    logger: Logger,
-    entries: HashMap<u64, String>,
-}
+        pub fn with_logger(mut self, logger: Logger) -> Self {
+            self.logger = logger;
+            self
+        }
 
-impl CacheClient {
-    fn builder() -> CacheClientBuilder {
-        CacheClientBuilder::new()
-    }
-
-    fn logger(&self) -> &Logger {
-        &self.logger
-    }
-
-    fn insert(&mut self, key: u64, value: String) {
-        self.entries.insert(key, value);
-        logforth::info!(self.logger, ["key" = key], "cached entry");
-    }
-
-    fn get(&self, key: u64) -> Option<&str> {
-        let entry = self.entries.get(&key);
-        logforth::debug!(
-            self.logger,
-            ["key" = key, "hit" = entry.is_some()],
-            "lookup"
-        );
-        entry.map(String::as_str)
+        pub fn get(&self, path: &str) {
+            logforth::debug!(self.logger, ["path" = path], "sending request");
+            logforth::info!(
+                self.logger,
+                ["path" = path, "status" = 200],
+                "request completed"
+            );
+        }
     }
 }
 
 fn main() {
-    let silent = CacheClient::builder().build();
-    assert_eq!(silent.get(1), None);
+    let silent = http_client::Client::new();
+    silent.get("/healthz");
 
-    let orders_logger = logforth::builder()
+    let api_logger = logforth::builder()
         .dispatch(|d| {
             d.filter(LevelFilter::MoreSevereEqual(Level::Info))
-                .diagnostic(StaticDiagnostic::new([("cache", "orders")]))
+                .diagnostic(StaticDiagnostic::new([("client", "api")]))
                 .append(Stdout::new().with_layout(TextLayout::new().no_color().utc()))
         })
         .build();
-    let sessions_logger = logforth::builder()
+    http_client::Client::new()
+        .with_logger(api_logger.clone())
+        .get("/v1/orders");
+
+    let debug_logger = logforth::builder()
         .dispatch(|d| {
             d.filter(LevelFilter::MoreSevereEqual(Level::Debug))
-                .diagnostic(StaticDiagnostic::new([("cache", "sessions")]))
-                .append(Stdout::new().with_layout(LogfmtLayout::new().utc()))
+                .diagnostic(StaticDiagnostic::new([("client", "debug")]))
+                .append(Stdout::new().with_layout(TextLayout::new().no_color().utc()))
         })
         .build();
+    http_client::Client::new()
+        .with_logger(debug_logger.clone())
+        .get("/v1/orders");
 
-    let mut orders = CacheClient::builder().logger(orders_logger.clone()).build();
-    orders.insert(42, "shipped".into());
-    assert_eq!(orders.get(42), Some("shipped"));
-
-    let mut sessions = CacheClient::builder()
-        .logger(sessions_logger.clone())
-        .build();
-    sessions.insert(7, "active".into());
-    thread::scope(|scope| {
-        for key in [7, 8] {
-            let sessions = &sessions;
-            let logger = sessions.logger().clone();
-            scope.spawn(move || {
-                if sessions.get(key).is_none() {
-                    logforth::info!(logger, ["key" = key], "session requires renewal");
-                }
-            });
-        }
-    });
-
-    orders_logger.flush();
-    sessions_logger.flush();
+    api_logger.flush();
+    debug_logger.flush();
 }

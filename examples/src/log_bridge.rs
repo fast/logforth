@@ -12,8 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Native application events and dependency `log` records share a logfmt pipeline.
-//! Target filters suppress HTTP pool chatter and enable structured SQL query statistics.
+//! How to route `log` crate records and native `logforth` events into one pipeline?
+//!
+//! Build a single `Logger`, clone it into `LogBridge::new(logger.clone()).try_install()` to
+//! collect records from `log`-based dependencies, and continue passing `logger` to native
+//! `logforth` macros. `RustLogFilter` matches both Rust module paths and explicit `log` `target:`
+//! overrides, while `bridge-log-serde` preserves structured `log::kv` values.
 
 use logforth::append::Stdout;
 use logforth::bridge::log::LogBridge;

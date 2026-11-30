@@ -12,8 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Captures invoice reconciliation logs in memory so tests can assert messages, levels, and
-//! typed fields, including call-site overrides of diagnostic context.
+//! How to capture and assert structured log records in tests?
+//!
+//! Implement `Append` on an `Arc<Mutex<Vec<...>>>` collector that snapshots each record's level,
+//! formatted payload, and structured key-value and diagnostic fields into `ValueOwned` entries.
+//! Visiting diagnostics before record key-values preserves call-site override precedence so tests
+//! can assert exact levels, messages, and typed field values.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

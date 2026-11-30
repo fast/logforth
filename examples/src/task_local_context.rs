@@ -12,13 +12,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Two requests share a runtime thread while retaining their own log context across a yield.
-//! A nested retry overrides the attempt number until the retry finishes.
+//! How to propagate request context across concurrent async tasks?
+//!
+//! Attach `TaskLocalDiagnostic` to the dispatch and wrap each task's future with
+//! `FutureExt::with_task_local_context`. Context entries follow the future across `.await` yield
+//! points without leaking into interleaved tasks on the same worker thread, and nested scopes
+//! temporarily shadow colliding keys until the inner future completes.
 
 use logforth::append::Stdout;
 use logforth::diagnostic::TaskLocalDiagnostic;
 use logforth::diagnostic::task_local::FutureExt;
-use logforth::kv::ValueOwned;
 use logforth::layout::LogfmtLayout;
 
 #[tokio::main(flavor = "current_thread")]
@@ -40,15 +43,15 @@ async fn main() {
                     logforth::info!(logger, "request resumed");
                     if retry {
                         async { logforth::info!(logger, "retrying profile lookup") }
-                            .with_task_local_context([("attempt", 2u64)])
+                            .with_task_local_context([("attempt", "2")])
                             .await;
                     }
                     logforth::info!(logger, "request finished");
                 }
                 .with_task_local_context([
-                    ("request_id", ValueOwned::from(request_id)),
-                    ("tenant", ValueOwned::from(tenant)),
-                    ("attempt", ValueOwned::from(1u64)),
+                    ("request_id", request_id),
+                    ("tenant", tenant),
+                    ("attempt", "1"),
                 ]),
             )
         });

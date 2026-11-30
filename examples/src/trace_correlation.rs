@@ -12,8 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! JSON logs carry the active span's identifiers and sampling decision. Warnings also
-//! appear as events on sampled spans, which a local reporter prints to stdout.
+//! How to correlate logs with `fastrace` spans and record warnings as span events?
+//!
+//! Split stream logging and span event recording across two dispatches. Attach
+//! `FastraceDiagnostic` to the stream dispatch so formatted logs carry `trace_id`, `span_id`, and
+//! `sampled`, and attach `FastraceEvent` to a separate caller-thread dispatch so warnings are
+//! recorded onto active sampled spans without duplicating trace IDs in event properties.
 
 use fastrace::Span;
 use fastrace::collector::Config;

@@ -12,8 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Each module chooses its own default log level and shares one stdout sink.
-//! `RUST_LOG` can override a single module or set a process-wide threshold.
+//! How to give each module its own default log level while still honoring `RUST_LOG`?
+//!
+//! Build a module-scoped `LazyLock<Logger>` from a shared `Arc` appender and each module's chosen
+//! fallback `Level`. When `RUST_LOG` is set, prepending the module's default level before the
+//! environment directives lets targeted `module=level` rules override individual modules while an
+//! unqualified global level replaces the fallback across all modules.
 
 mod logging {
     use std::sync::Arc;
