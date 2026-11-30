@@ -1,6 +1,6 @@
 # Logforth Async Appender
 
-`logforth-append-async` provides [`Async`](https://docs.rs/logforth-append-async/latest/logforth_append_async/struct.Async.html) and [`AsyncBuilder`](https://docs.rs/logforth-append-async/latest/logforth_append_async/struct.AsyncBuilder.html), a composable background-thread `logforth_core::Append` decorator that decouples caller threads from downstream I/O.
+`logforth-append-async` provides [`Async`](https://docs.rs/logforth-append-async/0.4.0/logforth_append_async/struct.Async.html) and [`AsyncBuilder`](https://docs.rs/logforth-append-async/0.4.0/logforth_append_async/struct.AsyncBuilder.html), a composable background-thread `logforth_core::Append` decorator that decouples caller threads from downstream I/O.
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-async` feature (exposed as `logforth::append::Async` and `logforth::append::asynchronous::AsyncBuilder`). Depend on `logforth-append-async` directly when composing split `logforth-*` crates onto `logforth-core`.
 
@@ -53,8 +53,8 @@ The single-worker queue design is adapted from [`spdlog-rs`'s `AsyncPoolSink`](h
 
 ## Documentation
 
-- [Rust API documentation](https://docs.rs/logforth-append-async)
-- [Logforth facade crate](https://docs.rs/logforth)
+- [Rust API documentation](https://docs.rs/logforth-append-async/0.4.0/logforth_append_async/)
+- [Logforth facade crate](https://docs.rs/logforth/0.30.1/logforth/)
 
 ## License
 

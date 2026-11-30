@@ -10,29 +10,21 @@
 [crates-url]: https://crates.io/crates/logforth
 [docs-badge]: https://docs.rs/logforth/badge.svg
 [msrv-badge]: https://img.shields.io/badge/MSRV-1.91-green?logo=rust
-[docs-url]: https://docs.rs/logforth
+[docs-url]: https://docs.rs/logforth/0.30.1/logforth/
 [license-badge]: https://img.shields.io/crates/l/logforth
 [license-url]: LICENSE
 [actions-badge]: https://github.com/fast/logforth/workflows/CI/badge.svg
 [actions-url]: https://github.com/fast/logforth/actions?query=workflow%3ACI
 
-## Overview
-
-Logforth is a composable, multi-dispatch structured logging framework for Rust. Events flow through explicit `Logger` pipelines built from independent `Dispatch` branches, where each branch pairs its own filters and contextual diagnostics with formatted byte streams or protocol-native destinations without requiring a process-wide singleton.
-
-Applications can emit typed key-value records directly through Logforth's native logging macros with zero optional features enabled, libraries can accept an injected `Logger` (defaulting to the zero-allocation `Logger::noop()`), and codebases using the [`log`](https://docs.rs/log/0.4.31/log/) facade can install Logforth as their global backend. Every component is also published as an independent crate over `logforth-core`; see [DESIGN.md](DESIGN.md) for architectural guidelines and [CHANGELOG.md](CHANGELOG.md) for release notes.
+Logforth is a composable structured logging framework for Rust. Configure multiple dispatches in a single logger to route different modules or log levels to console streams, rotating files, journald, syslog, or OpenTelemetry.
 
 ## Getting started
 
 ### Native structured logging
 
-Native logging requires no optional Cargo features:
-
 ```shell
 cargo add logforth
 ```
-
-Build a `Logger` with one or more dispatch branches and emit structured events:
 
 ```rust
 use logforth::append;
@@ -51,17 +43,20 @@ fn main() {
         })
         .build();
 
-    let addr = "127.0.0.1:8080";
-    logforth::error!(logger, "failed to load TLS certificate, falling back to plain HTTP");
-    logforth::info!(logger, ["port" = 8080, "tls" = false], "listening on {addr}");
-    logforth::debug!(logger, "filtered out before record construction");
+    // Written to both stderr and stdout:
+    logforth::error!(logger, "failed to load config, using defaults");
+    // Written to stdout only:
+    logforth::info!(logger, ["port" = 8080, "tls" = false], "server listening");
+    // Filtered out by both dispatches:
+    logforth::debug!(logger, "request headers validated");
+
     logger.flush();
 }
 ```
 
-### Interoperating with the `log` crate
+### Working with the `log` crate
 
-Enable `starter-log` to collect records emitted through the `log` facade using a `RUST_LOG`-driven preset (defaulting to `error` when `RUST_LOG` is unset), or install any custom `LoggerBuilder` globally via `LogStarterExt`:
+Enable `starter-log` to collect logs emitted through the [`log`] crate with `RUST_LOG` filtering:
 
 ```shell
 cargo add log
@@ -69,8 +64,6 @@ cargo add logforth --features starter-log
 ```
 
 ```rust
-use logforth::starter_log::LogStarterExt;
-
 fn main() {
     logforth::starter_log::stderr().install();
 
@@ -79,11 +72,25 @@ fn main() {
 }
 ```
 
-For scoped or non-global `log` bridging, enable `bridge-log` and wrap a `Logger` in `logforth::bridge::log::LogBridge::new(logger)` (accessible via `log::info!(logger: bridge, ...)`).
+Custom pipelines can also be installed as the global `log` backend:
+
+```rust
+use logforth::append;
+use logforth::starter_log::LogStarterExt;
+
+fn main() {
+    logforth::builder()
+        .dispatch(|d| d.append(append::Stderr::new()))
+        .install();
+
+    log::info!("routed through a custom Logforth pipeline");
+    log::logger().flush();
+}
+```
 
 ## Composing pipelines
 
-Dispatch branches isolate filtering, diagnostic context, layouts, and sinks so operational streams and human-readable console output coexist in one `Logger`:
+Combine independent dispatches to pair console warnings with background JSON file rotation and trace correlation:
 
 ```shell
 cargo add logforth --features append-async,append-file,diagnostic-fastrace,filter-rustlog,layout-json,layout-text
@@ -92,8 +99,6 @@ cargo add logforth --features append-async,append-file,diagnostic-fastrace,filte
 ```rust
 use std::num::NonZeroUsize;
 
-use logforth::Error;
-use logforth::Logger;
 use logforth::append::Stderr;
 use logforth::append::asynchronous::AsyncBuilder;
 use logforth::append::file::FileBuilder;
@@ -105,98 +110,125 @@ use logforth::layout::TextLayout;
 use logforth::record::Level;
 use logforth::record::LevelFilter;
 
-fn build_logger() -> Result<Logger, Error> {
-    let env_filter = RustLogFilterBuilder::from_default_env_or("info,my_app=debug")?.build();
+fn main() -> Result<(), logforth::Error> {
+    let env_filter = RustLogFilterBuilder::from_default_env_or("info")?.build();
     let json_file = FileBuilder::new("logs", "my_app")
         .filename_suffix("jsonl")
         .layout(JsonLayout::new().utc())
         .rollover_daily()
         .build()?;
-    let async_audit = AsyncBuilder::new("logforth-audit")
+    let async_file = AsyncBuilder::new("logforth-file")
         .max_buffered_records(NonZeroUsize::new(4096).unwrap())
         .append(json_file)
         .build()?;
 
-    Ok(logforth::builder()
+    let logger = logforth::builder()
+        // Dispatch 1: write RUST_LOG-filtered JSON logs with trace context to daily files in the background.
         .dispatch(|d| {
             d.filter(env_filter)
                 .diagnostic(FastraceDiagnostic::new())
                 .diagnostic(StaticDiagnostic::new([("service", "checkout")]))
-                .append(async_audit)
+                .append(async_file)
         })
+        // Dispatch 2: print warnings and errors as colored text to stderr.
         .dispatch(|d| {
             d.filter(LevelFilter::MoreSevereEqual(Level::Warn))
                 .append(Stderr::new().with_layout(TextLayout::new()))
         })
-        .build())
+        .build();
+
+    // Written only to the JSON log file because stderr requires Warn or higher:
+    logforth::info!(logger, ["order_id" = 42], "order accepted");
+
+    // Written to both the JSON log file and stderr:
+    logforth::warn!(logger, ["order_id" = 42, "retry" = 1], "payment gateway slow");
+
+    // Filtered out by default; set `RUST_LOG=debug` to write it to the JSON log file:
+    logforth::debug!(logger, "raw gateway payload validated");
+
+    logger.flush();
+    Ok(())
 }
 ```
 
-## Components and feature flags
+## Built-in components and feature flags
 
-The `logforth` facade crate enables no optional features by default (`logforth-core` re-exports are always available). Enable only the features your application uses, or depend on the split crates directly when composing onto `logforth-core`:
+`logforth` enables no optional features by default. Enable only the components your application uses:
 
-| Area               | APIs                                                                                                                   | `logforth` feature               | Crate                                                                                          | Use                                                                                                                             |
-| :----------------- | :--------------------------------------------------------------------------------------------------------------------- | :------------------------------- | :--------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------ |
-| Core               | `Logger`, `LoggerBuilder`, `DispatchBuilder`, `trace!`..`fatal!`, `log!`                                               | *(always enabled)*               | [`logforth-core`](https://docs.rs/logforth-core)                                               | Pipeline builder, 24 OpenTelemetry-aligned severity levels, borrowed/owned `kv` model, `ErrorSink`.                             |
-|                    | [`Stdout`], [`Stderr`], [`Testing`], `PlainTextLayout`, `LevelFilter`, [`StaticDiagnostic`], [`ThreadLocalDiagnostic`] | *(always enabled)*               | [`logforth-core`](https://docs.rs/logforth-core)                                               | Zero-dependency console/test sinks, plain-text layout, level filter, and static or thread-local MDC.                            |
-|                    | `kv::ValueOwned::from_serde`, `serde::Serialize` on `kv` types                                                         | `serde`                          | [`logforth-core`](https://docs.rs/logforth-core)                                               | Capture `serde::Serialize` values into structured `ValueOwned` trees without coupling to `log`.                                 |
-| Appenders          | [`Async`]                                                                                                              | `append-async`                   | [`logforth-append-async`](https://docs.rs/logforth-append-async)                               | Single-worker background queue decoupling caller threads from I/O with linearizable `flush`.                                    |
-|                    | [`File`]                                                                                                               | `append-file`                    | [`logforth-append-file`](https://docs.rs/logforth-append-file)                                 | Single-file or direct-write time- and size-rotated log files with retention pruning.                                            |
-|                    | [`FastraceEvent`]                                                                                                      | `append-fastrace`                | [`logforth-append-fastrace`](https://docs.rs/logforth-append-fastrace)                         | Record log events on the active sampled [`fastrace`](https://docs.rs/fastrace/0.7.19/fastrace/) span.                           |
-|                    | [`Journald`]                                                                                                           | `append-journald`                | [`logforth-append-journald`](https://docs.rs/logforth-append-journald)                         | Native Unix datagram sink for `systemd-journald` (`cfg(unix)`, with Linux `memfd` fallback).                                    |
-|                    | [`OpentelemetryLog`]                                                                                                   | `append-opentelemetry`           | [`logforth-append-opentelemetry`](https://docs.rs/logforth-append-opentelemetry)               | Export structured `SdkLogRecord` batches with trace correlation via any `LogExporter`.                                          |
-|                    | [`SocketSyslog`], [`PosixSyslog`]                                                                                      | `append-syslog`                  | [`logforth-append-syslog`](https://docs.rs/logforth-append-syslog)                             | RFC 3164/5424 syslog over UDP, TCP, TCP+TLS, and Unix sockets, plus Unix POSIX `syslog(3)`.                                     |
-| Layouts            | [`TextLayout`]                                                                                                         | `layout-text`                    | [`logforth-layout-text`](https://docs.rs/logforth-layout-text)                                 | Single-line human-readable text with timezone-aware timestamps and ANSI severity colors.                                        |
-|                    | [`LogfmtLayout`]                                                                                                       | `layout-logfmt`                  | [`logforth-layout-logfmt`](https://docs.rs/logforth-layout-logfmt)                             | Single-line `key=value` [`logfmt`](https://brandur.org/logfmt) records.                                                         |
-|                    | [`JsonLayout`]                                                                                                         | `layout-json`                    | [`logforth-layout-json`](https://docs.rs/logforth-layout-json)                                 | Single-line JSON objects isolating structured fields under `kvs` and `diags`.                                                   |
-|                    | [`GoogleCloudLoggingLayout`]                                                                                           | `layout-google-cloud-logging`    | [`logforth-layout-google-cloud-logging`](https://docs.rs/logforth-layout-google-cloud-logging) | Structured JSON with Cloud Trace correlation and label routing for Google Cloud Logging.                                        |
-| Filters            | [`RustLogFilter`]                                                                                                      | `filter-rustlog`                 | [`logforth-filter-rustlog`](https://docs.rs/logforth-filter-rustlog)                           | Module-prefix and fallback filtering driven by `RUST_LOG` directives across all 24 levels.                                      |
-| Diagnostics        | [`FastraceDiagnostic`]                                                                                                 | `diagnostic-fastrace`            | [`logforth-diagnostic-fastrace`](https://docs.rs/logforth-diagnostic-fastrace)                 | Stamp `"trace_id"`, `"span_id"`, and `"sampled"` from active [`fastrace`](https://docs.rs/fastrace/0.7.19/fastrace/) spans.     |
-|                    | [`TaskLocalDiagnostic`], `FutureExt`                                                                                   | `diagnostic-task-local`          | [`logforth-diagnostic-task-local`](https://docs.rs/logforth-diagnostic-task-local)             | Runtime-agnostic task-local key-value scopes attached to any `Future`.                                                          |
-| Bridges & starters | [`LogBridge`]                                                                                                          | `bridge-log`, `bridge-log-serde` | [`logforth-bridge-log`](https://docs.rs/logforth-bridge-log)                                   | `log::Log` adapter forwarding `log` records and `log::kv` pairs into a `Logger`.                                                |
-|                    | [`starter_log`], `LogStarterExt`                                                                                       | `starter-log`                    | [`logforth`](https://docs.rs/logforth)                                                         | `RUST_LOG` presets and `.install()` starter pack (`bridge-log`, `filter-rustlog`, `append-file`, `layout-text`, `layout-json`). |
+| Category    | APIs                                      | Feature                          | Use                                                                              |
+| :---------- | :---------------------------------------- | :------------------------------- | :------------------------------------------------------------------------------- |
+| Core APIs   | [`Logger`], [`Record`], [`kv`], [`info!`] | *built-in*                       | Build loggers and emit structured records with key-value fields.                 |
+|             | [`ValueOwned::from_serde`]                | `serde`                          | Convert `serde::Serialize` values into [`kv`] fields and serialize [`kv`] types. |
+| Appenders   | [`Stdout`], [`Stderr`], [`Testing`]       | *built-in*                       | Write formatted lines to standard output, standard error, or test output.        |
+|             | [`File`]                                  | `append-file`                    | Write to a single file or time- and size-rotated log files.                      |
+|             | [`Async`]                                 | `append-async`                   | Offload downstream appender I/O onto a background worker thread.                 |
+|             | [`Journald`]                              | `append-journald`                | Send structured log entries directly to `systemd-journald` on Unix.              |
+|             | [`SocketSyslog`], [`PosixSyslog`]         | `append-syslog`                  | Send logs to local or remote syslog daemons.                                     |
+|             | [`OpentelemetryLog`]                      | `append-opentelemetry`           | Export structured OpenTelemetry log batches with trace correlation.              |
+|             | [`FastraceEvent`]                         | `append-fastrace`                | Attach log records as events on active [`fastrace`] spans.                       |
+| Layouts     | [`PlainTextLayout`]                       | *built-in*                       | Minimal uncolored single-line text output.                                       |
+|             | [`TextLayout`]                            | `layout-text`                    | Human-readable single-line text with timestamps and ANSI colors.                 |
+|             | [`LogfmtLayout`]                          | `layout-logfmt`                  | Single-line `key=value` [`logfmt`] output.                                       |
+|             | [`JsonLayout`]                            | `layout-json`                    | Single-line JSON output.                                                         |
+|             | [`GoogleCloudLoggingLayout`]              | `layout-google-cloud-logging`    | Structured JSON output for Google Cloud Logging.                                 |
+| Filters     | [`LevelFilter`]                           | *built-in*                       | Filter records by severity threshold.                                            |
+|             | [`RustLogFilter`]                         | `filter-rustlog`                 | Filter by module or target prefix using `RUST_LOG` directives.                   |
+| Diagnostics | [`StaticDiagnostic`]                      | *built-in*                       | Attach process-wide key-value fields such as service name or version.            |
+|             | [`ThreadLocalDiagnostic`]                 | *built-in*                       | Attach scoped key-value fields on the current thread.                            |
+|             | [`TaskLocalDiagnostic`]                   | `diagnostic-task-local`          | Attach scoped key-value fields to an async `Future`.                             |
+|             | [`FastraceDiagnostic`]                    | `diagnostic-fastrace`            | Attach trace and span IDs from active [`fastrace`] spans.                        |
+| Bridges     | [`starter_log`]                           | `starter-log`                    | Quick-start presets for installing Logforth as the global [`log`] backend.       |
+|             | [`LogBridge`]                             | `bridge-log`, `bridge-log-serde` | Forward [`log`] records and `log::kv` fields into a `Logger`.                    |
 
-[`Stdout`]: https://docs.rs/logforth/*/logforth/append/struct.Stdout.html
-[`Stderr`]: https://docs.rs/logforth/*/logforth/append/struct.Stderr.html
-[`Testing`]: https://docs.rs/logforth/*/logforth/append/struct.Testing.html
-[`Async`]: https://docs.rs/logforth/*/logforth/append/struct.Async.html
-[`File`]: https://docs.rs/logforth/*/logforth/append/struct.File.html
-[`FastraceEvent`]: https://docs.rs/logforth/*/logforth/append/struct.FastraceEvent.html
-[`Journald`]: https://docs.rs/logforth/*/logforth/append/struct.Journald.html
-[`OpentelemetryLog`]: https://docs.rs/logforth/*/logforth/append/struct.OpentelemetryLog.html
-[`SocketSyslog`]: https://docs.rs/logforth/*/logforth/append/struct.SocketSyslog.html
-[`PosixSyslog`]: https://docs.rs/logforth/*/logforth/append/struct.PosixSyslog.html
-[`TextLayout`]: https://docs.rs/logforth/*/logforth/layout/struct.TextLayout.html
-[`LogfmtLayout`]: https://docs.rs/logforth/*/logforth/layout/struct.LogfmtLayout.html
-[`JsonLayout`]: https://docs.rs/logforth/*/logforth/layout/struct.JsonLayout.html
-[`GoogleCloudLoggingLayout`]: https://docs.rs/logforth/*/logforth/layout/struct.GoogleCloudLoggingLayout.html
-[`RustLogFilter`]: https://docs.rs/logforth-filter-rustlog/*/logforth_filter_rustlog/struct.RustLogFilter.html
-[`StaticDiagnostic`]: https://docs.rs/logforth/*/logforth/diagnostic/struct.StaticDiagnostic.html
-[`ThreadLocalDiagnostic`]: https://docs.rs/logforth/*/logforth/diagnostic/struct.ThreadLocalDiagnostic.html
-[`FastraceDiagnostic`]: https://docs.rs/logforth/*/logforth/diagnostic/struct.FastraceDiagnostic.html
-[`TaskLocalDiagnostic`]: https://docs.rs/logforth/*/logforth/diagnostic/struct.TaskLocalDiagnostic.html
+[`Logger`]: https://docs.rs/logforth/0.30.1/logforth/struct.Logger.html
+[`Record`]: https://docs.rs/logforth/0.30.1/logforth/record/struct.Record.html
+[`kv`]: https://docs.rs/logforth/0.30.1/logforth/kv/index.html
+[`info!`]: https://docs.rs/logforth/0.30.1/logforth/macro.info.html
+[`ValueOwned::from_serde`]: https://docs.rs/logforth/0.30.1/logforth/kv/struct.ValueOwned.html#method.from_serde
+[`Stdout`]: https://docs.rs/logforth/0.30.1/logforth/append/struct.Stdout.html
+[`Stderr`]: https://docs.rs/logforth/0.30.1/logforth/append/struct.Stderr.html
+[`Testing`]: https://docs.rs/logforth/0.30.1/logforth/append/struct.Testing.html
+[`File`]: https://docs.rs/logforth/0.30.1/logforth/append/struct.File.html
+[`Async`]: https://docs.rs/logforth/0.30.1/logforth/append/struct.Async.html
+[`Journald`]: https://docs.rs/logforth/0.30.1/logforth/append/struct.Journald.html
+[`SocketSyslog`]: https://docs.rs/logforth/0.30.1/logforth/append/struct.SocketSyslog.html
+[`PosixSyslog`]: https://docs.rs/logforth/0.30.1/logforth/append/struct.PosixSyslog.html
+[`OpentelemetryLog`]: https://docs.rs/logforth/0.30.1/logforth/append/struct.OpentelemetryLog.html
+[`FastraceEvent`]: https://docs.rs/logforth/0.30.1/logforth/append/struct.FastraceEvent.html
+[`PlainTextLayout`]: https://docs.rs/logforth/0.30.1/logforth/layout/struct.PlainTextLayout.html
+[`TextLayout`]: https://docs.rs/logforth/0.30.1/logforth/layout/struct.TextLayout.html
+[`LogfmtLayout`]: https://docs.rs/logforth/0.30.1/logforth/layout/struct.LogfmtLayout.html
+[`JsonLayout`]: https://docs.rs/logforth/0.30.1/logforth/layout/struct.JsonLayout.html
+[`GoogleCloudLoggingLayout`]: https://docs.rs/logforth/0.30.1/logforth/layout/struct.GoogleCloudLoggingLayout.html
+[`LevelFilter`]: https://docs.rs/logforth/0.30.1/logforth/record/enum.LevelFilter.html
+[`RustLogFilter`]: https://docs.rs/logforth/0.30.1/logforth/filter/struct.RustLogFilter.html
+[`StaticDiagnostic`]: https://docs.rs/logforth/0.30.1/logforth/diagnostic/struct.StaticDiagnostic.html
+[`ThreadLocalDiagnostic`]: https://docs.rs/logforth/0.30.1/logforth/diagnostic/struct.ThreadLocalDiagnostic.html
+[`TaskLocalDiagnostic`]: https://docs.rs/logforth/0.30.1/logforth/diagnostic/struct.TaskLocalDiagnostic.html
+[`FastraceDiagnostic`]: https://docs.rs/logforth/0.30.1/logforth/diagnostic/struct.FastraceDiagnostic.html
+[`starter_log`]: https://docs.rs/logforth/0.30.1/logforth/starter_log/index.html
 [`LogBridge`]: https://docs.rs/logforth-bridge-log/0.4.1/logforth_bridge_log/struct.LogBridge.html
-[`starter_log`]: https://docs.rs/logforth/*/logforth/starter_log/index.html
+[`fastrace`]: https://docs.rs/fastrace/0.7.19/fastrace/
+[`logfmt`]: https://brandur.org/logfmt
+[`log`]: https://docs.rs/log/0.4.31/log/
 
-### Standalone protocol and format crates
+* Stream-based appenders such as `Stdout` and `File` format records through a `Layout`, whereas structured appenders such as `Journald` and `OpentelemetryLog` encode record fields directly.
+* Keys prefixed with `logforth.` are reserved by Logforth, and well-known keys such as `trace_id` and `span_id` propagate trace context across diagnostics, layouts, and appenders; see [DESIGN.md](DESIGN.md#appendix-key-value-naming-conventions) for the full naming conventions.
 
-Two standalone libraries in this workspace do not depend on `logforth-core` and can be used independently by any Rust project:
+## Extending Logforth
 
-* [`logforth-logfmt`](https://docs.rs/logforth-logfmt): `#![no_std]` (`alloc`-only), dependency-free [`logfmt`](https://brandur.org/logfmt) encoder and zero-copy decoder.
-* [`logforth-syslog`](https://docs.rs/logforth-syslog): RFC 3164 and RFC 5424 message formatters, UDP/TCP/TLS/Unix socket senders, and Unix POSIX `syslog(3)` bindings.
+* Implement [`Append`], [`Layout`], [`Filter`], [`Diagnostic`], or [`ErrorSink`] to add custom destinations, formats, filters, or context sources.
+* Every component is also published as an individual `logforth-*` crate over [`logforth-core`], alongside standalone [`logforth-logfmt`] and [`logforth-syslog`] libraries.
+* Browse the API reference on [docs.rs/logforth][docs-url], architectural guidelines in [DESIGN.md](DESIGN.md), and release notes in [CHANGELOG.md](CHANGELOG.md).
 
-## Extension points and conventions
-
-* **Custom extensions**: Implement [`Append`], [`Layout`], [`Filter`], [`Diagnostic`], or [`ErrorSink`] on `logforth-core` to add custom destinations, wire formats, filters, contextual metadata, or operational error handlers.
-* **Byte-stream layouts vs. structured sinks**: Stream and syslog sinks (`Stdout`, `Stderr`, `Testing`, `File`, and optionally `SocketSyslog` and `PosixSyslog`) format message bytes through a `Layout`, whereas decorator and protocol-native sinks (`Async`, `FastraceEvent`, `Journald`, and `OpentelemetryLog` via `MakeBody`) consume structured `Record` and `Diagnostic` fields directly without an intermediate text layout.
-* **Key-value naming**: Keys prefixed with `logforth.` are reserved by Logforth (for example, `"logforth.log_target"` routes explicit `log` target overrides into `RustLogFilter`), and well-known keys such as `"trace_id"`, `"span_id"`, and `"sampled"` coordinate trace context across diagnostics, layouts, and appenders; see [DESIGN.md](DESIGN.md#appendix-key-value-naming-conventions) for the full specification.
-
-[`Append`]: https://docs.rs/logforth-core/*/logforth_core/append/trait.Append.html
-[`Layout`]: https://docs.rs/logforth-core/*/logforth_core/layout/trait.Layout.html
-[`Filter`]: https://docs.rs/logforth-core/*/logforth_core/filter/trait.Filter.html
-[`Diagnostic`]: https://docs.rs/logforth-core/*/logforth_core/diagnostic/trait.Diagnostic.html
-[`ErrorSink`]: https://docs.rs/logforth-core/*/logforth_core/error/trait.ErrorSink.html
+[`Append`]: https://docs.rs/logforth-core/0.4.0/logforth_core/append/trait.Append.html
+[`Layout`]: https://docs.rs/logforth-core/0.4.0/logforth_core/layout/trait.Layout.html
+[`Filter`]: https://docs.rs/logforth-core/0.4.0/logforth_core/filter/trait.Filter.html
+[`Diagnostic`]: https://docs.rs/logforth-core/0.4.0/logforth_core/diagnostic/trait.Diagnostic.html
+[`ErrorSink`]: https://docs.rs/logforth-core/0.4.0/logforth_core/error/trait.ErrorSink.html
+[`logforth-core`]: https://docs.rs/logforth-core/0.4.0/logforth_core/
+[`logforth-logfmt`]: https://docs.rs/logforth-logfmt/0.1.0/logforth_logfmt/
+[`logforth-syslog`]: https://docs.rs/logforth-syslog/0.1.0/logforth_syslog/
 
 ## Minimum Rust version policy
 

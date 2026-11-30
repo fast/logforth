@@ -1,6 +1,6 @@
 # Logforth File Appender
 
-`logforth-append-file` provides [`File`](https://docs.rs/logforth-append-file/latest/logforth_append_file/struct.File.html) and [`FileBuilder`](https://docs.rs/logforth-append-file/latest/logforth_append_file/struct.FileBuilder.html), a `logforth_core::Append` implementation for writing log records to a single append-mode file or direct-write time- and size-rotated segment files.
+`logforth-append-file` provides [`File`](https://docs.rs/logforth-append-file/0.4.0/logforth_append_file/struct.File.html) and [`FileBuilder`](https://docs.rs/logforth-append-file/0.4.0/logforth_append_file/struct.FileBuilder.html), a `logforth_core::Append` implementation for writing log records to a single append-mode file or direct-write time- and size-rotated segment files.
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-file` feature (exposed as `logforth::append::File`, `logforth::append::file::FileBuilder`, and the re-exported `logforth::append::file::jiff`). Depend on `logforth-append-file` directly when composing split `logforth-*` crates onto `logforth-core`.
 
@@ -120,15 +120,15 @@ In-process file rotation is convenient for standalone binaries, CLI tools, deskt
 - **Single-writer ownership per file pattern**: `File` tracks active segment byte counts in memory and enforces `max_log_files` without cross-process file locks (`flock`). Share a single `Logger` (or `Arc<File>`) across threads within a process, and assign separate directories (or non-overlapping segment patterns) to distinct writer instances or processes; overlapping `File` writers will miscount segment sizes and can prune one another's active segment.
 - **No built-in compression or `SIGHUP` reopen**: `File` does not run gzip/zstd compression in-process. Once a rotation period has elapsed (assuming the system clock does not step backward into that period), external jobs can compress completed segments, though renaming `*.log` to `*.log.gz` excludes them from `max_log_files` tracking. In unrotated single-file mode, `File` keeps its open file descriptor indefinitely; if you rely on external `logrotate`, either use `copytruncate` or switch to `FileBuilder`'s built-in rotation.
 - **Containers, serverless, and managed hosts**: Writing rotating files inside Docker, Kubernetes, Cloud Run, or serverless sandboxes stores logs on ephemeral overlay disks where crashes or pod evictions discard unshipped segments and risk local disk pressure. Prefer platform-native Logforth appenders in those environments:
-  - **Container runtimes and cloud platforms (Docker, Kubernetes, Cloud Run, ECS)**: Write to [`Stdout`](https://docs.rs/logforth-core/latest/logforth_core/append/struct.Stdout.html) or [`Stderr`](https://docs.rs/logforth-core/latest/logforth_core/append/struct.Stderr.html) with [`logforth-layout-json`](https://crates.io/crates/logforth-layout-json) or [`logforth-layout-google-cloud-logging`](https://crates.io/crates/logforth-layout-google-cloud-logging) so the platform runtime handles log capture, rotation, and shipping.
+  - **Container runtimes and cloud platforms (Docker, Kubernetes, Cloud Run, ECS)**: Write to [`Stdout`](https://docs.rs/logforth-core/0.4.0/logforth_core/append/struct.Stdout.html) or [`Stderr`](https://docs.rs/logforth-core/0.4.0/logforth_core/append/struct.Stderr.html) with [`logforth-layout-json`](https://crates.io/crates/logforth-layout-json) or [`logforth-layout-google-cloud-logging`](https://crates.io/crates/logforth-layout-google-cloud-logging) so the platform runtime handles log capture, rotation, and shipping.
   - **Linux `systemd` services**: Use [`logforth-append-journald`](https://crates.io/crates/logforth-append-journald) (or `Stderr` under a unit) to preserve structured fields, severity levels, and journald retention policies.
   - **Syslog daemons (`rsyslog`, `syslog-ng`)**: Use [`logforth-append-syslog`](https://crates.io/crates/logforth-append-syslog) to forward RFC 3164 or RFC 5424 records over UDP, TCP, TLS, or Unix domain sockets.
   - **OpenTelemetry pipelines**: Use [`logforth-append-opentelemetry`](https://crates.io/crates/logforth-append-opentelemetry) to batch and export structured `LogRecord` telemetry over OTLP gRPC or HTTP.
 
 ## Documentation
 
-- [Rust API documentation](https://docs.rs/logforth-append-file)
-- [Logforth facade crate](https://docs.rs/logforth)
+- [Rust API documentation](https://docs.rs/logforth-append-file/0.4.0/logforth_append_file/)
+- [Logforth facade crate](https://docs.rs/logforth/0.30.1/logforth/)
 
 ## License
 

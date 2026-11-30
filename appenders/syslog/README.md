@@ -1,6 +1,6 @@
 # Logforth Syslog Appender
 
-`logforth-append-syslog` provides two `logforth_core::Append` implementations backed by [`logforth-syslog`](https://crates.io/crates/logforth-syslog): [`SocketSyslog`](https://docs.rs/logforth-append-syslog/latest/logforth_append_syslog/struct.SocketSyslog.html) for [RFC 3164](https://datatracker.ietf.org/doc/html/rfc3164) and [RFC 5424](https://datatracker.ietf.org/doc/html/rfc5424) messages over UDP, TCP, TCP+TLS ([RFC 5425](https://datatracker.ietf.org/doc/html/rfc5425)), and Unix domain sockets, and [`PosixSyslog`](https://docs.rs/logforth-append-syslog/latest/logforth_append_syslog/struct.PosixSyslog.html) (`cfg(unix)`) for POSIX `<syslog.h>` (`syslog(3)`) via `libc`.
+`logforth-append-syslog` provides two `logforth_core::Append` implementations backed by [`logforth-syslog`](https://crates.io/crates/logforth-syslog): [`SocketSyslog`](https://docs.rs/logforth-append-syslog/0.4.0/logforth_append_syslog/struct.SocketSyslog.html) for [RFC 3164](https://datatracker.ietf.org/doc/html/rfc3164) and [RFC 5424](https://datatracker.ietf.org/doc/html/rfc5424) messages over UDP, TCP, TCP+TLS ([RFC 5425](https://datatracker.ietf.org/doc/html/rfc5425)), and Unix domain sockets, and [`PosixSyslog`](https://docs.rs/logforth-append-syslog/0.4.0/logforth_append_syslog/struct.PosixSyslog.html) (`cfg(unix)`) for POSIX `<syslog.h>` (`syslog(3)`) via `libc`.
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-syslog` feature (exposed as `logforth::append::SocketSyslog`, `logforth::append::PosixSyslog` on Unix, and `logforth::append::syslog`). Depend on `logforth-append-syslog` directly when composing split `logforth-*` crates onto `logforth-core`.
 
@@ -60,7 +60,7 @@ Every transport formats records outside the sender lock and sends each record im
 
 To avoid coupling your dependency tree to a specific TLS implementation or crypto provider, `SocketSyslogBuilder::tcp_tls(addr, handshake)` manages DNS resolution, `TcpStream` connection, and lazy reconnection on disconnect, passing each newly connected `TcpStream` into your `handshake` closure to establish TLS (defaulting to RFC 5425 `SyslogFormat::Rfc5424` and `Framing::OctetCounting`).
 
-With [`rustls`](https://docs.rs/rustls):
+With [`rustls`](https://docs.rs/rustls/0.23.42/rustls/):
 
 ```rust,ignore
 use std::io;
@@ -92,7 +92,7 @@ fn build_rustls_syslog(tls_config: Arc<ClientConfig>) -> Result<SocketSyslog, lo
 }
 ```
 
-With [`native-tls`](https://docs.rs/native-tls):
+With [`native-tls`](https://docs.rs/native-tls/0.2.18/native_tls/):
 
 ```rust,ignore
 use std::io;
@@ -138,9 +138,9 @@ Each `Level` maps to one of the 8 syslog severities following the OpenTelemetry 
 
 ## Documentation
 
-- [Rust API documentation](https://docs.rs/logforth-append-syslog)
-- [`logforth-syslog`](https://docs.rs/logforth-syslog)
-- [Logforth facade crate](https://docs.rs/logforth)
+- [Rust API documentation](https://docs.rs/logforth-append-syslog/0.4.0/logforth_append_syslog/)
+- [`logforth-syslog`](https://docs.rs/logforth-syslog/0.1.0/logforth_syslog/)
+- [Logforth facade crate](https://docs.rs/logforth/0.30.1/logforth/)
 
 ## License
 
