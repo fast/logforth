@@ -18,19 +18,19 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
-use logforth::Diagnostic;
-use logforth::Filter;
-use logforth::LoggerBuilder;
-use logforth::filter::FilterResult;
-use logforth::filter::RustLogFilter;
-use logforth::filter::rustlog::DEFAULT_FILTER_ENV;
-use logforth::filter::rustlog::RustLogFilterBuilder;
-use logforth::kv::Key;
-use logforth::kv::Value;
-use logforth::record::Level;
-use logforth::record::LevelFilter;
-use logforth::record::Record;
-use logforth::record::RecordBuilder;
+use logforth_core::Diagnostic;
+use logforth_core::Filter;
+use logforth_core::LoggerBuilder;
+use logforth_core::filter::FilterResult;
+use logforth_core::kv::Key;
+use logforth_core::kv::Value;
+use logforth_core::record::Level;
+use logforth_core::record::LevelFilter;
+use logforth_core::record::Record;
+use logforth_core::record::RecordBuilder;
+use logforth_filter_rustlog::DEFAULT_FILTER_ENV;
+use logforth_filter_rustlog::RustLogFilter;
+use logforth_filter_rustlog::RustLogFilterBuilder;
 use tests_integration::RecordingAppender;
 
 const EMPTY_BUILDER: RustLogFilterBuilder = RustLogFilterBuilder::new();
@@ -397,8 +397,7 @@ fn from_env_and_from_default_env_handle_unset_set_and_non_utf8_in_isolated_subpr
     }
 
     let exe = std::env::current_exe().unwrap();
-    let test_name =
-        "from_env_and_from_default_env_handle_unset_set_and_non_utf8_in_isolated_subprocesses";
+    let test_name = "rustlog::from_env_and_from_default_env_handle_unset_set_and_non_utf8_in_isolated_subprocesses";
 
     let status_unset = Command::new(&exe)
         .args(["--exact", test_name, "--nocapture"])

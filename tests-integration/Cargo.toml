@@ -48,6 +48,20 @@ logforth = { workspace = true, features = [
   "serde",
   "starter-log",
 ] }
+logforth-append-async = { workspace = true }
+logforth-append-fastrace = { workspace = true }
+logforth-append-file = { workspace = true }
+logforth-append-journald = { workspace = true }
+logforth-append-opentelemetry = { workspace = true }
+logforth-append-syslog = { workspace = true }
+logforth-bridge-log = { workspace = true, features = ["serde"] }
+logforth-diagnostic-fastrace = { workspace = true }
+logforth-diagnostic-task-local = { workspace = true }
+logforth-filter-rustlog = { workspace = true }
+logforth-layout-google-cloud-logging = { workspace = true }
+logforth-layout-json = { workspace = true }
+logforth-layout-logfmt = { workspace = true }
+logforth-layout-text = { workspace = true }
 opentelemetry_sdk = { workspace = true, features = ["logs", "testing"] }
 serde = { workspace = true }
 tempfile = { workspace = true }

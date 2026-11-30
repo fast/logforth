@@ -22,19 +22,19 @@ use log::Log as _;
 use log::kv::Source;
 use log::kv::Value;
 use log::kv::VisitSource;
-use logforth::bridge::log::LogBridge;
-use logforth::filter::rustlog::RustLogFilterBuilder;
-use logforth::kv::ValueOwned;
-use logforth::kv::ValueView;
-use logforth::record::Level;
-use logforth::record::LevelFilter;
-use logforth::record::RecordBuilder;
+use logforth_bridge_log::LogBridge;
+use logforth_core::kv::ValueOwned;
+use logforth_core::kv::ValueView;
+use logforth_core::record::Level;
+use logforth_core::record::LevelFilter;
+use logforth_core::record::RecordBuilder;
+use logforth_filter_rustlog::RustLogFilterBuilder;
 use serde::Serialize;
 use tests_integration::RecordingAppender;
 
-fn recording_bridge(filter: impl logforth::Filter) -> (LogBridge, RecordingAppender) {
+fn recording_bridge(filter: impl logforth_core::Filter) -> (LogBridge, RecordingAppender) {
     let appender = RecordingAppender::default();
-    let logger = logforth::builder()
+    let logger = logforth_core::builder()
         .dispatch(|d| d.filter(filter).append(appender.clone()))
         .build();
     (LogBridge::from(logger), appender)
@@ -65,7 +65,7 @@ fn max_level_accessors_enabled_and_flush() {
     }
 
     let appender = RecordingAppender::default();
-    let logger = logforth::builder()
+    let logger = logforth_core::builder()
         .dispatch(|d| {
             d.filter(LevelFilter::Equal(Level::Debug))
                 .append(appender.clone())
@@ -323,7 +323,7 @@ fn child_global_try_install_sets_max_level_and_preserves_it_on_duplicate_install
         let status = Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "child_global_try_install_sets_max_level_and_preserves_it_on_duplicate_install",
+                "log::child_global_try_install_sets_max_level_and_preserves_it_on_duplicate_install",
             ])
             .env(CHILD, "1")
             .status()

@@ -1,0 +1,109 @@
+// Copyright 2024 FastLabs Developers
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+use std::process::Command;
+
+use logforth::Diagnostic;
+use logforth::Error;
+use logforth::Layout;
+use logforth::Logger;
+use logforth::record::Level;
+use logforth::record::LevelFilter;
+use logforth::record::Record;
+use logforth::starter_log;
+use logforth::starter_log::LogStarterExt;
+use tests_integration::RecordingErrorSink;
+
+#[test]
+fn starter_log_custom_layout_filter_and_error_sink_wiring() {
+    #[derive(Debug)]
+    struct FailingLayout;
+
+    impl Layout for FailingLayout {
+        fn format(&self, _: &Record, _: &dyn Diagnostic, _: &mut Vec<u8>) -> Result<(), Error> {
+            Err(Error::new("layout failed"))
+        }
+    }
+
+    let _ = format!("{:?}", starter_log::testing());
+    for preset in [
+        starter_log::stdout(),
+        starter_log::stderr(),
+        starter_log::testing(),
+    ] {
+        let error_sink = RecordingErrorSink::default();
+        let logger = preset
+            .filter(LevelFilter::MoreSevereEqual(Level::Warn))
+            .layout(FailingLayout)
+            .error_sink(error_sink.clone())
+            .try_build()
+            .unwrap();
+        logforth::info!(logger, "filtered");
+        assert!(error_sink.errors().is_empty());
+        logforth::error!(logger, "layout fails");
+        assert_eq!(error_sink.errors().len(), 1);
+    }
+}
+
+fn in_child(test: &str, rust_log: &str, check: impl FnOnce()) {
+    const CHILD: &str = "LOGFORTH_TEST_CHILD";
+    if std::env::var(CHILD).as_deref() == Ok(test) {
+        check();
+    } else {
+        let status = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test])
+            .env(CHILD, test)
+            .env("RUST_LOG", rust_log)
+            .status()
+            .unwrap();
+        assert!(status.success(), "{test} exited with {status}");
+    }
+}
+
+#[test]
+fn child_starter_log_valid_rust_log_sets_max_level_and_rejects_second_install() {
+    in_child(
+        "starter_log::child_starter_log_valid_rust_log_sets_max_level_and_rejects_second_install",
+        "info,my_app::query=warn",
+        || {
+            starter_log::testing().install();
+            assert_eq!(log::max_level(), log::LevelFilter::Info);
+            assert!(log::log_enabled!(target: "my_app::query", log::Level::Info));
+            assert!(!log::log_enabled!(target: "my_app::http", log::Level::Debug));
+            assert!(logforth::builder().try_install().is_err());
+            assert!(Logger::noop().try_install().is_err());
+            assert!(starter_log::stderr().try_install().is_err());
+        },
+    );
+}
+
+#[test]
+fn child_starter_log_invalid_rust_log_fails_fast_unless_filter_overridden() {
+    in_child(
+        "starter_log::child_starter_log_invalid_rust_log_fails_fast_unless_filter_overridden",
+        "info,crate1=invalid",
+        || {
+            assert!(starter_log::testing().try_install().is_err());
+            assert!(starter_log::stdout().try_build().is_err());
+            assert_eq!(log::max_level(), log::LevelFilter::Off);
+            assert!(
+                starter_log::testing()
+                    .filter(LevelFilter::MoreSevereEqual(Level::Warn))
+                    .try_install()
+                    .is_ok()
+            );
+            assert_eq!(log::max_level(), log::LevelFilter::Warn);
+        },
+    );
+}

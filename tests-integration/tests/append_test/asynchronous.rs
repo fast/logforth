@@ -23,18 +23,18 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::thread;
 
-use logforth::Append;
-use logforth::Diagnostic;
-use logforth::Error;
-use logforth::ErrorSink;
-use logforth::LoggerBuilder;
-use logforth::append::Async;
-use logforth::append::asynchronous::AsyncBuilder;
-use logforth::diagnostic::ThreadLocalDiagnostic;
-use logforth::kv::Visitor;
-use logforth::layout::JsonLayout;
-use logforth::record::Record;
-use logforth::record::RecordBuilder;
+use logforth_append_async::Async;
+use logforth_append_async::AsyncBuilder;
+use logforth_core::Append;
+use logforth_core::Diagnostic;
+use logforth_core::Error;
+use logforth_core::ErrorSink;
+use logforth_core::LoggerBuilder;
+use logforth_core::diagnostic::ThreadLocalDiagnostic;
+use logforth_core::kv::Visitor;
+use logforth_core::record::Record;
+use logforth_core::record::RecordBuilder;
+use logforth_layout_json::JsonLayout;
 use tests_integration::FailingAppender;
 use tests_integration::RecordingAppender;
 use tests_integration::RecordingErrorSink;
@@ -59,10 +59,10 @@ fn async_appender_preserves_callsite_context_fans_out_in_order_and_flushes_on_dr
 
     {
         let _outer = ThreadLocalDiagnostic::scope([("req_id", "req-1"), ("stage", "ingress")]);
-        logforth::info!(logger, ["seq" = 1u64], "accepted connection");
+        logforth_core::info!(logger, ["seq" = 1u64], "accepted connection");
         {
             let _inner = ThreadLocalDiagnostic::scope([("stage", "handler")]);
-            logforth::info!(logger, ["seq" = 2u64], "completed request");
+            logforth_core::info!(logger, ["seq" = 2u64], "completed request");
         }
     }
 
@@ -92,7 +92,7 @@ fn async_appender_preserves_callsite_context_fans_out_in_order_and_flushes_on_dr
     );
 
     // Dropping `logger` drops `Async`, which must drain queued records and flush inner appenders.
-    logforth::info!(logger, ["seq" = 3u64], "closing listener");
+    logforth_core::info!(logger, ["seq" = 3u64], "closing listener");
     drop(logger);
 
     assert_eq!(
@@ -269,10 +269,10 @@ fn async_appender_isolates_worker_errors_and_panics_and_surfaces_callsite_diag_e
         .dispatch(|d| d.append(async_append))
         .build();
 
-    logforth::info!(logger, "m1");
-    logforth::info!(logger, "m2");
-    logforth::info!(logger, "m3");
-    logforth::info!(logger, "m4");
+    logforth_core::info!(logger, "m1");
+    logforth_core::info!(logger, "m2");
+    logforth_core::info!(logger, "m3");
+    logforth_core::info!(logger, "m4");
     logger.flush();
 
     // All four records still reached the healthy sibling appender and flushed cleanly.
