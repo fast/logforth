@@ -25,16 +25,14 @@ use crate::socket::log_level_to_syslog_severity;
 
 /// An appender that writes through POSIX `syslog(3)`.
 ///
-/// [`crate::SocketSyslog`] formats RFC 3164 or RFC 5424 headers in Rust using
-/// [`Record::time`](logforth_core::record::Record::time). This appender passes only the priority
-/// and message body to libc's `syslog(3)`. The C library prepends `<PRI>`, the OS timestamp at
-/// call time, and the ident and optional `[pid]` configured through [`crate::posix::openlog`].
-/// With buffered async dispatch, the header therefore records the time of the `syslog(3)` call.
+/// [`crate::SocketSyslog`] formats RFC 3164 or RFC 5424 headers in Rust using [`Record::time`].
+/// This appender passes only the priority and message body to libc's `syslog(3)`. The C library
+/// prepends `<PRI>`, the OS timestamp at call time, and the ident and optional `[pid]` configured
+/// through [`crate::posix::openlog`]. With buffered async dispatch, the header therefore records
+/// the time of the `syslog(3)` call.
 ///
-/// Without [`PosixSyslogBuilder::layout`], the body contains only
-/// [`Record::payload`](logforth_core::record::Record::payload). It omits
-/// [`Record::key_values`](logforth_core::record::Record::key_values), [`Diagnostic`] entries,
-/// and source location.
+/// Without [`PosixSyslogBuilder::layout`], the body contains only [`Record::payload`]. It omits
+/// [`Record::key_values`], [`Diagnostic`] entries, and source location.
 #[derive(Debug, Default)]
 pub struct PosixSyslog {
     facility: Option<Facility>,
@@ -85,7 +83,8 @@ impl PosixSyslogBuilder {
 
     /// Sets the layout used to format the message body.
     ///
-    /// The default body contains only [`Record::payload`](logforth_core::record::Record::payload).
+    /// The default body contains only [`Record::payload`](Record::payload).
+    ///
     /// Use `JsonLayout::new()` or `LogfmtLayout::new()` for structured fields and source locations.
     /// Use `TextLayout::new().no_timestamp().no_color()` to include those fields in text without
     /// repeating the header timestamp or emitting ANSI color escapes.

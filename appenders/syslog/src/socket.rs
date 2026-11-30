@@ -34,17 +34,6 @@ use logforth_syslog::TcpSender;
 use logforth_syslog::TcpTlsSender;
 use logforth_syslog::UdpSender;
 
-#[cfg(unix)]
-use self::unix::is_unix_sender;
-
-#[cfg(unix)]
-mod unix;
-
-#[cfg(not(unix))]
-fn is_unix_sender(_sender: &Sender) -> bool {
-    false
-}
-
 /// Wire format of emitted syslog messages.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default)]
 pub enum SyslogFormat {
@@ -210,8 +199,8 @@ impl SocketSyslogBuilder {
 
     /// Sets the layout used to format the message body.
     ///
-    /// By default, `MSG` contains only [`Record::payload`](logforth_core::record::Record::payload).
-    /// Key-values, diagnostics, and source location are omitted.
+    /// By default, `MSG` contains only [`Record::payload`](Record::payload). Key-values,
+    /// diagnostics, and source location are omitted.
     pub fn layout(mut self, layout: impl Into<Box<dyn Layout>>) -> Self {
         self.layout = Some(layout.into());
         self
@@ -241,6 +230,59 @@ impl SocketSyslogBuilder {
             layout,
         }
     }
+}
+
+#[cfg(unix)]
+mod unix {
+    use std::path::Path;
+
+    use logforth_syslog::UnixDatagramSender;
+    use logforth_syslog::UnixStreamSender;
+
+    use super::*;
+
+    impl SocketSyslogBuilder {
+        /// Connects to a local syslog socket, trying datagram delivery first.
+        ///
+        /// # Errors
+        ///
+        /// Returns an error if the socket cannot be established.
+        pub fn unix(path: impl AsRef<Path>) -> Result<Self, Error> {
+            Sender::unix(path).map(Self::new).map_err(make_sender_error)
+        }
+
+        /// Connects to a local Unix datagram socket.
+        ///
+        /// # Errors
+        ///
+        /// Returns an error if the socket cannot be established.
+        pub fn unix_datagram(path: impl AsRef<Path>) -> Result<Self, Error> {
+            UnixDatagramSender::connect(path)
+                .map(Self::new)
+                .map_err(make_sender_error)
+        }
+
+        /// Connects to a local Unix stream socket with line-feed framing.
+        ///
+        /// # Errors
+        ///
+        /// Returns an error if the socket cannot be established.
+        pub fn unix_stream(path: impl AsRef<Path>) -> Result<Self, Error> {
+            UnixStreamSender::connect(path, Framing::LineFeed)
+                .map(Self::new)
+                .map_err(make_sender_error)
+        }
+    }
+}
+
+#[cfg(unix)]
+fn is_unix_sender(sender: &Sender) -> bool {
+    matches!(sender, Sender::UnixDatagram(_) | Sender::UnixStream(_))
+}
+
+#[cfg(not(unix))]
+fn is_unix_sender(sender: &Sender) -> bool {
+    false
 }
 
 fn make_sender_error(err: io::Error) -> Error {

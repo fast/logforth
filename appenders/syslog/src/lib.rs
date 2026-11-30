@@ -128,16 +128,15 @@ pub use self::socket::SocketSyslogBuilder;
 pub use self::socket::SyslogFormat;
 
 #[cfg(unix)]
-pub mod posix {
-    //! Process-global POSIX `<syslog.h>` configuration hooks (`openlog(3)` and `closelog(3)`).
-    pub use logforth_syslog::posix::LogOptions;
-    pub use logforth_syslog::posix::closelog;
-    pub use logforth_syslog::posix::openlog;
-}
+mod posix;
+#[cfg(unix)]
+pub use logforth_syslog::posix::LogOptions as PosixSyslogOptions;
+#[cfg(unix)]
+pub use logforth_syslog::posix::closelog as posix_closelog;
+#[cfg(unix)]
+pub use logforth_syslog::posix::openlog as posix_openlog;
+#[cfg(unix)]
+pub use self::posix::PosixSyslog;
+#[cfg(unix)]
+pub use self::posix::PosixSyslogBuilder;
 
-#[cfg(unix)]
-mod posix_syslog;
-#[cfg(unix)]
-pub use self::posix_syslog::PosixSyslog;
-#[cfg(unix)]
-pub use self::posix_syslog::PosixSyslogBuilder;
