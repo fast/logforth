@@ -54,13 +54,13 @@ logforth-layout-json = { version = "0.4.0", path = "layouts/json" }
 logforth-layout-logfmt = { version = "0.4.0", path = "layouts/logfmt" }
 logforth-layout-text = { version = "0.4.0", path = "layouts/text" }
 logforth-logfmt = { version = "0.1.0", path = "libs/logfmt" }
+logforth-syslog = { version = "0.1.0", path = "libs/syslog" }
 
 # Crates.io dependencies
 anstyle = { version = "1.0.14" }
 cargo_metadata = { version = "0.23.1" }
 clap = { version = "4.5.49", features = ["derive"] }
 fastrace = { version = "0.7" }
-fasyslog = { version = "1.0.0" }
 jiff = { version = "1.0" }
 libc = { version = "0.2.162" }
 log = { version = "0.4.31", default-features = false }

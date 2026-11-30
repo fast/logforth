@@ -62,8 +62,6 @@ diagnostic-task-local = ["dep:logforth-diagnostic-task-local"]
 filter-rustlog = ["dep:logforth-filter-rustlog"]
 
 # Standalone features
-native-tls = ["logforth-append-syslog?/native-tls"]
-rustls = ["logforth-append-syslog?/rustls"]
 serde = ["logforth-core/serde"]
 
 # Starters

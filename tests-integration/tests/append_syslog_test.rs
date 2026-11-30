@@ -12,22 +12,28 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::io;
 use std::io::BufRead;
 use std::io::BufReader;
+use std::io::Read;
 use std::net::TcpListener;
 use std::net::UdpSocket;
+use std::sync::mpsc;
 use std::time::Duration;
+use std::time::UNIX_EPOCH;
 
 use logforth::Append;
 use logforth::Diagnostic;
 use logforth::Error;
 use logforth::Layout;
 use logforth::LoggerBuilder;
-use logforth::append::Syslog;
-use logforth::append::syslog::SyslogBuilder;
+use logforth::append::SocketSyslog;
+use logforth::append::syslog::Facility;
+use logforth::append::syslog::Framing;
+use logforth::append::syslog::SocketSyslogBuilder;
+use logforth::append::syslog::SyslogContext;
 use logforth::append::syslog::SyslogFormat;
-use logforth::append::syslog::fasyslog::Facility;
-use logforth::append::syslog::fasyslog::format::SyslogContext;
+use logforth::append::syslog::jiff::tz::TimeZone;
 use logforth::diagnostic::StaticDiagnostic;
 use logforth::layout::JsonLayout;
 use logforth::record::Level;
@@ -38,13 +44,11 @@ use tests_integration::RecordingErrorSink;
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
 
 fn billing_context() -> SyslogContext {
-    let mut context = SyslogContext::const_new();
-    context
-        .facility(Facility::LOCAL0)
-        .hostname("node-1")
-        .appname("billing")
-        .procid("777");
-    context
+    SyslogContext::empty()
+        .with_facility(Facility::Local0)
+        .with_hostname("node-1")
+        .with_app_name("billing")
+        .with_proc_id("777")
 }
 
 fn recv_udp(socket: &UdpSocket) -> String {
@@ -58,9 +62,10 @@ fn syslog_udp_formats_rfc3164_and_rfc5424_and_maps_all_24_levels() {
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
     socket.set_read_timeout(TIMEOUT).unwrap();
     let addr = socket.local_addr().unwrap();
-    assert_eq!(SyslogFormat::default(), SyslogFormat::RFC3164);
-    let appender: Syslog = SyslogBuilder::udp("127.0.0.1:0", addr)
+    assert_eq!(SyslogFormat::default(), SyslogFormat::Rfc3164);
+    let appender: SocketSyslog = SocketSyslogBuilder::udp(addr)
         .unwrap()
+        .timezone(TimeZone::UTC)
         .context(billing_context())
         .build();
 
@@ -86,6 +91,7 @@ fn syslog_udp_formats_rfc3164_and_rfc5424_and_maps_all_24_levels() {
         appender
             .append(
                 &RecordBuilder::new()
+                    .time(UNIX_EPOCH)
                     .level(level)
                     .payload(format_args!("lvl-msg"))
                     .build(),
@@ -93,30 +99,31 @@ fn syslog_udp_formats_rfc3164_and_rfc5424_and_maps_all_24_levels() {
             )
             .unwrap();
         let msg = recv_udp(&socket);
-        assert!(msg.starts_with(&format!("<{pri}>")), "{level}: {msg}");
-        assert!(msg.ends_with(" node-1 billing[777]: lvl-msg"), "{msg}");
+        assert_eq!(
+            msg,
+            format!("<{pri}>Jan  1 00:00:00 node-1 billing[777]: lvl-msg"),
+            "{level}"
+        );
     }
 
     for (context, prefix, suffix) in [
-        (
-            SyslogContext::const_new(),
-            "<14>1 ",
-            " - - - - - rfc5424-body",
-        ),
+        (SyslogContext::empty(), "<14>1 ", " - - - - - rfc5424-body"),
         (
             billing_context(),
             "<134>1 ",
             " node-1 billing 777 - - rfc5424-body",
         ),
     ] {
-        let appender = SyslogBuilder::udp("127.0.0.1:0", addr)
-            .unwrap()
-            .format(SyslogFormat::RFC5424)
+        let client = UdpSocket::bind("127.0.0.1:0").unwrap();
+        client.connect(addr).unwrap();
+        let appender = SocketSyslogBuilder::udp_socket(client)
+            .format(SyslogFormat::Rfc5424)
             .context(context)
             .build();
         appender
             .append(
                 &RecordBuilder::new()
+                    .time(UNIX_EPOCH + Duration::from_micros(123456))
                     .level(Level::Info)
                     .payload(format_args!("rfc5424-body"))
                     .build(),
@@ -124,8 +131,47 @@ fn syslog_udp_formats_rfc3164_and_rfc5424_and_maps_all_24_levels() {
             )
             .unwrap();
         let msg = recv_udp(&socket);
-        assert!(msg.starts_with(prefix) && msg.ends_with(suffix), "{msg}");
+        assert_eq!(msg, format!("{prefix}1970-01-01T00:00:00.123456Z{suffix}"));
     }
+}
+
+#[test]
+fn syslog_delivers_nested_records_from_display() {
+    use std::fmt;
+
+    struct Nested<'a>(&'a logforth::Logger);
+
+    impl fmt::Display for Nested<'_> {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            logforth::info!(self.0, "inner");
+            f.write_str("outer")
+        }
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let appender = SocketSyslogBuilder::tcp(listener.local_addr().unwrap())
+        .unwrap()
+        .context(billing_context())
+        .build();
+    let logger = LoggerBuilder::new()
+        .dispatch(|d| d.append(appender))
+        .build();
+    let (done, completed) = mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        logforth::info!(logger, "{}", Nested(&logger));
+        drop(logger);
+        done.send(()).unwrap();
+    });
+    completed.recv_timeout(Duration::from_secs(5)).unwrap();
+    worker.join().unwrap();
+    let (reader, _) = listener.accept().unwrap();
+    reader.set_read_timeout(TIMEOUT).unwrap();
+    let mut lines = BufReader::new(reader).lines();
+    for body in ["inner", "outer"] {
+        let message = lines.next().unwrap().unwrap();
+        assert_eq!(message.split_once("billing[777]: ").unwrap().1, body);
+    }
+    assert!(lines.next().is_none());
 }
 
 #[test]
@@ -150,15 +196,15 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_routes_errors() {
     }
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let appender = SyslogBuilder::tcp(listener.local_addr().unwrap())
+    let appender = SocketSyslogBuilder::tcp(listener.local_addr().unwrap())
         .unwrap()
-        .format(SyslogFormat::RFC5424)
+        .format(SyslogFormat::Rfc5424)
         .context(billing_context())
         .layout(JsonLayout::new().utc())
         .build();
     let (stream, client_addr) = listener.accept().unwrap();
     // The connected client holds its port open without listening for connections.
-    let err = SyslogBuilder::tcp(client_addr).unwrap_err();
+    let err = SocketSyslogBuilder::tcp(client_addr).unwrap_err();
     assert!(std::error::Error::source(&err).is_some());
 
     stream.set_read_timeout(TIMEOUT).unwrap();
@@ -176,7 +222,7 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_routes_errors() {
     reader.read_line(&mut line).unwrap();
     assert!(line.starts_with("<134>1 "), "{line}");
     let (_, body) = line.split_once(" node-1 billing 777 - - ").unwrap();
-    assert!(body.starts_with('{') && body.ends_with("}\r\n"), "{body}");
+    assert!(body.starts_with('{') && body.ends_with("}\n"), "{body}");
     assert!(body.contains(r#""message":"created""#), "{body}");
     assert!(body.contains(r#""order":42"#), "{body}");
     assert!(body.contains(r#""region":"us-west""#), "{body}");
@@ -187,21 +233,35 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_routes_errors() {
     reader.read_line(&mut line).unwrap();
     assert!(line.starts_with("<132>1 "), "{line}");
     assert!(
-        line.contains(r#""message":"closing""#) && line.ends_with("}\r\n"),
+        line.contains(r#""message":"closing""#) && line.ends_with("}\n"),
         "{line}"
     );
 
-    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
-    socket.set_read_timeout(TIMEOUT).unwrap();
-    let addr = socket.local_addr().unwrap();
-    let appender = SyslogBuilder::udp("127.0.0.1:0", addr)
-        .unwrap()
-        .layout(InvalidUtf8)
-        .build();
-    appender.append(&RecordBuilder::new().build(), &()).unwrap();
-    assert!(recv_udp(&socket).ends_with(": bad-\u{FFFD}-utf8"));
+    let addr = listener.local_addr().unwrap();
+    for (format, suffix) in [
+        (
+            SyslogFormat::Rfc3164,
+            "billing[777]: bad-\u{fffd}-utf8\n".as_bytes(),
+        ),
+        (SyslogFormat::Rfc5424, b"billing 777 - - bad-\xff-utf8\n"),
+    ] {
+        let appender = SocketSyslogBuilder::tcp(addr)
+            .unwrap()
+            .context(billing_context())
+            .framing(Framing::LineFeed)
+            .format(format)
+            .layout(InvalidUtf8)
+            .build();
+        appender.append(&RecordBuilder::new().build(), &()).unwrap();
+        drop(appender);
+        let (mut receiver, _) = listener.accept().unwrap();
+        receiver.set_read_timeout(TIMEOUT).unwrap();
+        let mut frame = Vec::new();
+        receiver.read_to_end(&mut frame).unwrap();
+        assert!(frame.ends_with(suffix), "{frame:?}");
+    }
 
-    let failing = SyslogBuilder::udp("127.0.0.1:0", addr)
+    let failing = SocketSyslogBuilder::tcp(addr)
         .unwrap()
         .layout(FailingLayout)
         .build();
@@ -212,6 +272,70 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_routes_errors() {
         .build();
     logforth::info!(logger, "layout error");
     assert_eq!(sink.errors(), ["failed to append record: layout failure"]);
+}
+
+#[test]
+fn tls_flushes_octet_counted_records_and_reconnects_after_failure() {
+    struct BufferedConnection {
+        tcp: std::net::TcpStream,
+        fail_next_flush: bool,
+        pending: Vec<u8>,
+    }
+
+    impl io::Write for BufferedConnection {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.pending.write(bytes)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            if self.fail_next_flush && !self.pending.is_empty() {
+                return Err(io::ErrorKind::BrokenPipe.into());
+            }
+            self.tcp.write_all(&self.pending)?;
+            self.pending.clear();
+            self.fail_next_flush = true;
+            self.tcp.flush()
+        }
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let appender = SocketSyslogBuilder::tcp_tls(listener.local_addr().unwrap(), move |tcp| {
+        Ok(BufferedConnection {
+            tcp,
+            fail_next_flush: false,
+            pending: Vec::new(),
+        })
+    })
+    .unwrap()
+    .context(billing_context())
+    .build();
+    let record = RecordBuilder::new()
+        .time(UNIX_EPOCH)
+        .level(Level::Info)
+        .payload(format_args!("audit\ncomplete"))
+        .build();
+    let msg = "<134>1 1970-01-01T00:00:00.000000Z node-1 billing 777 - - audit\ncomplete";
+    let expected = format!("{} {msg}", msg.len());
+    let (mut first, _) = listener.accept().unwrap();
+    first.set_read_timeout(TIMEOUT).unwrap();
+    appender.append(&record, &()).unwrap();
+    let mut frame = vec![0; expected.len()];
+    first.read_exact(&mut frame).unwrap();
+    assert_eq!(frame, expected.as_bytes());
+    assert!(appender.append(&record, &()).is_err());
+    assert_eq!(first.read(&mut [0]).unwrap(), 0);
+    listener.set_nonblocking(true).unwrap();
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    listener.set_nonblocking(false).unwrap();
+    appender.append(&record, &()).unwrap();
+    let (mut second, _) = listener.accept().unwrap();
+    second.set_read_timeout(TIMEOUT).unwrap();
+    second.read_exact(&mut frame).unwrap();
+    assert_eq!(frame, expected.as_bytes());
+    appender.flush().unwrap();
 }
 
 #[cfg(unix)]
@@ -230,21 +354,36 @@ mod unix {
         let dgram_path = dir.path().join("dgram.sock");
         let socket = UnixDatagram::bind(&dgram_path).unwrap();
         socket.set_read_timeout(TIMEOUT).unwrap();
-        let appender = SyslogBuilder::unix(&dgram_path).unwrap().build();
+        let appender = SocketSyslogBuilder::unix(&dgram_path).unwrap().build();
         let logger = LoggerBuilder::new()
             .dispatch(|d| d.append(appender))
             .build();
         logforth::info!(logger, "datagram message");
         let mut buf = [0; 1024];
         let len = socket.recv(&mut buf).unwrap();
-        assert!(buf[..len].ends_with(b": datagram message"));
+        let local = SyslogContext::from_system().without_hostname();
+        let app: String = local
+            .app_name()
+            .unwrap()
+            .chars()
+            .filter(|c| !matches!(c, ':' | '[' | ']'))
+            .take(32)
+            .collect();
+        let header = std::str::from_utf8(&buf[..len])
+            .unwrap()
+            .strip_prefix("<14>")
+            .unwrap();
+        // The RFC 3164 timestamp occupies 15 bytes.
+        assert_eq!(
+            &header[15..],
+            format!(" {app}[{}]: datagram message", std::process::id())
+        );
 
         let stream_path = dir.path().join("stream.sock");
         let listener = UnixListener::bind(&stream_path).unwrap();
-        let appender = SyslogBuilder::unix(&stream_path)
+        let appender = SocketSyslogBuilder::unix(&stream_path)
             .unwrap()
-            .format(SyslogFormat::RFC5424)
-            .context(SyslogContext::const_new())
+            .format(SyslogFormat::Rfc5424)
             .build();
         let (stream, _) = listener.accept().unwrap();
         stream.set_read_timeout(TIMEOUT).unwrap();
@@ -255,9 +394,47 @@ mod unix {
         logger.flush();
         let mut line = String::new();
         BufReader::new(stream).read_line(&mut line).unwrap();
+        let context = SyslogContext::from_system();
+        let suffix = format!(
+            " {} {} {} - - stream message\n",
+            context.hostname().unwrap_or("-"),
+            context.app_name().unwrap_or("-"),
+            context.proc_id().unwrap_or("-")
+        );
         assert!(
-            line.starts_with("<14>1 ") && line.ends_with(" - - - - - stream message\r\n"),
+            line.starts_with("<14>1 ") && line.ends_with(&suffix),
             "{line}"
         );
+    }
+
+    #[test]
+    fn posix_syslog_dispatches_default_and_configured_appenders() {
+        use logforth::append::PosixSyslog;
+        use logforth::append::syslog::PosixSyslogOptions;
+        use logforth::append::syslog::posix_closelog;
+        use logforth::append::syslog::posix_openlog;
+
+        let sink = RecordingErrorSink::default();
+        let logger = LoggerBuilder::new()
+            .error_sink(sink.clone())
+            .dispatch(|d| d.append(PosixSyslog::new()))
+            .dispatch(|d| {
+                d.append(
+                    PosixSyslog::builder()
+                        .facility(Facility::Local0)
+                        .layout(JsonLayout::new())
+                        .build(),
+                )
+            })
+            .build();
+        posix_openlog(
+            Some(c"logforth-it"),
+            PosixSyslogOptions::PID,
+            Facility::Daemon,
+        );
+        logforth::info!(logger, "worker ready");
+        logger.flush();
+        posix_closelog();
+        assert!(sink.errors().is_empty());
     }
 }
