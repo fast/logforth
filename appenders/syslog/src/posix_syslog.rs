@@ -13,7 +13,6 @@
 // limitations under the License.
 
 use std::fmt::Write as _;
-use std::path::Path;
 
 use logforth_core::Append;
 use logforth_core::Diagnostic;
@@ -21,57 +20,21 @@ use logforth_core::Error;
 use logforth_core::Layout;
 use logforth_core::record::Record;
 use logforth_syslog::Facility;
-use logforth_syslog::Framing;
-use logforth_syslog::Sender;
-use logforth_syslog::UnixDatagramSender;
-use logforth_syslog::UnixStreamSender;
 
-use crate::SocketSyslogBuilder;
 use crate::socket::log_level_to_syslog_severity;
-use crate::socket::make_sender_error;
-
-impl SocketSyslogBuilder {
-    fn local(sender: impl Into<Sender>) -> Self {
-        let mut builder = Self::new(sender);
-        builder.local_unix = true;
-        builder
-    }
-
-    /// Connects to a local syslog socket, trying datagram delivery first.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the socket cannot be established.
-    pub fn unix(path: impl AsRef<Path>) -> Result<Self, Error> {
-        Sender::unix(path)
-            .map(Self::local)
-            .map_err(make_sender_error)
-    }
-
-    /// Connects to a local Unix datagram socket.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the socket cannot be established.
-    pub fn unix_datagram(path: impl AsRef<Path>) -> Result<Self, Error> {
-        UnixDatagramSender::connect(path)
-            .map(Self::local)
-            .map_err(make_sender_error)
-    }
-
-    /// Connects to a local Unix stream socket with line-feed framing.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the socket cannot be established.
-    pub fn unix_stream(path: impl AsRef<Path>) -> Result<Self, Error> {
-        UnixStreamSender::connect(path, Framing::LineFeed)
-            .map(Self::local)
-            .map_err(make_sender_error)
-    }
-}
 
 /// An appender that writes through POSIX `syslog(3)`.
+///
+/// [`crate::SocketSyslog`] formats RFC 3164 or RFC 5424 headers in Rust using
+/// [`Record::time`](logforth_core::record::Record::time). This appender passes only the priority
+/// and message body to libc's `syslog(3)`. The C library prepends `<PRI>`, the OS timestamp at
+/// call time, and the ident and optional `[pid]` configured through [`crate::posix::openlog`].
+/// With buffered async dispatch, the header therefore records the time of the `syslog(3)` call.
+///
+/// Without [`PosixSyslogBuilder::layout`], the body contains only
+/// [`Record::payload`](logforth_core::record::Record::payload). It omits
+/// [`Record::key_values`](logforth_core::record::Record::key_values), [`Diagnostic`] entries,
+/// and source location.
 #[derive(Debug, Default)]
 pub struct PosixSyslog {
     facility: Option<Facility>,
@@ -94,6 +57,9 @@ impl PosixSyslog {
 }
 
 /// A builder for POSIX syslog delivery.
+///
+/// Defaults to the process-wide facility and a payload-only message body. Configure these
+/// independently with [`Self::facility`] and [`Self::layout`].
 #[derive(Debug, Default)]
 pub struct PosixSyslogBuilder {
     appender: PosixSyslog,
@@ -108,12 +74,21 @@ impl PosixSyslogBuilder {
     }
 
     /// Sets the facility passed to `syslog(3)` for each record.
+    ///
+    /// When unset, the appender passes no per-call facility override. `syslog(3)` inherits the
+    /// default set by [`crate::posix::openlog`], or [`Facility::User`] (`LOG_USER`) if
+    /// `openlog(3)` has not been called.
     pub const fn facility(mut self, facility: Facility) -> Self {
         self.appender.facility = Some(facility);
         self
     }
 
     /// Sets the layout used to format the message body.
+    ///
+    /// The default body contains only [`Record::payload`](logforth_core::record::Record::payload).
+    /// Use `JsonLayout::new()` or `LogfmtLayout::new()` for structured fields and source locations.
+    /// Use `TextLayout::new().no_timestamp().no_color()` to include those fields in text without
+    /// repeating the header timestamp or emitting ANSI color escapes.
     pub fn layout(mut self, layout: impl Into<Box<dyn Layout>>) -> Self {
         self.appender.layout = Some(layout.into());
         self

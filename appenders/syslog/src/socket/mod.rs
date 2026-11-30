@@ -34,6 +34,17 @@ use logforth_syslog::TcpSender;
 use logforth_syslog::TcpTlsSender;
 use logforth_syslog::UdpSender;
 
+#[cfg(unix)]
+use self::unix::is_unix_sender;
+
+#[cfg(unix)]
+mod unix;
+
+#[cfg(not(unix))]
+fn is_unix_sender(_sender: &Sender) -> bool {
+    false
+}
+
 /// Wire format of emitted syslog messages.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default)]
 pub enum SyslogFormat {
@@ -50,19 +61,17 @@ pub struct SocketSyslogBuilder {
     sender: Sender,
     format: SyslogFormat,
     context: Option<SyslogContext>,
-    pub(crate) local_unix: bool,
     timezone: TimeZone,
     layout: Option<Box<dyn Layout>>,
 }
 
 impl SocketSyslogBuilder {
     /// Wraps a sender with RFC 3164 formatting and system header fields.
-    pub(crate) fn new(sender: impl Into<Sender>) -> Self {
+    fn new(sender: impl Into<Sender>) -> Self {
         Self {
             sender: sender.into(),
             format: SyslogFormat::Rfc3164,
             context: None,
-            local_unix: false,
             timezone: TimeZone::system(),
             layout: None,
         }
@@ -200,6 +209,9 @@ impl SocketSyslogBuilder {
     }
 
     /// Sets the layout used to format the message body.
+    ///
+    /// By default, `MSG` contains only [`Record::payload`](logforth_core::record::Record::payload).
+    /// Key-values, diagnostics, and source location are omitted.
     pub fn layout(mut self, layout: impl Into<Box<dyn Layout>>) -> Self {
         self.layout = Some(layout.into());
         self
@@ -207,23 +219,31 @@ impl SocketSyslogBuilder {
 
     /// Builds the appender.
     pub fn build(self) -> SocketSyslog {
+        let Self {
+            sender,
+            format,
+            context,
+            timezone,
+            layout,
+        } = self;
+        let context = context.unwrap_or_else(|| {
+            if is_unix_sender(&sender) && format == SyslogFormat::Rfc3164 {
+                SyslogContext::from_system().without_hostname()
+            } else {
+                SyslogContext::from_system()
+            }
+        });
         SocketSyslog {
-            sender: Mutex::new(self.sender),
-            format: self.format,
-            context: self.context.unwrap_or_else(|| {
-                if self.local_unix && self.format == SyslogFormat::Rfc3164 {
-                    SyslogContext::from_system().without_hostname()
-                } else {
-                    SyslogContext::from_system()
-                }
-            }),
-            timezone: self.timezone,
-            layout: self.layout,
+            sender: Mutex::new(sender),
+            format,
+            context,
+            timezone,
+            layout,
         }
     }
 }
 
-pub(crate) fn make_sender_error(err: io::Error) -> Error {
+fn make_sender_error(err: io::Error) -> Error {
     Error::new("failed to create syslog sender").with_source(err)
 }
 

@@ -67,25 +67,36 @@
 //! }
 //! ```
 //!
-//! # Message format and severity mapping
+//! # Message format, payload layout, and severity mapping
 //!
-//! Each [`Level`](logforth_core::record::Level) maps to a syslog severity and numeric code.
+//! [`SocketSyslog`] formats the RFC 3164 or RFC 5424 header in Rust using
+//! [`Record::time`](logforth_core::record::Record::time) and [`SyslogContext`].
+//! With [`SyslogFormat::Rfc5424`], both `MSGID` and `STRUCTURED-DATA` are emitted as `-`.
+//! On Unix, `PosixSyslog` passes only the priority and message body to libc's `syslog(3)`.
+//! The C library prepends `<PRI>`, a timestamp from the OS clock, and the ident and optional
+//! `[pid]` configured through `posix::openlog`. With buffered async dispatch, this timestamp
+//! reflects the time of the `syslog(3)` call rather than the record time.
+//!
+//! Without [`SocketSyslogBuilder::layout`] or `PosixSyslogBuilder::layout`, both appenders emit
+//! only [`Record::payload`](logforth_core::record::Record::payload) as the message body (`MSG`).
+//! They omit [`Record::key_values`](logforth_core::record::Record::key_values),
+//! [`Diagnostic`](logforth_core::Diagnostic) entries, and source location. Configure `.layout(...)`
+//! with `JsonLayout::new()` or `LogfmtLayout::new()` for structured output. To include those
+//! fields in text without repeating the header timestamp or emitting ANSI color escapes, use
+//! `TextLayout::new().no_timestamp().no_color()`.
+//!
+//! Each [`Level`](logforth_core::record::Level) maps to a [`Severity`] and numeric code.
 //!
 //! | `Level`                            | Syslog severity | Code |
 //! | :--------------------------------- | :-------------- | :--- |
-//! | `Fatal..=Fatal4`                   | `EMERGENCY`     | 0    |
-//! | `Error3`, `Error4`                 | `ALERT`         | 1    |
-//! | `Error2`                           | `CRITICAL`      | 2    |
-//! | `Error`                            | `ERROR`         | 3    |
-//! | `Warn..=Warn4`                     | `WARNING`       | 4    |
-//! | `Info2..=Info4`                    | `NOTICE`        | 5    |
-//! | `Info`                             | `INFORMATIONAL` | 6    |
-//! | `Debug..=Debug4`, `Trace..=Trace4` | `DEBUG`         | 7    |
-//!
-//! Without [`SocketSyslogBuilder::layout`], the `MSG` body contains only [`Record::payload`](logforth_core::record::Record::payload).
-//! Configure a [`Layout`](logforth_core::Layout) such as logfmt or JSON to serialize [`Record::key_values`](logforth_core::record::Record::key_values) and
-//! [`Diagnostic`](logforth_core::Diagnostic) entries into `MSG`. In [`SyslogFormat::Rfc5424`], `MSGID` and `STRUCTURED-DATA`
-//! are emitted as `-`.
+//! | `Fatal..=Fatal4`                   | `Emergency`     | 0    |
+//! | `Error3`, `Error4`                 | `Alert`         | 1    |
+//! | `Error2`                           | `Critical`      | 2    |
+//! | `Error`                            | `Error`         | 3    |
+//! | `Warn..=Warn4`                     | `Warning`       | 4    |
+//! | `Info2..=Info4`                    | `Notice`        | 5    |
+//! | `Info`                             | `Informational` | 6    |
+//! | `Debug..=Debug4`, `Trace..=Trace4` | `Debug`         | 7    |
 //!
 //! # Examples
 //!
@@ -125,8 +136,8 @@ pub mod posix {
 }
 
 #[cfg(unix)]
-mod unix;
+mod posix_syslog;
 #[cfg(unix)]
-pub use self::unix::PosixSyslog;
+pub use self::posix_syslog::PosixSyslog;
 #[cfg(unix)]
-pub use self::unix::PosixSyslogBuilder;
+pub use self::posix_syslog::PosixSyslogBuilder;
