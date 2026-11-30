@@ -323,7 +323,7 @@ fn child_global_try_install_sets_max_level_and_preserves_it_on_duplicate_install
         let status = Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "child_global_try_install_sets_max_level_and_preserves_it_on_duplicate_install",
+                "log::child_global_try_install_sets_max_level_and_preserves_it_on_duplicate_install",
             ])
             .env(CHILD, "1")
             .status()

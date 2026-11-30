@@ -73,8 +73,8 @@ fn build_json_logger() -> Result<Logger, logforth_core::Error> {
 
 ## Documentation
 
-- [Rust API documentation](https://docs.rs/logforth-core)
-- [Logforth facade crate](https://docs.rs/logforth)
+- [Rust API documentation](https://docs.rs/logforth-core/0.4.0/logforth_core/)
+- [Logforth facade crate](https://docs.rs/logforth/0.30.1/logforth/)
 
 ## License
 

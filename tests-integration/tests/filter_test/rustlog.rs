@@ -397,8 +397,7 @@ fn from_env_and_from_default_env_handle_unset_set_and_non_utf8_in_isolated_subpr
     }
 
     let exe = std::env::current_exe().unwrap();
-    let test_name =
-        "from_env_and_from_default_env_handle_unset_set_and_non_utf8_in_isolated_subprocesses";
+    let test_name = "rustlog::from_env_and_from_default_env_handle_unset_set_and_non_utf8_in_isolated_subprocesses";
 
     let status_unset = Command::new(&exe)
         .args(["--exact", test_name, "--nocapture"])

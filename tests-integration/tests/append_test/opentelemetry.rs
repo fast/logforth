@@ -33,6 +33,8 @@ use logforth::append::opentelemetry::opentelemetry::TraceFlags;
 use logforth::append::opentelemetry::opentelemetry::TraceId;
 use logforth::append::opentelemetry::opentelemetry::Value as OtelValue;
 use logforth::append::opentelemetry::opentelemetry::logs::AnyValue;
+use logforth::append::opentelemetry::opentelemetry_sdk::logs::InMemoryLogExporter;
+use logforth::append::opentelemetry::opentelemetry_sdk::logs::SdkLogRecord;
 use logforth::diagnostic::FastraceDiagnostic;
 use logforth::diagnostic::StaticDiagnostic;
 use logforth::diagnostic::ThreadLocalDiagnostic;
@@ -43,10 +45,9 @@ use logforth::layout::JsonLayout;
 use logforth::record::Level;
 use logforth::record::Record;
 use logforth::record::RecordBuilder;
-use opentelemetry_sdk::logs::InMemoryLogExporter;
 use tests_integration::RecordingErrorSink;
 
-fn attrs_vec(record: &opentelemetry_sdk::logs::SdkLogRecord) -> Vec<(String, AnyValue)> {
+fn attrs_vec(record: &SdkLogRecord) -> Vec<(String, AnyValue)> {
     record
         .attributes_iter()
         .map(|(k, v)| (k.as_str().to_owned(), v.clone()))

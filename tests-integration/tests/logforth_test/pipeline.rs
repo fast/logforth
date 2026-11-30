@@ -17,33 +17,38 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::io::Write as _;
 use std::pin::pin;
-use std::process::Command;
 use std::sync::mpsc;
 use std::task::Context;
 use std::task::Poll;
 use std::task::Waker;
 use std::time::Duration;
 
+use fastrace::Span;
+use fastrace::collector::SpanContext;
+use fastrace::collector::SpanId;
+use fastrace::collector::TraceId;
 use logforth::Diagnostic;
 use logforth::Error;
 use logforth::Layout;
 use logforth::Logger;
 use logforth::append::asynchronous::AsyncBuilder;
+use logforth::append::file::FileBuilder;
 use logforth::bridge::log::LogBridge;
+use logforth::diagnostic::FastraceDiagnostic;
+use logforth::diagnostic::StaticDiagnostic;
 use logforth::diagnostic::TaskLocalDiagnostic;
 use logforth::diagnostic::ThreadLocalDiagnostic;
 use logforth::diagnostic::task_local::FutureExt;
+use logforth::filter::rustlog::RustLogFilterBuilder;
 use logforth::kv::ValueOwned;
+use logforth::layout::GoogleCloudLoggingLayout;
 use logforth::layout::JsonLayout;
 use logforth::layout::LogfmtLayout;
 use logforth::layout::TextLayout;
 use logforth::record::Level;
 use logforth::record::LevelFilter;
 use logforth::record::Record;
-use logforth::starter_log;
-use logforth::starter_log::LogStarterExt;
 use tests_integration::RecordingAppender;
-use tests_integration::RecordingErrorSink;
 
 #[test]
 fn native_macros_async_promotion_and_layout_module_reexports() {
@@ -193,84 +198,98 @@ fn reentrant_logging_inside_display_fmt_completes_without_deadlock() {
 }
 
 #[test]
-fn starter_log_custom_layout_filter_and_error_sink_wiring() {
-    #[derive(Debug)]
-    struct FailingLayout;
-
-    impl Layout for FailingLayout {
-        fn format(&self, _: &Record, _: &dyn Diagnostic, _: &mut Vec<u8>) -> Result<(), Error> {
-            Err(Error::new("layout failed"))
-        }
-    }
-
-    let _ = format!("{:?}", starter_log::testing());
-    for preset in [
-        starter_log::stdout(),
-        starter_log::stderr(),
-        starter_log::testing(),
-    ] {
-        let error_sink = RecordingErrorSink::default();
-        let logger = preset
-            .filter(LevelFilter::MoreSevereEqual(Level::Warn))
-            .layout(FailingLayout)
-            .error_sink(error_sink.clone())
-            .try_build()
-            .unwrap();
-        logforth::info!(logger, "filtered");
-        assert!(error_sink.errors().is_empty());
-        logforth::error!(logger, "layout fails");
-        assert_eq!(error_sink.errors().len(), 1);
-    }
-}
-
-fn in_child(test: &str, rust_log: &str, check: impl FnOnce()) {
-    const CHILD: &str = "LOGFORTH_TEST_CHILD";
-    if std::env::var(CHILD).as_deref() == Ok(test) {
-        check();
-    } else {
-        let status = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", test])
-            .env(CHILD, test)
-            .env("RUST_LOG", rust_log)
-            .status()
-            .unwrap();
-        assert!(status.success(), "{test} exited with {status}");
-    }
-}
-
-#[test]
-fn child_starter_log_valid_rust_log_sets_max_level_and_rejects_second_install() {
-    in_child(
-        "child_starter_log_valid_rust_log_sets_max_level_and_rejects_second_install",
-        "info,my_app::query=warn",
-        || {
-            starter_log::testing().install();
-            assert_eq!(log::max_level(), log::LevelFilter::Info);
-            assert!(log::log_enabled!(target: "my_app::query", log::Level::Info));
-            assert!(!log::log_enabled!(target: "my_app::http", log::Level::Debug));
-            assert!(logforth::builder().try_install().is_err());
-            assert!(Logger::noop().try_install().is_err());
-            assert!(starter_log::stderr().try_install().is_err());
-        },
-    );
-}
-
-#[test]
-fn child_starter_log_invalid_rust_log_fails_fast_unless_filter_overridden() {
-    in_child(
-        "child_starter_log_invalid_rust_log_fails_fast_unless_filter_overridden",
-        "info,crate1=invalid",
-        || {
-            assert!(starter_log::testing().try_install().is_err());
-            assert!(starter_log::stdout().try_build().is_err());
-            assert_eq!(log::max_level(), log::LevelFilter::Off);
-            assert!(
-                starter_log::testing()
-                    .filter(LevelFilter::MoreSevereEqual(Level::Warn))
-                    .try_install()
-                    .is_ok()
+fn multi_dispatch_pipeline_isolates_filters_diagnostics_and_sinks() {
+    let dir = tempfile::tempdir().unwrap();
+    let filter: logforth::filter::RustLogFilter =
+        RustLogFilterBuilder::from_spec("warn,app::billing=debug")
+            .unwrap()
+            .build();
+    let file: logforth::append::File = FileBuilder::new(dir.path(), "audit")
+        .filename_suffix("jsonl")
+        .layout(JsonLayout::new().utc())
+        .build()
+        .unwrap();
+    let audit: logforth::append::Async = AsyncBuilder::new("logforth-audit")
+        .append(file)
+        .build()
+        .unwrap();
+    let warnings = RecordingAppender::with_layout(LogfmtLayout::new().utc());
+    let fatals = RecordingAppender::with_layout(GoogleCloudLoggingLayout::new());
+    let logger = logforth::builder()
+        .dispatch(|d| {
+            d.filter(filter)
+                .diagnostic(FastraceDiagnostic::new())
+                .diagnostic(StaticDiagnostic::new([
+                    ("service", "payments"),
+                    ("region", "us-east"),
+                ]))
+                .append(audit)
+        })
+        .dispatch(|d| {
+            d.filter(LevelFilter::MoreSevereEqual(Level::Warn))
+                .diagnostic(ThreadLocalDiagnostic::new())
+                .append(warnings.clone())
+        })
+        .dispatch(|d| {
+            d.filter(LevelFilter::MoreSevereEqual(Level::Fatal))
+                .append(fatals.clone())
+        })
+        .build();
+    {
+        let root = Span::root("settle", SpanContext::new(TraceId(0x42), SpanId(0)));
+        let _span = root.set_local_parent();
+        let _scope = ThreadLocalDiagnostic::scope([("req_id", "req-9")]);
+        let bridge = LogBridge::new(logger.clone());
+        for (level, target, message) in [
+            (log::Level::Debug, "app::billing", "invoice debug"),
+            (log::Level::Info, "app::noise", "ignored info"),
+        ] {
+            <LogBridge as log::Log>::log(
+                &bridge,
+                &log::Record::builder()
+                    .level(level)
+                    .target(target)
+                    .args(format_args!("{message}"))
+                    .build(),
             );
-            assert_eq!(log::max_level(), log::LevelFilter::Warn);
-        },
-    );
+        }
+        logforth::warn!(
+            logger,
+            ["region" = "eu-central", "amount" = 99_i64],
+            "settlement delayed"
+        );
+    }
+    logger.flush();
+
+    assert!(fatals.events().is_empty());
+    let lines = warnings.lines();
+    assert_eq!(lines.len(), 1);
+    assert!(lines[0].contains(r#"message="settlement delayed""#));
+    for field in ["req_id=req-9", "region=eu-central", "amount=99"] {
+        assert!(lines[0].split_whitespace().any(|word| word == field));
+    }
+    assert!(!lines[0].contains("service=payments"));
+
+    let audit = std::fs::read_to_string(dir.path().join("audit.jsonl")).unwrap();
+    let lines: Vec<_> = audit.lines().collect();
+    assert_eq!(lines.len(), 2);
+    for (line, message, kvs) in [
+        (
+            lines[0],
+            "invoice debug",
+            r#"{"logforth.log_target":"app::billing"}"#,
+        ),
+        (
+            lines[1],
+            "settlement delayed",
+            r#"{"region":"eu-central","amount":99}"#,
+        ),
+    ] {
+        let (record, diags) = line.split_once(r#","diags":{"#).unwrap();
+        assert!(record.ends_with(&format!(r#""message":"{message}","kvs":{kvs}"#)));
+        assert!(diags.contains(r#""service":"payments""#));
+        assert!(diags.contains(r#""region":"us-east""#));
+        assert!(diags.contains(r#""trace_id":"00000000000000000000000000000042""#));
+        assert!(!line.contains(r#""req_id""#));
+    }
 }

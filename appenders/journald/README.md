@@ -1,6 +1,6 @@
 # Logforth Journald Appender
 
-`logforth-append-journald` provides [`Journald`](https://docs.rs/logforth-append-journald/latest/logforth_append_journald/struct.Journald.html), a `logforth_core::Append` implementation for Unix systems that writes structured log entries directly to `systemd-journald` over its [native Unix datagram protocol](https://systemd.io/JOURNAL_NATIVE_PROTOCOL/) without linking `libsystemd`.
+`logforth-append-journald` provides [`Journald`](https://docs.rs/logforth-append-journald/0.4.0/logforth_append_journald/struct.Journald.html), a `logforth_core::Append` implementation for Unix systems that writes structured log entries directly to `systemd-journald` over its [native Unix datagram protocol](https://systemd.io/JOURNAL_NATIVE_PROTOCOL/) without linking `libsystemd`.
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-journald` feature (exposed on Unix targets as `logforth::append::Journald`). Depend on `logforth-append-journald` directly when composing split `logforth-*` crates onto `logforth-core`.
 
@@ -79,8 +79,8 @@ Logforth's 24 `Level` variants map to syslog/journal priority numbers following 
 
 ## Documentation
 
-- [Rust API documentation](https://docs.rs/logforth-append-journald)
-- [Logforth facade crate](https://docs.rs/logforth)
+- [Rust API documentation](https://docs.rs/logforth-append-journald/0.4.0/logforth_append_journald/)
+- [Logforth facade crate](https://docs.rs/logforth/0.30.1/logforth/)
 
 ## License
 
