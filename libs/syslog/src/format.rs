@@ -21,8 +21,6 @@ use jiff::tz::TimeZone;
 
 use crate::Facility;
 use crate::Severity;
-#[cfg(unix)]
-use crate::posix::system_hostname;
 
 /// A failure to encode a syslog message or structured-data field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,12 +82,7 @@ impl SyslogContext {
 
     /// Reads the hostname, executable basename, and process ID.
     pub fn from_system() -> Self {
-        #[cfg(unix)]
         let hostname = system_hostname();
-        #[cfg(not(unix))]
-        let hostname = std::env::var("COMPUTERNAME")
-            .ok()
-            .or_else(|| std::env::var("HOSTNAME").ok());
 
         let mut context = Self::empty().with_proc_id(std::process::id().to_string());
         context.hostname = hostname;
@@ -431,4 +424,16 @@ pub fn format_rfc5424(
         buf.extend_from_slice(message);
     }
     Ok(())
+}
+
+#[cfg(unix)]
+fn system_hostname() -> Option<String> {
+    crate::posix::system_hostname()
+}
+
+#[cfg(not(unix))]
+fn system_hostname() -> Option<String> {
+    std::env::var("COMPUTERNAME")
+        .ok()
+        .or_else(|| std::env::var("HOSTNAME").ok())
 }

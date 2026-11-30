@@ -408,27 +408,6 @@ fn tcp_reconnects_on_next_send_after_write_failure() {
     assert_eq!(bytes, b"4 next");
 }
 
-#[cfg(unix)]
-#[test]
-fn supplied_unix_stream_stays_disconnected_after_failure() {
-    use std::os::unix::net::UnixStream;
-
-    use logforth_syslog::UnixStreamSender;
-
-    let (stream, peer) = UnixStream::pair().unwrap();
-    stream.shutdown(std::net::Shutdown::Write).unwrap();
-    drop(peer);
-    let mut sender = UnixStreamSender::from_stream(stream, Framing::LineFeed);
-    assert_eq!(
-        sender.send(b"failed").unwrap_err().kind(),
-        io::ErrorKind::BrokenPipe
-    );
-    assert_eq!(
-        sender.send(b"next").unwrap_err().kind(),
-        io::ErrorKind::BrokenPipe
-    );
-}
-
 #[test]
 fn supplied_tls_stream_stays_disconnected_after_failure() {
     let (tx, rx) = mpsc::channel();
@@ -445,89 +424,112 @@ fn supplied_tls_stream_stays_disconnected_after_failure() {
 }
 
 #[cfg(unix)]
-#[test]
-fn unix_delivery_detects_socket_type_and_recovers_after_rebind() {
-    use std::io::Read;
-    use std::os::unix::net::UnixDatagram;
-    use std::os::unix::net::UnixListener;
+mod unix {
+    use super::*;
 
-    use logforth_syslog::Sender;
-    use logforth_syslog::UnixDatagramSender;
+    #[test]
+    fn supplied_unix_stream_stays_disconnected_after_failure() {
+        use std::os::unix::net::UnixStream;
 
-    let dir = tempfile::tempdir_in("/tmp").unwrap();
-    let path = dir.path().join("collector");
-    let receiver = UnixDatagram::bind(&path).unwrap();
-    receiver.set_read_timeout(TIMEOUT).unwrap();
-    let sender = UnixDatagramSender::connect(&path).unwrap();
-    Sender::unix(&path).unwrap().send(b"first").unwrap();
-    let mut buf = [0; 32];
-    let n = receiver.recv(&mut buf).unwrap();
-    assert_eq!(&buf[..n], b"first");
-    std::fs::remove_file(&path).unwrap();
-    let replacement = UnixDatagram::bind(&path).unwrap();
-    drop(receiver);
-    replacement.set_read_timeout(TIMEOUT).unwrap();
-    sender.send(b"after restart").unwrap();
-    let n = replacement.recv(&mut buf).unwrap();
-    assert_eq!(&buf[..n], b"after restart");
+        use logforth_syslog::UnixStreamSender;
 
-    let path = dir.path().join("stream");
-    let listener = UnixListener::bind(&path).unwrap();
-    let mut stream_sender = Sender::unix(&path).unwrap();
-    stream_sender.send(b"stream").unwrap();
-    let (mut stream, _) = listener.accept().unwrap();
-    stream.set_read_timeout(TIMEOUT).unwrap();
-    drop(stream_sender);
-    let mut bytes = Vec::new();
-    stream.read_to_end(&mut bytes).unwrap();
-    assert_eq!(bytes, b"stream\n");
-}
-
-#[cfg(unix)]
-#[test]
-fn concurrent_posix_writes_handle_short_and_long_messages() {
-    use logforth_syslog::posix;
-    use logforth_syslog::posix::LogOptions;
-
-    let mut options = LogOptions::PID;
-    options |= LogOptions::NDELAY;
-    assert_eq!(options.bits(), libc::LOG_PID | libc::LOG_NDELAY);
-    assert!(options.contains(LogOptions::PID | LogOptions::NDELAY));
-    assert!(!options.contains(LogOptions::CONS));
-    // Capture libc's stderr copy in a child so other tests keep their own stderr.
-    #[cfg(any(target_os = "linux", target_vendor = "apple"))]
-    {
-        const CHILD: &str = "LOGFORTH_SYSLOG_POSIX_TEST_CHILD";
-        if std::env::var_os(CHILD).is_none() {
-            let output = std::process::Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "concurrent_posix_writes_handle_short_and_long_messages",
-                    "--nocapture",
-                ])
-                .env(CHILD, "1")
-                .output()
-                .unwrap();
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            assert!(output.status.success(), "{stderr}");
-            for size in [511, 512] {
-                assert!(
-                    stderr.contains(&format!("size={size}{} end", "x".repeat(size - 12))),
-                    "{stderr}"
-                );
-            }
-            return;
-        }
-        options |= LogOptions::PERROR;
+        let (stream, peer) = UnixStream::pair().unwrap();
+        stream.shutdown(std::net::Shutdown::Write).unwrap();
+        drop(peer);
+        let mut sender = UnixStreamSender::from_stream(stream, Framing::LineFeed);
+        assert_eq!(
+            sender.send(b"failed").unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
+        assert_eq!(
+            sender.send(b"next").unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
     }
-    posix::openlog(Some(c"syslog-test"), options, Facility::Daemon);
-    std::thread::scope(|scope| {
-        for size in [511, 512] {
-            scope.spawn(move || {
-                let body = format!("size={size}{}\0end", "x".repeat(size - 12));
-                posix::syslog(Some(Facility::Local0), Severity::Notice, &body);
-            });
+
+    #[test]
+    fn unix_delivery_detects_socket_type_and_recovers_after_rebind() {
+        use std::io::Read;
+        use std::os::unix::net::UnixDatagram;
+        use std::os::unix::net::UnixListener;
+
+        use logforth_syslog::Sender;
+        use logforth_syslog::UnixDatagramSender;
+
+        let dir = tempfile::tempdir_in("/tmp").unwrap();
+        let path = dir.path().join("collector");
+        let receiver = UnixDatagram::bind(&path).unwrap();
+        receiver.set_read_timeout(TIMEOUT).unwrap();
+        let sender = UnixDatagramSender::connect(&path).unwrap();
+        Sender::unix(&path).unwrap().send(b"first").unwrap();
+        let mut buf = [0; 32];
+        let n = receiver.recv(&mut buf).unwrap();
+        assert_eq!(&buf[..n], b"first");
+        std::fs::remove_file(&path).unwrap();
+        let replacement = UnixDatagram::bind(&path).unwrap();
+        drop(receiver);
+        replacement.set_read_timeout(TIMEOUT).unwrap();
+        sender.send(b"after restart").unwrap();
+        let n = replacement.recv(&mut buf).unwrap();
+        assert_eq!(&buf[..n], b"after restart");
+
+        let path = dir.path().join("stream");
+        let listener = UnixListener::bind(&path).unwrap();
+        let mut stream_sender = Sender::unix(&path).unwrap();
+        stream_sender.send(b"stream").unwrap();
+        let (mut stream, _) = listener.accept().unwrap();
+        stream.set_read_timeout(TIMEOUT).unwrap();
+        drop(stream_sender);
+        let mut bytes = Vec::new();
+        stream.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, b"stream\n");
+    }
+
+    #[test]
+    fn concurrent_posix_writes_handle_short_and_long_messages() {
+        use logforth_syslog::posix;
+        use logforth_syslog::posix::LogOptions;
+
+        let mut options = LogOptions::PID;
+        options |= LogOptions::NDELAY;
+        assert_eq!(options.bits(), libc::LOG_PID | libc::LOG_NDELAY);
+        assert!(options.contains(LogOptions::PID | LogOptions::NDELAY));
+        assert!(!options.contains(LogOptions::CONS));
+        // Capture libc's stderr copy in a child so other tests keep their own stderr.
+        #[cfg(any(target_os = "linux", target_vendor = "apple"))]
+        {
+            const CHILD: &str = "LOGFORTH_SYSLOG_POSIX_TEST_CHILD";
+            if std::env::var_os(CHILD).is_none() {
+                let output = std::process::Command::new(std::env::current_exe().unwrap())
+                    .args([
+                        "--exact",
+                        "unix::concurrent_posix_writes_handle_short_and_long_messages",
+                        "--nocapture",
+                    ])
+                    .env(CHILD, "1")
+                    .output()
+                    .unwrap();
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                assert!(output.status.success(), "{stderr}");
+                for size in [511, 512] {
+                    assert!(
+                        stderr.contains(&format!("size={size}{} end", "x".repeat(size - 12))),
+                        "{stderr}"
+                    );
+                }
+                return;
+            }
+            options |= LogOptions::PERROR;
         }
-    });
-    posix::closelog();
+        posix::openlog(Some(c"syslog-test"), options, Facility::Daemon);
+        std::thread::scope(|scope| {
+            for size in [511, 512] {
+                scope.spawn(move || {
+                    let body = format!("size={size}{}\0end", "x".repeat(size - 12));
+                    posix::syslog(Some(Facility::Local0), Severity::Notice, &body);
+                });
+            }
+        });
+        posix::closelog();
+    }
 }

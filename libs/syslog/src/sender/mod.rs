@@ -21,14 +21,13 @@ use std::net::SocketAddr;
 use std::net::TcpStream;
 use std::net::ToSocketAddrs;
 use std::net::UdpSocket;
+
 #[cfg(unix)]
-use std::os::unix::net::UnixDatagram;
+mod unix;
 #[cfg(unix)]
-use std::os::unix::net::UnixStream;
+pub use self::unix::UnixDatagramSender;
 #[cfg(unix)]
-use std::path::Path;
-#[cfg(unix)]
-use std::path::PathBuf;
+pub use self::unix::UnixStreamSender;
 
 /// Record boundaries for syslog stream transports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -115,7 +114,7 @@ fn no_addresses() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, "no socket addresses resolved")
 }
 
-fn check_datagram(written: usize, len: usize) -> io::Result<()> {
+pub(super) fn check_datagram(written: usize, len: usize) -> io::Result<()> {
     if written == len {
         Ok(())
     } else {
@@ -126,7 +125,7 @@ fn check_datagram(written: usize, len: usize) -> io::Result<()> {
     }
 }
 
-fn encode_frame(buf: &mut Vec<u8>, framing: Framing, message: &[u8]) {
+pub(super) fn encode_frame(buf: &mut Vec<u8>, framing: Framing, message: &[u8]) {
     buf.clear();
     match framing {
         Framing::OctetCounting => {
@@ -400,132 +399,6 @@ impl TcpTlsSender {
     }
 }
 
-/// A Unix datagram sender that resolves the receiver path on each send.
-#[cfg(unix)]
-#[derive(Debug)]
-pub struct UnixDatagramSender {
-    socket: UnixDatagram,
-    path: PathBuf,
-}
-
-#[cfg(unix)]
-impl UnixDatagramSender {
-    /// Probes the receiver at the given path and opens a datagram sender.
-    ///
-    /// # Errors
-    ///
-    /// Returns a socket creation or connection error.
-    pub fn connect(path: impl AsRef<Path>) -> io::Result<Self> {
-        let path = path.as_ref();
-        UnixDatagram::unbound()?.connect(path)?;
-        let socket = UnixDatagram::unbound()?;
-        Ok(Self {
-            socket,
-            path: path.to_owned(),
-        })
-    }
-
-    /// Returns the receiver socket path.
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
-    /// Sends one datagram to the current receiver at the configured path.
-    ///
-    /// # Errors
-    ///
-    /// Returns the socket error or a write-zero error for a short send.
-    pub fn send(&self, message: &[u8]) -> io::Result<()> {
-        check_datagram(self.socket.send_to(message, &self.path)?, message.len())
-    }
-}
-
-/// A framed Unix domain stream sender.
-#[cfg(unix)]
-#[derive(Debug)]
-pub struct UnixStreamSender {
-    stream: Option<UnixStream>,
-    path: Option<PathBuf>,
-    framing: Framing,
-    frame_buf: Vec<u8>,
-}
-
-#[cfg(unix)]
-impl UnixStreamSender {
-    /// Opens a Unix domain stream and retains its path for reconnection.
-    ///
-    /// # Errors
-    ///
-    /// Returns the initial connection error.
-    pub fn connect(path: impl AsRef<Path>, framing: Framing) -> io::Result<Self> {
-        let path = path.as_ref();
-        let stream = UnixStream::connect(path)?;
-        Ok(Self {
-            path: Some(path.to_owned()),
-            ..Self::from_stream(stream, framing)
-        })
-    }
-
-    /// Wraps an open stream for framed delivery without reconnection.
-    pub const fn from_stream(stream: UnixStream, framing: Framing) -> Self {
-        Self {
-            stream: Some(stream),
-            path: None,
-            framing,
-            frame_buf: Vec::new(),
-        }
-    }
-
-    /// Returns the framing used for subsequent messages.
-    pub const fn framing(&self) -> Framing {
-        self.framing
-    }
-
-    /// Sets the framing for subsequent messages.
-    pub fn set_framing(&mut self, framing: Framing) {
-        self.framing = framing;
-    }
-
-    /// Writes one frame, reconnecting first if the previous stream failed.
-    ///
-    /// # Errors
-    ///
-    /// Returns connection or write errors, or a broken-pipe error if reconnection is unavailable.
-    /// A failed write drops the stream without replaying the possibly partial frame.
-    pub fn send(&mut self, message: &[u8]) -> io::Result<()> {
-        let stream = match &mut self.stream {
-            Some(stream) => stream,
-            slot @ None => {
-                let path = self.path.as_deref().ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::BrokenPipe, "stream disconnected")
-                })?;
-                slot.insert(UnixStream::connect(path)?)
-            }
-        };
-        encode_frame(&mut self.frame_buf, self.framing, message);
-        if let Err(err) = stream.write_all(&self.frame_buf) {
-            self.stream = None;
-            return Err(err);
-        }
-        Ok(())
-    }
-
-    /// Flushes the current stream, if connected.
-    ///
-    /// # Errors
-    ///
-    /// Returns the flush error and drops the failed stream.
-    pub fn flush(&mut self) -> io::Result<()> {
-        if let Some(stream) = &mut self.stream
-            && let Err(err) = stream.flush()
-        {
-            self.stream = None;
-            return Err(err);
-        }
-        Ok(())
-    }
-}
-
 /// A syslog wire transport.
 #[derive(Debug)]
 #[non_exhaustive]
@@ -545,22 +418,6 @@ pub enum Sender {
 }
 
 impl Sender {
-    /// Connects to a Unix socket, using LF framing when the receiver requires a stream.
-    ///
-    /// # Errors
-    ///
-    /// Returns the socket error if the connection fails.
-    #[cfg(unix)]
-    pub fn unix(path: impl AsRef<Path>) -> io::Result<Self> {
-        match UnixDatagramSender::connect(&path) {
-            Ok(sender) => Ok(Self::UnixDatagram(sender)),
-            Err(err) if err.raw_os_error() == Some(libc::EPROTOTYPE) => {
-                UnixStreamSender::connect(path, Framing::LineFeed).map(Self::UnixStream)
-            }
-            Err(err) => Err(err),
-        }
-    }
-
     /// Sends a formatted syslog message.
     ///
     /// # Errors
@@ -621,22 +478,8 @@ impl From<TcpTlsSender> for Sender {
     }
 }
 
-#[cfg(unix)]
-impl From<UnixDatagramSender> for Sender {
-    fn from(sender: UnixDatagramSender) -> Self {
-        Self::UnixDatagram(sender)
-    }
-}
-
 impl From<TcpSender> for Sender {
     fn from(sender: TcpSender) -> Self {
         Self::Tcp(sender)
-    }
-}
-
-#[cfg(unix)]
-impl From<UnixStreamSender> for Sender {
-    fn from(sender: UnixStreamSender) -> Self {
-        Self::UnixStream(sender)
     }
 }
