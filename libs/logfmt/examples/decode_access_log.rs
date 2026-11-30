@@ -12,8 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! A streaming logfmt collector reuses a line buffer, forwards slow or 5xx requests,
-//! scrubs credentials, and reports malformed upstream records by line and byte column.
+//! Decode incoming HTTP access-log lines from a `BufRead` stream. Emit slow requests and those
+//! with 5xx responses as normalized logfmt with credentials redacted. Report malformed lines
+//! by line number and byte column.
 
 use std::error::Error;
 use std::io;
