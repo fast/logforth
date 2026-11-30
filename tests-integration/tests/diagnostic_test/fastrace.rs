@@ -17,13 +17,13 @@ use fastrace::collector::SpanContext;
 use fastrace::collector::SpanId;
 use fastrace::collector::TraceId;
 use fastrace::local::LocalSpan;
-use logforth_core::Diagnostic;
-use logforth_core::Error;
-use logforth_core::LoggerBuilder;
-use logforth_core::kv::KeyView;
-use logforth_core::kv::ValueView;
-use logforth_diagnostic_fastrace::FastraceDiagnostic;
-use logforth_layout_google_cloud_logging::GoogleCloudLoggingLayout;
+use logforth::Diagnostic;
+use logforth::Error;
+use logforth::LoggerBuilder;
+use logforth::diagnostic::FastraceDiagnostic;
+use logforth::kv::KeyView;
+use logforth::kv::ValueView;
+use logforth::layout::GoogleCloudLoggingLayout;
 use tests_integration::RecordingAppender;
 
 const CONST_FASTRACE_DIAG: FastraceDiagnostic = FastraceDiagnostic::new();
@@ -39,7 +39,7 @@ fn fastrace_diagnostic_formats_zero_padded_hex_ids_tracks_nested_spans_and_handl
         .build();
 
     // Outside any local parent span: zero diagnostic entries.
-    logforth_core::info!(logger, "outside-before");
+    logforth::info!(logger, "outside-before");
 
     let trace_id = TraceId(0x0001_0203_0405_0607_0809_0a0b_0c0d_0e0f);
     let expected_trace_hex = "000102030405060708090a0b0c0d0e0f";
@@ -50,7 +50,7 @@ fn fastrace_diagnostic_formats_zero_padded_hex_ids_tracks_nested_spans_and_handl
         let root = Span::root("root", SpanContext::new(trace_id, SpanId(0)));
         expected_root_span_hex = SpanContext::from_span(&root).unwrap().span_id.to_string();
         let _root_guard = root.set_local_parent();
-        logforth_core::info!(logger, "in-root");
+        logforth::info!(logger, "in-root");
 
         {
             let _child_guard = LocalSpan::enter_with_local_parent("child");
@@ -58,7 +58,7 @@ fn fastrace_diagnostic_formats_zero_padded_hex_ids_tracks_nested_spans_and_handl
             expected_child_span_hex = child_ctx.span_id.to_string();
             assert_eq!(child_ctx.trace_id, trace_id);
             assert_ne!(expected_child_span_hex, expected_root_span_hex);
-            logforth_core::info!(logger, "in-child");
+            logforth::info!(logger, "in-child");
 
             // Verify typed `ValueView` projections (`str`, `str`, `bool`) and visitor error
             // short-circuiting.
@@ -83,7 +83,7 @@ fn fastrace_diagnostic_formats_zero_padded_hex_ids_tracks_nested_spans_and_handl
         }
 
         // Dropping `_child_guard` restores `root`'s span ID.
-        logforth_core::info!(logger, "restored-root");
+        logforth::info!(logger, "restored-root");
     }
 
     // Unsampled span context (`sampled = false`) still propagates trace/span IDs with `false`.
@@ -109,10 +109,10 @@ fn fastrace_diagnostic_formats_zero_padded_hex_ids_tracks_nested_spans_and_handl
             })
             .unwrap();
         assert_eq!(sampled_bool, Some(false));
-        logforth_core::info!(logger, "in-unsampled");
+        logforth::info!(logger, "in-unsampled");
     }
 
-    logforth_core::info!(logger, "outside-after");
+    logforth::info!(logger, "outside-after");
 
     let events = sink.events();
     assert_eq!(events.len(), 6);
@@ -167,7 +167,7 @@ fn fastrace_diagnostic_integrates_with_google_cloud_logging_trace_fields() {
     );
     let root_span_hex = SpanContext::from_span(&root).unwrap().span_id.to_string();
     let _guard = root.set_local_parent();
-    logforth_core::info!(logger, "served request");
+    logforth::info!(logger, "served request");
 
     let line = &sink.lines()[0];
     assert!(

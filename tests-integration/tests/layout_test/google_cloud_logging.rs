@@ -15,18 +15,18 @@
 use std::time::Duration;
 use std::time::SystemTime;
 
-use logforth_core::Diagnostic;
-use logforth_core::Error;
-use logforth_core::Layout;
-use logforth_core::LoggerBuilder;
-use logforth_core::diagnostic::StaticDiagnostic;
-use logforth_core::kv::Key;
-use logforth_core::kv::Value;
-use logforth_core::kv::Visitor;
-use logforth_core::record::Level;
-use logforth_core::record::Record;
-use logforth_core::record::RecordBuilder;
-use logforth_layout_google_cloud_logging::GoogleCloudLoggingLayout;
+use logforth::Diagnostic;
+use logforth::Error;
+use logforth::Layout;
+use logforth::LoggerBuilder;
+use logforth::diagnostic::StaticDiagnostic;
+use logforth::kv::Key;
+use logforth::kv::Value;
+use logforth::kv::Visitor;
+use logforth::layout::GoogleCloudLoggingLayout;
+use logforth::record::Level;
+use logforth::record::Record;
+use logforth::record::RecordBuilder;
 use tests_integration::RecordingAppender;
 use tests_integration::RecordingErrorSink;
 

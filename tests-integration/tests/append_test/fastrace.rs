@@ -28,12 +28,12 @@ use fastrace::collector::SpanId;
 use fastrace::collector::SpanRecord;
 use fastrace::collector::TraceId;
 use fastrace::local::LocalSpan;
-use logforth_append_fastrace::FastraceEvent;
-use logforth_core::Diagnostic;
-use logforth_core::Error;
-use logforth_core::LoggerBuilder;
-use logforth_core::diagnostic::ThreadLocalDiagnostic;
-use logforth_core::kv::Visitor;
+use logforth::Diagnostic;
+use logforth::Error;
+use logforth::LoggerBuilder;
+use logforth::append::FastraceEvent;
+use logforth::diagnostic::ThreadLocalDiagnostic;
+use logforth::kv::Visitor;
 use tests_integration::RecordingErrorSink;
 
 const CONST_FASTRACE_EVENT: FastraceEvent = FastraceEvent::new();
@@ -90,7 +90,7 @@ fn fastrace_event_records_payloads_structured_fields_and_nested_spans_on_flush()
         let _root_guard = root.set_local_parent();
         let _diag_guard = ThreadLocalDiagnostic::scope([("tenant", "acme")]);
 
-        logforth_core::info!(
+        logforth::info!(
             logger,
             ["attempt" = 1u64, "cached" = true],
             "static message"
@@ -98,7 +98,7 @@ fn fastrace_event_records_payloads_structured_fields_and_nested_spans_on_flush()
 
         {
             let _child = LocalSpan::enter_with_local_parent("child-op");
-            logforth_core::warn!(logger, ["code" = 429u64], "retry attempt {}", 2);
+            logforth::warn!(logger, ["code" = 429u64], "retry attempt {}", 2);
         }
     }
 
@@ -166,7 +166,7 @@ fn fastrace_event_skips_untraced_and_unsampled_logs_and_propagates_sampled_visit
         .build();
 
     // Outside any active span: `FastraceEvent` short-circuits without visiting diagnostics.
-    logforth_core::info!(logger, "outside-span");
+    logforth::info!(logger, "outside-span");
     assert_eq!(probe.visits.load(Ordering::SeqCst), 0);
     assert!(error_sink.errors().is_empty());
 
@@ -178,7 +178,7 @@ fn fastrace_event_skips_untraced_and_unsampled_logs_and_propagates_sampled_visit
             SpanContext::new(unsampled_trace, SpanId(0)).sampled(false),
         );
         let _guard = unsampled.set_local_parent();
-        logforth_core::info!(logger, "inside-unsampled");
+        logforth::info!(logger, "inside-unsampled");
     }
     logger.flush();
     assert_eq!(probe.visits.load(Ordering::SeqCst), 0);
@@ -190,9 +190,9 @@ fn fastrace_event_skips_untraced_and_unsampled_logs_and_propagates_sampled_visit
     {
         let sampled = Span::root("sampled-op", SpanContext::new(sampled_trace, SpanId(0)));
         let _guard = sampled.set_local_parent();
-        logforth_core::error!(logger, "failing-event");
+        logforth::error!(logger, "failing-event");
         probe.fail.store(false, Ordering::SeqCst);
-        logforth_core::info!(logger, "recovered-event");
+        logforth::info!(logger, "recovered-event");
     }
     logger.flush();
 

@@ -16,14 +16,14 @@ use std::os::unix::net::UnixDatagram;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use logforth_append_journald::Journald;
-use logforth_core::Append;
-use logforth_core::LoggerBuilder;
-use logforth_core::diagnostic::StaticDiagnostic;
-use logforth_core::kv::Key;
-use logforth_core::kv::Value;
-use logforth_core::record::Level;
-use logforth_core::record::RecordBuilder;
+use logforth::Append;
+use logforth::LoggerBuilder;
+use logforth::append::Journald;
+use logforth::diagnostic::StaticDiagnostic;
+use logforth::kv::Key;
+use logforth::kv::Value;
+use logforth::record::Level;
+use logforth::record::RecordBuilder;
 use tempfile::TempDir;
 use tests_integration::RecordingErrorSink;
 
@@ -119,7 +119,7 @@ fn journald_validates_socket_path_probes_listener_and_recovers_after_rebind() {
         .dispatch(|d| d.append(appender))
         .build();
 
-    logforth_core::info!(logger, "initial message");
+    logforth::info!(logger, "initial message");
     let first = parse_journal_entry(&recv_datagram(&listener));
     assert_eq!(
         find_field(&first, "SYSLOG_IDENTIFIER"),
@@ -132,7 +132,7 @@ fn journald_validates_socket_path_probes_listener_and_recovers_after_rebind() {
     drop(listener);
     std::fs::remove_file(&sock_path).unwrap();
 
-    logforth_core::warn!(logger, "while down");
+    logforth::warn!(logger, "while down");
     let errors = error_sink.errors();
     assert_eq!(errors.len(), 1);
     assert!(
@@ -142,7 +142,7 @@ fn journald_validates_socket_path_probes_listener_and_recovers_after_rebind() {
     );
 
     let rebound = bind_listener(&sock_path);
-    logforth_core::info!(logger, "after restart");
+    logforth::info!(logger, "after restart");
     let recovered = parse_journal_entry(&recv_datagram(&rebound));
     assert_eq!(
         find_field(&recovered, "MESSAGE"),
@@ -354,8 +354,8 @@ mod linux_large_payload {
     use std::os::unix::net::UnixDatagram;
     use std::ptr;
 
-    use logforth_append_journald::Journald;
-    use logforth_core::LoggerBuilder;
+    use logforth::LoggerBuilder;
+    use logforth::append::Journald;
 
     use super::bind_listener;
     use super::find_field;
@@ -435,7 +435,7 @@ mod linux_large_payload {
             .build();
 
         let large_msg = "X".repeat(default_sndbuf_size() + 8192);
-        logforth_core::info!(logger, ["blob_tag" = "huge"], "{large_msg}");
+        logforth::info!(logger, ["blob_tag" = "huge"], "{large_msg}");
 
         let (raw_entry, seals) = recv_memfd_payload(&listener);
         let expected_seals =
@@ -465,7 +465,7 @@ fn journald_surfaces_error_for_oversized_entries_on_non_linux_unix() {
         .build();
 
     let huge_msg = "Y".repeat(512 * 1024);
-    logforth_core::error!(logger, "{huge_msg}");
+    logforth::error!(logger, "{huge_msg}");
 
     assert_eq!(
         error_sink.errors(),

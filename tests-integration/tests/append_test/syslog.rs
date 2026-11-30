@@ -22,23 +22,23 @@ use std::sync::mpsc;
 use std::time::Duration;
 use std::time::UNIX_EPOCH;
 
-use logforth_append_syslog::Facility;
-use logforth_append_syslog::Framing;
-use logforth_append_syslog::SocketSyslog;
-use logforth_append_syslog::SocketSyslogBuilder;
-use logforth_append_syslog::SyslogContext;
-use logforth_append_syslog::SyslogFormat;
-use logforth_append_syslog::jiff::tz::TimeZone;
-use logforth_core::Append;
-use logforth_core::Diagnostic;
-use logforth_core::Error;
-use logforth_core::Layout;
-use logforth_core::LoggerBuilder;
-use logforth_core::diagnostic::StaticDiagnostic;
-use logforth_core::record::Level;
-use logforth_core::record::Record;
-use logforth_core::record::RecordBuilder;
-use logforth_layout_json::JsonLayout;
+use logforth::Append;
+use logforth::Diagnostic;
+use logforth::Error;
+use logforth::Layout;
+use logforth::LoggerBuilder;
+use logforth::append::SocketSyslog;
+use logforth::append::syslog::Facility;
+use logforth::append::syslog::Framing;
+use logforth::append::syslog::SocketSyslogBuilder;
+use logforth::append::syslog::SyslogContext;
+use logforth::append::syslog::SyslogFormat;
+use logforth::append::syslog::jiff::tz::TimeZone;
+use logforth::diagnostic::StaticDiagnostic;
+use logforth::layout::JsonLayout;
+use logforth::record::Level;
+use logforth::record::Record;
+use logforth::record::RecordBuilder;
 use tests_integration::RecordingErrorSink;
 
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
@@ -139,11 +139,11 @@ fn syslog_udp_formats_rfc3164_and_rfc5424_and_maps_all_24_levels() {
 fn syslog_delivers_nested_records_from_display() {
     use std::fmt;
 
-    struct Nested<'a>(&'a logforth_core::Logger);
+    struct Nested<'a>(&'a logforth::Logger);
 
     impl fmt::Display for Nested<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            logforth_core::info!(self.0, "inner");
+            logforth::info!(self.0, "inner");
             f.write_str("outer")
         }
     }
@@ -158,7 +158,7 @@ fn syslog_delivers_nested_records_from_display() {
         .build();
     let (done, completed) = mpsc::channel();
     let worker = std::thread::spawn(move || {
-        logforth_core::info!(logger, "{}", Nested(&logger));
+        logforth::info!(logger, "{}", Nested(&logger));
         drop(logger);
         done.send(()).unwrap();
     });
@@ -215,7 +215,7 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_routes_errors() {
                 .append(appender)
         })
         .build();
-    logforth_core::info!(logger, ["order" = 42u64], "created");
+    logforth::info!(logger, ["order" = 42u64], "created");
     logger.flush();
 
     let mut line = String::new();
@@ -227,7 +227,7 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_routes_errors() {
     assert!(body.contains(r#""order":42"#), "{body}");
     assert!(body.contains(r#""region":"us-west""#), "{body}");
 
-    logforth_core::warn!(logger, "closing");
+    logforth::warn!(logger, "closing");
     drop(logger);
     line.clear();
     reader.read_line(&mut line).unwrap();
@@ -270,7 +270,7 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_routes_errors() {
         .error_sink(sink.clone())
         .dispatch(|d| d.append(failing))
         .build();
-    logforth_core::info!(logger, "layout error");
+    logforth::info!(logger, "layout error");
     assert_eq!(sink.errors(), ["failed to append record: layout failure"]);
 }
 
@@ -358,7 +358,7 @@ mod unix {
         let logger = LoggerBuilder::new()
             .dispatch(|d| d.append(appender))
             .build();
-        logforth_core::info!(logger, "datagram message");
+        logforth::info!(logger, "datagram message");
         let mut buf = [0; 1024];
         let len = socket.recv(&mut buf).unwrap();
         let local = SyslogContext::from_system().without_hostname();
@@ -390,7 +390,7 @@ mod unix {
         let logger = LoggerBuilder::new()
             .dispatch(|d| d.append(appender))
             .build();
-        logforth_core::info!(logger, "stream message");
+        logforth::info!(logger, "stream message");
         logger.flush();
         let mut line = String::new();
         BufReader::new(stream).read_line(&mut line).unwrap();
@@ -409,10 +409,10 @@ mod unix {
 
     #[test]
     fn posix_syslog_dispatches_default_and_configured_appenders() {
-        use logforth_append_syslog::PosixSyslog;
-        use logforth_append_syslog::PosixSyslogOptions;
-        use logforth_append_syslog::posix_closelog;
-        use logforth_append_syslog::posix_openlog;
+        use logforth::append::PosixSyslog;
+        use logforth::append::syslog::PosixSyslogOptions;
+        use logforth::append::syslog::posix_closelog;
+        use logforth::append::syslog::posix_openlog;
 
         let sink = RecordingErrorSink::default();
         let logger = LoggerBuilder::new()
@@ -432,7 +432,7 @@ mod unix {
             PosixSyslogOptions::PID,
             Facility::Daemon,
         );
-        logforth_core::info!(logger, "worker ready");
+        logforth::info!(logger, "worker ready");
         logger.flush();
         posix_closelog();
         assert!(sink.errors().is_empty());

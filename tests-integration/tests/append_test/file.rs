@@ -21,19 +21,19 @@ use std::num::NonZeroU64;
 use std::num::NonZeroUsize;
 use std::thread;
 
-use logforth_append_async::AsyncBuilder;
-use logforth_append_file::FileBuilder;
-use logforth_append_file::jiff::tz::TimeZone;
-use logforth_core::Append;
-use logforth_core::Diagnostic;
-use logforth_core::Error;
-use logforth_core::Layout;
-use logforth_core::Logger;
-use logforth_core::LoggerBuilder;
-use logforth_core::diagnostic::ThreadLocalDiagnostic;
-use logforth_core::record::Record;
-use logforth_core::record::RecordBuilder;
-use logforth_layout_json::JsonLayout;
+use logforth::Append;
+use logforth::Diagnostic;
+use logforth::Error;
+use logforth::Layout;
+use logforth::Logger;
+use logforth::LoggerBuilder;
+use logforth::append::asynchronous::AsyncBuilder;
+use logforth::append::file::FileBuilder;
+use logforth::append::file::jiff::tz::TimeZone;
+use logforth::diagnostic::ThreadLocalDiagnostic;
+use logforth::layout::JsonLayout;
+use logforth::record::Record;
+use logforth::record::RecordBuilder;
 use tempfile::tempdir;
 
 #[derive(Debug)]
@@ -316,7 +316,7 @@ fn reentrant_display_and_oversized_spike_records_preserve_formatting_integrity()
 
     impl fmt::Display for ReentrantDisplay {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            logforth_core::info!(self.logger, "inner-from-display");
+            logforth::info!(self.logger, "inner-from-display");
             f.write_str("outer-payload")
         }
     }
@@ -330,15 +330,15 @@ fn reentrant_display_and_oversized_spike_records_preserve_formatting_integrity()
     let logger = LoggerBuilder::new().dispatch(|d| d.append(file)).build();
 
     let spike = "x".repeat(16 * 1024);
-    logforth_core::info!(logger, "{spike}");
-    logforth_core::info!(
+    logforth::info!(logger, "{spike}");
+    logforth::info!(
         logger,
         "{}",
         ReentrantDisplay {
             logger: logger.clone()
         }
     );
-    logforth_core::info!(logger, "after-reentrant");
+    logforth::info!(logger, "after-reentrant");
     logger.flush();
 
     let content = fs::read_to_string(dir.path().join("reentrant.log")).unwrap();
@@ -381,7 +381,7 @@ fn async_wrapped_file_flushes_concurrent_structured_records_on_drop() {
             s.spawn(move || {
                 let _guard = ThreadLocalDiagnostic::scope([("worker", worker)]);
                 for seq in 0..25u64 {
-                    logforth_core::info!(logger, ["seq" = seq], "processed batch");
+                    logforth::info!(logger, ["seq" = seq], "processed batch");
                 }
             });
         }

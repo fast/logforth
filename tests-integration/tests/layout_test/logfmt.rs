@@ -16,20 +16,20 @@ use std::fmt;
 use std::time::Duration;
 use std::time::SystemTime;
 
-use logforth_core::Diagnostic;
-use logforth_core::Error;
-use logforth_core::Layout;
-use logforth_core::LoggerBuilder;
-use logforth_core::diagnostic::StaticDiagnostic;
-use logforth_core::kv::Key;
-use logforth_core::kv::Value;
-use logforth_core::kv::Visitor;
-use logforth_core::record::Level;
-use logforth_core::record::Record;
-use logforth_core::record::RecordBuilder;
-use logforth_layout_logfmt::LogfmtLayout;
-use logforth_layout_logfmt::jiff::tz;
-use logforth_layout_logfmt::jiff::tz::TimeZone;
+use logforth::Diagnostic;
+use logforth::Error;
+use logforth::Layout;
+use logforth::LoggerBuilder;
+use logforth::diagnostic::StaticDiagnostic;
+use logforth::kv::Key;
+use logforth::kv::Value;
+use logforth::kv::Visitor;
+use logforth::layout::LogfmtLayout;
+use logforth::layout::logfmt::jiff::tz;
+use logforth::layout::logfmt::jiff::tz::TimeZone;
+use logforth::record::Level;
+use logforth::record::Record;
+use logforth::record::RecordBuilder;
 use tests_integration::RecordingAppender;
 use tests_integration::RecordingErrorSink;
 
@@ -263,8 +263,8 @@ fn logfmt_layout_rejects_empty_keys_and_surfaces_timestamp_and_diag_errors() {
         .build();
 
     logger.log(&bad_ts_record);
-    logforth_core::info!(logger, ["" = 1], "dropped");
-    logforth_core::info!(logger, ["dirty key" = 42], "kept");
+    logforth::info!(logger, ["" = 1], "dropped");
+    logforth::info!(logger, ["dirty key" = 42], "kept");
     logger.flush();
 
     let lines = sink.lines();

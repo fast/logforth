@@ -20,31 +20,31 @@ use fastrace::Span;
 use fastrace::collector::SpanContext;
 use fastrace::collector::SpanId as FastraceSpanId;
 use fastrace::collector::TraceId as FastraceTraceId;
-use logforth_append_opentelemetry::MakeBody;
-use logforth_append_opentelemetry::MakeBodyLayout;
-use logforth_append_opentelemetry::OpentelemetryLogBuilder;
-use logforth_append_opentelemetry::opentelemetry::Key;
-use logforth_append_opentelemetry::opentelemetry::SpanId;
-use logforth_append_opentelemetry::opentelemetry::TraceFlags;
-use logforth_append_opentelemetry::opentelemetry::TraceId;
-use logforth_append_opentelemetry::opentelemetry::Value as OtelValue;
-use logforth_append_opentelemetry::opentelemetry::logs::AnyValue;
-use logforth_append_opentelemetry::opentelemetry_sdk::logs::InMemoryLogExporter;
-use logforth_append_opentelemetry::opentelemetry_sdk::logs::SdkLogRecord;
-use logforth_core::Append;
-use logforth_core::Diagnostic;
-use logforth_core::Error;
-use logforth_core::LoggerBuilder;
-use logforth_core::diagnostic::StaticDiagnostic;
-use logforth_core::diagnostic::ThreadLocalDiagnostic;
-use logforth_core::kv::KeyOwned;
-use logforth_core::kv::Value;
-use logforth_core::kv::ValueOwned;
-use logforth_core::record::Level;
-use logforth_core::record::Record;
-use logforth_core::record::RecordBuilder;
-use logforth_diagnostic_fastrace::FastraceDiagnostic;
-use logforth_layout_json::JsonLayout;
+use logforth::Append;
+use logforth::Diagnostic;
+use logforth::Error;
+use logforth::LoggerBuilder;
+use logforth::append::opentelemetry::MakeBody;
+use logforth::append::opentelemetry::MakeBodyLayout;
+use logforth::append::opentelemetry::OpentelemetryLogBuilder;
+use logforth::append::opentelemetry::opentelemetry::Key;
+use logforth::append::opentelemetry::opentelemetry::SpanId;
+use logforth::append::opentelemetry::opentelemetry::TraceFlags;
+use logforth::append::opentelemetry::opentelemetry::TraceId;
+use logforth::append::opentelemetry::opentelemetry::Value as OtelValue;
+use logforth::append::opentelemetry::opentelemetry::logs::AnyValue;
+use logforth::append::opentelemetry::opentelemetry_sdk::logs::InMemoryLogExporter;
+use logforth::append::opentelemetry::opentelemetry_sdk::logs::SdkLogRecord;
+use logforth::diagnostic::FastraceDiagnostic;
+use logforth::diagnostic::StaticDiagnostic;
+use logforth::diagnostic::ThreadLocalDiagnostic;
+use logforth::kv::KeyOwned;
+use logforth::kv::Value;
+use logforth::kv::ValueOwned;
+use logforth::layout::JsonLayout;
+use logforth::record::Level;
+use logforth::record::Record;
+use logforth::record::RecordBuilder;
 use tests_integration::RecordingErrorSink;
 
 fn attrs_vec(record: &SdkLogRecord) -> Vec<(String, AnyValue)> {
@@ -143,7 +143,7 @@ fn opentelemetry_appender_encodes_typed_attributes_and_gives_record_kvs_preceden
     let raw_bytes: &[u8] = b"\x00\xff";
     let none_val: Option<u64> = None;
 
-    logforth_core::info!(
+    logforth::info!(
         logger,
         [
             "env" = "from-record",
@@ -233,7 +233,7 @@ fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_inv
         let root_hex = SpanContext::from_span(&root).unwrap().span_id.to_string();
         expected_root_span_id = SpanId::from_hex(&root_hex).unwrap();
         let _guard = root.set_local_parent();
-        logforth_core::info!(logger, ["user" = "alice"], "in-sampled-span");
+        logforth::info!(logger, ["user" = "alice"], "in-sampled-span");
     }
 
     // 2. Unsampled fastrace span sets `TraceFlags::NOT_SAMPLED`; explicit record kv overrides
@@ -245,8 +245,8 @@ fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_inv
             SpanContext::new(FastraceTraceId(raw_trace_id), FastraceSpanId(0)).sampled(false),
         );
         let _guard = unsampled.set_local_parent();
-        logforth_core::info!(logger, "in-unsampled-span");
-        logforth_core::info!(
+        logforth::info!(logger, "in-unsampled-span");
+        logforth::info!(
             logger,
             ["span_id" = override_span_hex, "trace_sampled" = true],
             "overridden-span"
@@ -259,11 +259,11 @@ fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_inv
             ("trace_id", "00000000000000000000000000000001"),
             ("span_id", "0000000000000002"),
         ]);
-        logforth_core::info!(logger, "ids-without-sampled");
+        logforth::info!(logger, "ids-without-sampled");
     }
 
     // 4. Incomplete, short, or malformed trace fields stay in `attributes` with original values.
-    logforth_core::info!(
+    logforth::info!(
         logger,
         [
             "trace_id" = "not-valid-hex",
@@ -272,12 +272,12 @@ fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_inv
         ],
         "malformed-trace-id"
     );
-    logforth_core::info!(
+    logforth::info!(
         logger,
         ["trace_id" = "1", "span_id" = "2"],
         "short-non-w3c-ids"
     );
-    logforth_core::info!(
+    logforth::info!(
         logger,
         ["span_id" = "ABCDEF0123456789"],
         "uppercase-unpaired"
@@ -347,7 +347,7 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
         .dispatch(|d| d.append(appender))
         .build();
 
-    logforth_core::info!(logger, ["port" = 8080u64], "json body line");
+    logforth::info!(logger, ["port" = 8080u64], "json body line");
     logger.flush();
 
     let logs = exporter.get_emitted_logs().unwrap();
@@ -370,7 +370,7 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
         .dispatch(|d| d.append(fail_appender))
         .build();
 
-    logforth_core::error!(fail_logger, "dropped");
+    logforth::error!(fail_logger, "dropped");
     fail_logger.flush();
     assert!(fail_exporter.get_emitted_logs().unwrap().is_empty());
     assert_eq!(
