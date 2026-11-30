@@ -14,15 +14,18 @@
 
 //! Dependency-free [`logfmt`](https://brandur.org/logfmt) (`key=value`) encoder and decoder.
 //!
-//! [`Encoder`] appends space-separated fields to a `Vec<u8>`. It strips whitespace, control
-//! characters, `=`, and `"` from keys and returns [`EncodeErrorKind::InvalidKey`] if nothing
-//! remains. String values containing any of these characters and the literal string `"null"`
-//! are quoted. [`Encoder::encode_null`] writes an unquoted `null`.
+//! Create an [`Encoder`] with `Encoder::new(&mut buf)` for each record. It appends space-separated
+//! fields to the buffer. For multi-line streams, append `b'\n'` after each record.
+//! The encoder strips whitespace, control characters, `=`, and `"` from keys and returns
+//! [`EncodeErrorKind::InvalidKey`] if nothing remains. String values containing any of these
+//! characters and the literal string `"null"` are quoted. [`Encoder::encode_null`] writes an
+//! unquoted `null`.
 //!
 //! [`Decoder::new(line)`][Decoder::new] yields `Result<(&str, Cow<str>), DecodeError>`.
 //! Keys and unescaped values borrow from the input. Quoted values with escapes are unescaped
 //! into owned strings. Bare keys and empty values both decode to `""`, and quoted and unquoted
-//! `null` both decode to `"null"`. Syntax errors carry zero-based byte offsets.
+//! `null` both decode to `"null"`. Re-encoding these flat strings with [`Encoder::encode_str`]
+//! normalizes `k` to `k=` and `k=null` to `k="null"`. Syntax errors carry zero-based byte offsets.
 //!
 //! # Examples
 //!

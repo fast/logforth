@@ -223,7 +223,7 @@ fn logfmt_layout_rejects_empty_keys_and_surfaces_timestamp_and_diag_errors() {
     let layout = LogfmtLayout::new().utc();
     let ts = SystemTime::UNIX_EPOCH;
 
-    for empty_after_strip in ["", " ==\" "] {
+    for empty_after_strip in ["", "   ", "===\"\"=", "\n\t\0\x7f", "\u{3000}\u{00a0}"] {
         let kvs = [(Key::new(empty_after_strip), Value::u64(1))];
         let record = RecordBuilder::new()
             .time(ts)

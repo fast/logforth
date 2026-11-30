@@ -16,10 +16,10 @@ use alloc::vec::Vec;
 use core::fmt;
 use core::fmt::Write as _;
 
-/// A logfmt encoder that appends space-separated pairs to a byte buffer.
+/// An encoder that appends space-separated `key=value` pairs for one logfmt record to a `Vec<u8>`.
 ///
-/// The first pair of each record is appended without a leading space. An encoding error leaves
-/// both the buffer and the separator state unchanged.
+/// The first pair is appended without a leading space. Encoding errors leave both the buffer and
+/// the separator state unchanged. The caller handles record framing, such as appending `b'\n'`.
 #[derive(Debug)]
 pub struct Encoder<'a> {
     buf: &'a mut Vec<u8>,
@@ -33,11 +33,6 @@ impl<'a> Encoder<'a> {
             buf,
             need_sep: false,
         }
-    }
-
-    /// Returns the full contents of the output buffer.
-    pub fn buffer(&self) -> &[u8] {
-        self.buf
     }
 
     /// Appends a string field, quoting and escaping the value as required.
@@ -82,17 +77,6 @@ impl<'a> Encoder<'a> {
         self.buf.extend_from_slice(b"null");
         self.need_sep = true;
         Ok(())
-    }
-
-    /// Appends a newline and starts a new record.
-    pub fn end_record(&mut self) {
-        self.buf.push(b'\n');
-        self.need_sep = false;
-    }
-
-    /// Starts a new record without writing a newline.
-    pub fn reset(&mut self) {
-        self.need_sep = false;
     }
 
     fn write_key(&mut self, key: &str) -> Result<(), EncodeError> {

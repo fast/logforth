@@ -89,11 +89,11 @@ fn encoder_separates_fields_and_records_in_an_existing_buffer() {
     let mut enc = Encoder::new(&mut buf);
     enc.encode("n", 0.1_f32).unwrap();
     enc.encode_null("tenant").unwrap();
-    enc.end_record();
+    buf.push(b'\n');
+    let mut enc = Encoder::new(&mut buf);
     enc.encode_str("next", "field").unwrap();
-    enc.reset();
     enc.encode("tail", 2).unwrap();
-    assert_eq!(enc.buffer(), b"head|n=0.1 tenant=null\nnext=fieldtail=2");
+    assert_eq!(&buf, b"head|n=0.1 tenant=null\nnext=field tail=2");
 }
 
 #[test]
@@ -140,7 +140,7 @@ fn encoder_rolls_back_atomically_on_invalid_keys_and_format_errors() {
         );
         enc.encode(key, 1).unwrap();
     }
-    assert_eq!(enc.buffer(), b"prefix|first=1 second=1");
+    assert_eq!(&buf, b"prefix|first=1 second=1");
 }
 
 #[test]
@@ -245,14 +245,11 @@ fn decoder_reports_exact_syntax_error_kinds_offsets_and_fuses() {
     }
 
     let mut dec = Decoder::new("a=1 k=b=ar c=2");
-    assert_eq!(dec.remainder(), "a=1 k=b=ar c=2");
     assert_eq!(dec.next().unwrap().unwrap(), ("a", Cow::Borrowed("1")));
-    assert_eq!(dec.remainder(), " k=b=ar c=2");
     assert_eq!(
         dec.next().unwrap().unwrap_err().kind(),
         DecodeErrorKind::UnexpectedEquals
     );
-    assert_eq!(dec.remainder(), "");
     assert!(dec.next().is_none());
     assert!(dec.next().is_none());
 }

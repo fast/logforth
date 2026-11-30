@@ -24,6 +24,11 @@ use core::iter::FusedIterator;
 /// `input.lines().map(Decoder::new)`. Keys and unescaped values borrow directly from the input
 /// slice; quoted values containing backslash escapes allocate an owned string.
 ///
+/// Values are flat strings, as in go-logfmt and Grafana Loki. Bare keys and empty values both
+/// decode to `""`, and unquoted `null` and quoted `"null"` both decode to `"null"`. Re-encoding
+/// with [`Encoder::encode_str`][crate::Encoder::encode_str] normalizes `k` to `k=` and
+/// `k=null` to `k="null"`.
+///
 /// If a syntax error is encountered, [`Decoder`] yields `Some(Err(DecodeError))` once and returns
 /// `None` on all subsequent calls.
 #[derive(Debug, Clone)]
@@ -36,11 +41,6 @@ impl<'a> Decoder<'a> {
     /// Creates a new [`Decoder`] over `input`.
     pub const fn new(input: &'a str) -> Self {
         Self { input, pos: 0 }
-    }
-
-    /// Returns the unparsed remainder of the input slice.
-    pub fn remainder(&self) -> &'a str {
-        &self.input[self.pos..]
     }
 }
 

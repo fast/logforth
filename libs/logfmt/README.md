@@ -42,7 +42,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-`Encoder` writes UTF-8 bytes into a caller-supplied `Vec<u8>` (matching `go-logfmt`'s byte-oriented `Encoder` and avoiding copies for I/O sinks); callers needing an owned `String` can call `String::from_utf8(buf)` without copying.
+`Encoder` writes UTF-8 bytes into a caller-supplied `Vec<u8>` (matching `go-logfmt`'s byte-oriented `Encoder` and avoiding copies for I/O sinks); callers needing an owned `String` can call `String::from_utf8(buf)` without copying. Runnable producer and streaming-collector scenarios live in [`examples/`](examples).
 
 ## Background and references
 
@@ -75,7 +75,7 @@ escape        = '\', ( '"' | '\' | '/' | "'" | 'b' | 'f' | 'n' | 'r' | 't'
                      | 'u', 4HEXDIG ) ;
 ```
 
-In multi-line streams, records are delimited by `\n` (or `\r\n`). Because `Decoder` treats all ASCII bytes `<= 0x20` between pairs as delimiters, split multi-line inputs with `input.lines().map(Decoder::new)` when per-line record boundaries matter, and call `Encoder::end_record` when writing newline-delimited records into one buffer. Matching `kr/logfmt` and `go-logfmt`, `Decoder` also accepts a new key immediately following a closing `"` without intervening whitespace (such as `y="f\n"y=g`), whereas `Encoder` always separates adjacent pairs with a single space.
+In multi-line streams, records are delimited by `\n` (or `\r\n`). Because `Decoder` treats all ASCII bytes `<= 0x20` between pairs as delimiters (including trailing `\n` or `\r\n` from `BufRead::read_line`), split multi-line inputs line-by-line when per-line record boundaries matter, and create a fresh `Encoder::new(&mut buf)` per record (appending `b'\n'` to `buf` between records) when writing newline-delimited records into one buffer. Matching `kr/logfmt` and `go-logfmt`, `Decoder` also accepts a new key immediately following a closing `"` without intervening whitespace (such as `y="f\n"y=g`), whereas `Encoder` always separates adjacent pairs with a single space.
 
 ### Keys
 
@@ -97,7 +97,7 @@ In multi-line streams, records are delimited by `\n` (or `\r\n`). Because `Decod
 
 ### Empty values, bare keys, and `null`
 
-Matching `go-logfmt`'s `Decoder` (and Grafana Loki's `| logfmt --keep-empty` stage), `Decoder` yields flat `(key, Cow<str>)` pairs:
+Matching `go-logfmt`'s `Decoder` (and Grafana Loki's `| logfmt --keep-empty` stage), `Decoder` yields flat `(key, Cow<str>)` pairs without distinguishing wire-level bare keys or unquoted `null` from strings (re-encoding decoded pairs via `Encoder::encode_str` therefore normalizes bare `k` to `k=` and unquoted `k=null` to `k="null"`):
 
 | Wire token | `Encoder` call                    | `Decoder` output       | Notes                                                            |
 | :--------- | :-------------------------------- | :--------------------- | :--------------------------------------------------------------- |
