@@ -51,6 +51,7 @@ All significant changes to this project will be documented in this file.
 * Add `TextLayout::{no_timestamp, no_module_path, no_file}` in `logforth-layout-text` to omit the timestamp, module path, or source filename and line number, add `.utc()` and `.precision(u8)` across `TextLayout`, `LogfmtLayout`, and `JsonLayout` for zero-allocation RFC 3339 timestamp formatting, and omit unset location segments in `PlainTextLayout`, `TextLayout`, `LogfmtLayout`, and `JsonLayout` instead of formatting empty or `0` placeholders.
 * Extract `"trace_id"`, `"span_id"`, and optional boolean `"sampled"` / `"trace_sampled"` entries from `Record::key_values()` and `Diagnostic` into `LogRecord::set_trace_context` in `logforth-append-opentelemetry`, giving explicit record key-values precedence over diagnostics.
 * Add `Journald::{from_socket_path, socket_path}` in `logforth-append-journald`.
+* Add the standalone `#![no_std]` (`alloc`) `logforth-logfmt` crate providing a zero-dependency `logfmt` `Encoder` and zero-copy `Decoder`, and back `LogfmtLayout` in `logforth-layout-logfmt` with it.
 
 ### Improvements
 

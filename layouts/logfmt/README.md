@@ -4,7 +4,7 @@
 
 `logfmt` originated in Heroku's structured operational logging conventions (named and documented by Brandur Leach in [*logfmt*](https://brandur.org/logfmt) and formalized by [`kr/logfmt`](https://github.com/kr/logfmt) and [`go-logfmt/logfmt`](https://github.com/go-logfmt/logfmt)) to balance human readability with machine parsing.
 
-Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `layout-logfmt` feature. Depend on `logforth-layout-logfmt` directly when composing split `logforth-*` crates onto `logforth-core`.
+Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `layout-logfmt` feature. Depend on `logforth-layout-logfmt` directly when composing split `logforth-*` crates onto `logforth-core`, or use [`logforth-logfmt`](https://crates.io/crates/logforth-logfmt) directly for standalone `logfmt` encoding and decoding without `logforth-core`.
 
 ## Quick start
 

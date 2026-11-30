@@ -34,6 +34,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 [dependencies]
 jiff = { workspace = true }
 logforth-core = { workspace = true }
+logforth-logfmt = { workspace = true }
 
 [lints]
 workspace = true

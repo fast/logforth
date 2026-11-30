@@ -193,8 +193,6 @@ fn logfmt_layout_aligns_quoting_escaping_null_and_key_sanitization_with_go_logfm
         ),
     );
 
-    // Dynamic payload containing quotes, backslashes, and control bytes exercises
-    // `write_display_value` escaping.
     let tag = "v1\\rc";
     let escaped = render(
         &layout,
@@ -233,12 +231,7 @@ fn logfmt_layout_rejects_empty_keys_and_surfaces_timestamp_and_diag_errors() {
             .payload(format_args!("msg"))
             .build();
         let err = layout.format(&record, &(), &mut Vec::new()).unwrap_err();
-        assert!(
-            err.message()
-                .starts_with("logfmt key is empty after stripping invalid chars:"),
-            "unexpected error for {empty_after_strip:?}: {}",
-            err.message()
-        );
+        assert!(std::error::Error::source(&err).is_some());
     }
 
     let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);
@@ -280,8 +273,6 @@ fn logfmt_layout_rejects_empty_keys_and_surfaces_timestamp_and_diag_errors() {
 
     let recorded = errors.errors();
     assert_eq!(recorded.len(), 2);
-    assert!(recorded[0].starts_with("failed to append record: invalid record timestamp"));
-    assert!(recorded[1].starts_with(
-        "failed to append record: logfmt key is empty after stripping invalid chars:"
-    ));
+    assert!(recorded[0].contains("invalid record timestamp"));
+    assert!(recorded[1].contains("invalid logfmt key"));
 }
