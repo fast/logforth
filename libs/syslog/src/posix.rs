@@ -112,7 +112,19 @@ fn native_facility(facility: Facility) -> libc::c_int {
         Facility::Lpr => libc::LOG_LPR,
         Facility::News => libc::LOG_NEWS,
         Facility::Uucp => libc::LOG_UUCP,
-        #[cfg(not(target_os = "haiku"))]
+        #[cfg(any(
+            target_os = "linux",
+            target_os = "android",
+            target_vendor = "apple",
+            target_os = "freebsd",
+            target_os = "netbsd",
+            target_os = "openbsd",
+            target_os = "dragonfly",
+            target_os = "solaris",
+            target_os = "illumos",
+            target_os = "aix",
+            target_os = "hurd"
+        ))]
         Facility::Cron => libc::LOG_CRON,
         #[cfg(any(
             target_os = "linux",

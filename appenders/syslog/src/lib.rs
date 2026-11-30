@@ -74,7 +74,7 @@
 //! With [`SyslogFormat::Rfc5424`], both `MSGID` and `STRUCTURED-DATA` are emitted as `-`.
 //! On Unix, `PosixSyslog` passes only the priority and message body to libc's `syslog(3)`.
 //! The C library prepends `<PRI>`, a timestamp from the OS clock, and the ident and optional
-//! `[pid]` configured through `posix::openlog`. With buffered async dispatch, this timestamp
+//! `[pid]` configured through `posix_openlog`. With buffered async dispatch, this timestamp
 //! reflects the time of the `syslog(3)` call rather than the record time.
 //!
 //! Without [`SocketSyslogBuilder::layout`] or `PosixSyslogBuilder::layout`, both appenders emit
@@ -135,8 +135,8 @@ pub use logforth_syslog::posix::LogOptions as PosixSyslogOptions;
 pub use logforth_syslog::posix::closelog as posix_closelog;
 #[cfg(unix)]
 pub use logforth_syslog::posix::openlog as posix_openlog;
+
 #[cfg(unix)]
 pub use self::posix::PosixSyslog;
 #[cfg(unix)]
 pub use self::posix::PosixSyslogBuilder;
-

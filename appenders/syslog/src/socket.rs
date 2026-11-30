@@ -199,7 +199,7 @@ impl SocketSyslogBuilder {
 
     /// Sets the layout used to format the message body.
     ///
-    /// By default, `MSG` contains only [`Record::payload`](Record::payload). Key-values,
+    /// By default, `MSG` contains only [`Record::payload`]. Key-values,
     /// diagnostics, and source location are omitted.
     pub fn layout(mut self, layout: impl Into<Box<dyn Layout>>) -> Self {
         self.layout = Some(layout.into());
@@ -281,7 +281,7 @@ fn is_unix_sender(sender: &Sender) -> bool {
 }
 
 #[cfg(not(unix))]
-fn is_unix_sender(sender: &Sender) -> bool {
+fn is_unix_sender(_sender: &Sender) -> bool {
     false
 }
 
@@ -353,7 +353,7 @@ impl Append for SocketSyslog {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .flush()
-            .map_err(|err| Error::new("failed to flush syslog writer").with_source(err))
+            .map_err(|err| Error::new("failed to flush syslog sender").with_source(err))
     }
 }
 

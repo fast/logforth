@@ -355,7 +355,7 @@ impl TcpTlsSender {
         self.framing = framing;
     }
 
-    /// Writes one frame, reconnecting first if the previous stream failed.
+    /// Writes and flushes one frame, reconnecting first if the previous stream failed.
     ///
     /// # Errors
     ///
@@ -376,7 +376,10 @@ impl TcpTlsSender {
             }
         };
         encode_frame(&mut self.frame_buf, self.framing, message);
-        if let Err(err) = stream.write_all(&self.frame_buf) {
+        if let Err(err) = stream
+            .write_all(&self.frame_buf)
+            .and_then(|()| stream.flush())
+        {
             self.stream = None;
             return Err(err);
         }

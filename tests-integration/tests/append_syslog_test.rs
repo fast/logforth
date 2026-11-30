@@ -288,7 +288,7 @@ fn tls_flushes_octet_counted_records_and_reconnects_after_failure() {
         }
 
         fn flush(&mut self) -> io::Result<()> {
-            if self.fail_next_flush {
+            if self.fail_next_flush && !self.pending.is_empty() {
                 return Err(io::ErrorKind::BrokenPipe.into());
             }
             self.tcp.write_all(&self.pending)?;
@@ -319,12 +319,10 @@ fn tls_flushes_octet_counted_records_and_reconnects_after_failure() {
     let (mut first, _) = listener.accept().unwrap();
     first.set_read_timeout(TIMEOUT).unwrap();
     appender.append(&record, &()).unwrap();
-    appender.flush().unwrap();
     let mut frame = vec![0; expected.len()];
     first.read_exact(&mut frame).unwrap();
     assert_eq!(frame, expected.as_bytes());
-    appender.append(&record, &()).unwrap();
-    assert!(appender.flush().is_err());
+    assert!(appender.append(&record, &()).is_err());
     assert_eq!(first.read(&mut [0]).unwrap(), 0);
     listener.set_nonblocking(true).unwrap();
     assert_eq!(
@@ -335,10 +333,9 @@ fn tls_flushes_octet_counted_records_and_reconnects_after_failure() {
     appender.append(&record, &()).unwrap();
     let (mut second, _) = listener.accept().unwrap();
     second.set_read_timeout(TIMEOUT).unwrap();
-    drop(appender);
-    frame.clear();
-    second.read_to_end(&mut frame).unwrap();
+    second.read_exact(&mut frame).unwrap();
     assert_eq!(frame, expected.as_bytes());
+    appender.flush().unwrap();
 }
 
 #[cfg(unix)]
@@ -413,6 +410,9 @@ mod unix {
     #[test]
     fn posix_syslog_dispatches_default_and_configured_appenders() {
         use logforth::append::PosixSyslog;
+        use logforth::append::syslog::PosixSyslogOptions;
+        use logforth::append::syslog::posix_closelog;
+        use logforth::append::syslog::posix_openlog;
 
         let sink = RecordingErrorSink::default();
         let logger = LoggerBuilder::new()
@@ -427,8 +427,14 @@ mod unix {
                 )
             })
             .build();
+        posix_openlog(
+            Some(c"logforth-it"),
+            PosixSyslogOptions::PID,
+            Facility::Daemon,
+        );
         logforth::info!(logger, "worker ready");
         logger.flush();
+        posix_closelog();
         assert!(sink.errors().is_empty());
     }
 }

@@ -321,6 +321,7 @@ fn tcp_tls_reconnects_on_next_send_after_write_or_flush_failure() {
     struct Connection {
         tcp: TcpStream,
         fail_write: bool,
+        fail_flush: bool,
     }
 
     impl io::Write for Connection {
@@ -332,27 +333,39 @@ fn tcp_tls_reconnects_on_next_send_after_write_or_flush_failure() {
         }
 
         fn flush(&mut self) -> io::Result<()> {
-            Err(io::ErrorKind::ConnectionReset.into())
+            if self.fail_flush {
+                return Err(io::ErrorKind::ConnectionReset.into());
+            }
+            self.tcp.flush()
         }
     }
 
-    for fail_on_flush in [false, true] {
+    for (fail_write, explicit_flush) in [(true, false), (false, false), (false, true)] {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let mut first = true;
         let mut sender = TcpTlsSender::connect(listener.local_addr().unwrap(), move |tcp| {
-            let fail_write = std::mem::take(&mut first) && !fail_on_flush;
-            Ok(Connection { tcp, fail_write })
+            let first_connection = std::mem::take(&mut first);
+            Ok(Connection {
+                tcp,
+                fail_write: first_connection && fail_write,
+                fail_flush: first_connection && !fail_write,
+            })
         })
         .unwrap();
         let (mut peer, _) = listener.accept().unwrap();
         peer.set_read_timeout(TIMEOUT).unwrap();
-        let error = if fail_on_flush {
+        let error = if explicit_flush {
             sender.flush()
         } else {
             sender.send(b"failed")
         }
         .unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::ConnectionReset);
+        if !fail_write && !explicit_flush {
+            let mut frame = [0; 8];
+            peer.read_exact(&mut frame).unwrap();
+            assert_eq!(&frame, b"6 failed");
+        }
         assert_eq!(peer.read(&mut [0]).unwrap(), 0);
         sender.flush().unwrap();
         listener.set_nonblocking(true).unwrap();

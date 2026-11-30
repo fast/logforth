@@ -28,7 +28,7 @@ use crate::socket::log_level_to_syslog_severity;
 /// [`crate::SocketSyslog`] formats RFC 3164 or RFC 5424 headers in Rust using [`Record::time`].
 /// This appender passes only the priority and message body to libc's `syslog(3)`. The C library
 /// prepends `<PRI>`, the OS timestamp at call time, and the ident and optional `[pid]` configured
-/// through [`crate::posix::openlog`]. With buffered async dispatch, the header therefore records
+/// through [`crate::posix_openlog`]. With buffered async dispatch, the header therefore records
 /// the time of the `syslog(3)` call.
 ///
 /// Without [`PosixSyslogBuilder::layout`], the body contains only [`Record::payload`]. It omits
@@ -74,7 +74,7 @@ impl PosixSyslogBuilder {
     /// Sets the facility passed to `syslog(3)` for each record.
     ///
     /// When unset, the appender passes no per-call facility override. `syslog(3)` inherits the
-    /// default set by [`crate::posix::openlog`], or [`Facility::User`] (`LOG_USER`) if
+    /// default set by [`crate::posix_openlog`], or [`Facility::User`] (`LOG_USER`) if
     /// `openlog(3)` has not been called.
     pub const fn facility(mut self, facility: Facility) -> Self {
         self.appender.facility = Some(facility);
@@ -83,7 +83,7 @@ impl PosixSyslogBuilder {
 
     /// Sets the layout used to format the message body.
     ///
-    /// The default body contains only [`Record::payload`](Record::payload).
+    /// The default body contains only [`Record::payload`].
     ///
     /// Use `JsonLayout::new()` or `LogfmtLayout::new()` for structured fields and source locations.
     /// Use `TextLayout::new().no_timestamp().no_color()` to include those fields in text without

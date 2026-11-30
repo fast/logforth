@@ -82,10 +82,10 @@ impl SyslogContext {
 
     /// Reads the hostname, executable basename, and process ID.
     pub fn from_system() -> Self {
-        let hostname = system_hostname();
-
         let mut context = Self::empty().with_proc_id(std::process::id().to_string());
-        context.hostname = hostname;
+        if let Some(hostname) = system_hostname() {
+            context = context.with_hostname(hostname);
+        }
         if let Ok(path) = std::env::current_exe()
             && let Some(name) = path.file_name()
         {
