@@ -34,7 +34,7 @@ All significant changes to this project will be documented in this file.
 * Replace `AsyncBuilder::buffered_lines_limit(Option<usize>)` with `AsyncBuilder::max_buffered_records(NonZeroUsize)` and change `AsyncBuilder::build` to return `Result<Async, Error>` in `logforth-append-async`, returning `Err` instead of panicking when `thread_name` contains NUL bytes or OS thread creation fails; pass a `NonZeroUsize` limit when bounding buffered records (omit `max_buffered_records` for unbounded buffering) and handle the `Result` from `build`.
 * Remove the redundant `"timestamp"` event property (and `jiff` dependency) from `FastraceEvent` in `logforth-append-fastrace` and require an active sampled `SpanContext::current_local_parent()` before recording events (skipping parentless `LocalCollector::start()` scopes); read event timestamps from `fastrace::collector::EventRecord::timestamp_unix_ns` instead.
 * Broaden `Journald::with_syslog_identifier` in `logforth-append-journald` from `String` to `impl Into<String>`; pass string literals directly without `.into()` where type inference would otherwise be ambiguous.
-* Change fallible `SyslogBuilder` transport constructors (`tcp_well_known`, `tcp`, `udp_well_known`, `udp`, `broadcast_well_known`, `broadcast`, `rustls_well_known`, `rustls`, `rustls_with`, `native_tls_well_known`, `native_tls`, `native_tls_with`, `unix_stream`, `unix_datagram`, and `unix`) in `logforth-append-syslog` from `std::io::Result<SyslogBuilder>` to `Result<SyslogBuilder, logforth_core::Error>` (preserving the underlying `io::Error` via `.source()`).
+* Replace `fasyslog` with `logforth-syslog` in `logforth-append-syslog` and remove the `rustls` and `native-tls` Cargo features from `logforth-append-syslog` and `logforth`: `logforth_append_syslog::logforth_syslog` (alongside crate-root re-exports of `Facility`, `Severity`, `StreamFraming`, and `SyslogContext`) replaces `fasyslog`, `SyslogFormat::{RFC3164, RFC5424}` are renamed to `{Rfc3164, Rfc5424}`, `SyslogBuilder::{tcp_well_known, udp_well_known, broadcast_well_known, rustls*, native_tls*}` are removed, `SyslogBuilder::udp(remote)` auto-binds a matching unspecified local address (use `SyslogBuilder::udp_bind(local, remote)` for an explicit local bind), `SyslogBuilder::tls(connector)` (defaulting to `Rfc5424` with RFC 5425 `StreamFraming::OctetCounting`), `SyslogBuilder::stream(connector, framing)`, and `SyslogBuilder::writer(writer, framing)` accept caller-supplied `io::Write + Send` streams, stream transports default to unbuffered `StreamFraming::LineFeed` (`\n`) with lazy reconnection instead of `BufWriter`-buffered `\r\n`, and fallible `SyslogBuilder` constructors return `Result<SyslogBuilder, logforth_core::Error>` (preserving the underlying `io::Error` via `.source()`).
 
 ### New features
 
@@ -52,6 +52,7 @@ All significant changes to this project will be documented in this file.
 * Extract `"trace_id"`, `"span_id"`, and optional boolean `"sampled"` / `"trace_sampled"` entries from `Record::key_values()` and `Diagnostic` into `LogRecord::set_trace_context` in `logforth-append-opentelemetry`, giving explicit record key-values precedence over diagnostics.
 * Add `Journald::{from_socket_path, socket_path}` in `logforth-append-journald`.
 * Add the standalone `#![no_std]` (`alloc`) `logforth-logfmt` crate providing a zero-dependency `logfmt` `Encoder` and zero-copy `Decoder`, and back `LogfmtLayout` in `logforth-layout-logfmt` with it.
+* Add the standalone `logforth-syslog` crate providing RFC 3164 and RFC 5424 wire formatters (`SyslogContext`, `SdElement`, `SdParam`, `format_rfc3164`, `format_rfc5424`), datagram and reconnectable stream transports (`UdpSender`, `StreamSender`, `UnixDatagramSender`, `WireSender`, `StreamFraming`), and a Unix POSIX `libc` `syslog(3)` backend (`native`), and add `NativeSyslog` (`cfg(unix)`), `SyslogBuilder::{framing, timezone}`, and `logforth::append::NativeSyslog` in `logforth-append-syslog` and `logforth`.
 
 ### Improvements
 
@@ -61,7 +62,7 @@ All significant changes to this project will be documented in this file.
 * Perform lossless checked range conversions across integer variants in `ValueView::{to_i64, to_u64, to_i128, to_u128}` in `logforth-core`.
 * Map `kv::ValueView::Bytes` to `AnyValue::Bytes` in `logforth-append-opentelemetry`.
 * Format escaped journal field names without intermediate `String` allocations and write `kv::ValueView::Bytes` as raw binary field payloads in `logforth-append-journald`.
-* Derive `PartialEq`, `Eq`, `Hash`, and `Default` (`RFC3164`) for `SyslogFormat` and pre-size formatting buffers in `logforth-append-syslog`.
+* Derive `PartialEq`, `Eq`, `Hash`, and `Default` (`Rfc3164`) for `SyslogFormat`, format syslog records outside the sender lock, and reuse stream framing buffers across records in `logforth-append-syslog`.
 
 ### Bug fixes
 
@@ -73,3 +74,4 @@ All significant changes to this project will be documented in this file.
 * `ThreadLocalDiagnostic` and `TaskLocalDiagnostic` now access thread-local storage via `LocalKey::try_with` so logging during thread-local teardown degrades to empty context instead of panicking.
 * `OpentelemetryLog` in `logforth-append-opentelemetry` now sets `LogRecord::set_timestamp` from `Record::time()` instead of overwriting the event timestamp with `SystemTime::now()`.
 * `Journald` in `logforth-append-journald` now gives explicit `Record` key-values precedence over `Diagnostic` entries with the same raw key name instead of emitting duplicate journal fields.
+* `Syslog` in `logforth-append-syslog` now formats syslog header timestamps from `Record::time()` instead of overwriting them with `SystemTime::now()`, and omits the RFC 3164 `HOSTNAME` token on local Unix socket builders (`SyslogBuilder::{unix, unix_datagram, unix_stream}`) so `systemd-journald` and `rsyslog` parse `TAG[PID]` accurately.

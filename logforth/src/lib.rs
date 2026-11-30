@@ -77,8 +77,6 @@
 //! | `diagnostic-*`     | Diagnostic context from traces or task-local values.                                       |
 //! | `filter-rustlog`   | Filtering with `RUST_LOG` directives.                                                      |
 //! | `serde`            | `serde` for `logforth_core::kv` types without enabling `log/kv_serde`.                     |
-//! | `rustls`           | TLS support via `rustls` for applicable appenders.                                         |
-//! | `native-tls`       | TLS support via `native-tls` for applicable appenders.                                     |
 //! | `starter-log`      | Starter pack: `starter_log`, `bridge-log`, `filter-rustlog`, text/JSON, and `append-file`. |
 //! | `bridge-log`       | `log` facade adapter (`LogBridge`).                                                        |
 //! | `bridge-log-serde` | Structured `log/kv_serde` value bridging in `bridge-log`.                                  |
@@ -125,6 +123,8 @@ pub mod append {
     pub use logforth_append_opentelemetry::OpentelemetryLog;
     #[cfg(feature = "append-syslog")]
     pub use logforth_append_syslog as syslog;
+    #[cfg(all(unix, feature = "append-syslog"))]
+    pub use logforth_append_syslog::NativeSyslog;
     #[cfg(feature = "append-syslog")]
     pub use logforth_append_syslog::Syslog;
     pub use logforth_core::append::*;

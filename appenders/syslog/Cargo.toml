@@ -31,15 +31,9 @@ rust-version.workspace = true
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
-[features]
-default = []
-
-native-tls = ["fasyslog/native-tls"]
-rustls = ["fasyslog/rustls"]
-
 [dependencies]
-fasyslog = { workspace = true }
 logforth-core = { workspace = true }
+logforth-syslog = { workspace = true }
 
 [lints]
 workspace = true

@@ -1,0 +1,442 @@
+// Copyright 2024 FastLabs Developers
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+use std::fmt;
+use std::time::SystemTime;
+
+use jiff::Timestamp;
+use jiff::fmt::temporal::DateTimePrinter;
+use jiff::tz::TimeZone;
+
+use crate::Facility;
+use crate::Severity;
+#[cfg(unix)]
+use crate::native::system_hostname;
+
+/// A failure to encode a syslog message or structured-data field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FormatError(FormatErrorKind);
+
+impl FormatError {
+    /// Returns the cause of the formatting failure.
+    pub const fn kind(&self) -> FormatErrorKind {
+        self.0
+    }
+}
+
+impl fmt::Display for FormatError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self.0 {
+            FormatErrorKind::TimestampOutOfRange => "timestamp outside the supported range",
+            FormatErrorKind::InvalidSdId => "invalid structured-data ID",
+            FormatErrorKind::DuplicateSdId => "duplicate structured-data ID",
+            FormatErrorKind::InvalidSdParamName => "invalid structured-data parameter name",
+        })
+    }
+}
+
+impl std::error::Error for FormatError {}
+
+/// Causes of syslog formatting failures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FormatErrorKind {
+    /// The timestamp cannot be represented.
+    TimestampOutOfRange,
+    /// A structured-data ID is malformed or lacks an enterprise number.
+    InvalidSdId,
+    /// Two structured-data elements have the same ID.
+    DuplicateSdId,
+    /// A structured-data parameter name is malformed.
+    InvalidSdParamName,
+}
+
+/// Reusable facility and header fields for syslog messages.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyslogContext {
+    facility: Facility,
+    hostname: Option<String>,
+    app_name: Option<String>,
+    proc_id: Option<String>,
+}
+
+impl SyslogContext {
+    /// Creates a user-facility context with empty header fields.
+    pub const fn new() -> Self {
+        Self {
+            facility: Facility::User,
+            hostname: None,
+            app_name: None,
+            proc_id: None,
+        }
+    }
+
+    /// Reads the hostname, executable basename, and process ID.
+    pub fn from_system() -> Self {
+        let context = Self::local_system();
+        #[cfg(unix)]
+        let hostname = system_hostname();
+        #[cfg(not(unix))]
+        let hostname = std::env::var("COMPUTERNAME")
+            .ok()
+            .or_else(|| std::env::var("HOSTNAME").ok());
+
+        match hostname {
+            Some(host) => context.with_hostname(host),
+            None => context,
+        }
+    }
+
+    /// Reads the executable basename and process ID, omitting the hostname for local delivery.
+    pub fn local_system() -> Self {
+        let mut context = Self::new().with_proc_id(std::process::id().to_string());
+        if let Ok(path) = std::env::current_exe()
+            && let Some(name) = path.file_name()
+        {
+            context = context.with_app_name(name.to_string_lossy());
+        }
+        context
+    }
+
+    /// Returns the facility used to encode message priorities.
+    pub const fn facility(&self) -> Facility {
+        self.facility
+    }
+
+    /// Sets the facility used to encode message priorities.
+    pub const fn with_facility(mut self, facility: Facility) -> Self {
+        self.facility = facility;
+        self
+    }
+
+    /// Returns the host name.
+    pub fn hostname(&self) -> Option<&str> {
+        self.hostname.as_deref()
+    }
+
+    /// Sets the host name, keeping up to 255 non-space printable ASCII bytes.
+    /// An empty result clears the field.
+    pub fn with_hostname(mut self, hostname: impl AsRef<str>) -> Self {
+        self.hostname = header_field(hostname.as_ref(), 255);
+        self
+    }
+
+    /// Clears the host name.
+    pub fn without_hostname(mut self) -> Self {
+        self.hostname = None;
+        self
+    }
+
+    /// Returns the application name.
+    pub fn app_name(&self) -> Option<&str> {
+        self.app_name.as_deref()
+    }
+
+    /// Sets the application name, keeping up to 48 non-space printable ASCII bytes.
+    /// An empty result clears the field.
+    pub fn with_app_name(mut self, app_name: impl AsRef<str>) -> Self {
+        self.app_name = header_field(app_name.as_ref(), 48);
+        self
+    }
+
+    /// Clears the application name.
+    pub fn without_app_name(mut self) -> Self {
+        self.app_name = None;
+        self
+    }
+
+    /// Returns the process identifier.
+    pub fn proc_id(&self) -> Option<&str> {
+        self.proc_id.as_deref()
+    }
+
+    /// Sets the process identifier, keeping up to 128 non-space printable ASCII bytes.
+    /// An empty result clears the field.
+    pub fn with_proc_id(mut self, proc_id: impl AsRef<str>) -> Self {
+        self.proc_id = header_field(proc_id.as_ref(), 128);
+        self
+    }
+
+    /// Clears the process identifier.
+    pub fn without_proc_id(mut self) -> Self {
+        self.proc_id = None;
+        self
+    }
+}
+
+impl Default for SyslogContext {
+    fn default() -> Self {
+        Self::from_system()
+    }
+}
+
+fn header_bytes(value: &str, limit: usize) -> impl Iterator<Item = u8> + '_ {
+    value.bytes().filter(u8::is_ascii_graphic).take(limit)
+}
+
+fn header_field(value: &str, limit: usize) -> Option<String> {
+    let field: String = header_bytes(value, limit).map(char::from).collect();
+    (!field.is_empty()).then_some(field)
+}
+
+fn valid_sd_name(name: &str) -> bool {
+    (1..=32).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_graphic() && !matches!(b, b'=' | b']' | b'"'))
+}
+
+/// A named parameter of an RFC 5424 structured-data element.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SdParam<'a> {
+    name: &'a str,
+    value: &'a str,
+}
+
+impl<'a> SdParam<'a> {
+    /// Creates a parameter with an unescaped value.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the name violates RFC 5424 PARAM-NAME syntax.
+    pub fn new(name: &'a str, value: &'a str) -> Result<Self, FormatError> {
+        if !valid_sd_name(name) {
+            return Err(FormatError(FormatErrorKind::InvalidSdParamName));
+        }
+        Ok(Self { name, value })
+    }
+
+    /// Returns the parameter name.
+    pub const fn name(&self) -> &'a str {
+        self.name
+    }
+
+    /// Returns the unescaped parameter value.
+    pub const fn value(&self) -> &'a str {
+        self.value
+    }
+}
+
+/// An RFC 5424 structured-data element with ordered parameters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SdElement<'a> {
+    id: &'a str,
+    params: &'a [SdParam<'a>],
+}
+
+impl<'a> SdElement<'a> {
+    /// Creates an element with a standard or enterprise-qualified ID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the ID is malformed or unrecognized.
+    pub fn new(id: &'a str, params: &'a [SdParam<'a>]) -> Result<Self, FormatError> {
+        let qualified = id.split_once('@').is_some_and(|(name, number)| {
+            !name.is_empty()
+                && number
+                    .split('.')
+                    .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+        });
+        let registered = matches!(
+            id,
+            "timeQuality" | "origin" | "meta" | "alarm" | "ssign" | "ssign-cert"
+        );
+        if !valid_sd_name(id) || !(qualified || registered) {
+            return Err(FormatError(FormatErrorKind::InvalidSdId));
+        }
+        Ok(Self { id, params })
+    }
+
+    /// Returns the structured-data ID.
+    pub const fn id(&self) -> &'a str {
+        self.id
+    }
+
+    /// Returns the parameters in wire order.
+    pub const fn params(&self) -> &'a [SdParam<'a>] {
+        self.params
+    }
+}
+
+fn append_priority(buf: &mut Vec<u8>, context: &SyslogContext, severity: Severity) {
+    let priority = context.facility().priority(severity);
+    buf.push(b'<');
+    if priority >= 100 {
+        buf.push(b'0' + priority / 100);
+    }
+    if priority >= 10 {
+        buf.push(b'0' + priority / 10 % 10);
+    }
+    buf.extend_from_slice(&[b'0' + priority % 10, b'>']);
+}
+
+/// Appends an RFC 3164 message using local time in the supplied time zone.
+/// An absent hostname is omitted for local socket delivery.
+///
+/// # Errors
+///
+/// Returns an error if the timestamp is out of range, preserving the buffer.
+pub fn format_rfc3164(
+    buf: &mut Vec<u8>,
+    context: &SyslogContext,
+    severity: Severity,
+    time: SystemTime,
+    tz: &TimeZone,
+    message: &[u8],
+) -> Result<(), FormatError> {
+    const MONTHS: [&[u8; 3]; 12] = [
+        b"Jan", b"Feb", b"Mar", b"Apr", b"May", b"Jun", b"Jul", b"Aug", b"Sep", b"Oct", b"Nov",
+        b"Dec",
+    ];
+    let ts =
+        Timestamp::try_from(time).map_err(|_| FormatError(FormatErrorKind::TimestampOutOfRange))?;
+    let dt = tz.to_datetime(ts);
+    if dt.year() < 0 {
+        return Err(FormatError(FormatErrorKind::TimestampOutOfRange));
+    }
+    let day = dt.day() as u8;
+    let hour = dt.hour() as u8;
+    let minute = dt.minute() as u8;
+    let second = dt.second() as u8;
+    append_priority(buf, context, severity);
+    buf.extend_from_slice(MONTHS[dt.month() as usize - 1]);
+    buf.extend_from_slice(&[
+        b' ',
+        if day < 10 { b' ' } else { b'0' + day / 10 },
+        b'0' + day % 10,
+        b' ',
+        b'0' + hour / 10,
+        b'0' + hour % 10,
+        b':',
+        b'0' + minute / 10,
+        b'0' + minute % 10,
+        b':',
+        b'0' + second / 10,
+        b'0' + second % 10,
+    ]);
+    if let Some(host) = context.hostname() {
+        buf.push(b' ');
+        buf.extend_from_slice(host.as_bytes());
+    }
+    let mut tag = context
+        .app_name()
+        .unwrap_or_default()
+        .bytes()
+        .filter(|b| !matches!(b, b':' | b'[' | b']'))
+        .take(32)
+        .peekable();
+    let mut pid = context
+        .proc_id()
+        .unwrap_or_default()
+        .bytes()
+        .filter(|b| !matches!(b, b':' | b']'))
+        .peekable();
+    if tag.peek().is_some() || pid.peek().is_some() {
+        buf.push(b' ');
+        buf.extend(tag);
+        if pid.peek().is_some() {
+            buf.push(b'[');
+            buf.extend(pid);
+            buf.push(b']');
+        }
+        buf.extend_from_slice(b": ");
+    } else if !message.is_empty() {
+        buf.push(b' ');
+    }
+    buf.extend_from_slice(message);
+    Ok(())
+}
+
+/// Appends an RFC 5424 message with a UTC timestamp at microsecond precision.
+/// Valid non-ASCII UTF-8 messages receive a BOM unless already marked.
+///
+/// # Errors
+///
+/// Returns an error for an unrepresentable timestamp or duplicate structured-data
+/// IDs. On error the buffer retains its original contents.
+pub fn format_rfc5424(
+    buf: &mut Vec<u8>,
+    context: &SyslogContext,
+    severity: Severity,
+    time: SystemTime,
+    msg_id: Option<&str>,
+    sd: &[SdElement<'_>],
+    message: &[u8],
+) -> Result<(), FormatError> {
+    let ts =
+        Timestamp::try_from(time).map_err(|_| FormatError(FormatErrorKind::TimestampOutOfRange))?;
+    // Compare at full precision against 0000-01-01T00:00:00Z.
+    if ts.as_nanosecond() < -62_167_219_200_000_000_000 {
+        return Err(FormatError(FormatErrorKind::TimestampOutOfRange));
+    }
+    for (i, elem) in sd.iter().enumerate() {
+        if sd[..i].iter().any(|prev| prev.id() == elem.id()) {
+            return Err(FormatError(FormatErrorKind::DuplicateSdId));
+        }
+    }
+    let start = buf.len();
+    append_priority(buf, context, severity);
+    buf.extend_from_slice(b"1 ");
+    if DateTimePrinter::new()
+        .precision(Some(6))
+        .print_timestamp(&ts, &mut *buf)
+        .is_err()
+    {
+        buf.truncate(start);
+        return Err(FormatError(FormatErrorKind::TimestampOutOfRange));
+    }
+    for field in [context.hostname(), context.app_name(), context.proc_id()] {
+        buf.push(b' ');
+        buf.extend_from_slice(field.unwrap_or("-").as_bytes());
+    }
+    buf.push(b' ');
+    let start = buf.len();
+    buf.extend(header_bytes(msg_id.unwrap_or_default(), 32));
+    if buf.len() == start {
+        buf.push(b'-');
+    }
+    buf.push(b' ');
+    if sd.is_empty() {
+        buf.push(b'-');
+    }
+    for elem in sd {
+        buf.push(b'[');
+        buf.extend_from_slice(elem.id().as_bytes());
+        for param in elem.params() {
+            buf.push(b' ');
+            buf.extend_from_slice(param.name().as_bytes());
+            buf.extend_from_slice(b"=\"");
+            let bytes = param.value().as_bytes();
+            let mut start = 0;
+            for (i, b) in bytes.iter().enumerate() {
+                if matches!(b, b'"' | b'\\' | b']') {
+                    buf.extend_from_slice(&bytes[start..i]);
+                    buf.push(b'\\');
+                    start = i;
+                }
+            }
+            buf.extend_from_slice(&bytes[start..]);
+            buf.push(b'"');
+        }
+        buf.push(b']');
+    }
+    if !message.is_empty() {
+        buf.push(b' ');
+        if std::str::from_utf8(message).is_ok_and(|s| !s.is_ascii() && !s.starts_with('\u{FEFF}')) {
+            buf.extend_from_slice(b"\xef\xbb\xbf");
+        }
+        buf.extend_from_slice(message);
+    }
+    Ok(())
+}
