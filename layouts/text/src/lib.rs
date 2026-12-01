@@ -48,7 +48,8 @@
 pub extern crate anstyle;
 pub extern crate jiff;
 
-use std::io::Write;
+use std::fmt;
+use std::fmt::Write;
 
 use anstyle::AnsiColor;
 use anstyle::Color;
@@ -60,6 +61,7 @@ use logforth_core::Diagnostic;
 use logforth_core::Error;
 use logforth_core::kv::KeyView;
 use logforth_core::kv::ValueView;
+use logforth_core::kv::Visitor;
 use logforth_core::layout::Layout;
 use logforth_core::record::Level;
 use logforth_core::record::Record;
@@ -94,6 +96,12 @@ use logforth_core::record::Record;
 /// Timestamps can be hidden with [`TextLayout::no_timestamp`], or configured with
 /// [`TextLayout::precision`] (default: `6` for microseconds), [`TextLayout::timezone`] (default:
 /// [`TimeZone::system`]), and [`TextLayout::utc`].
+///
+/// # Errors
+///
+/// [`Layout::format`] returns an [`Error`] without modifying `buf` if timestamps are enabled and
+/// [`Record::time`] is outside the range of [`Timestamp`], if formatting fails, or if visiting
+/// key-values or diagnostics fails.
 ///
 /// # Examples
 ///
@@ -263,10 +271,8 @@ impl TextLayout {
         self.timezone = None;
         self
     }
-}
 
-impl Layout for TextLayout {
-    fn format(
+    fn do_format(
         &self,
         record: &Record,
         diags: &dyn Diagnostic,
@@ -280,40 +286,72 @@ impl Layout for TextLayout {
                 Some(tz) => printer.print_timestamp_with_offset(&ts, tz.to_offset(ts), &mut *buf),
                 None => printer.print_timestamp(&ts, &mut *buf),
             }
-            .unwrap();
+            .map_err(|err| Error::new("failed to format record timestamp").with_source(err))?;
             buf.push(b' ');
         }
 
+        fn make_error(err: fmt::Error) -> Error {
+            Error::new("failed to format log record").with_source(err)
+        }
+
+        struct FmtBuf<'a>(&'a mut Vec<u8>);
+
+        impl Write for FmtBuf<'_> {
+            fn write_str(&mut self, s: &str) -> fmt::Result {
+                self.0.extend_from_slice(s.as_bytes());
+                Ok(())
+            }
+        }
+
+        impl Visitor for FmtBuf<'_> {
+            fn visit(&mut self, key: KeyView, value: ValueView) -> Result<(), Error> {
+                write!(self, " {key}={value}").map_err(make_error)
+            }
+        }
+
+        let mut writer = FmtBuf(buf);
         let level = record.level().name();
         let style = if self.no_color {
             Style::new()
         } else {
             self.colors.color_for(record.level()).on_default()
         };
-        write!(buf, "{style}{level:>6}{style:#}").unwrap();
+        write!(writer, "{style}{level:>6}{style:#}").map_err(make_error)?;
 
         if !self.no_module_path
             && let Some(module_path) = record.module_path()
         {
-            write!(buf, " {module_path}:").unwrap();
+            write!(writer, " {module_path}:").map_err(make_error)?;
         }
 
         if !self.no_file
             && let Some(file) = record.filename()
         {
             let line = record.line().unwrap_or_default();
-            write!(buf, " {file}:{line}").unwrap();
+            write!(writer, " {file}:{line}").map_err(make_error)?;
         }
 
         let message = record.payload();
-        write!(buf, " {message}").unwrap();
+        write!(writer, " {message}").map_err(make_error)?;
 
-        let mut visit = |key: KeyView, value: ValueView| {
-            write!(buf, " {key}={value}").unwrap();
-            Ok(())
-        };
-        record.key_values().visit(&mut visit)?;
-        diags.visit(&mut visit)
+        record.key_values().visit(&mut writer)?;
+        diags.visit(&mut writer)
+    }
+}
+
+impl Layout for TextLayout {
+    fn format(
+        &self,
+        record: &Record,
+        diags: &dyn Diagnostic,
+        buf: &mut Vec<u8>,
+    ) -> Result<(), Error> {
+        let start_len = buf.len();
+        if let Err(err) = self.do_format(record, diags, buf) {
+            buf.truncate(start_len);
+            return Err(err);
+        }
+        Ok(())
     }
 }
 

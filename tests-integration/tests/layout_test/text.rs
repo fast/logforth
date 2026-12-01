@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::error::Error as _;
+use std::fmt;
 use std::time::Duration;
 use std::time::SystemTime;
 
@@ -255,6 +257,14 @@ impl Diagnostic for FailingDiag {
 
 #[test]
 fn text_layout_surfaces_out_of_range_timestamp_and_diagnostic_errors_without_panicking() {
+    struct FailingDisplay;
+
+    impl fmt::Display for FailingDisplay {
+        fn fmt(&self, _: &mut fmt::Formatter<'_>) -> fmt::Result {
+            Err(fmt::Error)
+        }
+    }
+
     let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);
     let bad_ts_record = RecordBuilder::new()
         .time(out_of_range)
@@ -282,26 +292,43 @@ fn text_layout_surfaces_out_of_range_timestamp_and_diagnostic_errors_without_pan
         .payload(format_args!("ok"))
         .build();
     let diag_err = layout
-        .format(&valid_record, &FailingDiag, &mut Vec::new())
+        .format(&valid_record, &FailingDiag, &mut buf)
         .unwrap_err();
     assert_eq!(diag_err.message(), "diagnostic failure");
+    assert_eq!(buf, b"untouched");
 
     // End-to-end pipeline routes timestamp formatting failures into `ErrorSink`.
     let errors = RecordingErrorSink::default();
-    let sink = RecordingAppender::with_layout(layout);
+    let sink = RecordingAppender::with_layout(layout.clone());
     let logger = LoggerBuilder::new()
         .error_sink(errors.clone())
         .dispatch(|d| d.append(sink.clone()))
         .build();
 
     logger.log(&bad_ts_record);
+
+    let kvs = [(Key::new("field"), Value::display(&FailingDisplay))];
+    let payload = format_args!("{FailingDisplay}");
+    for record in [
+        RecordBuilder::new().payload(payload).build(),
+        RecordBuilder::new().key_values(kvs.as_slice()).build(),
+    ] {
+        let err = layout.format(&record, &(), &mut buf).unwrap_err();
+        assert_eq!(err.message(), "failed to format log record");
+        assert!(err.source().is_some());
+        assert_eq!(buf, b"untouched");
+        logger.log(&record);
+    }
     logger.flush();
     assert!(sink.lines().is_empty());
     let recorded = errors.errors();
-    assert_eq!(recorded.len(), 1);
+    assert_eq!(recorded.len(), 3);
     assert!(
         recorded[0].starts_with("failed to append record: invalid record timestamp"),
         "unexpected error report: {}",
         recorded[0]
     );
+    for report in &recorded[1..] {
+        assert!(report.starts_with("failed to append record: failed to format log record"));
+    }
 }
