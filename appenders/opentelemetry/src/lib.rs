@@ -161,13 +161,14 @@ impl OpentelemetryLogBuilder {
         self
     }
 
-    /// Sets how [`OpentelemetryLog`] constructs the body of each log record.
+    /// Configures a custom [`MakeBody`] implementation to construct the [`AnyValue`] body of each
+    /// log record.
     ///
-    /// By default, the appender formats [`Record::payload`] as an [`AnyValue::String`].
-    /// [`Layout::format`] writes raw bytes into a `Vec<u8>`, so [`MakeBodyLayout`] emits
-    /// [`AnyValue::Bytes`] (OTLP `bytes_value`). Log backends such as Grafana Loki often render
-    /// these bytes as Base64. Implement [`MakeBody`] directly to return [`AnyValue::String`] for
-    /// formatted text or JSON, or a structured [`AnyValue`] for lists or maps.
+    /// By default, [`OpentelemetryLog`] formats [`Record::payload`] as [`AnyValue::String`].
+    /// A [`MakeBody`] implementation can produce any [`AnyValue`] variant (scalars, strings,
+    /// bytes, lists, or maps) from the [`Record`] and active [`Diagnostic`]s. The built-in
+    /// [`MakeBodyLayout`] adapter wraps the `Vec<u8>` output of a [`Layout`] as
+    /// [`AnyValue::Bytes`] (OTLP `bytes_value`).
     ///
     /// # Examples
     ///
@@ -365,10 +366,16 @@ fn log_level_to_otel_severity(level: Level) -> opentelemetry::logs::Severity {
     }
 }
 
-/// A formatter for the [`AnyValue`] body of an OpenTelemetry log record.
+/// Custom strategy for constructing the [`AnyValue`] body of an OpenTelemetry log record.
 ///
-/// Implement this trait to return [`AnyValue::String`] for custom UTF-8 text or JSON, or to build
-/// a structured [`AnyValue`] such as a list or map. [`MakeBodyLayout`] emits [`AnyValue::Bytes`].
+/// Implement [`MakeBody`] to build any [`AnyValue`] variant from a [`Record`] and active
+/// [`Diagnostic`]s. The body can hold structured [`AnyValue::Map`] or [`AnyValue::ListAny`]
+/// values, custom [`AnyValue::String`] text, scalars, or binary payloads.
+///
+/// Because [`Layout::format`] writes raw bytes into a `Vec<u8>`, the built-in [`MakeBodyLayout`]
+/// adapter emits [`AnyValue::Bytes`] (OTLP `bytes_value`), which backends such as Grafana Loki
+/// often display as Base64. To emit the UTF-8 output of a [`Layout`] as [`AnyValue::String`],
+/// implement [`MakeBody`] directly as shown in the example.
 ///
 /// # Examples
 ///
@@ -401,7 +408,7 @@ fn log_level_to_otel_severity(level: Level) -> opentelemetry::logs::Severity {
 ///     .make_body(MakeStringBody(JsonLayout::default()));
 /// ```
 pub trait MakeBody: fmt::Debug + Send + Sync + 'static {
-    /// Creates a log record with optional diagnostics.
+    /// Constructs the [`AnyValue`] body for `record` with active `diags`.
     fn create(&self, record: &Record, diags: &dyn Diagnostic) -> Result<AnyValue, Error>;
 }
 
@@ -423,12 +430,12 @@ impl<T: MakeBody + ?Sized> MakeBody for &'static T {
     }
 }
 
-/// A [`Layout`] adapter that emits [`AnyValue::Bytes`] bodies.
+/// A [`MakeBody`] adapter that formats records with a [`Layout`] into [`AnyValue::Bytes`].
 ///
-/// [`Layout::format`] writes raw bytes into a `Vec<u8>`. The adapter wraps those bytes as
-/// [`AnyValue::Bytes`] (OTLP `bytes_value`), which log backends such as Grafana Loki often render
-/// as Base64. For text or JSON string bodies, implement [`MakeBody`] to return
-/// [`AnyValue::String`].
+/// [`Layout::format`] writes raw bytes into a `Vec<u8>`. [`MakeBodyLayout`] wraps that buffer
+/// directly as [`AnyValue::Bytes`] (OTLP `bytes_value`) without UTF-8 conversion. Backends such
+/// as Grafana Loki often display these bytes as Base64. Implement [`MakeBody`] directly to
+/// return [`AnyValue::String`] or structured [`AnyValue`] variants.
 #[derive(Debug)]
 pub struct MakeBodyLayout {
     layout: Box<dyn Layout>,
