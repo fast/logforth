@@ -32,6 +32,7 @@ use logforth_core::record::Level;
 use logforth_core::record::LevelFilter;
 use logforth_core::record::Record;
 use logforth_core::record::RecordBuilder;
+use tests_integration::RecordingAppender;
 use tests_integration::RecordingErrorSink;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -239,6 +240,33 @@ impl Diagnostic for FailingDiag {
     fn visit(&self, _: &mut dyn Visitor) -> Result<(), Error> {
         Err(Error::new("diagnostic unavailable"))
     }
+}
+
+#[test]
+fn plain_text_layout_omits_separator_for_empty_payloads() {
+    let layout = PlainTextLayout::default();
+    let base = RecordBuilder::new().time(SystemTime::UNIX_EPOCH).build();
+    let kvs = [(Key::new("port"), Value::u64(8080))];
+    let diags = StaticDiagnostic::new([("env", "prod")]);
+    let empty = "";
+    let payload = format_args!("{empty}");
+    for record in [base.to_builder().payload(payload).build(), base] {
+        let mut buf = Vec::new();
+        layout.format(&record, &(), &mut buf).unwrap();
+        assert_eq!(buf, b"0   INFO");
+
+        buf.clear();
+        let record = record.to_builder().key_values(kvs.as_slice()).build();
+        layout.format(&record, &diags, &mut buf).unwrap();
+        assert_eq!(buf, b"0   INFO port=8080 env=prod");
+    }
+
+    let sink = RecordingAppender::with_layout(layout);
+    let logger = builder().dispatch(|d| d.append(sink.clone())).build();
+    logforth_core::info!(logger, ["port" = 8080]);
+    let lines = sink.lines();
+    assert!(lines[0].ends_with(" port=8080"));
+    assert!(!lines[0].ends_with("  port=8080"));
 }
 
 #[test]
