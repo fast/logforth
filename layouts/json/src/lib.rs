@@ -14,8 +14,7 @@
 
 //! Single-line JSON layout for formatting structured log records.
 //!
-//! [`JsonLayout`] implements [`Layout`] by serializing each [`Record`] directly into the caller's
-//! byte buffer as a single-line JSON object containing:
+//! [`JsonLayout`] formats each [`Record`] as a single-line JSON object containing:
 //! - `timestamp`: an RFC 3339 timestamp with configurable fractional-second
 //!   [`JsonLayout::precision`] and timezone offset or UTC `Z` suffix;
 //! - `level`: the severity name (`TRACE`..=`FATAL4`);
@@ -23,8 +22,9 @@
 //! - `file`: [`Record::file`] (omitted when unset);
 //! - `line`: [`Record::line`] (omitted when unset);
 //! - `message`: [`Record::payload`];
-//! - `kvs`: structured [`Record::key_values`] in callsite insertion order (omitted when empty);
-//! - `diags`: structured [`Diagnostic`] entries (omitted when empty).
+//! - `attributes`: structured [`Record::key_values`] in callsite insertion order (omitted when
+//!   empty);
+//! - `context`: structured [`Diagnostic`] entries (omitted when empty).
 //!
 //! [`jiff`] is re-exported at the crate root so callers can configure [`TimeZone`] without adding a
 //! separate dependency.
@@ -74,11 +74,11 @@ use serde::Serialize;
 /// {"timestamp":"2024-08-11T22:44:57.172353+08:00","level":"TRACE","module_path":"file","file":"examples/file.rs","line":55,"message":"Hello trace!"}
 /// ```
 ///
-/// # Envelope and Structured Fields
+/// # Structured Fields
 ///
-/// [`Record::key_values`] and [`Diagnostic`] entries are isolated under the `kvs` and `diags`
-/// sub-objects (each omitted when empty) so user keys never collide with top-level envelope fields,
-/// and are streamed directly into the output buffer without intermediate map allocations.
+/// [`Record::key_values`] are serialized under `attributes` in callsite insertion order, and
+/// [`Diagnostic`] entries are serialized under `context`. Each object is omitted when empty,
+/// keeping user keys separate from top-level fields.
 ///
 /// # Timestamps
 ///
@@ -209,7 +209,7 @@ struct RecordLine<'a> {
     line: Option<u32>,
     message: std::fmt::Arguments<'a>,
     #[serde(skip_serializing_if = "KeyValues::is_empty")]
-    kvs: KeyValues<'a>,
+    attributes: KeyValues<'a>,
 }
 
 impl Layout for JsonLayout {
@@ -233,7 +233,7 @@ impl Layout for JsonLayout {
             file: record.file(),
             line: record.line(),
             message: record.payload(),
-            kvs: record.key_values(),
+            attributes: record.key_values(),
         };
 
         fn make_error(src: impl Into<Box<dyn std::error::Error + Send + Sync + 'static>>) -> Error {
@@ -252,7 +252,7 @@ impl Layout for JsonLayout {
                 has_diag = true;
                 let popped = buf.pop();
                 debug_assert_eq!(popped, Some(b'}'));
-                buf.extend_from_slice(b",\"diags\":{");
+                buf.extend_from_slice(b",\"context\":{");
             } else {
                 buf.push(b',');
             }

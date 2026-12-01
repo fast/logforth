@@ -112,7 +112,7 @@ fn json_layout_formats_timestamps_precisions_and_location_omission() {
 }
 
 #[test]
-fn json_layout_streams_kvs_in_insertion_order_128bit_numbers_non_finite_floats_and_containers() {
+fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
     let ts = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let layout = JsonLayout::new().utc().precision(0);
     let diags = StaticDiagnostic::new([("env", "prod"), ("region", "us-east-1")]);
@@ -153,11 +153,11 @@ fn json_layout_streams_kvs_in_insertion_order_128bit_numbers_non_finite_floats_a
         out,
         concat!(
             r#"{"timestamp":"2023-11-14T22:13:20Z","level":"WARN2","module_path":"app::worker","file":"src/worker.rs","line":99,"message":"handled \"req\" 42\nnext","#,
-            r#""kvs":{"zeta":1,"alpha":false,"none":null,"inf":null,"#,
+            r#""attributes":{"zeta":1,"alpha":false,"none":null,"inf":null,"#,
             r#""big_u":340282366920938463463374607431768211455,"big_i":-170141183460469231731687303715884105728,"#,
             r#""bytes":[104,105],"list":[340282366920938463463374607431768211455,null,"ok"],"#,
             r#""map":{"i128_min":-170141183460469231731687303715884105728}},"#,
-            r#""diags":{"env":"prod","region":"us-east-1"}}"#,
+            r#""context":{"env":"prod","region":"us-east-1"}}"#,
         ),
     );
 }

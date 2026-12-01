@@ -394,7 +394,7 @@ fn async_wrapped_file_flushes_concurrent_structured_records_on_drop() {
     for line in lines {
         assert!(line.starts_with('{') && line.ends_with('}'));
         assert!(line.contains("\"message\":\"processed batch\""));
-        assert!(line.contains("\"diags\":{\"worker\":"));
-        assert!(line.contains("\"kvs\":{\"seq\":"));
+        assert!(line.contains("\"context\":{\"worker\":"));
+        assert!(line.contains("\"attributes\":{\"seq\":"));
     }
 }
