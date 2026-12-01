@@ -106,8 +106,8 @@ const KEY_SAMPLED: &str = "sampled";
 /// top-level `jsonPayload` by default, or routed to `logging.googleapis.com/labels` as JSON strings
 /// when their keys are registered via [`GoogleCloudLoggingLayout::label_keys`]. Explicit
 /// [`Record::key_values`] override colliding [`Diagnostic`] entries. Avoid reusing special
-/// top-level envelope keys (`severity`, `timestamp`, `message`, or `logging.googleapis.com/*`) for
-/// custom payload fields.
+/// top-level keys (`severity`, `timestamp`, `message`, or `logging.googleapis.com/*`) for custom
+/// payload fields.
 ///
 /// # Errors
 ///
@@ -212,7 +212,7 @@ fn value_to_cow_str(value: ValueView<'_>) -> Cow<'static, str> {
     }
 }
 
-fn valid_id<'a>(value: ValueView<'a>, digits: usize) -> Option<&'a str> {
+fn valid_id(value: ValueView<'_>, digits: usize) -> Option<&str> {
     value.to_str().filter(|s| {
         s.len() == digits
             && s.bytes().all(|b| b.is_ascii_hexdigit())

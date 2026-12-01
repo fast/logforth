@@ -14,8 +14,7 @@
 
 //! Single-line JSON layout for formatting structured log records.
 //!
-//! [`JsonLayout`] implements [`Layout`] by serializing each [`Record`] directly into the caller's
-//! byte buffer as a single-line JSON object containing:
+//! [`JsonLayout`] formats each [`Record`] as a single-line JSON object containing:
 //! - `timestamp`: an RFC 3339 timestamp with configurable fractional-second
 //!   [`JsonLayout::precision`] and timezone offset or UTC `Z` suffix;
 //! - `level`: the severity name (`TRACE`..=`FATAL4`);
@@ -75,12 +74,11 @@ use serde::Serialize;
 /// {"timestamp":"2024-08-11T22:44:57.172353+08:00","level":"TRACE","module_path":"file","file":"examples/file.rs","line":55,"message":"Hello trace!"}
 /// ```
 ///
-/// # Envelope and Structured Fields
+/// # Structured Fields
 ///
-/// `attributes` contains [`Record::key_values`] in callsite insertion order, and `context` contains
-/// [`Diagnostic`] entries. Each object is omitted when empty. These objects isolate user keys
-/// from top-level envelope fields and are streamed directly into the output buffer without
-/// intermediate map allocations.
+/// [`Record::key_values`] are serialized under `attributes` in callsite insertion order, and
+/// [`Diagnostic`] entries are serialized under `context`. Each object is omitted when empty,
+/// keeping user keys separate from top-level fields.
 ///
 /// # Timestamps
 ///

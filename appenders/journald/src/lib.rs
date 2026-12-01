@@ -240,7 +240,7 @@ impl Journald {
     /// Append a static custom journal field to every log entry, in registration order.
     ///
     /// `name` is sanitized using the key-mangling rules documented on [`Journald`]. Avoid reusing
-    /// standard envelope fields such as `MESSAGE` or `PRIORITY`; although journald permits multiple
+    /// standard journal fields such as `MESSAGE` or `PRIORITY`; although journald permits multiple
     /// values per field, tools such as `journalctl` typically display only the first `MESSAGE` or
     /// turn repeated keys into JSON arrays.
     ///
