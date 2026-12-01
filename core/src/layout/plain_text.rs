@@ -66,6 +66,25 @@ impl PlainTextLayout {
         diags: &dyn Diagnostic,
         buf: &mut Vec<u8>,
     ) -> Result<(), Error> {
+        fn make_error(err: fmt::Error) -> Error {
+            Error::new("failed to format log record").with_source(err)
+        }
+
+        struct FmtBuf<'a>(&'a mut Vec<u8>);
+
+        impl Write for FmtBuf<'_> {
+            fn write_str(&mut self, s: &str) -> fmt::Result {
+                self.0.extend_from_slice(s.as_bytes());
+                Ok(())
+            }
+        }
+
+        impl Visitor for FmtBuf<'_> {
+            fn visit(&mut self, key: KeyView, value: ValueView) -> Result<(), Error> {
+                write!(self, " {key}={value}").map_err(make_error)
+            }
+        }
+
         let mut writer = FmtBuf(buf);
         match record.time().duration_since(SystemTime::UNIX_EPOCH) {
             Ok(dur) => write!(writer, "{}", dur.as_nanos()).map_err(make_error)?,
@@ -105,24 +124,5 @@ impl Layout for PlainTextLayout {
             return Err(err);
         }
         Ok(())
-    }
-}
-
-fn make_error(err: fmt::Error) -> Error {
-    Error::new("failed to format log record").with_source(err)
-}
-
-struct FmtBuf<'a>(&'a mut Vec<u8>);
-
-impl fmt::Write for FmtBuf<'_> {
-    fn write_str(&mut self, s: &str) -> fmt::Result {
-        self.0.extend_from_slice(s.as_bytes());
-        Ok(())
-    }
-}
-
-impl Visitor for FmtBuf<'_> {
-    fn visit(&mut self, key: KeyView, value: ValueView) -> Result<(), Error> {
-        write!(self, " {key}={value}").map_err(make_error)
     }
 }

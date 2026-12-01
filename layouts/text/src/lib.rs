@@ -99,9 +99,9 @@ use logforth_core::record::Record;
 ///
 /// # Errors
 ///
-/// [`Layout::format`] returns an [`Error`] without modifying `buf` if timestamps are enabled
-/// and [`Record::time`] is outside the range of [`jiff::Timestamp`], if formatting fails, or if
-/// visiting key-values or diagnostics fails.
+/// [`Layout::format`] returns an [`Error`] without modifying `buf` if timestamps are enabled and
+/// [`Record::time`] is outside the range of [`Timestamp`], if formatting fails, or if visiting
+/// key-values or diagnostics fails.
 ///
 /// # Examples
 ///
@@ -279,14 +279,34 @@ impl TextLayout {
         buf: &mut Vec<u8>,
     ) -> Result<(), Error> {
         if !self.no_timestamp {
-            let ts = Timestamp::try_from(record.time()).map_err(make_timestamp_error)?;
+            let ts = Timestamp::try_from(record.time())
+                .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
             let printer = DateTimePrinter::new().precision(Some(self.precision));
             match &self.timezone {
                 Some(tz) => printer.print_timestamp_with_offset(&ts, tz.to_offset(ts), &mut *buf),
                 None => printer.print_timestamp(&ts, &mut *buf),
             }
-            .map_err(make_timestamp_format_error)?;
+            .map_err(|err| Error::new("failed to format record timestamp").with_source(err))?;
             buf.push(b' ');
+        }
+
+        fn make_error(err: fmt::Error) -> Error {
+            Error::new("failed to format log record").with_source(err)
+        }
+
+        struct FmtBuf<'a>(&'a mut Vec<u8>);
+
+        impl Write for FmtBuf<'_> {
+            fn write_str(&mut self, s: &str) -> fmt::Result {
+                self.0.extend_from_slice(s.as_bytes());
+                Ok(())
+            }
+        }
+
+        impl Visitor for FmtBuf<'_> {
+            fn visit(&mut self, key: KeyView, value: ValueView) -> Result<(), Error> {
+                write!(self, " {key}={value}").map_err(make_error)
+            }
         }
 
         let mut writer = FmtBuf(buf);
@@ -296,23 +316,23 @@ impl TextLayout {
         } else {
             self.colors.color_for(record.level()).on_default()
         };
-        write!(writer, "{style}{level:>6}{style:#}").map_err(make_format_error)?;
+        write!(writer, "{style}{level:>6}{style:#}").map_err(make_error)?;
 
         if !self.no_module_path
             && let Some(module_path) = record.module_path()
         {
-            write!(writer, " {module_path}:").map_err(make_format_error)?;
+            write!(writer, " {module_path}:").map_err(make_error)?;
         }
 
         if !self.no_file
             && let Some(file) = record.filename()
         {
             let line = record.line().unwrap_or_default();
-            write!(writer, " {file}:{line}").map_err(make_format_error)?;
+            write!(writer, " {file}:{line}").map_err(make_error)?;
         }
 
         let message = record.payload();
-        write!(writer, " {message}").map_err(make_format_error)?;
+        write!(writer, " {message}").map_err(make_error)?;
 
         record.key_values().visit(&mut writer)?;
         diags.visit(&mut writer)
@@ -332,33 +352,6 @@ impl Layout for TextLayout {
             return Err(err);
         }
         Ok(())
-    }
-}
-
-fn make_format_error(err: fmt::Error) -> Error {
-    Error::new("failed to format log record").with_source(err)
-}
-
-fn make_timestamp_error(err: jiff::Error) -> Error {
-    Error::new("invalid record timestamp").with_source(err)
-}
-
-fn make_timestamp_format_error(err: jiff::Error) -> Error {
-    Error::new("failed to format record timestamp").with_source(err)
-}
-
-struct FmtBuf<'a>(&'a mut Vec<u8>);
-
-impl fmt::Write for FmtBuf<'_> {
-    fn write_str(&mut self, s: &str) -> fmt::Result {
-        self.0.extend_from_slice(s.as_bytes());
-        Ok(())
-    }
-}
-
-impl Visitor for FmtBuf<'_> {
-    fn visit(&mut self, key: KeyView, value: ValueView) -> Result<(), Error> {
-        write!(self, " {key}={value}").map_err(make_format_error)
     }
 }
 
