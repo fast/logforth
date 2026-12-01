@@ -105,8 +105,8 @@ impl Logger {
 
     /// Dispatches `record` across all configured branches in registration order.
     ///
-    /// If an appender returns an [`Error`], the error is forwarded to the branch's overriding
-    /// [`ErrorSink`] (or the logger's fallback [`ErrorSink`]) and remaining appenders still run.
+    /// If an appender returns an [`Error`], the error is forwarded to the logger's [`ErrorSink`]
+    /// and remaining appenders still run.
     pub fn log(&self, record: &Record) {
         let Some(state) = self.state.as_deref() else {
             return;
@@ -114,9 +114,8 @@ impl Logger {
         if (state.level_mask & level_bit(record.level())) == 0 {
             return;
         }
-        let default_error_sink = &*state.error_sink;
         for dispatch in &state.dispatches {
-            dispatch.log(record, default_error_sink);
+            dispatch.log(record, &*state.error_sink);
         }
     }
 
@@ -128,9 +127,8 @@ impl Logger {
         let Some(state) = self.state.as_deref() else {
             return;
         };
-        let default_error_sink = &*state.error_sink;
         for dispatch in &state.dispatches {
-            dispatch.flush(default_error_sink);
+            dispatch.flush(&*state.error_sink);
         }
     }
 }
@@ -142,7 +140,6 @@ pub struct Dispatch {
     filters: Vec<Box<dyn Filter>>,
     diagnostics: Vec<Box<dyn Diagnostic>>,
     appends: Vec<Box<dyn Append>>,
-    error_sink: Option<Box<dyn ErrorSink>>,
 }
 
 impl Dispatch {
@@ -150,7 +147,6 @@ impl Dispatch {
         filters: Vec<Box<dyn Filter>>,
         diagnostics: Vec<Box<dyn Diagnostic>>,
         appends: Vec<Box<dyn Append>>,
-        error_sink: Option<Box<dyn ErrorSink>>,
     ) -> Self {
         debug_assert!(
             !appends.is_empty(),
@@ -169,11 +165,10 @@ impl Dispatch {
             filters,
             diagnostics,
             appends,
-            error_sink,
         }
     }
 
-    fn log(&self, record: &Record, default_error_sink: &dyn ErrorSink) {
+    fn log(&self, record: &Record, error_sink: &dyn ErrorSink) {
         if (self.level_mask & level_bit(record.level())) == 0 {
             return;
         }
@@ -187,7 +182,6 @@ impl Dispatch {
             }
         }
 
-        let error_sink = self.error_sink.as_deref().unwrap_or(default_error_sink);
         for append in &self.appends {
             if let Err(err) = append.append(record, diagnostics) {
                 let err = Error::new("failed to append record").with_source(err);
@@ -196,8 +190,7 @@ impl Dispatch {
         }
     }
 
-    fn flush(&self, default_error_sink: &dyn ErrorSink) {
-        let error_sink = self.error_sink.as_deref().unwrap_or(default_error_sink);
+    fn flush(&self, error_sink: &dyn ErrorSink) {
         for append in &self.appends {
             if let Err(err) = append.flush() {
                 let err = Error::new("failed to flush appender").with_source(err);
