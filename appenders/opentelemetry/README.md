@@ -62,7 +62,7 @@ Each `Record` is projected onto an `opentelemetry_sdk::logs::SdkLogRecord`:
 | `new(name, log_exporter)`        | Configures the `InstrumentationScope` name and registers `log_exporter` (`impl LogExporter + 'static`) in a batch pipeline. |
 | `label(key, value)`              | Adds a resource attribute (`opentelemetry::KeyValue`) merged onto `opentelemetry_sdk::Resource::builder()`.                 |
 | `labels(iter)`                   | Adds multiple `(key, value)` resource attributes.                                                                           |
-| `make_body(make_body)`           | Overrides how `SdkLogRecord` bodies are constructed (for example, `MakeBodyLayout::new(JsonLayout::new())`).                |
+| `make_body(make_body)`           | Overrides `AnyValue::String` body; `MakeBodyLayout` emits `AnyValue::Bytes` (Base64); implement `MakeBody` for text/JSON.   |
 | `build()`                        | Builds the `OpentelemetryLog` appender.                                                                                     |
 
 `opentelemetry` and `opentelemetry_sdk` are re-exported at `logforth_append_opentelemetry::{opentelemetry, opentelemetry_sdk}` so callers do not need direct Cargo dependencies solely to name SDK traits or types.

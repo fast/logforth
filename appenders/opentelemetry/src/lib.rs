@@ -161,7 +161,13 @@ impl OpentelemetryLogBuilder {
         self
     }
 
-    /// Set the layout for the logs.
+    /// Sets how [`OpentelemetryLog`] constructs the body of each log record.
+    ///
+    /// By default, the appender formats [`Record::payload`] as an [`AnyValue::String`].
+    /// [`Layout::format`] writes raw bytes into a `Vec<u8>`, so [`MakeBodyLayout`] emits
+    /// [`AnyValue::Bytes`] (OTLP `bytes_value`). Log backends such as Grafana Loki often render
+    /// these bytes as Base64. Implement [`MakeBody`] directly to return [`AnyValue::String`] for
+    /// formatted text or JSON, or a structured [`AnyValue`] for lists or maps.
     ///
     /// # Examples
     ///
@@ -359,7 +365,41 @@ fn log_level_to_otel_severity(level: Level) -> opentelemetry::logs::Severity {
     }
 }
 
-/// A trait for formatting log records into a body that can be sent to OpenTelemetry.
+/// A formatter for the [`AnyValue`] body of an OpenTelemetry log record.
+///
+/// Implement this trait to return [`AnyValue::String`] for custom UTF-8 text or JSON, or to build
+/// a structured [`AnyValue`] such as a list or map. [`MakeBodyLayout`] emits [`AnyValue::Bytes`].
+///
+/// # Examples
+///
+/// ```
+/// use logforth_append_opentelemetry::MakeBody;
+/// use logforth_append_opentelemetry::OpentelemetryLogBuilder;
+/// use logforth_append_opentelemetry::opentelemetry::logs::AnyValue;
+/// use logforth_core::Diagnostic;
+/// use logforth_core::Error;
+/// use logforth_core::Layout;
+/// use logforth_core::record::Record;
+/// use logforth_layout_json::JsonLayout;
+/// use opentelemetry_otlp::LogExporter;
+///
+/// #[derive(Debug)]
+/// struct MakeStringBody<L>(L);
+///
+/// impl<L: Layout> MakeBody for MakeStringBody<L> {
+///     fn create(&self, record: &Record, diags: &dyn Diagnostic) -> Result<AnyValue, Error> {
+///         let mut bytes = Vec::new();
+///         self.0.format(record, diags, &mut bytes)?;
+///         let text = String::from_utf8(bytes)
+///             .map_err(|err| Error::new("layout output is not valid UTF-8").with_source(err))?;
+///         Ok(AnyValue::String(text.into()))
+///     }
+/// }
+///
+/// let log_exporter = LogExporter::builder().with_http().build().unwrap();
+/// OpentelemetryLogBuilder::new("my_service", log_exporter)
+///     .make_body(MakeStringBody(JsonLayout::default()));
+/// ```
 pub trait MakeBody: fmt::Debug + Send + Sync + 'static {
     /// Creates a log record with optional diagnostics.
     fn create(&self, record: &Record, diags: &dyn Diagnostic) -> Result<AnyValue, Error>;
@@ -383,7 +423,12 @@ impl<T: MakeBody + ?Sized> MakeBody for &'static T {
     }
 }
 
-/// Make an OpenTelemetry body with the configured [`Layout`].
+/// A [`Layout`] adapter that emits [`AnyValue::Bytes`] bodies.
+///
+/// [`Layout::format`] writes raw bytes into a `Vec<u8>`. The adapter wraps those bytes as
+/// [`AnyValue::Bytes`] (OTLP `bytes_value`), which log backends such as Grafana Loki often render
+/// as Base64. For text or JSON string bodies, implement [`MakeBody`] to return
+/// [`AnyValue::String`].
 #[derive(Debug)]
 pub struct MakeBodyLayout {
     layout: Box<dyn Layout>,
