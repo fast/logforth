@@ -135,7 +135,7 @@ impl Logger {
 
 /// A grouped set of filters, diagnostics, and appenders.
 #[derive(Debug)]
-pub(crate) struct Dispatch {
+pub struct Dispatch {
     level_mask: u32,
     filters: Vec<Box<dyn Filter>>,
     diagnostics: Vec<Box<dyn Diagnostic>>,
