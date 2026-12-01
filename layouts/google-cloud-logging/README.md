@@ -36,7 +36,7 @@ Each record is serialized as a single-line JSON object containing Google Cloud's
 
 | Method                   | Effect                                                                                                                                                          |
 | :----------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `trace_project_id(proj)` | Extracts `trace_id`, `span_id`, and boolean `sampled` / `trace_sampled` entries into `logging.googleapis.com/{trace,spanId,trace_sampled}` for Cloud Trace.     |
+| `trace_project_id(proj)` | Extracts diagnostic `trace_id` (32-hex), optional `span_id` (16-hex), and boolean `sampled` / `trace_sampled` into `logging.googleapis.com/{trace,spanId,trace_sampled}`, or overrides them as a unit when `Record::key_values()` supplies both valid `trace_id` and `span_id` (leaving standalone or non-hex record IDs as ordinary fields). |
 | `label_keys(keys)`       | Routes matching structured keys into `logging.googleapis.com/labels` (formatted as JSON strings) instead of flattening them into the top-level `jsonPayload`.   |
 
 ### Severity mapping

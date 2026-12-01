@@ -177,6 +177,92 @@ fn gcl_layout_routes_trace_fields_stringifies_labels_overrides_diags_and_preserv
     );
 }
 
+#[test]
+fn gcl_layout_selects_trace_context_from_one_source() {
+    let layout = GoogleCloudLoggingLayout::new().trace_project_id("demo");
+    let ids = StaticDiagnostic::new([
+        ("trace_id", "0123456789abcdef0123456789abcdef"),
+        ("span_id", "0011223344556677"),
+    ]);
+    let sampled = StaticDiagnostic::new([("sampled", true)]);
+    let diags: [&dyn Diagnostic; 2] = [&ids, &sampled];
+    let kvs = [
+        (
+            Key::new("trace_id"),
+            Value::static_str("fedcba9876543210fedcba9876543210"),
+        ),
+        (Key::new("span_id"), Value::static_str("7766554433221100")),
+    ];
+    let complete = RecordBuilder::new()
+        .time(SystemTime::UNIX_EPOCH)
+        .level(Level::Info)
+        .payload(format_args!("event"))
+        .key_values(&kvs[..])
+        .build();
+    let standalone = complete.to_builder().key_values(&kvs[..1]).build();
+    let envelope = r#""severity":"INFO","timestamp":"1970-01-01T00:00:00Z","message":"event""#;
+    let record_id = r#""trace_id":"fedcba9876543210fedcba9876543210""#;
+    let diagnostic_context = concat!(
+        r#""logging.googleapis.com/trace":"projects/demo/traces/0123456789abcdef0123456789abcdef","#,
+        r#""logging.googleapis.com/spanId":"0011223344556677","logging.googleapis.com/trace_sampled":true"#,
+    );
+    assert_eq!(
+        render(&layout, &standalone, &()),
+        format!("{{{record_id},{envelope}}}")
+    );
+    assert_eq!(
+        render(&layout, &standalone, &diags),
+        format!("{{{record_id},{envelope},{diagnostic_context}}}")
+    );
+    let labeled = layout.clone().label_keys(["trace_id", "sampled"]);
+    assert_eq!(
+        render(&labeled, &standalone, &diags),
+        format!(
+            r#"{{{envelope},"logging.googleapis.com/labels":{{{record_id}}},{diagnostic_context}}}"#
+        )
+    );
+    let explicit_context = concat!(
+        r#""logging.googleapis.com/trace":"projects/demo/traces/fedcba9876543210fedcba9876543210","#,
+        r#""logging.googleapis.com/spanId":"7766554433221100""#,
+    );
+    assert_eq!(
+        render(&labeled, &complete, &diags),
+        format!("{{{envelope},{explicit_context}}}")
+    );
+}
+
+#[test]
+fn gcl_layout_routes_diagnostic_fields_after_invalid_id_overrides() {
+    let layout = GoogleCloudLoggingLayout::new().trace_project_id("demo");
+    let record = RecordBuilder::new()
+        .time(SystemTime::UNIX_EPOCH)
+        .level(Level::Info)
+        .payload(format_args!("event"))
+        .build();
+    let ids = StaticDiagnostic::new([
+        ("trace_id", "0123456789abcdef0123456789abcdef"),
+        ("span_id", "0011223344556677"),
+    ]);
+    let sampled = StaticDiagnostic::new([("trace_sampled", false)]);
+    let invalid_span = StaticDiagnostic::new([("span_id", "invalid"), ("sampled", "unknown")]);
+    let invalid_trace = StaticDiagnostic::new([("trace_id", "invalid")]);
+    let diags: [&dyn Diagnostic; 4] = [&ids, &sampled, &invalid_span, &invalid_trace];
+    let envelope = r#""severity":"INFO","timestamp":"1970-01-01T00:00:00Z","message":"event""#;
+    let partial = [&ids as &dyn Diagnostic, &sampled, &invalid_span];
+    assert_eq!(
+        render(&layout, &record, &partial),
+        format!(
+            r#"{{"sampled":"unknown","span_id":"invalid",{envelope},"logging.googleapis.com/trace":"projects/demo/traces/0123456789abcdef0123456789abcdef","logging.googleapis.com/trace_sampled":false}}"#
+        )
+    );
+    assert_eq!(
+        render(&layout, &record, &diags),
+        format!(
+            r#"{{"sampled":"unknown","span_id":"invalid","trace_id":"invalid","trace_sampled":false,{envelope}}}"#
+        )
+    );
+}
+
 #[derive(Debug)]
 struct FailingDiag;
 
