@@ -62,7 +62,7 @@ Each `Record` is projected onto an `opentelemetry_sdk::logs::SdkLogRecord`:
 | `new(name, log_exporter)`        | Configures the `InstrumentationScope` name and registers `log_exporter` (`impl LogExporter + 'static`) in a batch pipeline. |
 | `label(key, value)`              | Adds a resource attribute (`opentelemetry::KeyValue`) merged onto `opentelemetry_sdk::Resource::builder()`.                 |
 | `labels(iter)`                   | Adds multiple `(key, value)` resource attributes.                                                                           |
-| `make_body(make_body)`           | Overrides how `SdkLogRecord` bodies are constructed (for example, `MakeBodyLayout::new(JsonLayout::new())`).                |
+| `make_body(make_body)`           | Overrides how `SdkLogRecord` bodies (`AnyValue`) are constructed via a custom `MakeBody` implementation.                    |
 | `build()`                        | Builds the `OpentelemetryLog` appender.                                                                                     |
 
 `opentelemetry` and `opentelemetry_sdk` are re-exported at `logforth_append_opentelemetry::{opentelemetry, opentelemetry_sdk}` so callers do not need direct Cargo dependencies solely to name SDK traits or types.
@@ -72,6 +72,7 @@ Each `Record` is projected onto an `opentelemetry_sdk::logs::SdkLogRecord`:
 - **Trace-log correlation**: Pair `OpentelemetryLog` with [`logforth-diagnostic-fastrace`](https://crates.io/crates/logforth-diagnostic-fastrace) (`FastraceDiagnostic`) or any `Diagnostic` emitting `"trace_id"` (32-digit non-zero hex) and `"span_id"` (16-digit non-zero hex), plus optional boolean `"sampled"`, to populate `LogRecord::set_trace_context`. Explicit `Record::key_values()` entries always remain ordinary `attributes`.
 - **Filter exporter transport targets at `DEBUG` / `TRACE`**: OpenTelemetry's re-entrancy suppression (`Context::enter_telemetry_suppressed_scope`) is thread-local to the SDK batch worker thread, so any `LogExporter` that dispatches network I/O onto dedicated threads or spawned async tasks runs outside that guard. When bridging global `log` output at `DEBUG` or `TRACE`, raise the threshold for your exporter's transport crates to `WARN` (for example, `reqwest` for OTLP/HTTP, or `h2`, `hyper`, `tonic`, and `tower` when `tracing/log` is active) to prevent exporter log amplification.
 - **Flush before process exit**: `Append::flush` calls `SdkLoggerProvider::force_flush`, and `Drop` shuts down the provider. Because Rust does not drop `static` items on exit, call `logger.flush()` explicitly before shutdown when storing a `Logger` in a `static`.
+- **Custom body construction (`MakeBody` vs. `MakeBodyLayout`)**: `MakeBody` is an open extension trait that can construct any `AnyValue` body (`String`, `Map`, `ListAny`, `Bytes`, or scalar) from `Record` and `Diagnostic`. Because `logforth_core::Layout::format` writes raw `Vec<u8>` bytes, the built-in `MakeBodyLayout` adapter emits `AnyValue::Bytes` (OTLP `bytes_value`, which backends such as Grafana Loki display as Base64); implement `MakeBody` directly when emitting UTF-8 `AnyValue::String` or structured `AnyValue` bodies.
 
 ## Documentation
 
