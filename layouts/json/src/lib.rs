@@ -23,8 +23,9 @@
 //! - `file`: [`Record::file`] (omitted when unset);
 //! - `line`: [`Record::line`] (omitted when unset);
 //! - `message`: [`Record::payload`];
-//! - `kvs`: structured [`Record::key_values`] in callsite insertion order (omitted when empty);
-//! - `diags`: structured [`Diagnostic`] entries (omitted when empty).
+//! - `attributes`: structured [`Record::key_values`] in callsite insertion order (omitted when
+//!   empty);
+//! - `context`: structured [`Diagnostic`] entries (omitted when empty).
 //!
 //! [`jiff`] is re-exported at the crate root so callers can configure [`TimeZone`] without adding a
 //! separate dependency.
@@ -76,9 +77,10 @@ use serde::Serialize;
 ///
 /// # Envelope and Structured Fields
 ///
-/// [`Record::key_values`] and [`Diagnostic`] entries are isolated under the `kvs` and `diags`
-/// sub-objects (each omitted when empty) so user keys never collide with top-level envelope fields,
-/// and are streamed directly into the output buffer without intermediate map allocations.
+/// `attributes` contains [`Record::key_values`] in callsite insertion order, and `context` contains
+/// [`Diagnostic`] entries. Each object is omitted when empty. These objects isolate user keys
+/// from top-level envelope fields and are streamed directly into the output buffer without
+/// intermediate map allocations.
 ///
 /// # Timestamps
 ///
@@ -209,7 +211,7 @@ struct RecordLine<'a> {
     line: Option<u32>,
     message: std::fmt::Arguments<'a>,
     #[serde(skip_serializing_if = "KeyValues::is_empty")]
-    kvs: KeyValues<'a>,
+    attributes: KeyValues<'a>,
 }
 
 impl Layout for JsonLayout {
@@ -233,7 +235,7 @@ impl Layout for JsonLayout {
             file: record.file(),
             line: record.line(),
             message: record.payload(),
-            kvs: record.key_values(),
+            attributes: record.key_values(),
         };
 
         fn make_error(src: impl Into<Box<dyn std::error::Error + Send + Sync + 'static>>) -> Error {
@@ -252,7 +254,7 @@ impl Layout for JsonLayout {
                 has_diag = true;
                 let popped = buf.pop();
                 debug_assert_eq!(popped, Some(b'}'));
-                buf.extend_from_slice(b",\"diags\":{");
+                buf.extend_from_slice(b",\"context\":{");
             } else {
                 buf.push(b',');
             }

@@ -285,8 +285,8 @@ fn multi_dispatch_pipeline_isolates_filters_diagnostics_and_sinks() {
             r#"{"region":"eu-central","amount":99}"#,
         ),
     ] {
-        let (record, diags) = line.split_once(r#","diags":{"#).unwrap();
-        assert!(record.ends_with(&format!(r#""message":"{message}","kvs":{kvs}"#)));
+        let (record, diags) = line.split_once(r#","context":{"#).unwrap();
+        assert!(record.ends_with(&format!(r#""message":"{message}","attributes":{kvs}"#)));
         assert!(diags.contains(r#""service":"payments""#));
         assert!(diags.contains(r#""region":"us-east""#));
         assert!(diags.contains(r#""trace_id":"00000000000000000000000000000042""#));
