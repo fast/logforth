@@ -319,36 +319,27 @@ fn level_bitmask_prunes_disabled_levels_before_filter_evaluation_and_supports_pr
 }
 
 #[test]
-fn error_routing_isolates_failing_appenders_and_applies_branch_overrides() {
-    let fallback_errors = RecordingErrorSink::default();
+fn error_routing_isolates_failing_appenders_across_branches() {
     let replaced_errors = RecordingErrorSink::default();
-    let active_override_errors = RecordingErrorSink::default();
+    let errors = RecordingErrorSink::default();
     let healthy_sibling = RecordingAppender::default();
     let healthy_trailing = RecordingAppender::default();
 
     let logger = builder()
-        .error_sink(fallback_errors.clone())
+        .error_sink(replaced_errors.clone())
         .dispatch(|d| {
             d.append(FailingAppender::new("primary disk full"))
                 .append(healthy_sibling.clone())
         })
-        .dispatch(|d| {
-            d.error_sink(BlackHoleErrorSink::default())
-                .append(FailingAppender::new("silenced failure"))
-        })
-        .dispatch(|d| {
-            d.error_sink(replaced_errors.clone())
-                .error_sink(active_override_errors.clone())
-                .append(FailingAppender::new("override network error"))
-                .append(healthy_trailing.clone())
-        })
+        .dispatch(|d| d.append(FailingAppender::new("network error")))
+        .dispatch(|d| d.append(healthy_trailing.clone()))
+        .error_sink(errors.clone())
         .build();
 
-    logger.log(
-        &RecordBuilder::new()
-            .payload(format_args!("event-1"))
-            .build(),
-    );
+    let record = RecordBuilder::new()
+        .payload(format_args!("event-1"))
+        .build();
+    logger.log(&record);
     logger.flush();
 
     assert_eq!(healthy_sibling.payloads(), ["event-1"]);
@@ -358,19 +349,21 @@ fn error_routing_isolates_failing_appenders_and_applies_branch_overrides() {
 
     assert!(replaced_errors.errors().is_empty());
     assert_eq!(
-        fallback_errors.errors(),
+        errors.errors(),
         [
             "failed to append record: primary disk full",
+            "failed to append record: network error",
             "failed to flush appender: primary disk full",
+            "failed to flush appender: network error",
         ]
     );
-    assert_eq!(
-        active_override_errors.errors(),
-        [
-            "failed to append record: override network error",
-            "failed to flush appender: override network error",
-        ]
-    );
+
+    let silent_logger = builder()
+        .error_sink(BlackHoleErrorSink::new())
+        .dispatch(|d| d.append(FailingAppender::new("silenced failure")))
+        .build();
+    silent_logger.log(&record);
+    silent_logger.flush();
 }
 
 #[derive(Debug)]
@@ -438,9 +431,9 @@ fn arc_and_static_forwarding_share_all_five_traits_across_dispatches() {
     // Exercise `new()` constructors alongside `&'static` forwarding of `const fn` ZST components.
     let _configured_std = LoggerBuilder::new()
         .error_sink(&STATIC_STDERR_SINK)
+        .error_sink(&STATIC_BLACK_HOLE_SINK)
         .dispatch(|d| {
             d.diagnostic(&STATIC_TLS_DIAG)
-                .error_sink(&STATIC_BLACK_HOLE_SINK)
                 .append(Stdout::new().with_layout(&STATIC_PLAIN_LAYOUT))
                 .append(Stderr::new().with_layout(&STATIC_PLAIN_LAYOUT))
                 .append(Testing::new().with_layout(&STATIC_PLAIN_LAYOUT))
@@ -451,7 +444,17 @@ fn arc_and_static_forwarding_share_all_five_traits_across_dispatches() {
     let arc_layout: Arc<dyn Layout> = Arc::new(PrefixLayout("arc"));
     let arc_diag = Arc::new(StaticDiagnostic::new([("tenant", "acme")]));
     let arc_append = Arc::new(RecordingAppender::with_layout(arc_layout));
-    let arc_error_sink: Arc<dyn ErrorSink> = Arc::new(RecordingErrorSink::default());
+    let errors = RecordingErrorSink::default();
+    let arc_error_sink: Arc<dyn ErrorSink> = Arc::new(errors.clone());
+    let arc_logger = builder()
+        .error_sink(arc_error_sink)
+        .dispatch(|d| d.append(FailingAppender::new("arc sink error")))
+        .build();
+    arc_logger.flush();
+    assert_eq!(
+        errors.errors(),
+        ["failed to flush appender: arc sink error"]
+    );
 
     let logger = builder()
         .error_sink(&STATIC_ERROR_SINK)
@@ -465,7 +468,6 @@ fn arc_and_static_forwarding_share_all_five_traits_across_dispatches() {
             let dyn_append: Arc<dyn Append> = arc_append.clone();
             d.filter(arc_filter.clone())
                 .diagnostic(dyn_diag)
-                .error_sink(arc_error_sink.clone())
                 .append(dyn_append)
         })
         .dispatch(|d| {

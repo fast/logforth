@@ -35,8 +35,7 @@ pub fn builder() -> LoggerBuilder {
     LoggerBuilder::new()
 }
 
-/// A builder that assembles a [`Logger`] from ordered dispatch branches and a fallback
-/// [`ErrorSink`].
+/// A builder that assembles a [`Logger`] from ordered dispatch branches and an [`ErrorSink`].
 ///
 /// # Examples
 ///
@@ -63,7 +62,7 @@ impl Default for LoggerBuilder {
 }
 
 impl LoggerBuilder {
-    /// Creates an empty [`LoggerBuilder`] with [`StderrErrorSink`] as the fallback error sink.
+    /// Creates an empty [`LoggerBuilder`] with [`StderrErrorSink`] as the logger's error sink.
     pub fn new() -> Self {
         Self {
             dispatches: vec![],
@@ -94,10 +93,9 @@ impl LoggerBuilder {
         self
     }
 
-    /// Sets the fallback [`ErrorSink`] used when a dispatch fails to append or flush records.
+    /// Sets the logger's [`ErrorSink`] for append and flush failures.
     ///
-    /// Defaults to [`StderrErrorSink`]. Individual dispatches may override this via
-    /// [`DispatchBuilder::error_sink`].
+    /// Defaults to [`StderrErrorSink`].
     ///
     /// # Examples
     ///
@@ -138,10 +136,10 @@ impl LoggerBuilder {
 
 /// A builder for a single dispatch branch within a [`Logger`].
 ///
-/// Configured filters, diagnostics, and any [`error_sink`](Self::error_sink) override apply to the
-/// entire branch across all of its appenders regardless of method call order, while multiple
-/// filters, diagnostics, or appenders preserve their respective registration order. A branch
-/// configured with no appenders is skipped when registered on [`LoggerBuilder`].
+/// Configured filters and diagnostics apply to all appenders in the branch regardless of method
+/// call order, while multiple filters, diagnostics, or appenders preserve their respective
+/// registration order. A branch configured with no appenders is skipped when registered on
+/// [`LoggerBuilder`].
 ///
 /// # Examples
 ///
@@ -162,7 +160,6 @@ pub struct DispatchBuilder {
     filters: Vec<Box<dyn Filter>>,
     diagnostics: Vec<Box<dyn Diagnostic>>,
     appends: Vec<Box<dyn Append>>,
-    error_sink: Option<Box<dyn ErrorSink>>,
 }
 
 impl DispatchBuilder {
@@ -171,7 +168,6 @@ impl DispatchBuilder {
             filters: vec![],
             diagnostics: vec![],
             appends: vec![],
-            error_sink: None,
         }
     }
 
@@ -219,29 +215,6 @@ impl DispatchBuilder {
         self
     }
 
-    /// Overrides the [`ErrorSink`] used when appenders in this dispatch fail.
-    ///
-    /// Calling this method multiple times replaces any previously configured branch override. When
-    /// unset, errors from this dispatch fall back to [`LoggerBuilder::error_sink`].
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use logforth_core::append;
-    /// use logforth_core::error::BlackHoleErrorSink;
-    ///
-    /// let logger = logforth_core::builder()
-    ///     .dispatch(|d| {
-    ///         d.error_sink(BlackHoleErrorSink::default())
-    ///             .append(append::Stdout::default())
-    ///     })
-    ///     .build();
-    /// ```
-    pub fn error_sink(mut self, error_sink: impl Into<Box<dyn ErrorSink>>) -> Self {
-        self.error_sink = Some(error_sink.into());
-        self
-    }
-
     /// Appends an [`Append`] sink to receive records accepted by this dispatch.
     ///
     /// # Examples
@@ -262,12 +235,7 @@ impl DispatchBuilder {
         if self.appends.is_empty() {
             None
         } else {
-            Some(Dispatch::new(
-                self.filters,
-                self.diagnostics,
-                self.appends,
-                self.error_sink,
-            ))
+            Some(Dispatch::new(self.filters, self.diagnostics, self.appends))
         }
     }
 }
