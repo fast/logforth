@@ -48,7 +48,8 @@
 pub extern crate anstyle;
 pub extern crate jiff;
 
-use std::io::Write;
+use std::fmt;
+use std::fmt::Write;
 
 use anstyle::AnsiColor;
 use anstyle::Color;
@@ -94,6 +95,12 @@ use logforth_core::record::Record;
 /// Timestamps can be hidden with [`TextLayout::no_timestamp`], or configured with
 /// [`TextLayout::precision`] (default: `6` for microseconds), [`TextLayout::timezone`] (default:
 /// [`TimeZone::system`]), and [`TextLayout::utc`].
+///
+/// # Errors
+///
+/// [`Layout::format`] returns an [`Error`] without modifying `buf` if timestamps are enabled
+/// and [`Record::time`] is outside the range of [`jiff::Timestamp`], if formatting fails, or if
+/// visiting key-values or diagnostics fails.
 ///
 /// # Examples
 ///
@@ -272,48 +279,67 @@ impl Layout for TextLayout {
         diags: &dyn Diagnostic,
         buf: &mut Vec<u8>,
     ) -> Result<(), Error> {
-        if !self.no_timestamp {
-            let ts = Timestamp::try_from(record.time())
-                .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
-            let printer = DateTimePrinter::new().precision(Some(self.precision));
-            match &self.timezone {
-                Some(tz) => printer.print_timestamp_with_offset(&ts, tz.to_offset(ts), &mut *buf),
-                None => printer.print_timestamp(&ts, &mut *buf),
+        let start_len = buf.len();
+        let result = (|| {
+            if !self.no_timestamp {
+                let ts = Timestamp::try_from(record.time())
+                    .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
+                let printer = DateTimePrinter::new().precision(Some(self.precision));
+                match &self.timezone {
+                    Some(tz) => {
+                        printer.print_timestamp_with_offset(&ts, tz.to_offset(ts), &mut *buf)
+                    }
+                    None => printer.print_timestamp(&ts, &mut *buf),
+                }
+                .map_err(|err| Error::new("failed to format record timestamp").with_source(err))?;
+                buf.push(b' ');
             }
-            .unwrap();
-            buf.push(b' ');
+
+            let mut buf = FmtBuf(buf);
+            let format_error = |err| Error::new("failed to format log record").with_source(err);
+            let level = record.level().name();
+            let style = if self.no_color {
+                Style::new()
+            } else {
+                self.colors.color_for(record.level()).on_default()
+            };
+            write!(buf, "{style}{level:>6}{style:#}").map_err(format_error)?;
+
+            if !self.no_module_path
+                && let Some(module_path) = record.module_path()
+            {
+                write!(buf, " {module_path}:").map_err(format_error)?;
+            }
+
+            if !self.no_file
+                && let Some(file) = record.filename()
+            {
+                let line = record.line().unwrap_or_default();
+                write!(buf, " {file}:{line}").map_err(format_error)?;
+            }
+
+            let message = record.payload();
+            write!(buf, " {message}").map_err(format_error)?;
+
+            let mut visit = |key: KeyView, value: ValueView| {
+                write!(buf, " {key}={value}").map_err(format_error)
+            };
+            record.key_values().visit(&mut visit)?;
+            diags.visit(&mut visit)
+        })();
+        if result.is_err() {
+            buf.truncate(start_len);
         }
+        result
+    }
+}
 
-        let level = record.level().name();
-        let style = if self.no_color {
-            Style::new()
-        } else {
-            self.colors.color_for(record.level()).on_default()
-        };
-        write!(buf, "{style}{level:>6}{style:#}").unwrap();
+struct FmtBuf<'a>(&'a mut Vec<u8>);
 
-        if !self.no_module_path
-            && let Some(module_path) = record.module_path()
-        {
-            write!(buf, " {module_path}:").unwrap();
-        }
-
-        if !self.no_file
-            && let Some(file) = record.filename()
-        {
-            let line = record.line().unwrap_or_default();
-            write!(buf, " {file}:{line}").unwrap();
-        }
-
-        let message = record.payload();
-        write!(buf, " {message}").unwrap();
-
-        let mut visit = |key: KeyView, value: ValueView| {
-            write!(buf, " {key}={value}").unwrap();
-            Ok(())
-        };
-        record.key_values().visit(&mut visit)?;
-        diags.visit(&mut visit)
+impl fmt::Write for FmtBuf<'_> {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        self.0.extend_from_slice(s.as_bytes());
+        Ok(())
     }
 }
 
