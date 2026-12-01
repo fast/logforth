@@ -67,6 +67,28 @@ Each `Record` is projected onto an `opentelemetry_sdk::logs::SdkLogRecord`:
 
 `opentelemetry` and `opentelemetry_sdk` are re-exported at `logforth_append_opentelemetry::{opentelemetry, opentelemetry_sdk}` so callers do not need direct Cargo dependencies solely to name SDK traits or types.
 
+### Sharing a provider and custom processors
+
+Use `OpentelemetryLog::from_provider` when sharing one `SdkLoggerProvider` (for example with custom processors or `Resource` settings) across multiple appenders with distinct `InstrumentationScope` metadata, optionally attaching a custom body formatter via `OpentelemetryLog::with_make_body`. Appenders built with `from_provider` do not call `shutdown()` on `Drop`, so the caller manages provider shutdown (or lets `opentelemetry_sdk` shut down automatically when the last `SdkLoggerProvider` handle drops). If you only need custom scope metadata on a builder-managed provider, call `OpentelemetryLogBuilder::scope` before `build()`.
+
+```rust
+use logforth_append_opentelemetry::OpentelemetryLog;
+use logforth_append_opentelemetry::opentelemetry::InstrumentationScope;
+use logforth_append_opentelemetry::opentelemetry_sdk::logs::SdkLoggerProvider;
+
+let provider = SdkLoggerProvider::builder().build();
+let general = OpentelemetryLog::from_provider(
+    provider.clone(),
+    InstrumentationScope::builder("app").build(),
+);
+let billing = OpentelemetryLog::from_provider(
+    provider.clone(),
+    InstrumentationScope::builder("billing")
+        .with_version("1.0.0")
+        .build(),
+);
+```
+
 ## Trace correlation and operational notes
 
 - **Trace-log correlation**: Pair `OpentelemetryLog` with [`logforth-diagnostic-fastrace`](https://crates.io/crates/logforth-diagnostic-fastrace) (`FastraceDiagnostic`) or any `Diagnostic` emitting `"trace_id"` (32-digit non-zero hex) and `"span_id"` (16-digit non-zero hex), plus optional boolean `"sampled"`, to populate `LogRecord::set_trace_context`. Explicit `Record::key_values()` entries always remain ordinary `attributes`.

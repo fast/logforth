@@ -76,7 +76,7 @@ const KEY_SAMPLED: &str = "sampled";
 /// A builder to configure and create an [`OpentelemetryLog`] appender.
 #[derive(Debug)]
 pub struct OpentelemetryLogBuilder {
-    name: String,
+    scope: InstrumentationScope,
     provider_builder: LoggerProviderBuilder,
     labels: Vec<(Cow<'static, str>, Cow<'static, str>)>,
     make_body: Option<Box<dyn MakeBody>>,
@@ -101,11 +101,33 @@ impl OpentelemetryLogBuilder {
     /// ```
     pub fn new(name: impl Into<String>, log_exporter: impl LogExporter + 'static) -> Self {
         OpentelemetryLogBuilder {
-            name: name.into(),
+            scope: InstrumentationScope::builder(name.into()).build(),
             provider_builder: SdkLoggerProvider::builder().with_batch_exporter(log_exporter),
             labels: vec![],
             make_body: None,
         }
+    }
+
+    /// Replaces the instrumentation scope initially created from the builder's name.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use logforth_append_opentelemetry::OpentelemetryLogBuilder;
+    /// use opentelemetry::InstrumentationScope;
+    /// use opentelemetry_otlp::LogExporter;
+    ///
+    /// let exporter = LogExporter::builder().with_http().build().unwrap();
+    /// let scope = InstrumentationScope::builder("billing")
+    ///     .with_version("1.2")
+    ///     .build();
+    /// let appender = OpentelemetryLogBuilder::new("my_service", exporter)
+    ///     .scope(scope)
+    ///     .build();
+    /// ```
+    pub fn scope(mut self, scope: InstrumentationScope) -> Self {
+        self.scope = scope;
+        self
     }
 
     /// Adds a label to the logs.
@@ -204,7 +226,7 @@ impl OpentelemetryLogBuilder {
     /// ```
     pub fn build(self) -> OpentelemetryLog {
         let OpentelemetryLogBuilder {
-            name,
+            scope,
             provider_builder,
             labels,
             make_body,
@@ -219,15 +241,13 @@ impl OpentelemetryLogBuilder {
             .build();
 
         let provider = provider_builder.with_resource(resource).build();
-
-        let library = InstrumentationScope::builder(name).build();
-
-        let logger = provider.logger_with_scope(library);
+        let logger = provider.logger_with_scope(scope);
 
         OpentelemetryLog {
             make_body,
             logger,
             provider,
+            owned_provider: true,
         }
     }
 }
@@ -253,6 +273,57 @@ pub struct OpentelemetryLog {
     make_body: Option<Box<dyn MakeBody>>,
     logger: opentelemetry_sdk::logs::SdkLogger,
     provider: SdkLoggerProvider,
+    owned_provider: bool,
+}
+
+impl OpentelemetryLog {
+    /// Creates an appender that emits records under `scope` through a shared provider.
+    ///
+    /// Dropping the appender releases its references without explicitly shutting down the provider.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use logforth_append_opentelemetry::OpentelemetryLog;
+    /// use opentelemetry::InstrumentationScope;
+    /// use opentelemetry_sdk::logs::SdkLoggerProvider;
+    ///
+    /// let provider = SdkLoggerProvider::builder().build();
+    /// let scope = InstrumentationScope::builder("my_service").build();
+    /// let appender = OpentelemetryLog::from_provider(provider.clone(), scope);
+    /// drop(appender);
+    /// provider.shutdown().unwrap();
+    /// ```
+    pub fn from_provider(provider: SdkLoggerProvider, scope: InstrumentationScope) -> Self {
+        let logger = provider.logger_with_scope(scope);
+        OpentelemetryLog {
+            make_body: None,
+            logger,
+            provider,
+            owned_provider: false,
+        }
+    }
+
+    /// Sets how the appender constructs each log record's body.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use logforth_append_opentelemetry::MakeBodyLayout;
+    /// use logforth_append_opentelemetry::OpentelemetryLog;
+    /// use logforth_layout_json::JsonLayout;
+    /// use opentelemetry::InstrumentationScope;
+    /// use opentelemetry_sdk::logs::SdkLoggerProvider;
+    ///
+    /// let provider = SdkLoggerProvider::builder().build();
+    /// let scope = InstrumentationScope::builder("my_service").build();
+    /// let appender = OpentelemetryLog::from_provider(provider, scope)
+    ///     .with_make_body(MakeBodyLayout::new(JsonLayout::default()));
+    /// ```
+    pub fn with_make_body(mut self, make_body: impl Into<Box<dyn MakeBody>>) -> Self {
+        self.make_body = Some(make_body.into());
+        self
+    }
 }
 
 impl Append for OpentelemetryLog {
@@ -326,7 +397,10 @@ impl Append for OpentelemetryLog {
 
 impl Drop for OpentelemetryLog {
     fn drop(&mut self) {
-        let _ = self.provider.shutdown();
+        // Shared providers shut down via the caller or when the last SDK provider reference drops.
+        if self.owned_provider {
+            let _ = self.provider.shutdown();
+        }
     }
 }
 

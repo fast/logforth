@@ -365,3 +365,68 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
         vec!["failed to append record: body encoding failure"]
     );
 }
+
+#[test]
+fn opentelemetry_appenders_preserve_scopes_and_share_provider_lifetime() {
+    use logforth::append::opentelemetry::OpentelemetryLog;
+    use logforth::append::opentelemetry::opentelemetry::InstrumentationScope;
+    use opentelemetry_sdk::Resource;
+    use opentelemetry_sdk::logs::SdkLoggerProvider;
+    use opentelemetry_sdk::logs::SimpleLogProcessor;
+
+    let exporter = InMemoryLogExporter::default();
+    let resource = Resource::builder().with_service_name("storefront").build();
+    let provider = SdkLoggerProvider::builder()
+        .with_log_processor(SimpleLogProcessor::new(exporter.clone()))
+        .with_resource(resource.clone())
+        .build();
+    let cart = InstrumentationScope::builder("cart")
+        .with_version("1")
+        .build();
+    let billing = InstrumentationScope::builder("billing")
+        .with_version("2")
+        .build();
+    let first = OpentelemetryLog::from_provider(provider.clone(), cart.clone());
+    let second = OpentelemetryLog::from_provider(provider.clone(), billing.clone())
+        .with_make_body(MakeBodyLayout::new(JsonLayout::new().utc()));
+    let record = RecordBuilder::new()
+        .payload(format_args!("checkout"))
+        .build();
+
+    first.append(&record, &()).unwrap();
+    drop(first);
+    assert!(!exporter.is_shutdown_called());
+    second.append(&record, &()).unwrap();
+
+    let logs = exporter.get_emitted_logs().unwrap();
+    assert_eq!(logs.len(), 2);
+    assert_eq!(logs[0].instrumentation, cart);
+    assert_eq!(logs[1].instrumentation, billing);
+    for log in &logs {
+        assert_eq!(log.resource.as_ref(), &resource);
+    }
+    assert_eq!(logs[0].record.body(), Some(&AnyValue::from("checkout")));
+    let Some(AnyValue::Bytes(bytes)) = logs[1].record.body() else {
+        panic!("expected a JSON body");
+    };
+    assert!(
+        std::str::from_utf8(bytes)
+            .unwrap()
+            .contains("\"message\":\"checkout\"")
+    );
+
+    drop(second);
+    assert!(!exporter.is_shutdown_called());
+    drop(provider);
+    assert!(exporter.is_shutdown_called());
+
+    let exporter = InMemoryLogExporter::default();
+    let appender = OpentelemetryLogBuilder::new("storefront", exporter.clone())
+        .scope(cart.clone())
+        .build();
+    appender.append(&record, &()).unwrap();
+    appender.flush().unwrap();
+    let logs = exporter.get_emitted_logs().unwrap();
+    assert_eq!(logs[0].instrumentation, cart);
+    assert_eq!(logs[0].record.body(), Some(&AnyValue::from("checkout")));
+}
