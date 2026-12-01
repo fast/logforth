@@ -148,12 +148,12 @@ fn gcl_layout_routes_trace_fields_stringifies_labels_overrides_diags_and_preserv
             r#"{"big_u":340282366920938463463374607431768211455,"#,
             r#""list":[340282366920938463463374607431768211455,null],"#,
             r#""map":{"min":-170141183460469231731687303715884105728},"#,
-            r#""shared":"from-record","#,
+            r#""sampled":true,"shared":"from-record","#,
             r#""severity":"WARNING","timestamp":"2023-11-14T22:13:20Z","message":"job delayed","#,
             r#""logging.googleapis.com/labels":{"canary":"true","label_override":"from-record","port":"8080","region":"us-central1","tier":"canary"},"#,
             r#""logging.googleapis.com/trace":"projects/demo-proj/traces/0123456789abcdef0123456789abcdef","#,
             r#""logging.googleapis.com/spanId":"0011223344556677","#,
-            r#""logging.googleapis.com/trace_sampled":true,"#,
+            r#""logging.googleapis.com/trace_sampled":false,"#,
             r#""logging.googleapis.com/sourceLocation":{"file":"src/worker.rs","line":88,"function":"app::worker"}}"#,
         ),
     );
@@ -178,7 +178,7 @@ fn gcl_layout_routes_trace_fields_stringifies_labels_overrides_diags_and_preserv
 }
 
 #[test]
-fn gcl_layout_selects_trace_context_from_one_source() {
+fn gcl_layout_extracts_trace_context_only_from_diagnostics() {
     let layout = GoogleCloudLoggingLayout::new().trace_project_id("demo");
     let ids = StaticDiagnostic::new([
         ("trace_id", "0123456789abcdef0123456789abcdef"),
@@ -192,6 +192,7 @@ fn gcl_layout_selects_trace_context_from_one_source() {
             Value::static_str("fedcba9876543210fedcba9876543210"),
         ),
         (Key::new("span_id"), Value::static_str("7766554433221100")),
+        (Key::new("sampled"), Value::bool(false)),
     ];
     let complete = RecordBuilder::new()
         .time(SystemTime::UNIX_EPOCH)
@@ -221,13 +222,16 @@ fn gcl_layout_selects_trace_context_from_one_source() {
             r#"{{{envelope},"logging.googleapis.com/labels":{{{record_id}}},{diagnostic_context}}}"#
         )
     );
-    let explicit_context = concat!(
-        r#""logging.googleapis.com/trace":"projects/demo/traces/fedcba9876543210fedcba9876543210","#,
-        r#""logging.googleapis.com/spanId":"7766554433221100""#,
+    let record_span = r#""span_id":"7766554433221100""#;
+    assert_eq!(
+        render(&layout, &complete, &()),
+        format!(r#"{{"sampled":false,{record_span},{record_id},{envelope}}}"#)
     );
     assert_eq!(
         render(&labeled, &complete, &diags),
-        format!("{{{envelope},{explicit_context}}}")
+        format!(
+            r#"{{{record_span},{envelope},"logging.googleapis.com/labels":{{"sampled":"false",{record_id}}},{diagnostic_context}}}"#
+        )
     );
 }
 

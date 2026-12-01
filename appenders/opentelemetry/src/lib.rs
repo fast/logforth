@@ -26,10 +26,9 @@
 //! - `module_path`, `file`, `line`, and `column` are attached as attributes when present;
 //! - [`Record::key_values`] and [`Diagnostic`] entries are mapped to typed [`AnyValue`] attributes,
 //!   with explicit record key-values taking precedence over diagnostics;
-//! - A record with both a valid `"trace_id"` (32 hex digits, non-zero) and `"span_id"` (16 hex
-//!   digits, non-zero) overrides diagnostic trace context as a unit, including its optional boolean
-//!   `"sampled"` / `"trace_sampled"` flag. Standalone or malformed record IDs remain attributes. A
-//!   record with neither ID can override the sampling flag of a diagnostic trace.
+//! - [`Diagnostic`] `"trace_id"` (32-digit non-zero hex) and `"span_id"` (16-digit non-zero hex),
+//!   plus optional boolean `"sampled"` or `"trace_sampled"`, populate
+//!   [`LogRecord::set_trace_context`].
 //!
 //! [`opentelemetry`] and [`opentelemetry_sdk`] are re-exported at the crate root. Call
 //! [`Logger::flush`](logforth_core::Logger::flush) before process exit when storing a logger in a
@@ -53,7 +52,6 @@ use logforth_core::Layout;
 use logforth_core::append::Append;
 use logforth_core::kv::KeyView;
 use logforth_core::kv::ValueView;
-use logforth_core::kv::Visitor;
 use logforth_core::record::Level;
 use logforth_core::record::Record;
 use opentelemetry::InstrumentationScope;
@@ -295,43 +293,18 @@ impl Append for OpentelemetryLog {
             log_record.add_attribute("column", column);
         }
 
-        let kvs = record.key_values();
-        let mut explicit = TraceFields::default();
-        kvs.visit(&mut explicit)?;
-        let complete = explicit.trace_id.is_some() && explicit.span_id.is_some();
-        let selected = if complete {
-            explicit
-        } else {
-            let mut selected = TraceFields::default();
-            diags.visit(&mut selected)?;
-            if !explicit.has_id_key {
-                selected.sampled = explicit.sampled.or(selected.sampled);
-            }
-            selected
-        };
         let has_trace_context =
-            if let (Some(trace_id), Some(span_id)) = (selected.trace_id, selected.span_id) {
-                let flags = selected.sampled.map(|sampled| {
-                    if sampled {
-                        TraceFlags::SAMPLED
-                    } else {
-                        TraceFlags::NOT_SAMPLED
-                    }
-                });
+            if let Some((trace_id, span_id, flags)) = extract_trace_context(diags)? {
                 log_record.set_trace_context(trace_id, span_id, flags);
                 true
             } else {
                 false
             };
-        let consume_kvs = has_trace_context && (!explicit.has_id_key || complete);
 
-        kvs.visit(&mut |key: KeyView, value: ValueView| {
-            if consume_kvs && is_consumed_trace_field(key.as_str(), value) {
-                return Ok(());
-            }
+        let kvs = record.key_values();
+        for (key, value) in kvs {
             log_record.add_attribute(key_to_key(key), value_to_any_value(value));
-            Ok(())
-        })?;
+        }
         diags.visit(&mut |key: KeyView, value: ValueView| {
             if kvs.get(key.as_str()).is_some()
                 || (has_trace_context && is_consumed_trace_field(key.as_str(), value))
@@ -435,34 +408,35 @@ impl MakeBody for MakeBodyLayout {
     }
 }
 
-#[derive(Clone, Copy, Default)]
-struct TraceFields {
-    trace_id: Option<TraceId>,
-    span_id: Option<SpanId>,
-    sampled: Option<bool>,
-    has_id_key: bool,
-}
-
-impl Visitor for TraceFields {
-    fn visit(&mut self, key: KeyView, value: ValueView) -> Result<(), Error> {
+fn extract_trace_context(
+    diags: &dyn Diagnostic,
+) -> Result<Option<(TraceId, SpanId, Option<TraceFlags>)>, Error> {
+    let mut trace_id = None;
+    let mut span_id = None;
+    let mut sampled = None;
+    diags.visit(&mut |key: KeyView, value: ValueView| {
         match key.as_str() {
-            KEY_TRACE_ID => {
-                self.has_id_key = true;
-                self.trace_id = parse_trace_id(value);
-            }
-            KEY_SPAN_ID => {
-                self.has_id_key = true;
-                self.span_id = parse_span_id(value);
-            }
+            KEY_TRACE_ID => trace_id = parse_trace_id(value),
+            KEY_SPAN_ID => span_id = parse_span_id(value),
             KEY_SAMPLED | KEY_TRACE_SAMPLED => {
                 if let Some(flag) = value.to_bool() {
-                    self.sampled = Some(flag);
+                    sampled = Some(flag);
                 }
             }
             _ => {}
         }
         Ok(())
-    }
+    })?;
+    Ok(trace_id.zip(span_id).map(|(trace_id, span_id)| {
+        let flags = sampled.map(|flag| {
+            if flag {
+                TraceFlags::SAMPLED
+            } else {
+                TraceFlags::NOT_SAMPLED
+            }
+        });
+        (trace_id, span_id, flags)
+    }))
 }
 
 fn is_consumed_trace_field(key: &str, value: ValueView<'_>) -> bool {

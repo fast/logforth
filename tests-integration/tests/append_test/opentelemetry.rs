@@ -38,6 +38,7 @@ use logforth::append::opentelemetry::opentelemetry_sdk::logs::SdkLogRecord;
 use logforth::diagnostic::FastraceDiagnostic;
 use logforth::diagnostic::StaticDiagnostic;
 use logforth::diagnostic::ThreadLocalDiagnostic;
+use logforth::kv;
 use logforth::kv::KeyOwned;
 use logforth::kv::Value;
 use logforth::kv::ValueOwned;
@@ -213,169 +214,91 @@ fn opentelemetry_appender_encodes_typed_attributes_and_gives_record_kvs_preceden
 fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_invalid_fields() {
     let exporter = InMemoryLogExporter::default();
     let appender = OpentelemetryLogBuilder::new("trace-scope", exporter.clone()).build();
-    let logger = LoggerBuilder::new()
-        .dispatch(|d| {
-            d.diagnostic(FastraceDiagnostic::new())
-                .diagnostic(ThreadLocalDiagnostic::new())
-                .append(appender)
-        })
-        .build();
+    let emit = |record: &Record, diags: &dyn Diagnostic| {
+        appender.append(record, diags).unwrap();
+        appender.flush().unwrap();
+        let log = exporter.get_emitted_logs().unwrap().pop().unwrap();
+        exporter.reset();
+        log.record
+    };
 
+    let trace_hex = "fedcba9876543210fedcba9876543210";
+    let span_hex = "0102030405060708";
+    let kvs = [
+        (kv::Key::new("trace_id"), Value::str(trace_hex)),
+        (kv::Key::new("span_id"), Value::str(span_hex)),
+        (kv::Key::new("sampled"), Value::bool(false)),
+        (kv::Key::new("trace_sampled"), Value::bool(true)),
+    ];
+    let attributes = [
+        ("trace_id".to_owned(), AnyValue::from(trace_hex)),
+        ("span_id".to_owned(), AnyValue::from(span_hex)),
+        ("sampled".to_owned(), AnyValue::Boolean(false)),
+        ("trace_sampled".to_owned(), AnyValue::Boolean(true)),
+    ];
+    let bare = RecordBuilder::new().build();
+    let fastrace = FastraceDiagnostic::new();
     let raw_trace_id = 0x0af7_6519_16cd_43dd_8448_eb21_1c80_319cu128;
-    let expected_root_span_id: SpanId;
-    let override_trace_hex = "fedcba9876543210fedcba9876543210";
-    let override_span_hex = "0102030405060708";
-
-    // 1. Sampled fastrace span populates `trace_context` and consumes trace keys from attributes.
-    {
+    for (sampled, flags) in [
+        (true, TraceFlags::SAMPLED),
+        (false, TraceFlags::NOT_SAMPLED),
+    ] {
         let root = Span::root(
-            "sampled-root",
-            SpanContext::new(FastraceTraceId(raw_trace_id), FastraceSpanId(0)),
+            "root",
+            SpanContext::new(FastraceTraceId(raw_trace_id), FastraceSpanId(0)).sampled(sampled),
         );
-        let root_hex = SpanContext::from_span(&root).unwrap().span_id.to_string();
-        expected_root_span_id = SpanId::from_hex(&root_hex).unwrap();
         let _guard = root.set_local_parent();
-        logforth::info!(logger, ["user" = "alice"], "in-sampled-span");
-        logforth::info!(
-            logger,
-            [
-                "trace_id" = override_trace_hex,
-                "span_id" = override_span_hex
-            ],
-            "override-without-sampling"
-        );
-        for id in [override_trace_hex, "req-123"] {
-            logforth::info!(logger, ["trace_id" = id], "standalone-id");
+        let span_id = SpanContext::current_local_parent().unwrap().span_id;
+        for range in [0..0, 0..1, 0..4, 2..3, 3..4] {
+            let record = bare.to_builder().key_values(&kvs[range.clone()]).build();
+            let log = emit(&record, &fastrace);
+            let context = log.trace_context().unwrap();
+            assert_eq!(context.trace_id, TraceId::from(raw_trace_id));
+            assert_eq!(context.span_id, SpanId::from(span_id.0));
+            assert_eq!(context.trace_flags, Some(flags));
+            assert_eq!(attrs_vec(&log), attributes[range]);
         }
     }
 
-    // 2. A complete record context overrides an unsampled fastrace span.
-    {
-        let unsampled = Span::root(
-            "unsampled-root",
-            SpanContext::new(FastraceTraceId(raw_trace_id), FastraceSpanId(0)).sampled(false),
-        );
-        let _guard = unsampled.set_local_parent();
-        logforth::info!(logger, "in-unsampled-span");
-        logforth::info!(
-            logger,
-            [
-                "trace_id" = override_trace_hex,
-                "span_id" = override_span_hex,
-                "trace_sampled" = true,
-                "sampled" = "unknown"
-            ],
-            "overridden-span"
-        );
-        logforth::info!(logger, ["sampled" = true], "override-sampling");
+    let complete = bare.to_builder().key_values(&kvs[..]).build();
+    let log = emit(&complete, &fastrace);
+    assert!(log.trace_context().is_none());
+    assert_eq!(attrs_vec(&log), attributes);
+
+    let ids = StaticDiagnostic::new([("trace_id", trace_hex), ("span_id", span_hex)]);
+    let sampling = StaticDiagnostic::new([("trace_sampled", false)]);
+    let diags = [&ids as &dyn Diagnostic, &sampling];
+    for (diag, flags) in [
+        (&ids as &dyn Diagnostic, None),
+        (&diags, Some(TraceFlags::NOT_SAMPLED)),
+    ] {
+        let log = emit(&bare, diag);
+        let context = log.trace_context().unwrap();
+        assert_eq!(context.trace_id, TraceId::from_hex(trace_hex).unwrap());
+        assert_eq!(context.span_id, SpanId::from_hex(span_hex).unwrap());
+        assert_eq!(context.trace_flags, flags);
+        assert!(attrs_vec(&log).is_empty());
     }
 
-    // 3. Custom diagnostic with only `trace_id` and `span_id` sets `trace_flags: None`.
+    let thread_local = ThreadLocalDiagnostic::new();
     {
-        let _guard = ThreadLocalDiagnostic::scope([
-            ("trace_id", "00000000000000000000000000000001"),
-            ("span_id", "0000000000000002"),
-        ]);
-        logforth::info!(logger, "ids-without-sampled");
+        let _guard = ThreadLocalDiagnostic::scope([("span_id", span_hex)]);
+        let log = emit(&bare, &thread_local);
+        assert!(log.trace_context().is_none());
+        assert_eq!(attrs_vec(&log), attributes[1..2]);
     }
-
-    // 4. Incomplete, short, or malformed trace fields stay in `attributes` with original values.
-    logforth::info!(
-        logger,
+    let _guard = ThreadLocalDiagnostic::scope([("trace_id", "invalid")]);
+    let diags = [&ids as &dyn Diagnostic, &thread_local];
+    let log = emit(&bare, &diags);
+    assert!(log.trace_context().is_none());
+    assert_eq!(
+        attrs_vec(&log),
         [
-            "trace_id" = "not-valid-hex",
-            "span_id" = override_span_hex,
-            "sampled" = true
-        ],
-        "malformed-trace-id"
+            attributes[1].clone(),
+            attributes[0].clone(),
+            ("trace_id".to_owned(), AnyValue::from("invalid")),
+        ]
     );
-    logforth::info!(
-        logger,
-        ["trace_id" = "1", "span_id" = "2"],
-        "short-non-w3c-ids"
-    );
-    logforth::info!(
-        logger,
-        ["span_id" = "ABCDEF0123456789"],
-        "uppercase-unpaired"
-    );
-
-    logger.flush();
-    let logs = exporter.get_emitted_logs().unwrap();
-    assert_eq!(logs.len(), 11);
-
-    let tc0 = logs[0].record.trace_context().unwrap();
-    assert_eq!(tc0.trace_id, TraceId::from(raw_trace_id));
-    assert_eq!(tc0.span_id, expected_root_span_id);
-    assert_eq!(tc0.trace_flags, Some(TraceFlags::SAMPLED));
-    for (key, _) in logs[0].record.attributes_iter() {
-        assert!(!matches!(
-            key.as_str(),
-            "trace_id" | "span_id" | "sampled" | "trace_sampled"
-        ));
-    }
-
-    let explicit = &logs[1].record;
-    let tc = explicit.trace_context().unwrap();
-    assert_eq!(tc.trace_id, TraceId::from_hex(override_trace_hex).unwrap());
-    assert_eq!(tc.span_id, SpanId::from_hex(override_span_hex).unwrap());
-    assert_eq!(tc.trace_flags, None);
-    assert!(explicit.attributes_iter().all(|(key, _)| !matches!(
-        key.as_str(),
-        "trace_id" | "span_id" | "sampled" | "trace_sampled"
-    )));
-
-    for (log, id) in logs[2..4].iter().zip([override_trace_hex, "req-123"]) {
-        let tc = log.record.trace_context().unwrap();
-        assert_eq!(tc.trace_id, tc0.trace_id);
-        assert_eq!(tc.span_id, tc0.span_id);
-        assert_eq!(tc.trace_flags, Some(TraceFlags::SAMPLED));
-        assert!(attrs_vec(&log.record).contains(&("trace_id".to_owned(), AnyValue::from(id))));
-    }
-
-    let tc1 = logs[4].record.trace_context().unwrap();
-    assert_eq!(tc1.trace_id, TraceId::from(raw_trace_id));
-    assert_eq!(tc1.trace_flags, Some(TraceFlags::NOT_SAMPLED));
-
-    let tc2 = logs[5].record.trace_context().unwrap();
-    assert_eq!(tc2.trace_id, TraceId::from_hex(override_trace_hex).unwrap());
-    assert_eq!(tc2.span_id, SpanId::from_hex(override_span_hex).unwrap());
-    assert_eq!(tc2.trace_flags, Some(TraceFlags::SAMPLED));
-
-    assert!(
-        attrs_vec(&logs[5].record).contains(&("sampled".to_owned(), AnyValue::from("unknown")))
-    );
-
-    let sampling_override = &logs[6].record;
-    let tc = sampling_override.trace_context().unwrap();
-    assert_eq!(tc.trace_id, tc1.trace_id);
-    assert_eq!(tc.span_id, tc1.span_id);
-    assert_eq!(tc.trace_flags, Some(TraceFlags::SAMPLED));
-    assert!(
-        sampling_override
-            .attributes_iter()
-            .all(|(key, _)| key.as_str() != "sampled")
-    );
-
-    let tc3 = logs[7].record.trace_context().unwrap();
-    assert_eq!(tc3.trace_id, TraceId::from(1u128));
-    assert_eq!(tc3.span_id, SpanId::from(2u64));
-    assert_eq!(tc3.trace_flags, None);
-
-    assert!(logs[8].record.trace_context().is_none());
-    let attrs4 = attrs_vec(&logs[8].record);
-    assert!(attrs4.contains(&("trace_id".to_owned(), AnyValue::from("not-valid-hex"))));
-    assert!(attrs4.contains(&("span_id".to_owned(), AnyValue::from(override_span_hex))));
-    assert!(attrs4.contains(&("sampled".to_owned(), AnyValue::Boolean(true))));
-
-    assert!(logs[9].record.trace_context().is_none());
-    let attrs5 = attrs_vec(&logs[9].record);
-    assert!(attrs5.contains(&("trace_id".to_owned(), AnyValue::from("1"))));
-    assert!(attrs5.contains(&("span_id".to_owned(), AnyValue::from("2"))));
-
-    assert!(logs[10].record.trace_context().is_none());
-    let attrs6 = attrs_vec(&logs[10].record);
-    assert!(attrs6.contains(&("span_id".to_owned(), AnyValue::from("ABCDEF0123456789"))));
 }
 
 #[test]

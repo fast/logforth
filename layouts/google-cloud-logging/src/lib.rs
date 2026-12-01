@@ -24,8 +24,8 @@
 //! - `logging.googleapis.com/labels`: indexed string labels selected via
 //!   [`GoogleCloudLoggingLayout::label_keys`] (omitted when empty);
 //! - `logging.googleapis.com/trace`, `logging.googleapis.com/spanId`, and
-//!   `logging.googleapis.com/trace_sampled`: Cloud Trace correlation fields extracted when
-//!   [`GoogleCloudLoggingLayout::trace_project_id`] is configured;
+//!   `logging.googleapis.com/trace_sampled`: Cloud Trace correlation fields extracted from
+//!   [`Diagnostic`] context when [`GoogleCloudLoggingLayout::trace_project_id`] is configured;
 //! - `logging.googleapis.com/sourceLocation`: `file`, `line`, and `function`
 //!   ([`Record::module_path`]), omitted when all three are unset;
 //! - all remaining structured entries from [`Diagnostic`] and [`Record::key_values`] flattened at
@@ -97,21 +97,18 @@ const KEY_TRACE_SAMPLED: &str = "trace_sampled";
 ///
 /// # Trace Correlation and Labels
 ///
-/// With [`GoogleCloudLoggingLayout::trace_project_id`], a diagnostic `trace_id` becomes
+/// With [`GoogleCloudLoggingLayout::trace_project_id`], a [`Diagnostic`] `trace_id` becomes
 /// `logging.googleapis.com/trace` in the form `projects/<project_id>/traces/<trace_id>`.
 /// Its optional `span_id` and boolean `sampled` or `trace_sampled` become
 /// `logging.googleapis.com/spanId` and `logging.googleapis.com/trace_sampled`.
 /// Trace and span IDs must be non-zero ASCII hex strings of 32 and 16 digits, respectively.
 ///
-/// Explicit record fields override the entire diagnostic context when both IDs are valid.
-/// Standalone or malformed record IDs remain ordinary fields along with their sampling flag.
-/// A record with neither ID can override the sampling flag of an active diagnostic trace.
-///
-/// Remaining structured entries are placed in the flattened top-level `jsonPayload` by default, or
-/// routed to `logging.googleapis.com/labels` as JSON strings when their keys are registered via
-/// [`GoogleCloudLoggingLayout::label_keys`]. Explicit [`Record::key_values`] override colliding
-/// [`Diagnostic`] entries. Avoid reusing special top-level envelope keys (`severity`, `timestamp`,
-/// `message`, or `logging.googleapis.com/*`) for custom payload fields.
+/// [`Record::key_values`] and remaining [`Diagnostic`] entries are placed in the flattened
+/// top-level `jsonPayload` by default, or routed to `logging.googleapis.com/labels` as JSON strings
+/// when their keys are registered via [`GoogleCloudLoggingLayout::label_keys`]. Explicit
+/// [`Record::key_values`] override colliding [`Diagnostic`] entries. Avoid reusing special
+/// top-level envelope keys (`severity`, `timestamp`, `message`, or `logging.googleapis.com/*`) for
+/// custom payload fields.
 ///
 /// # Errors
 ///
@@ -151,9 +148,7 @@ impl GoogleCloudLoggingLayout {
 
     /// Sets the Google Cloud project ID used to correlate logs with Cloud Trace.
     ///
-    /// Enables extraction of a valid diagnostic trace or a complete record trace and span pair.
-    /// See [Trace Correlation and Labels](struct.GoogleCloudLoggingLayout.html#trace-correlation-and-labels) for precedence and
-    /// sampling rules.
+    /// Extracts the trace ID, optional span ID, and sampling flag from [`Diagnostic`] context.
     ///
     /// # Examples
     ///
@@ -273,7 +268,6 @@ impl Layout for GoogleCloudLoggingLayout {
         let timestamp = jiff::Timestamp::try_from(record.time())
             .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
 
-        let kvs = record.key_values();
         let mut labels = BTreeMap::new();
         let mut payload_fields = BTreeMap::new();
         let mut route = |key: KeyView, value: Option<ValueView>| {
@@ -295,79 +289,49 @@ impl Layout for GoogleCloudLoggingLayout {
         let mut span_id = None;
         let mut trace_sampled = None;
         if let Some(project_id) = &self.trace_project_id {
-            let record_trace = kvs.get(KEY_TRACE_ID);
-            let record_span = kvs.get(KEY_SPAN_ID);
-            let record_ids = record_trace
-                .and_then(|v| valid_id(v, 32))
-                .zip(record_span.and_then(|v| valid_id(v, 16)));
-
-            if let Some((id, span)) = record_ids {
-                trace = Some(format!("projects/{project_id}/traces/{id}"));
-                span_id = Some(span);
-            } else {
-                let mut diag_trace = None;
-                diags.visit(&mut |key: KeyView, value: ValueView| {
-                    match key.as_str() {
-                        KEY_TRACE_ID => diag_trace = copy_id::<32>(value),
-                        KEY_SPAN_ID => diag_span = copy_id::<16>(value),
-                        KEY_SAMPLED | KEY_TRACE_SAMPLED => {
-                            if let Some(flag) = value.to_bool() {
-                                trace_sampled = Some(flag);
-                            }
-                        }
-                        _ => {}
-                    }
-                    Ok(())
-                })?;
-                if let Some(id) = diag_trace {
-                    let id = std::str::from_utf8(&id).expect("validated hex trace ID");
-                    trace = Some(format!("projects/{project_id}/traces/{id}"));
-                    span_id = diag_span
-                        .as_ref()
-                        .map(|span| std::str::from_utf8(span).expect("validated hex span ID"));
-                } else {
-                    trace_sampled = None;
-                }
-            }
-
+            let mut diag_trace = None;
             diags.visit(&mut |key: KeyView, value: ValueView| {
-                let consumed = trace.is_some()
-                    && match key.as_str() {
-                        KEY_TRACE_ID => record_ids.is_some() || valid_id(value, 32).is_some(),
-                        KEY_SPAN_ID => record_ids.is_some() || valid_id(value, 16).is_some(),
-                        KEY_SAMPLED | KEY_TRACE_SAMPLED => value.to_bool().is_some(),
-                        _ => false,
-                    };
-                if !consumed {
-                    route(key, Some(value));
-                } else {
-                    route(key, None);
-                }
-                Ok(())
-            })?;
-
-            let consume_sampled = record_ids.is_some()
-                || (trace.is_some() && record_trace.is_none() && record_span.is_none());
-            for (key, value) in kvs {
                 match key.as_str() {
-                    KEY_TRACE_ID | KEY_SPAN_ID if record_ids.is_some() => continue,
-                    KEY_SAMPLED | KEY_TRACE_SAMPLED
-                        if consume_sampled && value.to_bool().is_some() =>
-                    {
-                        trace_sampled = value.to_bool();
-                        route(key, None);
+                    KEY_TRACE_ID => diag_trace = copy_id::<32>(value),
+                    KEY_SPAN_ID => diag_span = copy_id::<16>(value),
+                    KEY_SAMPLED | KEY_TRACE_SAMPLED => {
+                        if let Some(flag) = value.to_bool() {
+                            trace_sampled = Some(flag);
+                        }
                     }
-                    _ => route(key, Some(value)),
+                    _ => {}
                 }
-            }
-        } else {
-            diags.visit(&mut |key: KeyView, value: ValueView| {
-                route(key, Some(value));
                 Ok(())
             })?;
-            for (key, value) in kvs {
-                route(key, Some(value));
+            if let Some(id) = diag_trace {
+                let id = std::str::from_utf8(&id).expect("validated hex trace ID");
+                trace = Some(format!("projects/{project_id}/traces/{id}"));
+                span_id = diag_span
+                    .as_ref()
+                    .map(|span| std::str::from_utf8(span).expect("validated hex span ID"));
+            } else {
+                trace_sampled = None;
             }
+        }
+
+        diags.visit(&mut |key: KeyView, value: ValueView| {
+            let consumed = trace.is_some()
+                && match key.as_str() {
+                    KEY_TRACE_ID => true,
+                    KEY_SPAN_ID => span_id.is_some(),
+                    KEY_SAMPLED | KEY_TRACE_SAMPLED => value.to_bool().is_some(),
+                    _ => false,
+                };
+            if !consumed {
+                route(key, Some(value));
+            } else {
+                route(key, None);
+            }
+            Ok(())
+        })?;
+
+        for (key, value) in record.key_values() {
+            route(key, Some(value));
         }
 
         let source_location = match (record.file(), record.line(), record.module_path()) {
