@@ -48,14 +48,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 Each `Record` is projected onto an `opentelemetry_sdk::logs::SdkLogRecord`:
 
-| `SdkLogRecord` field       | Source in Logforth                                                                                                                              |
-| :------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `timestamp`                | `Record::time()` (event creation time, preserved across `Async` queues and explicit `RecordBuilder::time`).                                     |
-| `observed_timestamp`       | `SystemTime::now()` captured when `OpentelemetryLog::append` processes the record.                                                              |
-| `severity_number` / `text` | 1-to-1 mapping across all 24 `Level` variants (`Trace`..=`Fatal4` -> `Severity::Trace`..=`Severity::Fatal4`) and `Level::name()`.               |
-| `body`                     | `AnyValue::String` from `Record::payload()`, or custom `AnyValue` produced by `MakeBody` (such as `MakeBodyLayout`).                            |
-| `trace_context`            | Extracted when both valid `"trace_id"` (32-hex) and `"span_id"` (16-hex) appear in `Record::key_values()` or `Diagnostic`, plus optional flags. |
-| `attributes`               | Present `module_path`, `file`, `line`, `column`, followed by typed `Record::key_values()` and unshadowed `Diagnostic` entries.                  |
+| `SdkLogRecord` field       | Source in Logforth                                                                                                                  |
+| :------------------------- | :---------------------------------------------------------------------------------------------------------------------------------- |
+| `timestamp`                | `Record::time()` (event creation time, preserved across `Async` queues and explicit `RecordBuilder::time`).                         |
+| `observed_timestamp`       | `SystemTime::now()` captured when `OpentelemetryLog::append` processes the record.                                                  |
+| `severity_number` / `text` | 1-to-1 mapping across all 24 `Level` variants (`Trace`..=`Fatal4` -> `Severity::Trace`..=`Severity::Fatal4`) and `Level::name()`.   |
+| `body`                     | `AnyValue::String` from `Record::payload()`, or custom `AnyValue` produced by `MakeBody` (such as `MakeBodyLayout`).                |
+| `trace_context`            | Extracted from `Diagnostic` `("trace_id", "span_id")` (32- and 16-digit non-zero hex) and optional boolean `"sampled"`.             |
+| `attributes`               | Present `module_path`, `file`, `line`, `column`, followed by typed `Record::key_values()` and unshadowed `Diagnostic` entries.      |
 
 | `OpentelemetryLogBuilder` method | Effect                                                                                                                      |
 | :------------------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
@@ -69,7 +69,7 @@ Each `Record` is projected onto an `opentelemetry_sdk::logs::SdkLogRecord`:
 
 ## Trace correlation and operational notes
 
-- **Trace-log correlation**: Pair `OpentelemetryLog` with [`logforth-diagnostic-fastrace`](https://crates.io/crates/logforth-diagnostic-fastrace) (`FastraceDiagnostic`) or any `Diagnostic` / key-value emitting `"trace_id"` and `"span_id"` (plus optional boolean `"sampled"` or `"trace_sampled"`). Valid trace pairs populate `LogRecord::set_trace_context` directly and are omitted from `attributes`; incomplete or non-hex values remain ordinary attributes.
+- **Trace-log correlation**: Pair `OpentelemetryLog` with [`logforth-diagnostic-fastrace`](https://crates.io/crates/logforth-diagnostic-fastrace) (`FastraceDiagnostic`) or any `Diagnostic` emitting `"trace_id"` (32-digit non-zero hex) and `"span_id"` (16-digit non-zero hex), plus optional boolean `"sampled"`, to populate `LogRecord::set_trace_context`. Explicit `Record::key_values()` entries always remain ordinary `attributes`.
 - **Filter exporter transport targets at `DEBUG` / `TRACE`**: OpenTelemetry's re-entrancy suppression (`Context::enter_telemetry_suppressed_scope`) is thread-local to the SDK batch worker thread, so any `LogExporter` that dispatches network I/O onto dedicated threads or spawned async tasks runs outside that guard. When bridging global `log` output at `DEBUG` or `TRACE`, raise the threshold for your exporter's transport crates to `WARN` (for example, `reqwest` for OTLP/HTTP, or `h2`, `hyper`, `tonic`, and `tower` when `tracing/log` is active) to prevent exporter log amplification.
 - **Flush before process exit**: `Append::flush` calls `SdkLoggerProvider::force_flush`, and `Drop` shuts down the provider. Because Rust does not drop `static` items on exit, call `logger.flush()` explicitly before shutdown when storing a `Logger` in a `static`.
 

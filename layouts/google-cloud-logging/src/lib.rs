@@ -24,8 +24,8 @@
 //! - `logging.googleapis.com/labels`: indexed string labels selected via
 //!   [`GoogleCloudLoggingLayout::label_keys`] (omitted when empty);
 //! - `logging.googleapis.com/trace`, `logging.googleapis.com/spanId`, and
-//!   `logging.googleapis.com/trace_sampled`: Cloud Trace correlation fields extracted when
-//!   [`GoogleCloudLoggingLayout::trace_project_id`] is configured;
+//!   `logging.googleapis.com/trace_sampled`: Cloud Trace correlation fields extracted from
+//!   [`Diagnostic`] context when [`GoogleCloudLoggingLayout::trace_project_id`] is configured;
 //! - `logging.googleapis.com/sourceLocation`: `file`, `line`, and `function`
 //!   ([`Record::module_path`]), omitted when all three are unset;
 //! - all remaining structured entries from [`Diagnostic`] and [`Record::key_values`] flattened at
@@ -64,7 +64,6 @@ use logforth_core::kv::KeyOwned;
 use logforth_core::kv::KeyView;
 use logforth_core::kv::ValueOwned;
 use logforth_core::kv::ValueView;
-use logforth_core::kv::Visitor;
 use logforth_core::layout::Layout;
 use logforth_core::record::Level;
 use logforth_core::record::Record;
@@ -74,7 +73,6 @@ use serde::Serialize;
 const KEY_TRACE_ID: &str = "trace_id";
 const KEY_SPAN_ID: &str = "span_id";
 const KEY_SAMPLED: &str = "sampled";
-const KEY_TRACE_SAMPLED: &str = "trace_sampled";
 
 /// A [`Layout`] that formats log records for [Google Cloud Structured Logging].
 ///
@@ -98,19 +96,18 @@ const KEY_TRACE_SAMPLED: &str = "trace_sampled";
 ///
 /// # Trace Correlation and Labels
 ///
-/// When [`GoogleCloudLoggingLayout::trace_project_id`] is configured, well-known trace keys from
-/// [`Diagnostic`] (such as `FastraceDiagnostic`) or [`Record::key_values`] are extracted instead of
-/// entering the payload or labels:
-/// - `trace_id`: formatted as `projects/<project_id>/traces/<trace_id>` in
-///   `logging.googleapis.com/trace`;
-/// - `span_id`: copied into `logging.googleapis.com/spanId`;
-/// - `sampled` or `trace_sampled` (when boolean): set as `logging.googleapis.com/trace_sampled`.
+/// With [`GoogleCloudLoggingLayout::trace_project_id`], a [`Diagnostic`] `trace_id` becomes
+/// `logging.googleapis.com/trace` in the form `projects/<project_id>/traces/<trace_id>`.
+/// Its optional `span_id` and boolean `sampled` become
+/// `logging.googleapis.com/spanId` and `logging.googleapis.com/trace_sampled`.
+/// Trace and span IDs must be non-zero ASCII hex strings of 32 and 16 digits, respectively.
 ///
-/// Remaining structured entries are placed in the flattened top-level `jsonPayload` by default, or
-/// routed to `logging.googleapis.com/labels` as JSON strings when their keys are registered via
-/// [`GoogleCloudLoggingLayout::label_keys`]. Explicit [`Record::key_values`] override colliding
-/// [`Diagnostic`] entries. Avoid reusing special top-level envelope keys (`severity`, `timestamp`,
-/// `message`, or `logging.googleapis.com/*`) for custom payload fields.
+/// [`Record::key_values`] and remaining [`Diagnostic`] entries are placed in the flattened
+/// top-level `jsonPayload` by default, or routed to `logging.googleapis.com/labels` as JSON strings
+/// when their keys are registered via [`GoogleCloudLoggingLayout::label_keys`]. Explicit
+/// [`Record::key_values`] override colliding [`Diagnostic`] entries. Avoid reusing special
+/// top-level envelope keys (`severity`, `timestamp`, `message`, or `logging.googleapis.com/*`) for
+/// custom payload fields.
 ///
 /// # Errors
 ///
@@ -150,9 +147,8 @@ impl GoogleCloudLoggingLayout {
 
     /// Sets the Google Cloud project ID used to correlate logs with Cloud Trace.
     ///
-    /// When set, `trace_id`, `span_id`, and boolean `sampled` or `trace_sampled` entries are
-    /// extracted into `logging.googleapis.com/trace`, `logging.googleapis.com/spanId`, and
-    /// `logging.googleapis.com/trace_sampled`.
+    /// Extracts `trace_id`, optional `span_id`, and optional boolean `sampled` from [`Diagnostic`]
+    /// context. The sampling flag is emitted as `logging.googleapis.com/trace_sampled`.
     ///
     /// # Examples
     ///
@@ -216,50 +212,16 @@ fn value_to_cow_str(value: ValueView<'_>) -> Cow<'static, str> {
     }
 }
 
-struct KvCollector<'a> {
-    layout: &'a GoogleCloudLoggingLayout,
-
-    payload_fields: BTreeMap<KeyOwned, ValueOwned>,
-    labels: BTreeMap<KeyOwned, Cow<'static, str>>,
-    trace: Option<String>,
-    span_id: Option<Cow<'static, str>>,
-    trace_sampled: Option<bool>,
+fn valid_id<'a>(value: ValueView<'a>, digits: usize) -> Option<&'a str> {
+    value.to_str().filter(|s| {
+        s.len() == digits
+            && s.bytes().all(|b| b.is_ascii_hexdigit())
+            && s.bytes().any(|b| b != b'0')
+    })
 }
 
-impl Visitor for KvCollector<'_> {
-    fn visit(&mut self, key: KeyView, value: ValueView) -> Result<(), Error> {
-        let key_str = key.as_str();
-
-        if let Some(trace_project_id) = self.layout.trace_project_id.as_ref() {
-            match key_str {
-                KEY_TRACE_ID => {
-                    self.trace = Some(format!("projects/{trace_project_id}/traces/{value}"));
-                    return Ok(());
-                }
-                KEY_SPAN_ID => {
-                    self.span_id = Some(value_to_cow_str(value));
-                    return Ok(());
-                }
-                KEY_SAMPLED | KEY_TRACE_SAMPLED => {
-                    if let Some(sampled) = value.to_bool() {
-                        self.trace_sampled = Some(sampled);
-                        self.payload_fields.remove(key_str);
-                        self.labels.remove(key_str);
-                        return Ok(());
-                    }
-                }
-                _ => {}
-            }
-        }
-
-        if self.layout.label_keys.contains(key_str) {
-            self.labels.insert(key.to_owned(), value_to_cow_str(value));
-        } else {
-            self.payload_fields.insert(key.to_owned(), value.to_owned());
-        }
-
-        Ok(())
-    }
+fn copy_id<const N: usize>(value: ValueView<'_>) -> Option<[u8; N]> {
+    valid_id(value, N)?.as_bytes().try_into().ok()
 }
 
 #[derive(Serialize)]
@@ -287,7 +249,7 @@ struct RecordLine<'a> {
     trace: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(rename = "logging.googleapis.com/spanId")]
-    span_id: Option<Cow<'static, str>>,
+    span_id: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(rename = "logging.googleapis.com/trace_sampled")]
     trace_sampled: Option<bool>,
@@ -306,17 +268,67 @@ impl Layout for GoogleCloudLoggingLayout {
         let timestamp = jiff::Timestamp::try_from(record.time())
             .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
 
-        let mut visitor = KvCollector {
-            layout: self,
-            payload_fields: BTreeMap::new(),
-            labels: BTreeMap::new(),
-            trace: None,
-            span_id: None,
-            trace_sampled: None,
+        let mut labels = BTreeMap::new();
+        let mut payload_fields = BTreeMap::new();
+        let mut route = |key: KeyView, value: Option<ValueView>| {
+            if self.label_keys.contains(key.as_str()) {
+                if let Some(value) = value {
+                    labels.insert(key.to_owned(), value_to_cow_str(value));
+                } else {
+                    labels.remove(key.as_str());
+                }
+            } else if let Some(value) = value {
+                payload_fields.insert(key.to_owned(), value.to_owned());
+            } else {
+                payload_fields.remove(key.as_str());
+            }
         };
 
-        diags.visit(&mut visitor)?;
-        record.key_values().visit(&mut visitor)?;
+        let mut diag_span = None;
+        let mut trace = None;
+        let mut span_id = None;
+        let mut trace_sampled = None;
+        if let Some(project_id) = &self.trace_project_id {
+            let mut diag_trace = None;
+            diags.visit(&mut |key: KeyView, value: ValueView| {
+                match key.as_str() {
+                    KEY_TRACE_ID => diag_trace = copy_id::<32>(value),
+                    KEY_SPAN_ID => diag_span = copy_id::<16>(value),
+                    KEY_SAMPLED => trace_sampled = value.to_bool(),
+                    _ => {}
+                }
+                Ok(())
+            })?;
+            if let Some(id) = diag_trace {
+                let id = std::str::from_utf8(&id).expect("validated hex trace ID");
+                trace = Some(format!("projects/{project_id}/traces/{id}"));
+                span_id = diag_span
+                    .as_ref()
+                    .map(|span| std::str::from_utf8(span).expect("validated hex span ID"));
+            } else {
+                trace_sampled = None;
+            }
+        }
+
+        diags.visit(&mut |key: KeyView, value: ValueView| {
+            let consumed = trace.is_some()
+                && match key.as_str() {
+                    KEY_TRACE_ID => true,
+                    KEY_SPAN_ID => span_id.is_some(),
+                    KEY_SAMPLED => trace_sampled.is_some(),
+                    _ => false,
+                };
+            if !consumed {
+                route(key, Some(value));
+            } else {
+                route(key, None);
+            }
+            Ok(())
+        })?;
+
+        for (key, value) in record.key_values() {
+            route(key, Some(value));
+        }
 
         let source_location = match (record.file(), record.line(), record.module_path()) {
             (None, None, None) => None,
@@ -328,14 +340,14 @@ impl Layout for GoogleCloudLoggingLayout {
         };
 
         let record_line = RecordLine {
-            extra_fields: visitor.payload_fields,
+            extra_fields: payload_fields,
             timestamp,
             severity: level_to_gcp_severity(record.level()),
             message: record.payload(),
-            labels: visitor.labels,
-            trace: visitor.trace,
-            span_id: visitor.span_id,
-            trace_sampled: visitor.trace_sampled,
+            labels,
+            trace,
+            span_id,
+            trace_sampled,
             source_location,
         };
 
