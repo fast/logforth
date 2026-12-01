@@ -63,12 +63,11 @@ Logforth separates three concerns into distinct primitives:
 
 - Unprefixed well-known keys preserve standard field names in external log outputs while coordinating typed context between diagnostics, layouts, and appenders:
 
-| Key               | Value Type  | Producers            | Consumers and Semantics                                                                                                           |
-| :---------------- | :---------- | :------------------- | :-------------------------------------------------------------------------------------------------------------------------------- |
-| `"trace_id"`      | `str` (hex) | `FastraceDiagnostic` | Extracted by `GoogleCloudLoggingLayout` (`logging.googleapis.com/trace`) and `OpentelemetryLog` (`LogRecord::set_trace_context`)  |
-| `"span_id"`       | `str` (hex) | `FastraceDiagnostic` | Extracted by `GoogleCloudLoggingLayout` (`logging.googleapis.com/spanId`) and `OpentelemetryLog` (`LogRecord::set_trace_context`) |
-| `"sampled"`       | `bool`      | `FastraceDiagnostic` | Extracted by `GoogleCloudLoggingLayout` (`logging.googleapis.com/trace_sampled`) and `OpentelemetryLog` (`TraceFlags`)            |
-| `"trace_sampled"` | `bool`      | User diagnostics     | Accepted by `GoogleCloudLoggingLayout` and `OpentelemetryLog` alongside `"sampled"`                                               |
+| Key          | Value Type  | Producers            | Consumers and Semantics                                                                                                           |
+| :----------- | :---------- | :------------------- | :-------------------------------------------------------------------------------------------------------------------------------- |
+| `"trace_id"` | `str` (hex) | `FastraceDiagnostic` | Extracted by `GoogleCloudLoggingLayout` (`logging.googleapis.com/trace`) and `OpentelemetryLog` (`LogRecord::set_trace_context`)  |
+| `"span_id"`  | `str` (hex) | `FastraceDiagnostic` | Extracted by `GoogleCloudLoggingLayout` (`logging.googleapis.com/spanId`) and `OpentelemetryLog` (`LogRecord::set_trace_context`) |
+| `"sampled"`  | `bool`      | `FastraceDiagnostic` | Extracted by `GoogleCloudLoggingLayout` (`logging.googleapis.com/trace_sampled`) and `OpentelemetryLog` (`TraceFlags`)            |
 
 ### Precedence and Flat-Format Envelope Fields
 

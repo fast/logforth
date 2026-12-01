@@ -266,7 +266,7 @@ fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_inv
     assert_eq!(attrs_vec(&log), attributes);
 
     let ids = StaticDiagnostic::new([("trace_id", trace_hex), ("span_id", span_hex)]);
-    let sampling = StaticDiagnostic::new([("trace_sampled", false)]);
+    let sampling = StaticDiagnostic::new([("sampled", false)]);
     let diags = [&ids as &dyn Diagnostic, &sampling];
     for (diag, flags) in [
         (&ids as &dyn Diagnostic, None),
@@ -279,6 +279,20 @@ fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_inv
         assert_eq!(context.trace_flags, flags);
         assert!(attrs_vec(&log).is_empty());
     }
+
+    let unknown = StaticDiagnostic::new([("sampled", "unknown")]);
+    let ordinary = StaticDiagnostic::new([("trace_sampled", true)]);
+    let shadowed = [&ids as &dyn Diagnostic, &sampling, &unknown, &ordinary];
+    let log = emit(&bare, &shadowed);
+    assert_eq!(log.trace_context().unwrap().trace_flags, None);
+    assert_eq!(
+        attrs_vec(&log),
+        [
+            ("sampled".to_owned(), AnyValue::Boolean(false)),
+            ("sampled".to_owned(), AnyValue::from("unknown")),
+            ("trace_sampled".to_owned(), AnyValue::Boolean(true)),
+        ]
+    );
 
     let thread_local = ThreadLocalDiagnostic::new();
     {

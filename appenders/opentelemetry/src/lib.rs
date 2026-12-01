@@ -27,8 +27,7 @@
 //! - [`Record::key_values`] and [`Diagnostic`] entries are mapped to typed [`AnyValue`] attributes,
 //!   with explicit record key-values taking precedence over diagnostics;
 //! - [`Diagnostic`] `"trace_id"` (32-digit non-zero hex) and `"span_id"` (16-digit non-zero hex),
-//!   plus optional boolean `"sampled"` or `"trace_sampled"`, populate
-//!   [`LogRecord::set_trace_context`].
+//!   plus optional boolean `"sampled"`, populate [`LogRecord::set_trace_context`].
 //!
 //! [`opentelemetry`] and [`opentelemetry_sdk`] are re-exported at the crate root. Call
 //! [`Logger::flush`](logforth_core::Logger::flush) before process exit when storing a logger in a
@@ -73,7 +72,6 @@ use opentelemetry_sdk::logs::SdkLoggerProvider;
 const KEY_TRACE_ID: &str = "trace_id";
 const KEY_SPAN_ID: &str = "span_id";
 const KEY_SAMPLED: &str = "sampled";
-const KEY_TRACE_SAMPLED: &str = "trace_sampled";
 
 /// A builder to configure and create an [`OpentelemetryLog`] appender.
 #[derive(Debug)]
@@ -293,22 +291,22 @@ impl Append for OpentelemetryLog {
             log_record.add_attribute("column", column);
         }
 
-        let has_trace_context =
-            if let Some((trace_id, span_id, flags)) = extract_trace_context(diags)? {
-                log_record.set_trace_context(trace_id, span_id, flags);
-                true
-            } else {
-                false
-            };
+        let trace_context = extract_trace_context(diags)?;
+        if let Some((trace_id, span_id, flags)) = trace_context {
+            log_record.set_trace_context(trace_id, span_id, flags);
+        }
 
         let kvs = record.key_values();
         for (key, value) in kvs {
             log_record.add_attribute(key_to_key(key), value_to_any_value(value));
         }
         diags.visit(&mut |key: KeyView, value: ValueView| {
-            if kvs.get(key.as_str()).is_some()
-                || (has_trace_context && is_consumed_trace_field(key.as_str(), value))
-            {
+            let consumed = match key.as_str() {
+                KEY_TRACE_ID | KEY_SPAN_ID => trace_context.is_some(),
+                KEY_SAMPLED => matches!(trace_context, Some((_, _, Some(_)))),
+                _ => false,
+            };
+            if kvs.get(key.as_str()).is_some() || consumed {
                 return Ok(());
             }
             log_record.add_attribute(key_to_key(key), value_to_any_value(value));
@@ -418,11 +416,7 @@ fn extract_trace_context(
         match key.as_str() {
             KEY_TRACE_ID => trace_id = parse_trace_id(value),
             KEY_SPAN_ID => span_id = parse_span_id(value),
-            KEY_SAMPLED | KEY_TRACE_SAMPLED => {
-                if let Some(flag) = value.to_bool() {
-                    sampled = Some(flag);
-                }
-            }
+            KEY_SAMPLED => sampled = value.to_bool(),
             _ => {}
         }
         Ok(())
@@ -437,14 +431,6 @@ fn extract_trace_context(
         });
         (trace_id, span_id, flags)
     }))
-}
-
-fn is_consumed_trace_field(key: &str, value: ValueView<'_>) -> bool {
-    match key {
-        KEY_TRACE_ID | KEY_SPAN_ID => true,
-        KEY_SAMPLED | KEY_TRACE_SAMPLED => value.to_bool().is_some(),
-        _ => false,
-    }
 }
 
 fn parse_trace_id(value: ValueView<'_>) -> Option<TraceId> {

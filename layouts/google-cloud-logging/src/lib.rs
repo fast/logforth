@@ -73,7 +73,6 @@ use serde::Serialize;
 const KEY_TRACE_ID: &str = "trace_id";
 const KEY_SPAN_ID: &str = "span_id";
 const KEY_SAMPLED: &str = "sampled";
-const KEY_TRACE_SAMPLED: &str = "trace_sampled";
 
 /// A [`Layout`] that formats log records for [Google Cloud Structured Logging].
 ///
@@ -99,7 +98,7 @@ const KEY_TRACE_SAMPLED: &str = "trace_sampled";
 ///
 /// With [`GoogleCloudLoggingLayout::trace_project_id`], a [`Diagnostic`] `trace_id` becomes
 /// `logging.googleapis.com/trace` in the form `projects/<project_id>/traces/<trace_id>`.
-/// Its optional `span_id` and boolean `sampled` or `trace_sampled` become
+/// Its optional `span_id` and boolean `sampled` become
 /// `logging.googleapis.com/spanId` and `logging.googleapis.com/trace_sampled`.
 /// Trace and span IDs must be non-zero ASCII hex strings of 32 and 16 digits, respectively.
 ///
@@ -148,7 +147,8 @@ impl GoogleCloudLoggingLayout {
 
     /// Sets the Google Cloud project ID used to correlate logs with Cloud Trace.
     ///
-    /// Extracts the trace ID, optional span ID, and sampling flag from [`Diagnostic`] context.
+    /// Extracts `trace_id`, optional `span_id`, and optional boolean `sampled` from [`Diagnostic`]
+    /// context. The sampling flag is emitted as `logging.googleapis.com/trace_sampled`.
     ///
     /// # Examples
     ///
@@ -294,11 +294,7 @@ impl Layout for GoogleCloudLoggingLayout {
                 match key.as_str() {
                     KEY_TRACE_ID => diag_trace = copy_id::<32>(value),
                     KEY_SPAN_ID => diag_span = copy_id::<16>(value),
-                    KEY_SAMPLED | KEY_TRACE_SAMPLED => {
-                        if let Some(flag) = value.to_bool() {
-                            trace_sampled = Some(flag);
-                        }
-                    }
+                    KEY_SAMPLED => trace_sampled = value.to_bool(),
                     _ => {}
                 }
                 Ok(())
@@ -319,7 +315,7 @@ impl Layout for GoogleCloudLoggingLayout {
                 && match key.as_str() {
                     KEY_TRACE_ID => true,
                     KEY_SPAN_ID => span_id.is_some(),
-                    KEY_SAMPLED | KEY_TRACE_SAMPLED => value.to_bool().is_some(),
+                    KEY_SAMPLED => trace_sampled.is_some(),
                     _ => false,
                 };
             if !consumed {

@@ -112,7 +112,7 @@ fn gcl_layout_routes_trace_fields_stringifies_labels_overrides_diags_and_preserv
         ("label_override", "from-diag"),
         ("shared", "from-diag"),
     ]);
-    let flag_diags = StaticDiagnostic::new([("trace_sampled", false)]);
+    let flag_diags = StaticDiagnostic::new([("sampled", false), ("trace_sampled", true)]);
     let composed_diags: [&dyn Diagnostic; 2] = [&base_diags, &flag_diags];
 
     let dynamic_label = String::from("canary");
@@ -148,7 +148,7 @@ fn gcl_layout_routes_trace_fields_stringifies_labels_overrides_diags_and_preserv
             r#"{"big_u":340282366920938463463374607431768211455,"#,
             r#""list":[340282366920938463463374607431768211455,null],"#,
             r#""map":{"min":-170141183460469231731687303715884105728},"#,
-            r#""sampled":true,"shared":"from-record","#,
+            r#""sampled":true,"shared":"from-record","trace_sampled":true,"#,
             r#""severity":"WARNING","timestamp":"2023-11-14T22:13:20Z","message":"job delayed","#,
             r#""logging.googleapis.com/labels":{"canary":"true","label_override":"from-record","port":"8080","region":"us-central1","tier":"canary"},"#,
             r#""logging.googleapis.com/trace":"projects/demo-proj/traces/0123456789abcdef0123456789abcdef","#,
@@ -247,23 +247,27 @@ fn gcl_layout_routes_diagnostic_fields_after_invalid_id_overrides() {
         ("trace_id", "0123456789abcdef0123456789abcdef"),
         ("span_id", "0011223344556677"),
     ]);
-    let sampled = StaticDiagnostic::new([("trace_sampled", false)]);
-    let invalid_span = StaticDiagnostic::new([("span_id", "invalid"), ("sampled", "unknown")]);
+    let sampled = StaticDiagnostic::new([("sampled", false)]);
+    let invalid_span = StaticDiagnostic::new([("span_id", "invalid")]);
+    let unknown = StaticDiagnostic::new([("sampled", "unknown")]);
     let invalid_trace = StaticDiagnostic::new([("trace_id", "invalid")]);
-    let diags: [&dyn Diagnostic; 4] = [&ids, &sampled, &invalid_span, &invalid_trace];
+    let diags: [&dyn Diagnostic; 5] = [&ids, &sampled, &invalid_span, &unknown, &invalid_trace];
     let envelope = r#""severity":"INFO","timestamp":"1970-01-01T00:00:00Z","message":"event""#;
-    let partial = [&ids as &dyn Diagnostic, &sampled, &invalid_span];
+    let trace =
+        r#""logging.googleapis.com/trace":"projects/demo/traces/0123456789abcdef0123456789abcdef""#;
     assert_eq!(
-        render(&layout, &record, &partial),
+        render(&layout, &record, &&diags[..3]),
         format!(
-            r#"{{"sampled":"unknown","span_id":"invalid",{envelope},"logging.googleapis.com/trace":"projects/demo/traces/0123456789abcdef0123456789abcdef","logging.googleapis.com/trace_sampled":false}}"#
+            r#"{{"span_id":"invalid",{envelope},{trace},"logging.googleapis.com/trace_sampled":false}}"#
         )
     );
     assert_eq!(
+        render(&layout, &record, &&diags[..4]),
+        format!(r#"{{"sampled":"unknown","span_id":"invalid",{envelope},{trace}}}"#)
+    );
+    assert_eq!(
         render(&layout, &record, &diags),
-        format!(
-            r#"{{"sampled":"unknown","span_id":"invalid","trace_id":"invalid","trace_sampled":false,{envelope}}}"#
-        )
+        format!(r#"{{"sampled":"unknown","span_id":"invalid","trace_id":"invalid",{envelope}}}"#)
     );
 }
 
