@@ -21,6 +21,7 @@ use crate::Error;
 use crate::Layout;
 use crate::kv::KeyView;
 use crate::kv::ValueView;
+use crate::kv::Visitor;
 use crate::record::Record;
 
 /// A zero-dependency layout that formats log records as single-line plain text.
@@ -58,6 +59,37 @@ impl PlainTextLayout {
     pub const fn new() -> Self {
         Self {}
     }
+
+    fn do_format(
+        &self,
+        record: &Record,
+        diags: &dyn Diagnostic,
+        buf: &mut Vec<u8>,
+    ) -> Result<(), Error> {
+        let mut writer = FmtBuf(buf);
+        match record.time().duration_since(SystemTime::UNIX_EPOCH) {
+            Ok(dur) => write!(writer, "{}", dur.as_nanos()).map_err(make_error)?,
+            Err(err) => write!(writer, "-{}", err.duration().as_nanos()).map_err(make_error)?,
+        }
+
+        let level = record.level().name();
+        write!(writer, " {level:>6}").map_err(make_error)?;
+
+        if let Some(module_path) = record.module_path() {
+            write!(writer, " {module_path}:").map_err(make_error)?;
+        }
+
+        if let Some(file) = record.filename() {
+            let line = record.line().unwrap_or_default();
+            write!(writer, " {file}:{line}").map_err(make_error)?;
+        }
+
+        let message = record.payload();
+        write!(writer, " {message}").map_err(make_error)?;
+
+        record.key_values().visit(&mut writer)?;
+        diags.visit(&mut writer)
+    }
 }
 
 impl Layout for PlainTextLayout {
@@ -68,40 +100,16 @@ impl Layout for PlainTextLayout {
         buf: &mut Vec<u8>,
     ) -> Result<(), Error> {
         let start_len = buf.len();
-        let result = (|| {
-            let mut buf = FmtBuf(buf);
-            let format_error = |err| Error::new("failed to format log record").with_source(err);
-            match record.time().duration_since(SystemTime::UNIX_EPOCH) {
-                Ok(dur) => write!(buf, "{}", dur.as_nanos()).map_err(format_error)?,
-                Err(err) => write!(buf, "-{}", err.duration().as_nanos()).map_err(format_error)?,
-            }
-
-            let level = record.level().name();
-            write!(buf, " {level:>6}").map_err(format_error)?;
-
-            if let Some(module_path) = record.module_path() {
-                write!(buf, " {module_path}:").map_err(format_error)?;
-            }
-
-            if let Some(file) = record.filename() {
-                let line = record.line().unwrap_or_default();
-                write!(buf, " {file}:{line}").map_err(format_error)?;
-            }
-
-            let message = record.payload();
-            write!(buf, " {message}").map_err(format_error)?;
-
-            let mut visit = |key: KeyView, value: ValueView| {
-                write!(buf, " {key}={value}").map_err(format_error)
-            };
-            record.key_values().visit(&mut visit)?;
-            diags.visit(&mut visit)
-        })();
-        if result.is_err() {
+        if let Err(err) = self.do_format(record, diags, buf) {
             buf.truncate(start_len);
+            return Err(err);
         }
-        result
+        Ok(())
     }
+}
+
+fn make_error(err: fmt::Error) -> Error {
+    Error::new("failed to format log record").with_source(err)
 }
 
 struct FmtBuf<'a>(&'a mut Vec<u8>);
@@ -110,5 +118,11 @@ impl fmt::Write for FmtBuf<'_> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
         self.0.extend_from_slice(s.as_bytes());
         Ok(())
+    }
+}
+
+impl Visitor for FmtBuf<'_> {
+    fn visit(&mut self, key: KeyView, value: ValueView) -> Result<(), Error> {
+        write!(self, " {key}={value}").map_err(make_error)
     }
 }
