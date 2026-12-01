@@ -70,6 +70,7 @@ fn noop_default_and_empty_builders_disable_all_levels_and_skip_sinks() {
 
     for logger in [
         NOOP_LOGGER,
+        NOOP_LOGGER.with_level_filter(LevelFilter::All),
         Logger::default(),
         empty_logger,
         new_empty_logger,
@@ -88,6 +89,69 @@ fn noop_default_and_empty_builders_disable_all_levels_and_skip_sinks() {
     }
 
     assert!(errors.errors().is_empty());
+}
+
+#[test]
+fn named_handles_share_dispatches_and_preserve_explicit_record_names() {
+    let sink = RecordingAppender::default();
+    let root = builder().dispatch(|d| d.append(sink.clone())).build();
+    let db = root.named("db");
+    let wal = db.named("wal");
+
+    assert_eq!(root.name(), None);
+    assert_eq!(db.name(), Some("db"));
+    assert_eq!(wal.named("").name(), Some("db::wal"));
+    assert_eq!(Logger::noop().named("x").name(), None);
+
+    let record = RecordBuilder::new().build();
+    db.log(&record);
+    wal.log(&record);
+    wal.log(&record.to_builder().logger_name(Some("override")).build());
+    root.log(&record);
+    wal.flush();
+
+    let events = sink.events();
+    assert_eq!(events.len(), 4);
+    events[0]
+        .record
+        .with(|r| assert_eq!(r.logger_name_static(), Some("db")));
+    events[1]
+        .record
+        .with(|r| assert_eq!(r.logger_name(), Some("db::wal")));
+    events[2]
+        .record
+        .with(|r| assert_eq!(r.logger_name(), Some("override")));
+    events[3].record.with(|r| assert_eq!(r.logger_name(), None));
+    assert_eq!(sink.flush_count(), 1);
+}
+
+#[test]
+fn level_narrowing_intersects_branch_levels_and_is_local_to_the_handle() {
+    let sink = RecordingAppender::default();
+    let root = builder()
+        .dispatch(|d| {
+            d.filter(LevelFilter::NotEqual(Level::Warn))
+                .append(sink.clone())
+        })
+        .build();
+    let sibling = root.named("api");
+    let child = root
+        .named("db")
+        .with_level_filter(LevelFilter::MoreSevereEqual(Level::Warn))
+        .with_level_filter(LevelFilter::All);
+    assert_eq!(child.name(), Some("db"));
+    for level in Level::ALL {
+        assert_eq!(root.enabled(level), level != Level::Warn);
+        assert_eq!(sibling.enabled(level), root.enabled(level));
+        assert_eq!(child.enabled(level), level > Level::Warn);
+    }
+    child.log(&RecordBuilder::new().level(Level::Info).build());
+    child.log(&RecordBuilder::new().level(Level::Error).build());
+    let events = sink.events();
+    assert_eq!(events.len(), 1);
+    events[0]
+        .record
+        .with(|r| assert_eq!(r.level(), Level::Error));
 }
 
 #[test]

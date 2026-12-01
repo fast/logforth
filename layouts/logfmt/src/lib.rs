@@ -26,6 +26,7 @@
 //! - `timestamp`: an RFC 3339 timestamp with configurable fractional-second
 //!   [`LogfmtLayout::precision`] and timezone offset or UTC `Z` suffix;
 //! - `level`: the severity name (`TRACE`..=`FATAL4`);
+//! - `logger`: [`Record::logger_name`] (omitted when unset);
 //! - `module`: [`Record::module_path`] (omitted when unset);
 //! - `position`: `{filename}:{line}` derived from [`Record::filename`] and [`Record::line`]
 //!   (omitted when [`Record::filename`] is unset);
@@ -229,6 +230,11 @@ impl Layout for LogfmtLayout {
         let mut enc = Encoder::new(buf);
         enc.encode_str("level", record.level().name())
             .map_err(|err| encode_error("level", err))?;
+
+        if let Some(logger) = record.logger_name() {
+            enc.encode_str("logger", logger)
+                .map_err(|err| encode_error("logger", err))?;
+        }
 
         if let Some(module) = record.module_path() {
             enc.encode_str("module", module)

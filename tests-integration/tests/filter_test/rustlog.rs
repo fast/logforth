@@ -286,60 +286,36 @@ fn dual_level_bitmasks_prune_disabled_levels_and_preserve_downstream_filters() {
 }
 
 #[test]
-fn logforth_log_target_kv_overrides_module_path_without_colliding_with_user_target_field() {
-    let filter = RustLogFilterBuilder::from_spec("info,custom::audit=trace,app::quiet=error")
+fn logger_name_takes_precedence_over_module_path_for_prefix_matching() {
+    let filter = RustLogFilterBuilder::from_spec("info,statement=trace,app::quiet=error")
         .unwrap()
         .build();
-
-    // Explicit `"logforth.log_target"` overrides `module_path` (even when `module_path` is quieter
-    // or `None`).
-    let audit_kvs = [(
-        Key::new("logforth.log_target"),
-        Value::static_str("custom::audit"),
-    )];
-    let audit_record = RecordBuilder::new()
-        .level(Level::Trace)
-        .module_path_static("app::quiet")
-        .key_values(audit_kvs.as_slice())
-        .build();
-    assert_eq!(filter.filter(&audit_record, &()), FilterResult::Neutral);
-
-    let audit_no_mod = RecordBuilder::new()
-        .level(Level::Debug)
-        .key_values(audit_kvs.as_slice())
-        .build();
-    assert_eq!(filter.filter(&audit_no_mod, &()), FilterResult::Neutral);
-
-    // Explicit empty `"logforth.log_target"` still overrides `module_path` and routes to `fallback`
-    // rather than falling back to `module_path`.
-    let empty_target_kvs = [(Key::new("logforth.log_target"), Value::static_str(""))];
-    let empty_target_record = RecordBuilder::new()
+    let fields = [(Key::new("target"), Value::static_str("statement"))];
+    let record = RecordBuilder::new()
         .level(Level::Info)
         .module_path_static("app::quiet")
-        .key_values(empty_target_kvs.as_slice())
+        .key_values(fields.as_slice())
         .build();
-    assert_eq!(
-        filter.filter(&empty_target_record, &()),
-        FilterResult::Neutral
-    );
+    assert_eq!(filter.filter(&record, &()), FilterResult::Reject);
+    let empty = record.to_builder().logger_name(Some("")).build();
+    assert_eq!(filter.filter(&empty, &()), FilterResult::Neutral);
 
-    // Non-string `"logforth.log_target"` falls back to `Record::module_path`.
-    let numeric_target_kvs = [(Key::new("logforth.log_target"), Value::u64(42))];
-    let fallback_to_mod = RecordBuilder::new()
-        .level(Level::Warn)
-        .module_path_static("app::quiet")
-        .key_values(numeric_target_kvs.as_slice())
+    let sink = RecordingAppender::default();
+    let logger = LoggerBuilder::new()
+        .dispatch(|d| d.filter(filter).append(sink.clone()))
         .build();
-    assert_eq!(filter.filter(&fallback_to_mod, &()), FilterResult::Reject);
+    let trace = record.to_builder().level(Level::Trace).build();
+    logger.log(&trace.to_builder().logger_name(Some("statement")).build());
+    logger.named("statement").named("exec").log(&trace);
 
-    // Application `"target"` key-value never collides with reserved `"logforth.log_target"`.
-    let app_target_kvs = [(Key::new("target"), Value::static_str("app::quiet"))];
-    let app_record = RecordBuilder::new()
-        .level(Level::Info)
-        .module_path_static("app::service")
-        .key_values(app_target_kvs.as_slice())
-        .build();
-    assert_eq!(filter.filter(&app_record, &()), FilterResult::Neutral);
+    let events = sink.events();
+    assert_eq!(events.len(), 2);
+    events[0]
+        .record
+        .with(|r| assert_eq!(r.logger_name(), Some("statement")));
+    events[1]
+        .record
+        .with(|r| assert_eq!(r.logger_name(), Some("statement::exec")));
 }
 
 #[test]

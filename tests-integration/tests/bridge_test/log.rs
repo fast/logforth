@@ -112,7 +112,7 @@ fn max_level_accessors_enabled_and_flush() {
 }
 
 #[test]
-fn record_metadata_and_logforth_log_target_precedence() {
+fn record_metadata_and_explicit_target_precedence() {
     let filter = RustLogFilterBuilder::from_spec("info,my_app::query=warn")
         .unwrap()
         .build();
@@ -127,6 +127,7 @@ fn record_metadata_and_logforth_log_target_precedence() {
             .build(),
     );
     appender.events()[0].record.with(|r| {
+        assert_eq!(r.logger_name(), None);
         assert_eq!(r.module_path_static(), Some("app"));
         assert_eq!(r.file_static(), Some("src/main.rs"));
         assert_eq!(r.line(), Some(42));
@@ -163,7 +164,7 @@ fn record_metadata_and_logforth_log_target_precedence() {
             assert_eq!(r.file_static(), None);
             assert_eq!(r.line(), Some(8));
             let mut pairs = r.key_values().iter().map(|(k, v)| (k.as_str(), v.to_str()));
-            assert_eq!(pairs.next(), Some(("logforth.log_target", Some(target))));
+            assert_eq!(r.logger_name(), Some(target));
             if extra {
                 assert_eq!(pairs.next(), Some(("target", Some("my_app::query"))));
             }
@@ -188,6 +189,27 @@ fn record_metadata_and_logforth_log_target_precedence() {
     events[before]
         .record
         .with(|r| assert_eq!(r.level(), Level::Warn));
+}
+
+#[test]
+fn named_bridge_supplies_a_default_name_and_respects_target_overrides() {
+    let (root, appender) = recording_bridge(LevelFilter::All);
+    let bridge = LogBridge::new(root.logger().named("service"));
+    for target in ["app", "audit"] {
+        bridge.log(
+            &log::Record::builder()
+                .module_path_static(Some("app"))
+                .target(target)
+                .build(),
+        );
+    }
+    let events = appender.events();
+    events[0]
+        .record
+        .with(|r| assert_eq!(r.logger_name(), Some("service")));
+    events[1]
+        .record
+        .with(|r| assert_eq!(r.logger_name(), Some("audit")));
 }
 
 #[test]
@@ -291,10 +313,7 @@ fn fallible_kv_source_and_failing_display_never_panic() {
     );
     appender.events()[0].record.with(|r| {
         let fields = r.key_values();
-        assert_eq!(
-            fields.get("logforth.log_target").unwrap().to_str(),
-            Some("audit")
-        );
+        assert_eq!(r.logger_name(), Some("audit"));
         assert_eq!(fields.get("first").unwrap().to_u64(), Some(7));
     });
 

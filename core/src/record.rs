@@ -38,6 +38,7 @@ pub struct Record<'a> {
 
     // the metadata
     level: Level,
+    logger_name: Option<RefStr<'a>>,
     module_path: Option<RefStr<'a>>,
     file: Option<RefStr<'a>>,
     line: Option<u32>,
@@ -59,6 +60,22 @@ impl<'a> Record<'a> {
     /// Returns the severity [`Level`] of the record.
     pub const fn level(&self) -> Level {
         self.level
+    }
+
+    /// Returns the logical logger name, if set.
+    pub const fn logger_name(&self) -> Option<&'a str> {
+        match self.logger_name {
+            Some(s) => Some(s.get()),
+            None => None,
+        }
+    }
+
+    /// Returns the logical logger name if it was supplied with `'static` provenance.
+    pub const fn logger_name_static(&self) -> Option<&'static str> {
+        match self.logger_name {
+            Some(s) => s.get_static(),
+            None => None,
+        }
     }
 
     /// Returns the Rust module path where the record was emitted, if set.
@@ -133,6 +150,7 @@ impl<'a> Record<'a> {
             record: Record {
                 now: self.now,
                 level: self.level,
+                logger_name: self.logger_name,
                 module_path: self.module_path,
                 file: self.file,
                 line: self.line,
@@ -151,6 +169,7 @@ impl<'a> Record<'a> {
         RecordOwned {
             now: self.now,
             level: self.level,
+            logger_name: self.logger_name.map(|m| m.into_cow_static()),
             module_path: self.module_path.map(|m| m.into_cow_static()),
             file: self.file.map(|f| f.into_cow_static()),
             line: self.line,
@@ -189,6 +208,7 @@ impl<'a> RecordBuilder<'a> {
             record: Record {
                 now: SystemTime::now(),
                 level: Level::Info,
+                logger_name: None,
                 module_path: None,
                 file: None,
                 line: None,
@@ -213,6 +233,18 @@ impl<'a> RecordBuilder<'a> {
     /// Sets [`Record::level`].
     pub fn level(mut self, level: Level) -> Self {
         self.record.level = level;
+        self
+    }
+
+    /// Sets [`Record::logger_name`] from an optional borrowed string.
+    pub fn logger_name(mut self, name: Option<&'a str>) -> Self {
+        self.record.logger_name = name.map(RefStr::Borrowed);
+        self
+    }
+
+    /// Sets [`Record::logger_name`] from a `'static` string, preserving static provenance.
+    pub fn logger_name_static(mut self, name: &'static str) -> Self {
+        self.record.logger_name = Some(RefStr::Static(name));
         self
     }
 
@@ -272,6 +304,7 @@ pub struct RecordOwned {
 
     // the metadata
     level: Level,
+    logger_name: Option<Cow<'static, str>>,
     module_path: Option<Cow<'static, str>>,
     file: Option<Cow<'static, str>>,
     line: Option<u32>,
@@ -291,6 +324,11 @@ impl RecordOwned {
         f(Record {
             now: self.now,
             level: self.level,
+            logger_name: match &self.logger_name {
+                Some(Cow::Borrowed(s)) => Some(RefStr::Static(s)),
+                Some(Cow::Owned(s)) => Some(RefStr::Borrowed(s)),
+                None => None,
+            },
             module_path: match &self.module_path {
                 Some(Cow::Borrowed(s)) => Some(RefStr::Static(s)),
                 Some(Cow::Owned(s)) => Some(RefStr::Borrowed(s)),

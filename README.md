@@ -20,7 +20,7 @@ Logforth is a structured logging framework for Rust built around composable logg
 
 A logger pipeline consists of one or more dispatches, each of which filters, enriches, and routes log records to one or more appenders. The same call site can send terse alerts to the terminal, detailed JSON lines to rotated files, and structured events to telemetry backends like OpenTelemetry without duplicating logging code.
 
-Loggers are ordinary values rather than a mandatory global singleton. Applications and libraries can pass separate `Logger` instances to subsystems or tests, or install one globally to collect [`log`] records from the wider Rust ecosystem.
+Loggers are ordinary values rather than a mandatory global singleton. Applications and libraries can pass separate `Logger` instances to subsystems or tests, derive hierarchical named or level-scoped handles with `Logger::named` and `Logger::with_level_filter`, or install one globally to collect [`log`] records from the wider Rust ecosystem.
 
 ## Getting started
 
@@ -163,7 +163,7 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 |             | [`JsonLayout`]                            | `layout-json`                    | Single-line JSON output.                                                         |
 |             | [`GoogleCloudLoggingLayout`]              | `layout-google-cloud-logging`    | Structured JSON output for Google Cloud Logging.                                 |
 | Filters     | [`LevelFilter`]                           | *built-in*                       | Filter records by severity threshold.                                            |
-|             | [`RustLogFilter`]                         | `filter-rustlog`                 | Filter by module or target prefix using `RUST_LOG` directives.                   |
+|             | [`RustLogFilter`]                         | `filter-rustlog`                 | Filter by logger name or module prefix using `RUST_LOG` directives.              |
 | Diagnostics | [`StaticDiagnostic`]                      | *built-in*                       | Attach process-wide key-value fields such as service name or version.            |
 |             | [`ThreadLocalDiagnostic`]                 | *built-in*                       | Attach scoped key-value fields on the current thread.                            |
 |             | [`TaskLocalDiagnostic`]                   | `diagnostic-task-local`          | Attach scoped key-value fields to an async `Future`.                             |

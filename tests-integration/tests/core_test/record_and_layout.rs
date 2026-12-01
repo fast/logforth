@@ -50,6 +50,8 @@ struct RecordSnapshot {
 const fn check_const_record_accessors<'a>(record: &Record<'a>) -> KeyValues<'a> {
     let _ = record.time();
     let _ = record.level();
+    let _ = record.logger_name();
+    let _ = record.logger_name_static();
     let _ = record.module_path();
     let _ = record.module_path_static();
     let _ = record.file();
@@ -148,6 +150,7 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
     let static_record = RecordBuilder::new()
         .time(ts)
         .level(Level::Warn2)
+        .logger_name_static("network")
         .module_path_static("app::net")
         .file_static("src/net/listener.rs")
         .line(Some(77))
@@ -161,8 +164,13 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
     assert_eq!(static_record.filename(), Some("listener.rs"));
     assert_eq!(static_record.payload_static(), Some("static payload"));
 
+    assert_eq!(
+        static_record.to_builder().build().logger_name_static(),
+        Some("network")
+    );
     let expected_snapshot = snapshot_record(&static_record);
     let reprojected_snapshot = static_record.to_owned().with(|reprojected| {
+        assert_eq!(reprojected.logger_name_static(), Some("network"));
         assert_eq!(reprojected.module_path_static(), Some("app::net"));
         assert_eq!(reprojected.file_static(), Some("src/net/listener.rs"));
         assert_eq!(
@@ -191,6 +199,8 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
 
         let rebuilt_snapshot = snapshot_record(rebuilt);
         let owned_snapshot = rebuilt.to_owned().with(|reprojected| {
+            assert_eq!(reprojected.logger_name(), Some(dynamic_mod.as_str()));
+            assert_eq!(reprojected.logger_name_static(), None);
             assert_eq!(reprojected.module_path_static(), None);
             assert_eq!(reprojected.file_static(), None);
             assert_eq!(reprojected.payload_static(), None);
@@ -201,6 +211,7 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
     check_rebuilt(
         &static_record
             .to_builder()
+            .logger_name(Some(&dynamic_mod))
             .module_path(Some(&dynamic_mod))
             .file(Some(&dynamic_file))
             .line(None)
@@ -302,6 +313,11 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
         std::str::from_utf8(&pre_epoch_buf).unwrap(),
         "-42000  ERROR clock skew"
     );
+
+    let named = pre_epoch.to_builder().logger_name_static("clock").build();
+    let mut named_buf = Vec::new();
+    layout.format(&named, &(), &mut named_buf).unwrap();
+    assert_eq!(named_buf, b"-42000  ERROR [clock] clock skew");
 
     // Diagnostic visit errors propagate out of `PlainTextLayout::format`.
     let mut buf = b"prefix|".to_vec();

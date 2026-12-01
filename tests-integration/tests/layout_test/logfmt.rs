@@ -57,6 +57,15 @@ fn logfmt_layout_formats_timestamps_precisions_and_location_omission() {
         "timestamp=2023-11-14T22:13:20.123456+00:00 level=INFO module=app::http position=http.rs:42 message=ready",
     );
 
+    let named = record
+        .to_builder()
+        .logger_name_static("http worker")
+        .build();
+    assert!(
+        render(&offset_utc, &named, &())
+            .contains(r#"level=INFO logger="http worker" module=app::http"#)
+    );
+
     let zulu = offset_utc.clone().utc();
     assert_eq!(
         render(&zulu, &record, &()),

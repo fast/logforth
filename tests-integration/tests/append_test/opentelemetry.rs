@@ -90,6 +90,7 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
     assert_eq!(logs.len(), 1 + Level::ALL.len());
 
     let first = &logs[0];
+    assert_eq!(first.record.target(), None);
     assert_eq!(first.instrumentation.name(), "scope-service");
     assert_eq!(
         first.resource.get(&Key::from_static_str("service.name")),
@@ -137,7 +138,8 @@ fn opentelemetry_appender_encodes_typed_attributes_and_gives_record_kvs_preceden
 
     let logger = LoggerBuilder::new()
         .dispatch(|d| d.diagnostic(diag).append(appender))
-        .build();
+        .build()
+        .named("billing");
 
     let nested_list = ValueOwned::list([ValueOwned::from(1i64), ValueOwned::from("two")]);
     let nested_map = ValueOwned::map([(KeyOwned::new("k"), ValueOwned::from(true))]);
@@ -168,6 +170,10 @@ fn opentelemetry_appender_encodes_typed_attributes_and_gives_record_kvs_preceden
     let logs = exporter.get_emitted_logs().unwrap();
     assert_eq!(logs.len(), 1);
     let rec = &logs[0].record;
+    assert!(matches!(
+        rec.target(),
+        Some(std::borrow::Cow::Borrowed("billing"))
+    ));
     assert_eq!(rec.body(), Some(&AnyValue::from("structured event 7")));
 
     let attrs: Vec<(String, AnyValue)> = attrs_vec(rec)

@@ -34,7 +34,7 @@ logforth_core::info!(logger, ["port" = 8080, "tls" = true], "server listening");
 logger.flush();
 ```
 
-Libraries that accept an optional logger from callers can store a `Logger` directly and default to the zero-allocation `Logger::noop()` handle when logging is disabled.
+Libraries that accept an optional logger from callers can store a `Logger` directly (defaulting to the zero-allocation `Logger::noop()` handle when logging is disabled) and derive subsystem handles with `Logger::named` or `Logger::with_level_filter`.
 
 ## Compose split crates
 

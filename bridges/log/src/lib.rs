@@ -43,9 +43,9 @@
 //!
 //! - **Filtering**. `Log::enabled` performs a conservative [`Logger::enabled`] level check. Each
 //!   dispatch branch handles module/target prefix and diagnostic filtering.
-//! - **Target overrides**. When `record.target()` differs from `record.module_path()`,
-//!   [`LogBridge`] prepends the `"logforth.log_target"` field so `logforth-filter-rustlog` matches
-//!   explicit `target: "..."` overrides while preserving `Record::module_path()`.
+//! - **Target overrides**. When `record.target()` differs from `record.module_path()`, the explicit
+//!   `target: "..."` populates [`Record::logger_name`][logger-name]. Wrap an unnamed [`Logger`] to
+//!   preserve per-crate module path filtering for default targets.
 //! - **Structured [`log::kv`]**. The bridge forwards primitives and borrowed strings without
 //!   per-field heap allocations. The optional `serde` Cargo feature preserves nested maps, lists,
 //!   byte buffers, and enum variants captured via `:serde`. Without it, those values fall back to
@@ -68,6 +68,8 @@
 //! To use `log::info!(logger: bridge, ...)` without installing a global logger, also raise the
 //! process-wide [`log::max_level()`] (default `Off`), for example with
 //! `log::set_max_level(log::max_level().max(bridge.max_level()))`.
+//!
+//! [logger-name]: logforth_core::record::Record::logger_name
 
 use log::Metadata;
 use log::Record;
@@ -77,9 +79,6 @@ use logforth_core::kv::Key;
 use logforth_core::kv::KeyValues;
 use logforth_core::kv::Value;
 use logforth_core::record::Level;
-
-// Keep synchronized with "Appendix: Key-Value Naming Conventions" in DESIGN.md.
-const KEY_LOG_TARGET: &str = "logforth.log_target";
 
 /// Adapter to use a [`Logger`] instance as a `log` crate logger.
 #[derive(Debug, Clone, Default)]
@@ -150,13 +149,14 @@ impl LogBridge {
             return;
         }
 
-        let custom_target =
-            (record.target() != record.module_path().unwrap_or("")).then_some(record.target());
-
         // basic fields
         let mut builder = logforth_core::record::RecordBuilder::new()
             .level(level)
             .line(record.line());
+
+        if record.target() != record.module_path().unwrap_or("") {
+            builder = builder.logger_name(Some(record.target()));
+        }
 
         // optional static fields
         builder = if let Some(module_path) = record.module_path_static() {
@@ -173,18 +173,12 @@ impl LogBridge {
         // payload
         builder = builder.payload(*record.args());
 
-        let collector = kv::KvCollector::collect(record.key_values(), custom_target);
+        let collector = kv::KvCollector::collect(record.key_values());
         let owned_keys = collector.owned_keys;
         let owned_values = collector.owned_values;
         let mut kvs = collector.kvs;
         if kvs.is_empty() {
-            if let Some(target) = custom_target {
-                let fields = [(Key::new(KEY_LOG_TARGET), Value::str(target))];
-                builder = builder.key_values(KeyValues::from(fields.as_slice()));
-                self.logger.log(&builder.build());
-            } else {
-                self.logger.log(&builder.build());
-            }
+            self.logger.log(&builder.build());
             return;
         }
 
@@ -236,19 +230,15 @@ mod kv {
     use logforth_core::kv::Value;
     use logforth_core::kv::ValueOwned;
 
-    use crate::KEY_LOG_TARGET;
-
     pub struct KvCollector<'a> {
-        custom_target: Option<&'a str>,
         pub kvs: Vec<(Key<'a>, Value<'a>)>,
         pub owned_keys: Vec<(usize, String)>,
         pub owned_values: Vec<(usize, ValueOwned)>,
     }
 
     impl<'a> KvCollector<'a> {
-        pub fn collect(source: &'a dyn log::kv::Source, custom_target: Option<&'a str>) -> Self {
+        pub fn collect(source: &'a dyn log::kv::Source) -> Self {
             let mut collector = Self {
-                custom_target,
                 kvs: Vec::new(),
                 owned_keys: Vec::new(),
                 owned_values: Vec::new(),
@@ -264,11 +254,6 @@ mod kv {
             key: log::kv::Key<'a>,
             value: log::kv::Value<'a>,
         ) -> Result<(), log::kv::Error> {
-            if let Some(target) = self.custom_target.take() {
-                self.kvs
-                    .push((Key::new(KEY_LOG_TARGET), Value::str(target)));
-            }
-
             let idx = self.kvs.len();
             let key = if let Some(k) = key.to_static_str() {
                 Key::new(k)

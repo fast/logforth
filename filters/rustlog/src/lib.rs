@@ -50,9 +50,8 @@
 //!
 //! # Target matching and dispatch semantics
 //!
-//! - **Target precedence**: Prefix rules match an explicit `"logforth.log_target"` string entry in
-//!   [`Record::key_values`] when present (such as custom targets bridged from `log`), falling back
-//!   to [`Record::module_path`]. Longest matching prefix wins.
+//! - **Target precedence**: Prefix rules match [`Record::logger_name`] when set, including names
+//!   supplied by a named logger. Otherwise they match [`Record::module_path`]. Longest prefix wins.
 //! - **Default fallback**: Building an empty [`RustLogFilterBuilder`] enables `error` and more
 //!   severe levels. Building a builder that configures only prefix rules sets the unmatched
 //!   fallback to [`LevelFilter::Off`] so unmentioned crates remain silent.
@@ -95,9 +94,6 @@ use logforth_core::record::Record;
 /// [`RustLogFilterBuilder::from_default_env`] and [`RustLogFilterBuilder::from_default_env_or`].
 pub const DEFAULT_FILTER_ENV: &str = "RUST_LOG";
 
-// Keep synchronized with "Appendix: Key-Value Naming Conventions" in DESIGN.md.
-const KEY_LOG_TARGET: &str = "logforth.log_target";
-
 const fn level_bit(level: Level) -> u32 {
     1u32 << (level as u8 - 1)
 }
@@ -105,8 +101,8 @@ const fn level_bit(level: Level) -> u32 {
 /// A filter consisting of a fallback rule and zero or more prefix directives.
 ///
 /// Each directive specifies a [`LevelFilter`] for a string prefix or as the unmatched fallback.
-/// When evaluating a [`Record`], `RustLogFilter` matches prefixes against an explicit
-/// `"logforth.log_target"` key-value entry when present and falls back to [`Record::module_path`].
+/// A named logger supplies [`Record::logger_name`] for prefix matching. The filter matches
+/// [`Record::module_path`] only when the record has no logger name.
 ///
 /// Read more from the [crate documentation](self) about the directive syntax and use cases.
 #[derive(Clone, Debug)]
@@ -173,11 +169,7 @@ impl Filter for RustLogFilter {
             return FilterResult::Neutral;
         }
 
-        let target = record
-            .key_values()
-            .get(KEY_LOG_TARGET)
-            .and_then(|v| v.to_str())
-            .or_else(|| record.module_path());
+        let target = record.logger_name().or_else(|| record.module_path());
 
         let rule = match target {
             Some(t) if !t.is_empty() => self
@@ -426,7 +418,7 @@ impl RustLogFilterBuilder {
         self
     }
 
-    /// Sets the [`LevelFilter`] for records whose `"logforth.log_target"` (when present) or
+    /// Sets the [`LevelFilter`] for records whose [`Record::logger_name`] (when present) or
     /// [`Record::module_path`] starts with `prefix` (longest prefix match wins).
     ///
     /// Passing an empty `prefix` (`""`) sets the unmatched fallback [`LevelFilter`], equivalent to

@@ -12,11 +12,11 @@ This document states the workspace-wide architectural direction, pipeline invari
 
 Logforth separates three concerns into distinct primitives:
 
-| Dimension            | Question Answered                                         | Representation in Logforth                               |
-| :------------------- | :-------------------------------------------------------- | :------------------------------------------------------- |
-| Source location      | Where in the source tree was the event emitted?           | Compile-time `module_path`, `file`, `line`, and `column` |
-| Channel (`Logger`)   | Which reliability, schema, and lifecycle stream owns it?  | Explicit `Logger` instances                              |
-| Fan-out (`Dispatch`) | Which output slices and destinations receive this stream? | Ordered `Dispatch` branches inside a `Logger`            |
+| Dimension            | Question Answered                                         | Representation in Logforth                                                           |
+| :------------------- | :-------------------------------------------------------- | :----------------------------------------------------------------------------------- |
+| Source location      | Where in the source tree was the event emitted?           | Compile-time `module_path`, `file`, `line`, and `column`                             |
+| Channel (`Logger`)   | Which reliability, schema, and lifecycle stream owns it?  | Explicit `Logger` handles (with optional `named` scopes and `with_level_filter`)     |
+| Fan-out (`Dispatch`) | Which output slices and destinations receive this stream? | Ordered `Dispatch` branches inside a `Logger`                                        |
 
 - `Logger` is a lightweight `Clone` handle over a shared immutable pipeline, with no ambient global singleton in `logforth-core`. Applications expose process-wide channels through explicit statics or dependency injection, while libraries accepting an optional logger default to a zero-allocation `Logger::noop()`.
 - All five extension points (`Filter`, `Diagnostic`, `Layout`, `Append`, and `ErrorSink`) are open object-safe traits paired with concrete types rather than closed enums or ad-hoc callbacks, forwarding shared references (`Arc<T>` and `&'static T`) so dispatches and loggers compose as a directed acyclic graph. `Diagnostic` omits a `'static` supertrait bound so decorators can chain stack-borrowed per-call context without allocation, enforcing `'static` only when registering long-lived diagnostics on a `Dispatch`.
@@ -55,10 +55,6 @@ Logforth separates three concerns into distinct primitives:
 
 - Keys prefixed with `logforth.` are reserved by Logforth. Adding new `logforth.*` keys in minor releases is SemVer-compatible; application code must not emit `logforth.*` keys for domain fields unless intentionally invoking a documented behavior.
 
-| Key                     | Value Type | Producers                                  | Consumers and Semantics                                                 |
-| :---------------------- | :--------- | :----------------------------------------- | :---------------------------------------------------------------------- |
-| `"logforth.log_target"` | `str`      | `LogBridge` (when `target != module_path`) | Matched by `RustLogFilter` before falling back to `Record::module_path` |
-
 ### Well-Known Shared Keys
 
 - Unprefixed well-known keys preserve standard field names in external log outputs while coordinating typed context between diagnostics, layouts, and appenders:
@@ -72,4 +68,4 @@ Logforth separates three concerns into distinct primitives:
 ### Precedence and Reserved Top-Level Fields
 
 - When `Record::key_values()` and `Diagnostic` emit the same key, map-based outputs give precedence to explicit `Record` key-values over `Diagnostic` entries.
-- Nested layouts isolate structured entries under dedicated sub-objects (`attributes` and `context`), whereas flat layouts and protocol sinks emit record metadata and key-values in a single flat namespace; avoid reusing reserved top-level field names such as `timestamp`, `level`, `severity`, `message`, `module`, or `module_path` when targeting flat sinks.
+- Nested layouts isolate structured entries under dedicated sub-objects (`attributes` and `context`), whereas flat layouts and protocol sinks emit record metadata and key-values in a single flat namespace; avoid reusing reserved top-level field names such as `timestamp`, `level`, `severity`, `logger`, `message`, `module`, or `module_path` when targeting flat sinks.

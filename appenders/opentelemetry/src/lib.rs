@@ -23,6 +23,8 @@
 //!   variants;
 //! - `body` defaults to the formatted [`Record::payload`] string, or custom bytes/values produced
 //!   by [`MakeBody`] (such as [`MakeBodyLayout`]);
+//! - `target` is set from [`Record::logger_name`] when present. Unnamed records use the configured
+//!   instrumentation scope name;
 //! - `module_path`, `file`, `line`, and `column` are attached as attributes when present;
 //! - [`Record::key_values`] and [`Diagnostic`] entries are mapped to typed [`AnyValue`] attributes,
 //!   with explicit record key-values taking precedence over diagnostics;
@@ -269,6 +271,12 @@ impl Append for OpentelemetryLog {
             log_record.set_body(AnyValue::from(payload));
         } else {
             log_record.set_body(AnyValue::from(record.payload().to_string()));
+        }
+
+        if let Some(name) = record.logger_name_static() {
+            log_record.set_target(name);
+        } else if let Some(name) = record.logger_name() {
+            log_record.set_target(name.to_owned());
         }
 
         if let Some(module_path) = record.module_path_static() {

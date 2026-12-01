@@ -39,6 +39,34 @@ fn render<L: Layout>(layout: &L, record: &Record<'_>, diags: &dyn Diagnostic) ->
 }
 
 #[test]
+fn logger_name_routes_to_payload_or_labels_with_structured_fields_taking_precedence() {
+    let named = RecordBuilder::new()
+        .logger_name_static("db")
+        .module_path_static("app::storage")
+        .build();
+    let diags = StaticDiagnostic::new([("logger", "diagnostic")]);
+    let fields = [(Key::new("logger"), Value::static_str("explicit"))];
+    let explicit = named.to_builder().key_values(fields.as_slice()).build();
+    for (record, context, expected) in [
+        (&named, &() as &dyn Diagnostic, "db"),
+        (&named, &diags, "diagnostic"),
+        (&explicit, &diags, "explicit"),
+    ] {
+        let payload = render(&DEFAULT_GCL_LAYOUT, record, context);
+        assert!(payload.starts_with(&format!(r#"{{"logger":"{expected}","#)));
+        assert_eq!(payload.matches(r#""logger":"#).count(), 1);
+        assert!(payload.contains(r#""function":"app::storage""#));
+
+        let layout = GoogleCloudLoggingLayout::new().label_keys(["logger"]);
+        let labeled = render(&layout, record, context);
+        assert!(labeled.contains(&format!(
+            r#""logging.googleapis.com/labels":{{"logger":"{expected}"}}"#
+        )));
+        assert_eq!(labeled.matches(r#""logger":"#).count(), 1);
+    }
+}
+
+#[test]
 fn gcl_layout_maps_all_levels_omits_empty_source_location_and_preserves_prefix() {
     let ts = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_700);
 

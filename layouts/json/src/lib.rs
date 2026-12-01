@@ -18,6 +18,7 @@
 //! - `timestamp`: an RFC 3339 timestamp with configurable fractional-second
 //!   [`JsonLayout::precision`] and timezone offset or UTC `Z` suffix;
 //! - `level`: the severity name (`TRACE`..=`FATAL4`);
+//! - `logger`: [`Record::logger_name`] (omitted when unset);
 //! - `module_path`: [`Record::module_path`] (omitted when unset);
 //! - `file`: [`Record::file`] (omitted when unset);
 //! - `line`: [`Record::line`] (omitted when unset);
@@ -202,6 +203,8 @@ struct RecordLine<'a> {
     timestamp: FormattedTimestamp<'a>,
     level: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
+    logger: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     module_path: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     file: Option<&'a str>,
@@ -229,6 +232,7 @@ impl Layout for JsonLayout {
                 timezone: self.timezone.as_ref(),
             },
             level: record.level().name(),
+            logger: record.logger_name(),
             module_path: record.module_path(),
             file: record.file(),
             line: record.line(),

@@ -20,6 +20,8 @@
 //! - `severity`: canonical Google Cloud `LogSeverity` (`DEBUG`, `INFO`, `NOTICE`, `WARNING`,
 //!   `ERROR`, `CRITICAL`, `ALERT`, or `EMERGENCY`) mapped from [`Record::level`];
 //! - `timestamp`: UTC RFC 3339 timestamp derived from [`Record::time`];
+//! - `logger`: [`Record::logger_name`] when set, optionally routed to labels and overridden by
+//!   diagnostics or explicit record key-values with the same key;
 //! - `message`: [`Record::payload`];
 //! - `logging.googleapis.com/labels`: indexed string labels selected via
 //!   [`GoogleCloudLoggingLayout::label_keys`] (omitted when empty);
@@ -60,6 +62,7 @@ use std::collections::BTreeSet;
 
 use logforth_core::Diagnostic;
 use logforth_core::Error;
+use logforth_core::kv::Key;
 use logforth_core::kv::KeyOwned;
 use logforth_core::kv::KeyView;
 use logforth_core::kv::ValueOwned;
@@ -283,6 +286,13 @@ impl Layout for GoogleCloudLoggingLayout {
                 payload_fields.remove(key.as_str());
             }
         };
+
+        if let Some(logger) = record.logger_name() {
+            route(
+                Key::new("logger").view(),
+                Some(ValueView::BorrowedStr(logger)),
+            );
+        }
 
         let mut diag_span = None;
         let mut trace = None;

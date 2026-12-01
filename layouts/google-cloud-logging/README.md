@@ -54,7 +54,7 @@ Logforth's 24 OpenTelemetry-aligned `Level` variants map to canonical Google Clo
 | `Fatal3` (`23`)                | `ALERT`                 |
 | `Fatal4` (`24`)                | `EMERGENCY`             |
 
-Explicit record key-values override colliding diagnostic entries. Because unselected payload fields are flattened into the top-level JSON object, avoid reusing Google Cloud special keys such as `severity`, `timestamp`, `message`, or `logging.googleapis.com/*` for application payload fields.
+When `Record::logger_name()` is set, it is emitted as `"logger"` (or routed to `logging.googleapis.com/labels` when `"logger"` is listed in `label_keys`). Explicit record key-values override colliding diagnostic entries, and both override the default `"logger"` field. Because unselected payload fields are flattened into the top-level JSON object, avoid reusing Google Cloud special keys such as `severity`, `timestamp`, `message`, or `logging.googleapis.com/*` for application payload fields.
 
 ## Documentation
 

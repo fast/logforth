@@ -24,7 +24,7 @@ logforth_core::info!(logger, ["port" = 8080], "server listening");
 
 ## Output format and options
 
-By default, `TextLayout` renders an RFC 3339 timestamp with microsecond precision and timezone offset, a right-aligned 6-character severity name, the module path, the source filename and line number, the message payload, and any structured key-value and diagnostic entries:
+By default, `TextLayout` renders an RFC 3339 timestamp with microsecond precision and timezone offset, a right-aligned 6-character severity name, an optional `[logger]` name (when set), the module path, the source filename and line number, the message payload, and any structured key-value and diagnostic entries:
 
 ```text
 2024-08-11T22:44:57.172105+08:00  ERROR app::http: server.rs:51 request failed status=500

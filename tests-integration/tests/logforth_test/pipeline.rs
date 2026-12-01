@@ -273,20 +273,17 @@ fn multi_dispatch_pipeline_isolates_filters_diagnostics_and_sinks() {
     let audit = std::fs::read_to_string(dir.path().join("audit.jsonl")).unwrap();
     let lines: Vec<_> = audit.lines().collect();
     assert_eq!(lines.len(), 2);
-    for (line, message, kvs) in [
-        (
-            lines[0],
-            "invoice debug",
-            r#"{"logforth.log_target":"app::billing"}"#,
-        ),
+    assert!(lines[0].contains(r#""logger":"app::billing""#));
+    assert!(!lines[0].contains(r#""attributes":"#));
+    for (line, suffix) in [
+        (lines[0], r#""message":"invoice debug""#),
         (
             lines[1],
-            "settlement delayed",
-            r#"{"region":"eu-central","amount":99}"#,
+            r#""message":"settlement delayed","attributes":{"region":"eu-central","amount":99}"#,
         ),
     ] {
         let (record, diags) = line.split_once(r#","context":{"#).unwrap();
-        assert!(record.ends_with(&format!(r#""message":"{message}","attributes":{kvs}"#)));
+        assert!(record.ends_with(suffix));
         assert!(diags.contains(r#""service":"payments""#));
         assert!(diags.contains(r#""region":"us-east""#));
         assert!(diags.contains(r#""trace_id":"00000000000000000000000000000042""#));

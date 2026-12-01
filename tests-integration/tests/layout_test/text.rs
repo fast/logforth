@@ -65,6 +65,9 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
         "2023-11-14T22:13:20.123456+00:00   INFO app::http: http.rs:42 server started port=8080 env=prod",
     );
 
+    let named = full.to_builder().logger_name_static("http worker").build();
+    assert!(render(&base_offset_utc, &named, &()).contains("INFO [http worker] app::http:"));
+
     let zulu = base_offset_utc.clone().utc();
     assert_eq!(
         render(&zulu, &full, &diags),

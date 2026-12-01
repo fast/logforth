@@ -28,7 +28,8 @@ use crate::record::Record;
 ///
 /// Timestamps are rendered as signed nanoseconds relative to [`SystemTime::UNIX_EPOCH`], followed
 /// by the right-aligned 6-character severity name, module path, source filename and line number,
-/// message payload, [`Record::key_values`], and [`Diagnostic`] entries:
+/// message payload, [`Record::key_values`], and [`Diagnostic`] entries. When present,
+/// [`Record::logger_name`] appears in brackets immediately after the severity:
 ///
 /// ```text
 /// 1760092868730397000  ERROR simple: simple.rs:24 Hello error!
@@ -93,6 +94,9 @@ impl PlainTextLayout {
 
         let level = record.level().name();
         write!(writer, " {level:>6}").map_err(make_error)?;
+        if let Some(logger) = record.logger_name() {
+            write!(writer, " [{logger}]").map_err(make_error)?;
+        }
 
         if let Some(module_path) = record.module_path() {
             write!(writer, " {module_path}:").map_err(make_error)?;

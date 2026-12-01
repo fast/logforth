@@ -19,6 +19,7 @@
 //!   timezone offset or UTC `Z` suffix (unless hidden with [`TextLayout::no_timestamp`]);
 //! - the right-aligned 6-character severity name, colored per severity band via [`anstyle`] unless
 //!   [`TextLayout::no_color`] is set;
+//! - a bracketed `[logger]` segment when [`Record::logger_name`] is set;
 //! - the module path (unless unset or hidden with [`TextLayout::no_module_path`]);
 //! - the source filename and line number (unless unset or hidden with [`TextLayout::no_file`]);
 //! - the message payload, followed by [`Record::key_values`] and [`Diagnostic`] entries as
@@ -317,6 +318,9 @@ impl TextLayout {
             self.colors.color_for(record.level()).on_default()
         };
         write!(writer, "{style}{level:>6}{style:#}").map_err(make_error)?;
+        if let Some(logger) = record.logger_name() {
+            write!(writer, " [{logger}]").map_err(make_error)?;
+        }
 
         if !self.no_module_path
             && let Some(module_path) = record.module_path()
