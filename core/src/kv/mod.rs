@@ -32,7 +32,6 @@
 use std::borrow::Borrow;
 use std::borrow::Cow;
 use std::fmt;
-#[cfg(feature = "serde")]
 use std::ops::Deref;
 use std::rc::Rc;
 use std::slice;
@@ -571,7 +570,6 @@ enum ValueState<'a> {
     Debug(&'a (dyn fmt::Debug + Sync)),
     Display(&'a (dyn fmt::Display + Sync)),
     Owned(&'a ValueOwned),
-    #[cfg(feature = "serde")]
     LazyOwned(&'a (dyn Deref<Target = ValueOwned> + Sync)),
 }
 
@@ -593,7 +591,6 @@ impl fmt::Debug for ValueState<'_> {
             ValueState::Debug(v) => fmt::Debug::fmt(v, f),
             ValueState::Display(v) => fmt::Display::fmt(v, f),
             ValueState::Owned(v) => v.fmt(f),
-            #[cfg(feature = "serde")]
             ValueState::LazyOwned(v) => (**v).fmt(f),
         }
     }
@@ -626,7 +623,6 @@ impl<'a> Value<'a> {
             ValueState::Debug(d) => ValueView::Debug(DebugValue(d)),
             ValueState::Display(d) => ValueView::Display(DisplayValue(d)),
             ValueState::Owned(o) => o.view(),
-            #[cfg(feature = "serde")]
             ValueState::LazyOwned(v) => (**v).view(),
         }
     }
@@ -635,7 +631,6 @@ impl<'a> Value<'a> {
     pub fn to_owned(&self) -> ValueOwned {
         match self.0 {
             ValueState::Owned(o) => o.clone(),
-            #[cfg(feature = "serde")]
             ValueState::LazyOwned(v) => (**v).clone(),
             _ => self.view().to_owned(),
         }
@@ -706,11 +701,6 @@ impl<'a> Value<'a> {
         Value(ValueState::Map(m))
     }
 
-    /// Creates a value borrowing an owned [`ValueOwned`].
-    pub const fn owned(v: &'a ValueOwned) -> Self {
-        Value(ValueState::Owned(v))
-    }
-
     /// Creates a value that is formatted lazily with [`fmt::Debug`].
     pub const fn debug(d: &'a (dyn fmt::Debug + Sync)) -> Self {
         Value(ValueState::Debug(d))
@@ -719,6 +709,11 @@ impl<'a> Value<'a> {
     /// Creates a value that is formatted lazily with [`fmt::Display`].
     pub const fn display(d: &'a (dyn fmt::Display + Sync)) -> Self {
         Value(ValueState::Display(d))
+    }
+
+    /// Creates a value borrowing an owned [`ValueOwned`].
+    pub const fn owned(v: &'a ValueOwned) -> Self {
+        Value(ValueState::Owned(v))
     }
 }
 
