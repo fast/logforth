@@ -134,10 +134,16 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
     assert_eq!(
         attrs_vec(&first.record),
         vec![
-            ("module_path".to_owned(), AnyValue::from("app::billing")),
-            ("file".to_owned(), AnyValue::from("src/billing.rs")),
-            ("line".to_owned(), AnyValue::Int(42)),
-            ("column".to_owned(), AnyValue::Int(7)),
+            (
+                "code.function.name".to_owned(),
+                AnyValue::from("app::billing")
+            ),
+            (
+                "code.file.path".to_owned(),
+                AnyValue::from("src/billing.rs")
+            ),
+            ("code.line.number".to_owned(), AnyValue::Int(42)),
+            ("code.column.number".to_owned(), AnyValue::Int(7)),
         ]
     );
 
@@ -156,7 +162,7 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
 }
 
 #[test]
-fn opentelemetry_appender_encodes_typed_attributes_and_gives_record_kvs_precedence() {
+fn opentelemetry_appender_encodes_typed_attributes_and_diagnostics() {
     let exporter = InMemoryLogExporter::default();
     let provider = SdkLoggerProvider::builder()
         .with_batch_exporter(exporter.clone())
@@ -204,7 +210,12 @@ fn opentelemetry_appender_encodes_typed_attributes_and_gives_record_kvs_preceden
 
     let attrs: Vec<(String, AnyValue)> = attrs_vec(rec)
         .into_iter()
-        .filter(|(k, _)| !matches!(k.as_str(), "module_path" | "file" | "line" | "column"))
+        .filter(|(k, _)| {
+            !matches!(
+                k.as_str(),
+                "code.function.name" | "code.file.path" | "code.line.number" | "code.column.number"
+            )
+        })
         .collect();
 
     let mut expected_map = HashMap::new();
@@ -237,6 +248,7 @@ fn opentelemetry_appender_encodes_typed_attributes_and_gives_record_kvs_preceden
                 AnyValue::ListAny(Box::new(vec![AnyValue::Int(1), AnyValue::from("two")]))
             ),
             ("map".to_owned(), AnyValue::Map(Box::new(expected_map))),
+            ("env".to_owned(), AnyValue::from("from-diag")),
             ("region".to_owned(), AnyValue::from("us-east-1")),
         ]
     );

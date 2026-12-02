@@ -234,7 +234,7 @@ fn journald_maps_severity_bands_and_encodes_envelope_and_multiline_messages() {
 }
 
 #[test]
-fn journald_sanitizes_field_names_preserves_binary_bytes_and_honors_kv_precedence() {
+fn journald_sanitizes_field_names_preserves_binary_bytes_and_emits_multi_value_fields() {
     let dir = short_socket_dir();
     let sock_path = dir.path().join("fields.sock");
     let listener = bind_listener(&sock_path);
@@ -280,13 +280,12 @@ fn journald_sanitizes_field_names_preserves_binary_bytes_and_honors_kv_precedenc
 
     let fields = parse_journal_entry(&recv_datagram(&listener));
 
-    // Explicit record key-values override colliding diagnostics without emitting duplicates.
     let env_values: Vec<&[u8]> = fields
         .iter()
         .filter(|(k, _)| k == "ENV")
         .map(|(_, v)| v.as_slice())
         .collect();
-    assert_eq!(env_values, vec![&b"from-record"[..]]);
+    assert_eq!(env_values, vec![&b"from-record"[..], &b"from-diag"[..]]);
     assert_eq!(find_field(&fields, "REGION"), Some(&b"ap-east-1"[..]));
 
     // Key sanitization rules.
