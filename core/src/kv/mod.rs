@@ -229,22 +229,22 @@ impl serde::Serialize for KeyView<'_> {
 }
 
 impl<'a> KeyView<'a> {
-    /// Convert to an owned key.
+    /// Converts this view into an owned key.
     pub fn to_owned(&self) -> KeyOwned {
         KeyOwned(self.0.into_cow_static())
     }
 
-    /// Convert to a `Cow` str.
+    /// Converts this view into a `Cow<'static, str>`.
     pub fn to_cow(&self) -> Cow<'static, str> {
         self.0.into_cow_static()
     }
 
-    /// Get the key string.
+    /// Returns the key string.
     pub const fn as_str(&self) -> &'a str {
         self.0.get()
     }
 
-    /// Get the key string if it is `'static`.
+    /// Returns the key string if it is `'static`.
     pub const fn to_static_str(&self) -> Option<&'static str> {
         self.0.get_static()
     }
@@ -255,7 +255,7 @@ impl<'a> KeyView<'a> {
 pub struct DebugValue<'a>(&'a dyn fmt::Debug);
 
 impl<'a> DebugValue<'a> {
-    /// Create a new [`DebugValue`] from a [`fmt::Debug`] reference.
+    /// Creates a new [`DebugValue`] from a [`fmt::Debug`] reference.
     pub const fn new(d: &'a dyn fmt::Debug) -> Self {
         Self(d)
     }
@@ -285,7 +285,7 @@ impl serde::Serialize for DebugValue<'_> {
 pub struct DisplayValue<'a>(&'a dyn fmt::Display);
 
 impl<'a> DisplayValue<'a> {
-    /// Create a new [`DisplayValue`] from a [`fmt::Display`] reference.
+    /// Creates a new [`DisplayValue`] from a [`fmt::Display`] reference.
     pub const fn new(d: &'a dyn fmt::Display) -> Self {
         Self(d)
     }
@@ -348,7 +348,7 @@ impl serde::Serialize for ListValue<'_> {
 }
 
 impl<'a> ListValue<'a> {
-    /// Get the number of elements.
+    /// Returns the number of elements.
     pub const fn len(&self) -> usize {
         match self.0 {
             ListValueState::Borrowed(p) => p.len(),
@@ -356,7 +356,7 @@ impl<'a> ListValue<'a> {
         }
     }
 
-    /// Check if this is an empty list.
+    /// Returns `true` if the list is empty.
     pub const fn is_empty(&self) -> bool {
         match self.0 {
             ListValueState::Borrowed(p) => p.is_empty(),
@@ -364,7 +364,7 @@ impl<'a> ListValue<'a> {
         }
     }
 
-    /// Get an iterator over the list values.
+    /// Returns an iterator over the list values.
     pub fn iter(&self) -> ListValueIter<'a> {
         match self.0 {
             ListValueState::Borrowed(v) => ListValueIter(ListValueIterState::Borrowed(v.iter())),
@@ -453,7 +453,7 @@ impl serde::Serialize for MapValue<'_> {
 }
 
 impl<'a> MapValue<'a> {
-    /// Get the number of key-values.
+    /// Returns the number of key-value pairs.
     pub const fn len(&self) -> usize {
         match self.0 {
             MapValueState::Borrowed(p) => p.len(),
@@ -461,7 +461,7 @@ impl<'a> MapValue<'a> {
         }
     }
 
-    /// Check if there are no key-value pairs.
+    /// Returns `true` if there are no key-value pairs.
     pub const fn is_empty(&self) -> bool {
         match self.0 {
             MapValueState::Borrowed(p) => p.is_empty(),
@@ -469,7 +469,7 @@ impl<'a> MapValue<'a> {
         }
     }
 
-    /// Get an iterator over the map key-value pairs in insertion order.
+    /// Returns an iterator over the map key-value pairs in insertion order.
     pub fn iter(&self) -> MapValueIter<'a> {
         match self.0 {
             MapValueState::Borrowed(v) => MapValueIter(MapValueIterState::Borrowed(v.iter())),
@@ -477,7 +477,7 @@ impl<'a> MapValue<'a> {
         }
     }
 
-    /// Get the value for `key`, returning the last matching entry if duplicate keys exist.
+    /// Returns the value for `key`, using the last matching entry if duplicate keys exist.
     pub fn get(&self, key: &str) -> Option<ValueView<'a>> {
         match self.0 {
             MapValueState::Borrowed(p) => p
@@ -599,7 +599,7 @@ impl serde::Serialize for Value<'_> {
 }
 
 impl<'a> Value<'a> {
-    /// Create a borrowed view of this value.
+    /// Creates a borrowed view of this value.
     pub fn view(&self) -> ValueView<'a> {
         match self.0 {
             ValueState::None => ValueView::None,
@@ -629,82 +629,82 @@ impl<'a> Value<'a> {
         }
     }
 
-    /// Create a value representing the absence of data.
+    /// Creates a value representing the absence of data.
     pub const fn none() -> Value<'a> {
         Value(ValueState::None)
     }
 
-    /// Create a value from a borrowed string.
+    /// Creates a value from a borrowed string.
     pub const fn str(s: &'a str) -> Self {
         Value(ValueState::Str(RefStr::Borrowed(s)))
     }
 
-    /// Create a value from a static string.
+    /// Creates a value from a static string.
     pub const fn static_str(s: &'static str) -> Self {
         Value(ValueState::Str(RefStr::Static(s)))
     }
 
-    /// Create a value from a byte slice.
+    /// Creates a value from a byte slice.
     pub const fn bytes(b: &'a [u8]) -> Self {
         Value(ValueState::Bytes(b))
     }
 
-    /// Create a value from a boolean.
+    /// Creates a value from a boolean.
     pub const fn bool(b: bool) -> Self {
         Value(ValueState::Bool(b))
     }
 
-    /// Create a value from a signed 64-bit integer.
+    /// Creates a value from a signed 64-bit integer.
     pub const fn i64(i: i64) -> Self {
         Value(ValueState::I64(i))
     }
 
-    /// Create a value from an unsigned 64-bit integer.
+    /// Creates a value from an unsigned 64-bit integer.
     pub const fn u64(u: u64) -> Self {
         Value(ValueState::U64(u))
     }
 
-    /// Create a value from a 64-bit floating point number.
+    /// Creates a value from a 64-bit floating point number.
     pub const fn f64(f: f64) -> Self {
         Value(ValueState::F64(f))
     }
 
-    /// Create a value from a signed 128-bit integer.
+    /// Creates a value from a signed 128-bit integer.
     pub const fn i128(i: i128) -> Self {
         Value(ValueState::I128(i))
     }
 
-    /// Create a value from an unsigned 128-bit integer.
+    /// Creates a value from an unsigned 128-bit integer.
     pub const fn u128(u: u128) -> Self {
         Value(ValueState::U128(u))
     }
 
-    /// Create a value from a Unicode scalar value.
+    /// Creates a value from a Unicode scalar value.
     pub const fn char(c: char) -> Self {
         Value(ValueState::Char(c))
     }
 
-    /// Create a value from a borrowed list of values.
+    /// Creates a value from a borrowed list of values.
     pub const fn list(l: &'a [Value<'a>]) -> Self {
         Value(ValueState::List(l))
     }
 
-    /// Create a value from a borrowed map of key-value pairs.
+    /// Creates a value from a borrowed map of key-value pairs.
     pub const fn map(m: &'a [(Key<'a>, Value<'a>)]) -> Self {
         Value(ValueState::Map(m))
     }
 
-    /// Create a value borrowing an owned [`ValueOwned`].
+    /// Creates a value borrowing an owned [`ValueOwned`].
     pub const fn owned(v: &'a ValueOwned) -> Self {
         Value(ValueState::Owned(v))
     }
 
-    /// Create a value that is formatted lazily with [`fmt::Debug`].
+    /// Creates a value that is formatted lazily with [`fmt::Debug`].
     pub const fn debug(d: &'a (dyn fmt::Debug + Sync)) -> Self {
         Value(ValueState::Debug(d))
     }
 
-    /// Create a value that is formatted lazily with [`fmt::Display`].
+    /// Creates a value that is formatted lazily with [`fmt::Display`].
     pub const fn display(d: &'a (dyn fmt::Display + Sync)) -> Self {
         Value(ValueState::Display(d))
     }
@@ -976,7 +976,7 @@ impl serde::Serialize for ValueOwned {
 }
 
 impl ValueOwned {
-    /// Create a borrowed view of this owned value.
+    /// Creates a borrowed view of this owned value.
     pub fn view(&self) -> ValueView<'_> {
         match &self.0 {
             ValueOwnedState::None => ValueView::None,
@@ -995,62 +995,62 @@ impl ValueOwned {
         }
     }
 
-    /// Create an owned value representing the absence of data.
+    /// Creates an owned value representing the absence of data.
     pub const fn none() -> ValueOwned {
         ValueOwned(ValueOwnedState::None)
     }
 
-    /// Create an owned value from a boolean.
+    /// Creates an owned value from a boolean.
     pub const fn bool(b: bool) -> ValueOwned {
         ValueOwned(ValueOwnedState::Bool(b))
     }
 
-    /// Create an owned value from a signed 64-bit integer.
+    /// Creates an owned value from a signed 64-bit integer.
     pub const fn i64(i: i64) -> ValueOwned {
         ValueOwned(ValueOwnedState::I64(i))
     }
 
-    /// Create an owned value from an unsigned 64-bit integer.
+    /// Creates an owned value from an unsigned 64-bit integer.
     pub const fn u64(u: u64) -> ValueOwned {
         ValueOwned(ValueOwnedState::U64(u))
     }
 
-    /// Create an owned value from a 64-bit floating point number.
+    /// Creates an owned value from a 64-bit floating point number.
     pub const fn f64(f: f64) -> ValueOwned {
         ValueOwned(ValueOwnedState::F64(f))
     }
 
-    /// Create an owned value from a signed 128-bit integer.
+    /// Creates an owned value from a signed 128-bit integer.
     pub const fn i128(i: i128) -> ValueOwned {
         ValueOwned(ValueOwnedState::I128(i))
     }
 
-    /// Create an owned value from an unsigned 128-bit integer.
+    /// Creates an owned value from an unsigned 128-bit integer.
     pub const fn u128(u: u128) -> ValueOwned {
         ValueOwned(ValueOwnedState::U128(u))
     }
 
-    /// Create an owned value from a Unicode scalar value.
+    /// Creates an owned value from a Unicode scalar value.
     pub const fn char(c: char) -> ValueOwned {
         ValueOwned(ValueOwnedState::Char(c))
     }
 
-    /// Create an owned value from a string.
+    /// Creates an owned value from a string.
     pub fn str(s: impl Into<Cow<'static, str>>) -> ValueOwned {
         ValueOwned(ValueOwnedState::Str(s.into()))
     }
 
-    /// Create an owned value from bytes.
+    /// Creates an owned value from bytes.
     pub fn bytes(b: impl Into<Box<[u8]>>) -> ValueOwned {
         ValueOwned(ValueOwnedState::Bytes(b.into()))
     }
 
-    /// Create an owned value from a list of owned values.
+    /// Creates an owned value from a list of owned values.
     pub fn list(l: impl IntoIterator<Item = ValueOwned>) -> ValueOwned {
         ValueOwned(ValueOwnedState::List(l.into_iter().collect()))
     }
 
-    /// Create an owned value from an insertion-ordered sequence of owned key-value pairs.
+    /// Creates an owned value from an insertion-ordered sequence of owned key-value pairs.
     pub fn map(m: impl IntoIterator<Item = (KeyOwned, ValueOwned)>) -> ValueOwned {
         ValueOwned(ValueOwnedState::Map(m.into_iter().collect()))
     }
@@ -1163,7 +1163,7 @@ impl serde::Serialize for ValueView<'_> {
 }
 
 impl ValueView<'_> {
-    /// Convert this view into an owned value.
+    /// Converts this view into an owned value.
     pub fn to_owned(&self) -> ValueOwned {
         match self {
             Self::None => ValueOwned::none(),
@@ -1357,14 +1357,14 @@ impl serde::Serialize for KeyValues<'_> {
 }
 
 impl KeyValues<'_> {
-    /// Create an empty key-value collection.
+    /// Creates an empty key-value collection.
     pub const fn empty() -> Self {
         KeyValues(KeyValuesState::Borrowed(&[]))
     }
 }
 
 impl<'a> KeyValues<'a> {
-    /// Get the number of key-value pairs.
+    /// Returns the number of key-value pairs.
     pub const fn len(&self) -> usize {
         match self.0 {
             KeyValuesState::Borrowed(p) => p.len(),
@@ -1372,7 +1372,7 @@ impl<'a> KeyValues<'a> {
         }
     }
 
-    /// Check if there are no key-value pairs.
+    /// Returns `true` if there are no key-value pairs.
     pub const fn is_empty(&self) -> bool {
         match self.0 {
             KeyValuesState::Borrowed(p) => p.is_empty(),
@@ -1380,7 +1380,7 @@ impl<'a> KeyValues<'a> {
         }
     }
 
-    /// Get an iterator over the key-value pairs.
+    /// Returns an iterator over the key-value pairs.
     pub fn iter(&self) -> KeyValuesIter<'a> {
         match &self.0 {
             KeyValuesState::Borrowed(p) => KeyValuesIter(KeyValuesIterState::Borrowed(p.iter())),
@@ -1388,7 +1388,7 @@ impl<'a> KeyValues<'a> {
         }
     }
 
-    /// Get the value for `key`, returning the last matching entry if duplicate keys exist.
+    /// Returns the value for `key`, using the last matching entry if duplicate keys exist.
     pub fn get(&self, key: &str) -> Option<ValueView<'a>> {
         match self.0 {
             KeyValuesState::Borrowed(p) => p

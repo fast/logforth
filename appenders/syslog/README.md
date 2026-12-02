@@ -42,7 +42,7 @@ fn main() -> Result<(), logforth_core::Error> {
 }
 ```
 
-## Socket transports and framing
+## Transports and options
 
 `SocketSyslogBuilder` constructs `SocketSyslog` appenders across datagram and stream sockets:
 
@@ -54,11 +54,15 @@ fn main() -> Result<(), logforth_core::Error> {
 | `tcp_tls(addr, handshake)`                                     | Reconnectable TCP+TLS stream wrapping each connected `TcpStream` via `handshake` (`Rfc5424`, `Framing::OctetCounting`).           |
 | `unix(path)` / `unix_datagram(path)` / `unix_stream(path)`     | Unix domain socket (`cfg(unix)`, `Rfc3164` omits hostname by default; `unix` falls back from datagram to stream on `EPROTOTYPE`). |
 
-Every transport formats records outside the sender lock and sends each record immediately without hidden `BufWriter` buffering, so logs are not stranded in user space during quiet intervals. `jiff` is re-exported at the crate root (`logforth_append_syslog::jiff`) for configuring `SocketSyslogBuilder::timezone`.
+| `SocketSyslogBuilder` method | Effect                                                                                                          |
+| :--------------------------- | :-------------------------------------------------------------------------------------------------------------- |
+| `format(fmt)`                | Selects `SyslogFormat::Rfc3164` or `SyslogFormat::Rfc5424`.                                                     |
+| `context(ctx)`               | Sets the `SyslogContext` (`Facility`, hostname, app name, proc ID; defaults to `SyslogContext::from_system()`). |
+| `framing(framing)`           | Overrides stream `Framing` (`LineFeed`, `CarriageReturnLineFeed`, `Nul`, or `OctetCounting`).                   |
+| `timezone(tz)`               | Sets the `jiff::tz::TimeZone` for RFC 3164 header timestamps (re-exported at `logforth_append_syslog::jiff`).   |
+| `layout(layout)`             | Formats `MSG` with a `Layout` instead of emitting only `Record::payload()`.                                     |
 
-### TLS integration (`rustls` and `native-tls`)
-
-To avoid coupling your dependency tree to a specific TLS implementation or crypto provider, `SocketSyslogBuilder::tcp_tls(addr, handshake)` manages DNS resolution, `TcpStream` connection, and lazy reconnection on disconnect, passing each newly connected `TcpStream` into your `handshake` closure to establish TLS (defaulting to RFC 5425 `SyslogFormat::Rfc5424` and `Framing::OctetCounting`).
+Every transport formats records outside the sender lock and sends each record immediately without hidden `BufWriter` buffering, so logs are not stranded in user space during quiet intervals. To avoid coupling your dependency tree to a specific TLS implementation or crypto provider, `SocketSyslogBuilder::tcp_tls(addr, handshake)` manages DNS resolution, `TcpStream` connection, and lazy reconnection on disconnect, passing each newly connected `TcpStream` into your `handshake` closure (defaulting to RFC 5425 `SyslogFormat::Rfc5424` and `Framing::OctetCounting`).
 
 With [`rustls`](https://docs.rs/rustls/0.23.42/rustls/):
 
@@ -113,14 +117,10 @@ fn build_native_tls_syslog(connector: TlsConnector) -> Result<SocketSyslog, logf
 }
 ```
 
-## POSIX `<syslog.h>` (`cfg(unix)`)
+## Message format, POSIX syslog, and severity mapping
 
-On Unix targets, `PosixSyslog` (`PosixSyslog::new()` or `PosixSyslog::builder()`) dispatches records through `libc::syslog` without locking a user-space socket mutex. Unlike `SocketSyslog`, which renders the RFC 3164 or RFC 5424 header in Rust from `Record::time()` and `SyslogContext`, `PosixSyslog` delegates header generation (`<PRI>`, timestamp, `ident`, and `[pid]`) to the C library's `syslog(3)` implementation at call time using the current OS clock and process-wide `openlog(3)` state (so buffered `Async` dispatch stamps the `syslog(3)` call time rather than preserving the original `Record::time()`). Call `posix_openlog` once at startup (and `posix_closelog` on shutdown if needed) when process-wide options such as `PosixSyslogOptions::PID`, `ident`, or a default `Facility` are desired.
-
-## Message format, payload layout, and severity mapping
-
-- **Syslog header**: `SocketSyslog` formats the RFC 3164 or RFC 5424 header in Rust from `Record::time()` and `SyslogContext` (in `SyslogFormat::Rfc5424`, `MSGID` and `STRUCTURED-DATA` are emitted as `-`), whereas `PosixSyslog` passes only the priority and message body to `libc` `syslog(3)`, which prepends the local syslog header at call time.
-- **Payload-only default**: Without `SocketSyslogBuilder::layout` or `PosixSyslogBuilder::layout`, both `SocketSyslog` and `PosixSyslog` emit only `Record::payload()` as the message body (`MSG`); `Record::key_values()`, `Diagnostic` entries, and source location metadata (`module_path`, `file`, `line`) are omitted.
+- **Syslog header**: `SocketSyslog` formats the RFC 3164 or RFC 5424 header in Rust from `Record::time()` and `SyslogContext` (in `SyslogFormat::Rfc5424`, `MSGID` and `STRUCTURED-DATA` are emitted as `-`), whereas `PosixSyslog` (`cfg(unix)`, `PosixSyslog::new()` or `PosixSyslog::builder()` with `.facility(...)` and `.layout(...)`) delegates header generation (`<PRI>`, OS call-time timestamp, `ident`, and `[pid]`) to `libc::syslog` using process-wide `posix_openlog` / `posix_closelog` state (`PosixSyslogOptions::PID`, etc.). Because `syslog(3)` stamps the OS clock at call time, buffered `Async` dispatch records the `syslog(3)` call time rather than preserving `Record::time()`.
+- **Payload-only default**: Without `SocketSyslogBuilder::layout` or `PosixSyslogBuilder::layout`, both `SocketSyslog` and `PosixSyslog` emit only `Record::payload()` as the message body (`MSG`); `Record::key_values()`, `Diagnostic` entries, and source location metadata (`module_path`, `file`, `line`, `column`) are omitted.
 - **Configuring a `Layout`**: Attach `.layout(...)` when structured fields or source locations should be rendered into `MSG`, such as `JsonLayout::new()`, `LogfmtLayout::new()`, or `TextLayout::new().no_timestamp().no_color()` (disabling `TextLayout`'s timestamp and ANSI color escapes avoids duplicating the syslog header timestamp or writing terminal escape sequences to syslog).
 
 Each `Level` maps to one of the 8 syslog severities following the OpenTelemetry severity mapping:

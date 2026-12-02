@@ -20,8 +20,8 @@
 //!
 //! Most applications do **not** need to depend on `logforth-bridge-log` or construct [`LogBridge`]
 //! directly. Prefer the [`logforth`](https://docs.rs/logforth/0.31.0/logforth/) facade crate with
-//! the `starter-log`
-//! feature. Its [`logforth::starter_log`] module provides `RUST_LOG`-driven presets (`stdout()`,
+//! the `starter-log` feature.
+//! Its [`logforth::starter_log`] module provides `RUST_LOG`-driven presets (`stdout()`,
 //! `stderr()`, and `testing()`) and adds `.install()` and `.try_install()` directly to
 //! `LoggerBuilder` and `Logger`.
 //!
@@ -49,6 +49,11 @@
 //! - **Target overrides**. When `record.target()` differs from `record.module_path()`,
 //!   [`LogBridge`] prepends the `"logforth.log_target"` field so `logforth-filter-rustlog` matches
 //!   explicit `target: "..."` overrides while preserving `Record::module_path()`.
+//! - **Source location**. [`log::Record`] carries `module_path`, `file`, and `line` without a
+//!   column number, so [`Record::column()`](logforth_core::record::Record::column) returns `None`
+//!   for bridged records. `PlainTextLayout`, `TextLayout`, and `LogfmtLayout` render the missing
+//!   column as `:0` when displaying the file location. `JsonLayout` and `OpentelemetryLog` omit the
+//!   `"column"` field.
 //! - **Structured [`log::kv`]**. The bridge forwards primitives and borrowed strings without
 //!   per-field heap allocations. The optional `serde` Cargo feature preserves nested maps, lists,
 //!   byte buffers, and enum variants captured via `:serde`. Without it, those values fall back to

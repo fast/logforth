@@ -177,7 +177,7 @@ pub struct Journald {
 }
 
 impl Journald {
-    /// Construct a journald appender targeting `/run/systemd/journal/socket`.
+    /// Constructs a journald appender targeting `/run/systemd/journal/socket`.
     ///
     /// # Errors
     ///
@@ -187,7 +187,7 @@ impl Journald {
         Self::open(Cow::Borrowed(Path::new(DEFAULT_JOURNALD_PATH)))
     }
 
-    /// Construct a journald appender targeting a custom Unix datagram `socket_path`.
+    /// Constructs a journald appender targeting a custom Unix datagram `socket_path`.
     ///
     /// # Errors
     ///
@@ -232,12 +232,12 @@ impl Journald {
         Ok(appender)
     }
 
-    /// Return the target Unix datagram socket path.
+    /// Returns the target Unix datagram socket path.
     pub fn socket_path(&self) -> &Path {
         &self.socket_path
     }
 
-    /// Append a static custom journal field to every log entry, in registration order.
+    /// Appends a static custom journal field to every log entry, in registration order.
     ///
     /// `name` is sanitized using the key-mangling rules documented on [`Journald`]. Avoid reusing
     /// standard journal fields such as `MESSAGE` or `PRIORITY`; although journald permits multiple
@@ -255,7 +255,7 @@ impl Journald {
         self
     }
 
-    /// Append multiple static custom journal fields to every log entry.
+    /// Appends multiple static custom journal fields to every log entry.
     ///
     /// See [`Self::with_extra_field`] for field name sanitization and value encoding details.
     pub fn with_extra_fields<I, K, V>(mut self, extra_fields: I) -> Self
@@ -274,7 +274,7 @@ impl Journald {
         self
     }
 
-    /// Set the `SYSLOG_IDENTIFIER` field (`journalctl -t <identifier>`) for this appender.
+    /// Sets the `SYSLOG_IDENTIFIER` field (`journalctl -t <identifier>`) for this appender.
     ///
     /// Unlike `_SYSTEMD_UNIT` (`journalctl -u`), `SYSLOG_IDENTIFIER` is an untrusted client field
     /// that applications can set freely to distinguish components within a unit or processes run
@@ -285,7 +285,7 @@ impl Journald {
         self
     }
 
-    /// Return the `SYSLOG_IDENTIFIER` value in use (empty when omitted).
+    /// Returns the `SYSLOG_IDENTIFIER` value in use (empty when omitted).
     pub fn syslog_identifier(&self) -> &str {
         &self.syslog_identifier
     }
