@@ -61,6 +61,7 @@ logforth-syslog = { version = "0.1.0", path = "libs/syslog" }
 anstyle = { version = "1.0.14" }
 cargo_metadata = { version = "0.23.1" }
 clap = { version = "4.5.49", features = ["derive"] }
+erased-serde = { version = "0.4" }
 fastrace = { version = "0.7" }
 jiff = { version = "1.0" }
 libc = { version = "0.2.162" }

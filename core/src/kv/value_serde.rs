@@ -16,9 +16,31 @@ use std::fmt;
 use std::fmt::Write as _;
 
 use crate::Error;
+use crate::kv::ErasedSerde;
 use crate::kv::KeyOwned;
+use crate::kv::SerdeValue;
 use crate::kv::ValueOwned;
 use crate::kv::ValueOwnedState;
+
+impl<T: serde::Serialize> ErasedSerde for T {
+    fn to_owned(&self) -> ValueOwned {
+        ValueOwned::from_serde(self)
+    }
+
+    fn try_to_owned(&self) -> Result<ValueOwned, Error> {
+        ValueOwned::try_from_serde(self)
+    }
+
+    fn as_erased_serialize(&self) -> &dyn erased_serde::Serialize {
+        self
+    }
+}
+
+impl serde::Serialize for SerdeValue<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        erased_serde::serialize(self.0.as_erased_serialize(), serializer)
+    }
+}
 
 impl ValueOwned {
     /// Serializes a [`serde::Serialize`] value into an owned structured [`ValueOwned`].
@@ -172,8 +194,8 @@ impl serde::Serializer for ValueSerializer {
         Ok(ValueOwned::none())
     }
 
-    fn serialize_unit_struct(self, name: &'static str) -> Result<Self::Ok, Self::Error> {
-        Ok(ValueOwned::str(name))
+    fn serialize_unit_struct(self, _: &'static str) -> Result<Self::Ok, Self::Error> {
+        self.serialize_unit()
     }
 
     fn serialize_unit_variant(

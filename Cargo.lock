@@ -811,6 +811,7 @@ dependencies = [
 name = "logforth-core"
 version = "0.5.0"
 dependencies = [
+ "erased-serde",
  "serde",
 ]
 

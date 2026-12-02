@@ -245,6 +245,7 @@ fn encode_error(key: &str, err: EncodeError) -> Error {
 
 fn encode_kv(enc: &mut Encoder<'_>, key: &str, value: ValueView<'_>) -> Result<(), Error> {
     match value {
+        ValueView::Serde(v) => return encode_kv(enc, key, v.to_owned().view()),
         ValueView::None => enc.encode_null(key),
         ValueView::BorrowedStr(s) | ValueView::StaticStr(s) => enc.encode_str(key, s),
         ValueView::Char(c) => enc.encode_str(key, c.encode_utf8(&mut [0; 4])),

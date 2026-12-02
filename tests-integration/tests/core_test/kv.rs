@@ -15,14 +15,22 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
+use std::net::IpAddr;
+use std::net::SocketAddr;
 use std::num::NonZeroI16;
 use std::num::NonZeroI128;
 use std::num::NonZeroU32;
 use std::num::NonZeroU128;
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
 
+use logforth_core::Diagnostic;
 use logforth_core::Error;
+use logforth_core::Filter;
+use logforth_core::filter::FilterResult;
 use logforth_core::kv::DebugValue;
 use logforth_core::kv::DisplayValue;
 use logforth_core::kv::Key;
@@ -33,9 +41,12 @@ use logforth_core::kv::LogValue;
 use logforth_core::kv::Value;
 use logforth_core::kv::ValueOwned;
 use logforth_core::kv::ValueView;
+use logforth_core::record::Level;
+use logforth_core::record::LevelFilter;
 use logforth_core::record::Record;
 use logforth_core::record::RecordBuilder;
 use serde::Serialize;
+use tests_integration::RecordingAppender;
 
 #[test]
 fn keys_preserve_static_provenance_and_satisfy_borrow_str_equivalence() {
@@ -355,6 +366,92 @@ impl Serialize for StatusBytes {
     }
 }
 
+#[test]
+fn paths_and_addresses_capture_borrowed_and_promote_to_strings() {
+    let path = Path::new("logs/日本語");
+    let buf = path.to_path_buf();
+    for value in [path.log_value(), buf.log_value()] {
+        assert!(matches!(
+            value.view(),
+            ValueView::BorrowedStr("logs/日本語")
+        ));
+    }
+    let original = buf.to_str().unwrap().as_ptr();
+    let owned = ValueOwned::from(buf);
+    assert_eq!(owned.view().to_str().unwrap().as_ptr(), original);
+
+    let ip: IpAddr = "::1".parse().unwrap();
+    let addr = SocketAddr::new(ip, 8080);
+    for (value, owned, expected) in [
+        (ip.log_value(), ValueOwned::from(ip), "::1"),
+        (addr.log_value(), ValueOwned::from(addr), "[::1]:8080"),
+    ] {
+        assert_eq!(value.view().to_display().unwrap().to_string(), expected);
+        assert_eq!(owned.view().to_str(), Some(expected));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn non_utf8_paths_format_and_promote_lossily() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let path = Path::new(OsStr::from_bytes(b"logs/\xff"));
+    let view = path.log_value().view();
+    assert_eq!(view.to_display().unwrap().to_string(), "logs/�");
+    for owned in [
+        view.to_owned(),
+        ValueOwned::from(path),
+        ValueOwned::from(path.to_path_buf()),
+    ] {
+        assert_eq!(owned.view().to_str(), Some("logs/�"));
+    }
+}
+
+#[test]
+fn dispatch_rejection_skips_lazy_serialization() {
+    struct CountCalls(AtomicUsize);
+
+    impl Serialize for CountCalls {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            serializer.serialize_unit()
+        }
+    }
+
+    #[derive(Debug)]
+    struct RejectPayload;
+
+    impl Filter for RejectPayload {
+        fn filter_level(&self, _: Level) -> FilterResult {
+            FilterResult::Neutral
+        }
+
+        fn filter(&self, record: &Record, _: &dyn Diagnostic) -> FilterResult {
+            if record.key_values().get("payload").is_some() {
+                FilterResult::Reject
+            } else {
+                FilterResult::Neutral
+            }
+        }
+    }
+
+    let sink = RecordingAppender::default();
+    let logger = logforth_core::builder()
+        .dispatch(|d| {
+            d.filter(LevelFilter::Equal(Level::Warn))
+                .append(sink.clone())
+        })
+        .dispatch(|d| d.filter(RejectPayload).append(sink.clone()))
+        .build();
+    let calls = CountCalls(AtomicUsize::new(0));
+    assert!(logger.enabled(Level::Info));
+    logforth_core::info!(logger, ["payload" = Value::serde(&calls)], "filtered");
+    assert!(sink.events().is_empty());
+    assert_eq!(calls.0.load(Ordering::Relaxed), 0);
+}
+
 struct FallibleSerialize;
 
 impl Serialize for FallibleSerialize {
@@ -384,14 +481,16 @@ fn serde_captures_structured_trees_and_degrades_gracefully_on_failure() {
         numeric_map: BTreeMap::from([(200, "ok")]),
     };
 
-    let owned = ValueOwned::try_from_serde(&payload).unwrap();
+    let owned = Value::serde(&payload)
+        .view()
+        .to_serde()
+        .unwrap()
+        .try_to_owned()
+        .unwrap();
     let root = owned.view().to_map().unwrap();
 
     assert!(matches!(root.get("unit").unwrap(), ValueView::None));
-    assert_eq!(
-        root.get("marker").unwrap().to_static_str(),
-        Some("UnitMarker")
-    );
+    assert!(matches!(root.get("marker").unwrap(), ValueView::None));
     assert_eq!(root.get("id").unwrap().to_u64(), Some(42));
     assert_eq!(root.get("big_signed").unwrap().to_i128(), Some(i128::MIN));
     assert_eq!(root.get("big_unsigned").unwrap().to_u128(), Some(u128::MAX));
@@ -483,4 +582,7 @@ fn serde_captures_structured_trees_and_degrades_gracefully_on_failure() {
     let fallback = ValueOwned::from_serde(&FallibleSerialize);
     let msg = fallback.view().to_str().unwrap();
     assert!(msg.contains("cannot serialize secret"));
+    let lazy = Value::serde(&FallibleSerialize).view().to_serde().unwrap();
+    assert_eq!(lazy.try_to_owned().unwrap_err().message(), err.message());
+    assert_eq!(lazy.to_owned().view().to_str(), Some(msg));
 }

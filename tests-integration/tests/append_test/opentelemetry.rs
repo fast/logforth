@@ -41,7 +41,6 @@ use logforth::diagnostic::FastraceDiagnostic;
 use logforth::diagnostic::StaticDiagnostic;
 use logforth::diagnostic::ThreadLocalDiagnostic;
 use logforth::kv;
-use logforth::kv::KeyOwned;
 use logforth::kv::Value;
 use logforth::kv::ValueOwned;
 use logforth::layout::JsonLayout;
@@ -172,7 +171,7 @@ fn opentelemetry_appender_encodes_typed_attributes_and_gives_record_kvs_preceden
         .build();
 
     let nested_list = ValueOwned::list([ValueOwned::from(1i64), ValueOwned::from("two")]);
-    let nested_map = ValueOwned::map([(KeyOwned::new("k"), ValueOwned::from(true))]);
+    let nested_map = HashMap::from([("k", true)]);
     let raw_bytes: &[u8] = b"\x00\xff";
     let none_val: Option<u64> = None;
 
@@ -190,7 +189,7 @@ fn opentelemetry_appender_encodes_typed_attributes_and_gives_record_kvs_preceden
             "raw" = Value::bytes(raw_bytes),
             "empty" = none_val,
             "list" = &nested_list,
-            "map" = &nested_map,
+            "map" = Value::serde(&nested_map),
         ],
         "structured event {}",
         7

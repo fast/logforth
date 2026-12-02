@@ -138,6 +138,7 @@ fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
         (Key::new("bytes"), Value::bytes(b"hi")),
         (Key::new("list"), Value::list(&nested_list)),
         (Key::new("map"), Value::map(&nested_map)),
+        (Key::new("bounds"), Value::serde(&(i128::MIN, u128::MAX))),
     ];
 
     let req_id = 42u64;
@@ -160,7 +161,8 @@ fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
             r#"{"timestamp":"2023-11-14T22:13:20Z","level":"WARN2","module_path":"app::worker","file":"src/worker.rs","line":99,"message":"handled \"req\" 42\nnext","#,
             r#""attributes":{"zeta":1,"alpha":false,"none":null,"inf":null,"#,
             r#""big_u":340282366920938463463374607431768211455,"big_i":-170141183460469231731687303715884105728,"#,
-            r#""bytes":[104,105],"list":[1,null,"ok"],"map":{"k":3}},"#,
+            r#""bytes":[104,105],"list":[1,null,"ok"],"map":{"k":3},"#,
+            r#""bounds":[-170141183460469231731687303715884105728,340282366920938463463374607431768211455]},"#,
             r#""context":{"env":"prod","region":"us-east-1"}}"#,
         ),
     );
@@ -203,6 +205,22 @@ fn json_layout_rolls_back_buffer_on_errors_without_panicking_and_routes_to_error
         .time(ts)
         .payload(format_args!("ok"))
         .build();
+    struct FallibleSerialize;
+
+    impl serde::Serialize for FallibleSerialize {
+        fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+            Err(serde::ser::Error::custom("invalid field"))
+        }
+    }
+
+    let fields = [(Key::new("bad"), Value::serde(&FallibleSerialize))];
+    let bad_field = valid_record
+        .to_builder()
+        .key_values(fields.as_slice())
+        .build();
+    assert!(layout.format(&bad_field, &(), &mut buf).is_err());
+    assert_eq!(buf, b"untouched");
+
     let diag_err = layout
         .format(&valid_record, &FailingDiag, &mut buf)
         .unwrap_err();

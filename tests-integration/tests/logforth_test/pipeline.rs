@@ -16,6 +16,7 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::io::Write as _;
+use std::pin::Pin;
 use std::pin::pin;
 use std::sync::mpsc;
 use std::task::Context;
@@ -40,7 +41,7 @@ use logforth::diagnostic::TaskLocalDiagnostic;
 use logforth::diagnostic::ThreadLocalDiagnostic;
 use logforth::diagnostic::task_local::FutureExt;
 use logforth::filter::rustlog::RustLogFilterBuilder;
-use logforth::kv::ValueOwned;
+use logforth::kv::Value;
 use logforth::layout::GoogleCloudLoggingLayout;
 use logforth::layout::JsonLayout;
 use logforth::layout::LogfmtLayout;
@@ -68,7 +69,9 @@ fn native_macros_async_promotion_and_layout_module_reexports() {
         let _scope = ThreadLocalDiagnostic::scope([("tenant", "acme")]);
         let task = async {
             let count = 3_u64;
-            let batch = ValueOwned::from_serde(&BTreeMap::from([("count", count)]));
+            let batch = BTreeMap::from([("count", count)]);
+            let batch = Value::serde(&batch);
+            std::future::ready(()).await;
             logforth::trace!(logger, "trace");
             logforth::debug!(logger, "debug");
             logforth::info!(logger, ["batch" = batch, "ready" = true], "batch {count}");
@@ -77,8 +80,9 @@ fn native_macros_async_promotion_and_layout_module_reexports() {
             logforth::fatal!(logger, "fatal");
         }
         .with_task_local_context([("task", "query")]);
+        let task: Pin<&mut (dyn Future<Output = ()> + Send)> = pin!(task);
         assert_eq!(
-            pin!(task).poll(&mut Context::from_waker(Waker::noop())),
+            task.poll(&mut Context::from_waker(Waker::noop())),
             Poll::Ready(())
         );
     }
