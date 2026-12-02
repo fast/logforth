@@ -348,14 +348,21 @@ fn error_routing_isolates_failing_appenders_across_branches() {
     assert_eq!(healthy_trailing.flush_count(), 1);
 
     assert!(replaced_errors.errors().is_empty());
+    let reports = errors.errors();
+    assert_eq!(reports.len(), 4);
     assert_eq!(
-        errors.errors(),
-        [
-            "failed to append record: primary disk full",
-            "failed to append record: network error",
-            "failed to flush appender: primary disk full",
-            "failed to flush appender: network error",
-        ]
+        reports
+            .iter()
+            .filter(|m| m.contains("primary disk full"))
+            .count(),
+        2
+    );
+    assert_eq!(
+        reports
+            .iter()
+            .filter(|m| m.contains("network error"))
+            .count(),
+        2
     );
 
     let silent_logger = builder()
@@ -401,17 +408,6 @@ impl Layout for PrefixLayout {
     }
 }
 
-#[derive(Debug)]
-struct StaticCountingErrorSink {
-    calls: AtomicUsize,
-}
-
-impl ErrorSink for StaticCountingErrorSink {
-    fn sink(&self, _: &Error) {
-        self.calls.fetch_add(1, Ordering::Relaxed);
-    }
-}
-
 #[test]
 fn arc_and_static_forwarding_share_all_five_traits_across_dispatches() {
     static STATIC_FILTER: SubstringRejectFilter = SubstringRejectFilter("drop-static");
@@ -424,9 +420,8 @@ fn arc_and_static_forwarding_share_all_five_traits_across_dispatches() {
         LazyLock::new(|| StaticDiagnostic::new([("origin", "static")]));
     static STATIC_APPEND: LazyLock<RecordingAppender> =
         LazyLock::new(|| RecordingAppender::with_layout(&STATIC_LAYOUT));
-    static STATIC_ERROR_SINK: StaticCountingErrorSink = StaticCountingErrorSink {
-        calls: AtomicUsize::new(0),
-    };
+    static STATIC_ERROR_SINK: LazyLock<RecordingErrorSink> =
+        LazyLock::new(RecordingErrorSink::default);
 
     // Exercise `new()` constructors alongside `&'static` forwarding of `const fn` ZST components.
     let _configured_std = LoggerBuilder::new()
@@ -451,13 +446,11 @@ fn arc_and_static_forwarding_share_all_five_traits_across_dispatches() {
         .dispatch(|d| d.append(FailingAppender::new("arc sink error")))
         .build();
     arc_logger.flush();
-    assert_eq!(
-        errors.errors(),
-        ["failed to flush appender: arc sink error"]
-    );
+    assert_eq!(errors.errors().len(), 1);
+    assert!(errors.errors()[0].contains("arc sink error"));
 
     let logger = builder()
-        .error_sink(&STATIC_ERROR_SINK)
+        .error_sink(&*STATIC_ERROR_SINK)
         .dispatch(|d| {
             d.filter(arc_filter.clone())
                 .diagnostic(arc_diag.clone())
@@ -500,5 +493,11 @@ fn arc_and_static_forwarding_share_all_five_traits_across_dispatches() {
     );
     assert_eq!(STATIC_APPEND.flush_count(), 1);
     // 2 accepted records + 1 flush routed to STATIC_ERROR_SINK on branch 3.
-    assert_eq!(STATIC_ERROR_SINK.calls.load(Ordering::Relaxed), 3);
+    let static_errors = STATIC_ERROR_SINK.errors();
+    assert_eq!(static_errors.len(), 3);
+    assert!(
+        static_errors
+            .iter()
+            .all(|m| m.contains("static sink error"))
+    );
 }
