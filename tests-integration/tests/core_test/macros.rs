@@ -300,10 +300,6 @@ fn macro_borrows_non_copy_locals_releases_level_guards_and_respects_hygiene() {
 
 #[test]
 fn async_logging_across_await_points_remains_send_with_non_sync_temporaries() {
-    fn assert_send_future<F: Future + Send + 'static>(f: F) -> F {
-        f
-    }
-
     async fn ready_val<T>(val: T) -> T {
         std::future::ready(val).await
     }
@@ -311,7 +307,7 @@ fn async_logging_across_await_points_remains_send_with_non_sync_temporaries() {
     let sink = RecordingAppender::default();
     let logger = builder().dispatch(|d| d.append(sink.clone())).build();
 
-    let fut = assert_send_future(async move {
+    let fut = async move {
         let mutex_level = Mutex::new(Level::Info);
         let counter = Counter(Cell::new(5));
         let err = io::Error::other("async_err");
@@ -331,16 +327,20 @@ fn async_logging_across_await_points_remains_send_with_non_sync_temporaries() {
         );
         counter.0.set(6);
         counter.0.get()
-    });
-
-    let mut pinned = pin!(fut);
-    let Poll::Ready(final_count) = pinned
-        .as_mut()
-        .poll(&mut Context::from_waker(Waker::noop()))
-    else {
-        panic!("ready future must complete in one poll");
     };
-    assert_eq!(final_count, 6);
+
+    std::thread::spawn(move || {
+        let mut pinned = pin!(fut);
+        let Poll::Ready(final_count) = pinned
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+        else {
+            panic!("ready future must complete in one poll");
+        };
+        assert_eq!(final_count, 6);
+    })
+    .join()
+    .unwrap();
 
     let events = sink.events();
     assert_eq!(events.len(), 1);

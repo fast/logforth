@@ -111,6 +111,7 @@ impl SyslogContext {
     }
 
     /// Sets the host name, keeping up to 255 non-space printable ASCII bytes.
+    ///
     /// An empty result clears the field.
     pub fn with_hostname(mut self, hostname: impl AsRef<str>) -> Self {
         self.hostname = header_field(hostname.as_ref(), 255);
@@ -129,6 +130,7 @@ impl SyslogContext {
     }
 
     /// Sets the application name, keeping up to 48 non-space printable ASCII bytes.
+    ///
     /// An empty result clears the field.
     pub fn with_app_name(mut self, app_name: impl AsRef<str>) -> Self {
         self.app_name = header_field(app_name.as_ref(), 48);
@@ -147,6 +149,7 @@ impl SyslogContext {
     }
 
     /// Sets the process identifier, keeping up to 128 non-space printable ASCII bytes.
+    ///
     /// An empty result clears the field.
     pub fn with_proc_id(mut self, proc_id: impl AsRef<str>) -> Self {
         self.proc_id = header_field(proc_id.as_ref(), 128);
@@ -267,6 +270,7 @@ fn append_priority(buf: &mut Vec<u8>, context: &SyslogContext, severity: Severit
 }
 
 /// Appends an RFC 3164 message using local time in the supplied time zone.
+///
 /// An absent hostname is omitted for local socket delivery.
 ///
 /// # Errors
@@ -344,6 +348,7 @@ pub fn format_rfc3164(
 }
 
 /// Appends an RFC 5424 message with a UTC timestamp at microsecond precision.
+///
 /// Valid non-ASCII UTF-8 messages receive a BOM unless already marked.
 ///
 /// # Errors

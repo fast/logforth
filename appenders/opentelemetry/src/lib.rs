@@ -109,6 +109,7 @@ pub struct OpentelemetryLog {
 
 impl OpentelemetryLog {
     /// Creates an appender for the supplied instrumentation scope.
+    ///
     /// Start with `InstrumentationScope::builder("name")` and optionally set metadata with
     /// `with_version`, `with_schema_url`, or `with_attributes` before calling `build`.
     /// Clone the provider to share its pipeline across channels with different scopes.
@@ -136,6 +137,7 @@ impl OpentelemetryLog {
     }
 
     /// Overrides the default [`AnyValue::String`] body, which is omitted when the payload is empty.
+    ///
     /// Pass a custom [`MakeBody`] or wrap a layout in [`MakeBodyLayout`].
     ///
     /// # Examples
@@ -291,9 +293,10 @@ fn log_level_to_otel_severity(level: Level) -> opentelemetry::logs::Severity {
     }
 }
 
-/// A custom constructor for any [`AnyValue`] log body.
-/// Implement this trait to emit a UTF-8 [`AnyValue::String`] from a [`Layout`] or to build a
-/// structured [`AnyValue::Map`] or [`AnyValue::ListAny`]. [`MakeBodyLayout`] emits
+/// A constructor for [`SdkLogRecord`](opentelemetry_sdk::logs::SdkLogRecord) bodies as OpenTelemetry [`AnyValue`] values.
+///
+/// Implement [`MakeBody`] directly to emit a UTF-8 [`AnyValue::String`] from a [`Layout`] or to
+/// build a structured [`AnyValue::Map`] or [`AnyValue::ListAny`]. [`MakeBodyLayout`] emits
 /// [`AnyValue::Bytes`].
 ///
 /// # Examples
@@ -332,6 +335,10 @@ fn log_level_to_otel_severity(level: Level) -> opentelemetry::logs::Severity {
 /// ```
 pub trait MakeBody: fmt::Debug + Send + Sync + 'static {
     /// Constructs the [`AnyValue`] body for `record` with active `diags`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`] if constructing the body fails.
     fn create(&self, record: &Record, diags: &dyn Diagnostic) -> Result<AnyValue, Error>;
 }
 
@@ -353,7 +360,8 @@ impl<T: MakeBody + ?Sized> MakeBody for &'static T {
     }
 }
 
-/// A body adapter that wraps the `Vec<u8>` written by [`Layout::format`] as [`AnyValue::Bytes`].
+/// A [`MakeBody`] adapter that wraps [`Layout::format`] output bytes as [`AnyValue::Bytes`].
+///
 /// Backends such as Grafana Loki often display this OTLP `bytes_value` as Base64.
 #[derive(Debug)]
 pub struct MakeBodyLayout {

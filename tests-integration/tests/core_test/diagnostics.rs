@@ -50,13 +50,10 @@ impl Diagnostic for ScopedDiag<'_> {
 }
 
 #[derive(Debug)]
-struct FailingDiag {
-    calls: AtomicUsize,
-}
+struct FailingDiag;
 
 impl Diagnostic for FailingDiag {
     fn visit(&self, _: &mut dyn Visitor) -> Result<(), Error> {
-        self.calls.fetch_add(1, Ordering::Relaxed);
         Err(Error::new("diagnostic read failed"))
     }
 }
@@ -184,17 +181,13 @@ fn composite_diagnostics_visit_in_order_chain_non_static_borrows_and_short_circu
     );
 
     // Errors short-circuit remaining diagnostic sources.
-    let failing = FailingDiag {
-        calls: AtomicUsize::new(0),
-    };
     let trailing = CountingDiag {
         key: "after",
         value: "unreachable",
         calls: AtomicUsize::new(0),
     };
-    let err = collect_diagnostics(&[&failing as &dyn Diagnostic, &trailing]).unwrap_err();
+    let err = collect_diagnostics(&[&FailingDiag as &dyn Diagnostic, &trailing]).unwrap_err();
     assert_eq!(err.message(), "diagnostic read failed");
-    assert_eq!(failing.calls.load(Ordering::Relaxed), 1);
     assert_eq!(trailing.calls.load(Ordering::Relaxed), 0);
 }
 

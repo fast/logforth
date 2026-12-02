@@ -53,7 +53,7 @@ fn main() {
 The line written to standard error will look like this:
 
 ```text
-2024-08-11T22:44:57.172105+08:00   INFO server: main.rs:9 server listening port=8080 tls=false
+2024-08-11T22:44:57.172105+08:00   INFO server: main.rs:9:5 server listening port=8080 tls=false
 ```
 
 ### Composing pipelines
@@ -100,8 +100,8 @@ fn main() -> Result<(), logforth::Error> {
 Only `payment gateway slow` appears on standard error, while `logs/checkout.<date>.jsonl` records both events:
 
 ```json
-{"timestamp":"2024-08-11T22:44:57.172246+08:00","level":"INFO","module_path":"checkout","file":"src/main.rs","line":25,"message":"order accepted","attributes":{"order_id":42}}
-{"timestamp":"2024-08-11T22:44:57.172310+08:00","level":"WARN","module_path":"checkout","file":"src/main.rs","line":26,"message":"payment gateway slow","attributes":{"order_id":42,"retry":1}}
+{"timestamp":"2024-08-11T22:44:57.172246+08:00","level":"INFO","module_path":"checkout","file":"src/main.rs","line":25,"column":5,"message":"order accepted","attributes":{"order_id":42}}
+{"timestamp":"2024-08-11T22:44:57.172310+08:00","level":"WARN","module_path":"checkout","file":"src/main.rs","line":26,"column":5,"message":"payment gateway slow","attributes":{"order_id":42,"retry":1}}
 ```
 
 ### Working with the `log` crate

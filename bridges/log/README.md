@@ -20,10 +20,15 @@
 
 Depend on `logforth-bridge-log` directly only when composing split `logforth-*` crates onto `logforth-core` without the `logforth` facade, or when passing an explicit `LogBridge` to `log::info!(logger: bridge, ...)`.
 
-## Direct usage (with `logforth-core`)
+## Quick start
+
+```shell
+cargo add logforth-core logforth-bridge-log
+```
 
 ```rust,no_run
 use logforth_bridge_log::LogBridge;
+use logforth_bridge_log::log;
 use logforth_core::LoggerBuilder;
 use logforth_core::append::Stderr;
 use logforth_core::record::Level;
@@ -62,6 +67,7 @@ Each `log::Level` maps 1-to-1 to the corresponding `logforth_core::record::Level
 
 - **Conservative pre-check**: `Log::enabled` delegates to `Logger::enabled(level)`, pruning levels disabled across every dispatch branch while deferring target-prefix or diagnostic filtering to each branch.
 - **Explicit target overrides (`"logforth.log_target"`)**: When `record.target()` equals `record.module_path()` (the default for `log::info!(...)`), no extra key-value is added and `Record::module_path()` carries the caller module. When an explicit `target: "..."` differs from `module_path`, `LogBridge` prepends `"logforth.log_target"` so `logforth-filter-rustlog` matches the custom target while keeping `Record::module_path()` intact.
+- **Source location (`column` absent in `log`)**: `log::Record` carries `module_path`, `file`, and `line`, with no column number. Bridged records therefore leave `Record::column()` as `None`, which renders as `:0` (`filename:line:0`) in `PlainTextLayout`, `TextLayout`, and `LogfmtLayout` and omits `"column"` in `JsonLayout` and `OpentelemetryLog`.
 - **Structured `log::kv` pairs and `serde` feature**: Primitives (`null`, `bool`, integers, floats, `char`) and borrowed strings are forwarded without per-field heap allocations. Enable the optional `serde` Cargo feature (`log/kv_serde` + `logforth-core/serde`) to preserve nested maps, lists, byte buffers (such as `serde_bytes`), and enum variants captured with `:serde`; without `serde`, complex values (`:?`, `:%`, and `:err` when `log/kv_std` is enabled) format into strings via `Display`.
 
 ## Documentation
