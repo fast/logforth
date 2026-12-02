@@ -49,6 +49,7 @@ use logforth::layout::TextLayout;
 use logforth::record::Level;
 use logforth::record::LevelFilter;
 use logforth::record::Record;
+use logforth_core::kv::ValueSerde;
 use tests_integration::RecordingAppender;
 
 #[test]
@@ -70,7 +71,7 @@ fn native_macros_async_promotion_and_layout_module_reexports() {
         let task = async {
             let count = 3_u64;
             let batch = BTreeMap::from([("count", count)]);
-            let batch_field = kv::serde(&batch);
+            let batch_field = ValueSerde::new(&batch);
             std::future::ready(()).await;
             logforth::trace!(logger, "trace");
             logforth::debug!(logger, "debug");

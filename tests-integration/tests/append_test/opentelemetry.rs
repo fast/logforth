@@ -47,6 +47,8 @@ use logforth::layout::JsonLayout;
 use logforth::record::Level;
 use logforth::record::Record;
 use logforth::record::RecordBuilder;
+use logforth_core::kv::KeyOwned;
+use logforth_core::kv::ValueSerde;
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::logs::SdkLoggerProvider;
 use tests_integration::RecordingErrorSink;
@@ -177,7 +179,8 @@ fn opentelemetry_appender_encodes_typed_attributes_and_diagnostics() {
         .build();
 
     let nested_list = ValueOwned::list([ValueOwned::from(1i64), ValueOwned::from("two")]);
-    let nested_map = HashMap::from([("k", true)]);
+    let nested_map = ValueOwned::map([(KeyOwned::new("k"), ValueOwned::from(true))]);
+    let serde = HashMap::from([("k", true)]);
     let raw_bytes: &[u8] = b"\x00\xff";
     let none_val: Option<u64> = None;
 
@@ -195,7 +198,8 @@ fn opentelemetry_appender_encodes_typed_attributes_and_diagnostics() {
             "raw" = Value::bytes(raw_bytes),
             "empty" = none_val,
             "list" = &nested_list,
-            "map" = kv::serde(&nested_map),
+            "map" = &nested_map,
+            "serde" = ValueSerde::new(&serde),
         ],
         "structured event {}",
         7

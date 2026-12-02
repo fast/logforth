@@ -31,6 +31,7 @@ use logforth::kv::KeyOwned;
 use logforth::kv::KeyValues;
 use logforth::kv::KeyView;
 use logforth::kv::ValueOwned;
+use logforth::kv::ValueSerde;
 use logforth::kv::ValueView;
 use logforth::kv::Visitor;
 use logforth::layout::JsonLayout;
@@ -145,7 +146,7 @@ fn main() {
     logforth::info!(
         logger,
         [
-            "attempt" = kv::serde(&attempt),
+            "attempt" = ValueSerde::new(&attempt),
             "password" = "request-password"
         ],
         "Webhook delivery attempted"

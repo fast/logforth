@@ -29,6 +29,7 @@ use logforth::kv::ValueView;
 use logforth::record::Level;
 use logforth::record::LevelFilter;
 use logforth::record::RecordBuilder;
+use logforth_core::kv::ValueSerde;
 use serde::Serialize;
 use tests_integration::RecordingAppender;
 
@@ -301,8 +302,8 @@ fn fallible_kv_source_and_failing_display_never_panic() {
         assert_eq!(fields.get("first").unwrap().to_u64(), Some(7));
     });
 
-    assert!(ValueOwned::try_from_serde(&FailingDisplay).is_err());
-    let fallback = ValueOwned::from_serde(&FailingDisplay);
+    assert!(ValueSerde::new(&FailingDisplay).try_to_owned().is_err());
+    let fallback = ValueSerde::new(&FailingDisplay).to_owned();
     bridge.log(
         &log::Record::builder()
             .key_values(&[("failure", Value::from_display(&FailingDisplay))])

@@ -67,6 +67,7 @@ use opentelemetry::logs::AnyValue;
 use opentelemetry::logs::LogRecord;
 use opentelemetry::logs::Logger;
 use opentelemetry::logs::LoggerProvider;
+use opentelemetry_sdk::logs::SdkLogger;
 use opentelemetry_sdk::logs::SdkLoggerProvider;
 
 const ATTR_CODE_FUNCTION_NAME: &str = "code.function.name";
@@ -100,9 +101,9 @@ const KEY_SAMPLED: &str = "sampled";
 /// ```
 #[derive(Debug)]
 pub struct OpentelemetryLog {
-    make_body: Option<Box<dyn MakeBody>>,
-    logger: opentelemetry_sdk::logs::SdkLogger,
+    logger: SdkLogger,
     provider: SdkLoggerProvider,
+    make_body: Option<Box<dyn MakeBody>>,
 }
 
 impl OpentelemetryLog {

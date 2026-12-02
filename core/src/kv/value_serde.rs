@@ -14,50 +14,71 @@
 
 use std::fmt;
 use std::fmt::Write as _;
-use std::sync::LazyLock;
+use std::sync::OnceLock;
 
 use crate::Error;
 use crate::kv::KeyOwned;
 use crate::kv::LogValue;
+use crate::kv::Value;
 use crate::kv::ValueOwned;
 use crate::kv::ValueOwnedState;
 
-/// Borrows a serializable value for use as a structured log field.
 ///
-/// The first access to the field serializes the value. Later accesses through the same
-/// wrapper reuse the result, including the [`ValueOwned::from_serde`] placeholder on failure.
-///
-/// # Examples
-///
-/// ```
-/// use logforth_core::kv;
-/// use logforth_core::kv::LogValue;
-///
-/// let field = kv::serde(&[2, 3]);
-/// let list = field.log_value().view().to_list().unwrap();
-/// assert_eq!(list.iter().next().unwrap().to_i64(), Some(2));
-/// ```
-pub fn serde<T: serde::Serialize + Sync + ?Sized>(value: &T) -> impl LogValue {
-    LazyLock::new(move || ValueOwned::from_serde(value))
+pub struct ValueSerde<'a, T: serde::Serialize + Sync + ?Sized> {
+    value: &'a T,
+    cache: OnceLock<ValueOwned>,
 }
 
-impl ValueOwned {
-    /// Serializes a [`serde::Serialize`] value into an owned structured [`ValueOwned`].
-    ///
-    /// If serialization fails, returns a string placeholder describing the failure instead of
-    /// panicking.
-    pub fn from_serde(value: &(impl serde::Serialize + ?Sized)) -> Self {
-        Self::try_from_serde(value)
-            .unwrap_or_else(|err| Self::str(format!("<serde error: {}>", err.message())))
+impl<'a, T: serde::Serialize + Sync + ?Sized> ValueSerde<'a, T> {
+    /// Creates a new `ValueSerde` for the given value.
+    pub const fn new(value: &'a T) -> Self {
+        let cache = OnceLock::new();
+        Self { value, cache }
     }
 
-    /// Attempts to serialize a [`serde::Serialize`] value into an owned structured [`ValueOwned`].
     ///
-    /// # Errors
+    pub fn to_owned(&self) -> ValueOwned {
+        self.resolve()
+            .cloned()
+            .unwrap_or_else(|err| ValueOwned::str(format!("<serde error: {}>", err.message())))
+    }
+
     ///
-    /// Returns an [`Error`] if `value`'s [`serde::Serialize`] implementation fails.
-    pub fn try_from_serde(value: &(impl serde::Serialize + ?Sized)) -> Result<Self, Error> {
-        value.serialize(ValueSerializer).map_err(|err| err.0)
+    pub fn try_to_owned(&self) -> Result<ValueOwned, Error> {
+        self.resolve().cloned()
+    }
+
+    fn resolve(&self) -> Result<&ValueOwned, Error> {
+        self.cache
+            .get_or_try_init(|| self.value.serialize(ValueSerializer).map_err(|err| err.0))
+    }
+}
+
+impl<'a, T: serde::Serialize + Sync + ?Sized> fmt::Debug for ValueSerde<'a, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ValueSerde")
+            .field("value", &"<serialized>")
+            .finish()
+    }
+}
+
+impl<'a, T: serde::Serialize + Sync + ?Sized> Clone for ValueSerde<'a, T> {
+    fn clone(&self) -> Self {
+        Self {
+            value: self.value,
+            cache: OnceLock::new(),
+        }
+    }
+}
+
+impl<'a, T: serde::Serialize + Sync + ?Sized> LogValue for ValueSerde<'a, T> {
+    fn log_value(&self) -> Value<'_> {
+        Value::owned(self.cache.get_or_init(|| {
+            self.value
+                .serialize(ValueSerializer)
+                .map_err(|err| err.0)
+                .unwrap_or_else(|err| ValueOwned::str(format!("<serde error: {}>", err.message())))
+        }))
     }
 }
 
