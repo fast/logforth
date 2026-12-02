@@ -24,10 +24,12 @@ use logforth::Append;
 use logforth::Diagnostic;
 use logforth::Error;
 use logforth::LoggerBuilder;
+use logforth::append::OpentelemetryLog;
 use logforth::append::opentelemetry::MakeBody;
 use logforth::append::opentelemetry::MakeBodyLayout;
-use logforth::append::opentelemetry::OpentelemetryLogBuilder;
+use logforth::append::opentelemetry::opentelemetry::InstrumentationScope;
 use logforth::append::opentelemetry::opentelemetry::Key;
+use logforth::append::opentelemetry::opentelemetry::KeyValue;
 use logforth::append::opentelemetry::opentelemetry::SpanId;
 use logforth::append::opentelemetry::opentelemetry::TraceFlags;
 use logforth::append::opentelemetry::opentelemetry::TraceId;
@@ -46,6 +48,8 @@ use logforth::layout::JsonLayout;
 use logforth::record::Level;
 use logforth::record::Record;
 use logforth::record::RecordBuilder;
+use opentelemetry_sdk::Resource;
+use opentelemetry_sdk::logs::SdkLoggerProvider;
 use tests_integration::RecordingErrorSink;
 
 fn attrs_vec(record: &SdkLogRecord) -> Vec<(String, AnyValue)> {
@@ -58,10 +62,19 @@ fn attrs_vec(record: &SdkLogRecord) -> Vec<(String, AnyValue)> {
 #[test]
 fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_down_on_drop() {
     let exporter = InMemoryLogExporter::default();
-    let appender = OpentelemetryLogBuilder::new("scope-service", exporter.clone())
-        .label("service.name", "checkout")
-        .labels([("deployment.environment", "staging")])
+    let provider = SdkLoggerProvider::builder()
+        .with_batch_exporter(exporter.clone())
+        .with_resource(
+            Resource::builder()
+                .with_service_name("checkout")
+                .with_attribute(KeyValue::new("deployment.environment", "staging"))
+                .build(),
+        )
         .build();
+    let appender = OpentelemetryLog::new(
+        InstrumentationScope::builder("scope-service").build(),
+        provider,
+    );
 
     let historical_time = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let before = SystemTime::now();
@@ -145,7 +158,13 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
 #[test]
 fn opentelemetry_appender_encodes_typed_attributes_and_gives_record_kvs_precedence() {
     let exporter = InMemoryLogExporter::default();
-    let appender = OpentelemetryLogBuilder::new("typed-scope", exporter.clone()).build();
+    let provider = SdkLoggerProvider::builder()
+        .with_batch_exporter(exporter.clone())
+        .build();
+    let appender = OpentelemetryLog::new(
+        InstrumentationScope::builder("typed-scope").build(),
+        provider,
+    );
     let diag = StaticDiagnostic::new([("env", "from-diag"), ("region", "us-east-1")]);
 
     let logger = LoggerBuilder::new()
@@ -226,7 +245,13 @@ fn opentelemetry_appender_encodes_typed_attributes_and_gives_record_kvs_preceden
 #[test]
 fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_invalid_fields() {
     let exporter = InMemoryLogExporter::default();
-    let appender = OpentelemetryLogBuilder::new("trace-scope", exporter.clone()).build();
+    let provider = SdkLoggerProvider::builder()
+        .with_batch_exporter(exporter.clone())
+        .build();
+    let appender = OpentelemetryLog::new(
+        InstrumentationScope::builder("trace-scope").build(),
+        provider,
+    );
     let emit = |record: &Record, diags: &dyn Diagnostic| {
         appender.append(record, diags).unwrap();
         appender.flush().unwrap();
@@ -340,9 +365,12 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
     }
 
     let exporter = InMemoryLogExporter::default();
-    let appender = OpentelemetryLogBuilder::new("json-body", exporter.clone())
-        .make_body(MakeBodyLayout::new(JsonLayout::new().utc()))
+    let provider = SdkLoggerProvider::builder()
+        .with_batch_exporter(exporter.clone())
         .build();
+    let appender =
+        OpentelemetryLog::new(InstrumentationScope::builder("json-body").build(), provider)
+            .with_make_body(MakeBodyLayout::new(JsonLayout::new().utc()));
     let logger = LoggerBuilder::new()
         .dispatch(|d| d.append(appender))
         .build();
@@ -361,9 +389,12 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
     assert!(text.contains("\"port\":8080"));
 
     let fail_exporter = InMemoryLogExporter::default();
-    let fail_appender = OpentelemetryLogBuilder::new("fail-body", fail_exporter.clone())
-        .make_body(FailingBody)
+    let provider = SdkLoggerProvider::builder()
+        .with_batch_exporter(fail_exporter.clone())
         .build();
+    let fail_appender =
+        OpentelemetryLog::new(InstrumentationScope::builder("fail-body").build(), provider)
+            .with_make_body(FailingBody);
     let error_sink = RecordingErrorSink::default();
     let fail_logger = LoggerBuilder::new()
         .error_sink(error_sink.clone())
@@ -377,4 +408,58 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
         error_sink.errors(),
         vec!["failed to append record: body encoding failure"]
     );
+}
+
+#[test]
+fn opentelemetry_appenders_preserve_scopes_and_share_provider_lifetime() {
+    use opentelemetry_sdk::logs::SimpleLogProcessor;
+
+    let exporter = InMemoryLogExporter::default();
+    let resource = Resource::builder().with_service_name("storefront").build();
+    let provider = SdkLoggerProvider::builder()
+        .with_log_processor(SimpleLogProcessor::new(exporter.clone()))
+        .with_resource(resource.clone())
+        .build();
+    let billing = InstrumentationScope::builder("billing")
+        .with_version("2")
+        .build();
+    let first = OpentelemetryLog::new(
+        InstrumentationScope::builder("cart").build(),
+        provider.clone(),
+    );
+    let second = OpentelemetryLog::new(billing.clone(), provider.clone())
+        .with_make_body(MakeBodyLayout::new(JsonLayout::new().utc()));
+    let record = RecordBuilder::new()
+        .payload(format_args!("checkout"))
+        .build();
+
+    first.append(&record, &()).unwrap();
+    drop(first);
+    assert!(!exporter.is_shutdown_called());
+    second.append(&record, &()).unwrap();
+
+    let logs = exporter.get_emitted_logs().unwrap();
+    assert_eq!(logs.len(), 2);
+    assert_eq!(
+        logs[0].instrumentation,
+        InstrumentationScope::builder("cart").build()
+    );
+    assert_eq!(logs[1].instrumentation, billing);
+    for log in &logs {
+        assert_eq!(log.resource.as_ref(), &resource);
+    }
+    assert_eq!(logs[0].record.body(), Some(&AnyValue::from("checkout")));
+    let Some(AnyValue::Bytes(bytes)) = logs[1].record.body() else {
+        panic!("expected a JSON body");
+    };
+    assert!(
+        std::str::from_utf8(bytes)
+            .unwrap()
+            .contains("\"message\":\"checkout\"")
+    );
+
+    drop(second);
+    assert!(!exporter.is_shutdown_called());
+    drop(provider);
+    assert!(exporter.is_shutdown_called());
 }
