@@ -95,7 +95,6 @@ impl PutAsFieldValue for ValueView<'_> {
             ValueView::BorrowedStr(s) | ValueView::StaticStr(s) => {
                 buffer.extend_from_slice(s.as_bytes());
             }
-            ValueView::Serde(v) => v.to_owned().view().put_field_value(buffer),
             ValueView::Bytes(bytes) => {
                 buffer.extend_from_slice(bytes);
             }

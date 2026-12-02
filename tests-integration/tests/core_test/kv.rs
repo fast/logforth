@@ -28,6 +28,7 @@ use logforth_core::Diagnostic;
 use logforth_core::Error;
 use logforth_core::Filter;
 use logforth_core::filter::FilterResult;
+use logforth_core::kv;
 use logforth_core::kv::DebugValue;
 use logforth_core::kv::DisplayValue;
 use logforth_core::kv::Key;
@@ -363,27 +364,29 @@ impl Serialize for StatusBytes {
     }
 }
 
+struct FallibleSerialize;
+
 #[test]
-fn dispatch_rejection_skips_lazy_serialization() {
+fn lazy_serde_skips_rejected_records_and_memoizes_across_dispatches() {
     struct CountCalls(AtomicUsize);
 
     impl Serialize for CountCalls {
         fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
             self.0.fetch_add(1, Ordering::Relaxed);
-            serializer.serialize_unit()
+            serializer.collect_map([("count", 42u64)])
         }
     }
 
     #[derive(Debug)]
-    struct RejectPayload;
+    struct RejectDrop;
 
-    impl Filter for RejectPayload {
+    impl Filter for RejectDrop {
         fn filter_level(&self, _: Level) -> FilterResult {
             FilterResult::Neutral
         }
 
         fn filter(&self, record: &Record, _: &dyn Diagnostic) -> FilterResult {
-            if record.key_values().get("payload").is_some() {
+            if record.payload().as_str() == Some("drop") {
                 FilterResult::Reject
             } else {
                 FilterResult::Neutral
@@ -397,16 +400,33 @@ fn dispatch_rejection_skips_lazy_serialization() {
             d.filter(LevelFilter::Equal(Level::Warn))
                 .append(sink.clone())
         })
-        .dispatch(|d| d.filter(RejectPayload).append(sink.clone()))
+        .dispatch(|d| d.filter(RejectDrop).append(sink.clone()))
         .build();
     let calls = CountCalls(AtomicUsize::new(0));
     assert!(logger.enabled(Level::Info));
-    logforth_core::info!(logger, ["payload" = Value::serde(&calls)], "filtered");
+    logforth_core::info!(logger, ["payload" = kv::serde(&calls)], "drop");
     assert!(sink.events().is_empty());
     assert_eq!(calls.0.load(Ordering::Relaxed), 0);
-}
 
-struct FallibleSerialize;
+    logforth_core::warn!(logger, ["payload" = kv::serde(&calls)], "keep");
+    let events = sink.events();
+    assert_eq!(events.len(), 2);
+    for event in events {
+        event.record.with(|r| {
+            let map = r.key_values().get("payload").unwrap().to_map().unwrap();
+            assert_eq!(map.get("count").unwrap().to_u64(), Some(42));
+        });
+    }
+    assert_eq!(calls.0.load(Ordering::Relaxed), 1);
+    assert_eq!(
+        kv::serde("unsized str").log_value().view().to_str(),
+        Some("unsized str")
+    );
+    assert_eq!(
+        kv::serde(&FallibleSerialize).log_value().view().to_str(),
+        Some("<serde error: cannot serialize secret>")
+    );
+}
 
 impl Serialize for FallibleSerialize {
     fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
@@ -435,16 +455,14 @@ fn serde_captures_structured_trees_and_degrades_gracefully_on_failure() {
         numeric_map: BTreeMap::from([(200, "ok")]),
     };
 
-    let owned = Value::serde(&payload)
-        .view()
-        .to_serde()
-        .unwrap()
-        .try_to_owned()
-        .unwrap();
+    let owned = ValueOwned::try_from_serde(&payload).unwrap();
     let root = owned.view().to_map().unwrap();
 
     assert!(matches!(root.get("unit").unwrap(), ValueView::None));
-    assert!(matches!(root.get("marker").unwrap(), ValueView::None));
+    assert_eq!(
+        root.get("marker").unwrap().to_static_str(),
+        Some("UnitMarker")
+    );
     assert_eq!(root.get("id").unwrap().to_u64(), Some(42));
     assert_eq!(root.get("big_signed").unwrap().to_i128(), Some(i128::MIN));
     assert_eq!(root.get("big_unsigned").unwrap().to_u128(), Some(u128::MAX));
@@ -536,7 +554,4 @@ fn serde_captures_structured_trees_and_degrades_gracefully_on_failure() {
     let fallback = ValueOwned::from_serde(&FallibleSerialize);
     let msg = fallback.view().to_str().unwrap();
     assert!(msg.contains("cannot serialize secret"));
-    let lazy = Value::serde(&FallibleSerialize).view().to_serde().unwrap();
-    assert_eq!(lazy.try_to_owned().unwrap_err().message(), err.message());
-    assert_eq!(lazy.to_owned().view().to_str(), Some(msg));
 }

@@ -14,7 +14,7 @@
 
 //! How to log `serde` structs and redact sensitive fields in a custom `Layout`?
 //!
-//! Borrow `serde::Serialize` values as structured fields with `Value::serde(&attempt)`, then
+//! Borrow `serde::Serialize` values as structured fields with `kv::serde(&attempt)`, then
 //! wrap an inner `Layout` with a custom `Layout` that walks record key-values and diagnostics via
 //! `ValueView`, replacing sensitive keys across top-level and nested maps or lists before
 //! delegating formatting.
@@ -26,10 +26,10 @@ use logforth::Error;
 use logforth::Layout;
 use logforth::append::Stdout;
 use logforth::diagnostic::StaticDiagnostic;
+use logforth::kv;
 use logforth::kv::KeyOwned;
 use logforth::kv::KeyValues;
 use logforth::kv::KeyView;
-use logforth::kv::Value;
 use logforth::kv::ValueOwned;
 use logforth::kv::ValueView;
 use logforth::kv::Visitor;
@@ -77,7 +77,6 @@ fn redact_value(value: ValueView<'_>) -> ValueOwned {
     match value {
         ValueView::Map(map) => ValueOwned::map(map.iter().map(|(k, v)| redact_field(k, v))),
         ValueView::List(list) => ValueOwned::list(list.iter().map(redact_value)),
-        ValueView::Serde(v) => redact_value(v.to_owned().view()),
         value => value.to_owned(),
     }
 }
@@ -146,7 +145,7 @@ fn main() {
     logforth::info!(
         logger,
         [
-            "attempt" = Value::serde(&attempt),
+            "attempt" = kv::serde(&attempt),
             "password" = "request-password"
         ],
         "Webhook delivery attempted"

@@ -14,29 +14,74 @@
 
 use std::fmt;
 use std::fmt::Write as _;
+use std::sync::OnceLock;
 
 use crate::Error;
-use crate::kv::ErasedSerde;
 use crate::kv::KeyOwned;
-use crate::kv::SerdeValue;
+use crate::kv::LogValue;
+use crate::kv::Value;
 use crate::kv::ValueOwned;
 use crate::kv::ValueOwnedState;
+use crate::kv::ValueState;
 
-impl<T: serde::Serialize> ErasedSerde for T {
-    fn to_owned(&self) -> ValueOwned {
-        ValueOwned::from_serde(self)
-    }
+pub(super) trait LazyOwned {
+    fn get(&self) -> &ValueOwned;
+}
 
-    fn try_to_owned(&self) -> Result<ValueOwned, Error> {
-        ValueOwned::try_from_serde(self)
+/// A borrowed field that caches its structured value on first access.
+pub struct Serde<'a, T: ?Sized> {
+    value: &'a T,
+    cache: OnceLock<ValueOwned>,
+}
+
+impl<'a, T: serde::Serialize + ?Sized> Serde<'a, T> {
+    /// Borrows a serializable value and defers serialization until the field is inspected.
+    pub const fn new(value: &'a T) -> Self {
+        Self {
+            value,
+            cache: OnceLock::new(),
+        }
     }
 }
 
-impl serde::Serialize for SerdeValue<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let owned = self.try_to_owned().map_err(serde::ser::Error::custom)?;
-        owned.view().serialize(serializer)
+impl<T: ?Sized> fmt::Debug for Serde<'_, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Serde")
+            .field("cached", &self.cache.get())
+            .finish_non_exhaustive()
     }
+}
+
+impl<T: serde::Serialize + ?Sized> LazyOwned for Serde<'_, T> {
+    fn get(&self) -> &ValueOwned {
+        self.cache
+            .get_or_init(|| ValueOwned::from_serde(self.value))
+    }
+}
+
+impl<T: serde::Serialize + Sync + ?Sized> LogValue for Serde<'_, T> {
+    fn log_value(&self) -> Value<'_> {
+        Value(ValueState::Lazy(self))
+    }
+}
+
+/// Borrows a serializable value for use as a structured log field.
+///
+/// The first access to the field serializes the value. Later accesses through the same
+/// wrapper reuse the result, including the [`ValueOwned::from_serde`] placeholder on failure.
+///
+/// # Examples
+///
+/// ```
+/// use logforth_core::kv;
+/// use logforth_core::kv::LogValue;
+///
+/// let field = kv::serde(&[2, 3]);
+/// let list = field.log_value().view().to_list().unwrap();
+/// assert_eq!(list.iter().next().unwrap().to_i64(), Some(2));
+/// ```
+pub const fn serde<T: serde::Serialize + ?Sized>(value: &T) -> Serde<'_, T> {
+    Serde::new(value)
 }
 
 impl ValueOwned {
@@ -191,8 +236,8 @@ impl serde::Serializer for ValueSerializer {
         Ok(ValueOwned::none())
     }
 
-    fn serialize_unit_struct(self, _: &'static str) -> Result<Self::Ok, Self::Error> {
-        self.serialize_unit()
+    fn serialize_unit_struct(self, name: &'static str) -> Result<Self::Ok, Self::Error> {
+        Ok(ValueOwned::str(name))
     }
 
     fn serialize_unit_variant(

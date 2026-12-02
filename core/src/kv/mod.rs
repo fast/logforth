@@ -41,6 +41,10 @@ use crate::str::RefStr;
 
 #[cfg(feature = "serde")]
 mod value_serde;
+#[cfg(feature = "serde")]
+pub use self::value_serde::Serde;
+#[cfg(feature = "serde")]
+pub use self::value_serde::serde;
 
 /// A visitor that walks structured key-value pairs.
 ///
@@ -310,51 +314,6 @@ impl serde::Serialize for DisplayValue<'_> {
     }
 }
 
-pub(super) trait ErasedSerde {
-    fn to_owned(&self) -> ValueOwned;
-    #[cfg(feature = "serde")]
-    fn try_to_owned(&self) -> Result<ValueOwned, Error>;
-}
-
-/// A borrowed value serialized on demand.
-#[derive(Clone, Copy)]
-pub struct SerdeValue<'a>(pub(super) &'a dyn ErasedSerde);
-
-impl<'a> SerdeValue<'a> {
-    /// Borrows a serializable value without invoking its serializer.
-    #[cfg(feature = "serde")]
-    pub const fn new<T: serde::Serialize>(value: &'a T) -> Self {
-        Self(value)
-    }
-
-    /// Serializes this value into an owned snapshot, substituting a string on failure.
-    pub fn to_owned(&self) -> ValueOwned {
-        self.0.to_owned()
-    }
-
-    /// Serializes this value into an owned snapshot.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if serialization fails.
-    #[cfg(feature = "serde")]
-    pub fn try_to_owned(&self) -> Result<ValueOwned, Error> {
-        self.0.try_to_owned()
-    }
-}
-
-impl fmt::Display for SerdeValue<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.to_owned().view(), f)
-    }
-}
-
-impl fmt::Debug for SerdeValue<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&ContainerEntry(self.to_owned().view()), f)
-    }
-}
-
 struct ContainerEntry<'a>(ValueView<'a>);
 
 impl fmt::Debug for ContainerEntry<'_> {
@@ -362,7 +321,6 @@ impl fmt::Debug for ContainerEntry<'_> {
         match self.0 {
             ValueView::BorrowedStr(v) | ValueView::StaticStr(v) => fmt::Debug::fmt(v, f),
             ValueView::Char(v) => fmt::Debug::fmt(&v, f),
-            ValueView::Serde(v) => fmt::Debug::fmt(&v, f),
             other => fmt::Display::fmt(&other, f),
         }
     }
@@ -603,19 +561,18 @@ enum ValueState<'a> {
     I64(i64),
     U64(u64),
     F64(f64),
-    // Native-endian storage keeps 128-bit integers from raising the carrier alignment.
-    I128([u8; 16]),
-    U128([u8; 16]),
+    I128(i128),
+    U128(u128),
     Char(char),
     Str(RefStr<'a>),
     Bytes(&'a [u8]),
     List(&'a [Value<'a>]),
     Map(&'a [(Key<'a>, Value<'a>)]),
     Owned(&'a ValueOwned),
+    #[cfg(feature = "serde")]
+    Lazy(&'a (dyn value_serde::LazyOwned + Sync)),
     Debug(&'a (dyn fmt::Debug + Sync)),
     Display(&'a (dyn fmt::Display + Sync)),
-    #[cfg(feature = "serde")]
-    Serde(&'a (dyn ErasedSerde + Sync)),
 }
 
 impl fmt::Debug for ValueState<'_> {
@@ -626,18 +583,18 @@ impl fmt::Debug for ValueState<'_> {
             ValueState::I64(v) => v.fmt(f),
             ValueState::U64(v) => v.fmt(f),
             ValueState::F64(v) => v.fmt(f),
-            ValueState::I128(v) => i128::from_ne_bytes(*v).fmt(f),
-            ValueState::U128(v) => u128::from_ne_bytes(*v).fmt(f),
+            ValueState::I128(v) => v.fmt(f),
+            ValueState::U128(v) => v.fmt(f),
             ValueState::Char(v) => v.fmt(f),
             ValueState::Str(v) => v.fmt(f),
             ValueState::Bytes(v) => v.fmt(f),
             ValueState::List(v) => v.fmt(f),
             ValueState::Map(v) => v.fmt(f),
             ValueState::Owned(v) => v.fmt(f),
+            #[cfg(feature = "serde")]
+            ValueState::Lazy(v) => v.get().fmt(f),
             ValueState::Debug(v) => fmt::Debug::fmt(v, f),
             ValueState::Display(v) => fmt::Display::fmt(v, f),
-            #[cfg(feature = "serde")]
-            ValueState::Serde(s) => SerdeValue(*s).fmt(f),
         }
     }
 }
@@ -658,8 +615,8 @@ impl<'a> Value<'a> {
             ValueState::I64(i) => ValueView::I64(i),
             ValueState::U64(u) => ValueView::U64(u),
             ValueState::F64(f) => ValueView::F64(f),
-            ValueState::I128(i) => ValueView::I128(i128::from_ne_bytes(i)),
-            ValueState::U128(u) => ValueView::U128(u128::from_ne_bytes(u)),
+            ValueState::I128(i) => ValueView::I128(i),
+            ValueState::U128(u) => ValueView::U128(u),
             ValueState::Char(c) => ValueView::Char(c),
             ValueState::Str(RefStr::Static(s)) => ValueView::StaticStr(s),
             ValueState::Str(RefStr::Borrowed(s)) => ValueView::BorrowedStr(s),
@@ -667,10 +624,10 @@ impl<'a> Value<'a> {
             ValueState::List(l) => ValueView::List(ListValue(ListValueState::Borrowed(l))),
             ValueState::Map(m) => ValueView::Map(MapValue(MapValueState::Borrowed(m))),
             ValueState::Owned(o) => o.view(),
+            #[cfg(feature = "serde")]
+            ValueState::Lazy(v) => v.get().view(),
             ValueState::Debug(d) => ValueView::Debug(DebugValue(d)),
             ValueState::Display(d) => ValueView::Display(DisplayValue(d)),
-            #[cfg(feature = "serde")]
-            ValueState::Serde(s) => ValueView::Serde(SerdeValue(s)),
         }
     }
 
@@ -679,15 +636,9 @@ impl<'a> Value<'a> {
         match self.0 {
             ValueState::Owned(o) => o.clone(),
             #[cfg(feature = "serde")]
-            ValueState::Serde(s) => s.to_owned(),
+            ValueState::Lazy(v) => v.get().clone(),
             _ => self.view().to_owned(),
         }
-    }
-
-    /// Borrows a structured value for serialization on demand.
-    #[cfg(feature = "serde")]
-    pub const fn serde<T: serde::Serialize + Sync>(value: &'a T) -> Value<'a> {
-        Value(ValueState::Serde(value))
     }
 
     /// Creates a value representing the absence of data.
@@ -732,12 +683,12 @@ impl<'a> Value<'a> {
 
     /// Creates a value from a signed 128-bit integer.
     pub const fn i128(i: i128) -> Self {
-        Value(ValueState::I128(i.to_ne_bytes()))
+        Value(ValueState::I128(i))
     }
 
     /// Creates a value from an unsigned 128-bit integer.
     pub const fn u128(u: u128) -> Self {
-        Value(ValueState::U128(u.to_ne_bytes()))
+        Value(ValueState::U128(u))
     }
 
     /// Creates a value from a Unicode scalar value.
@@ -777,6 +728,7 @@ impl<'a> Value<'a> {
 /// [`LogValue`] and borrow `value` in place without consuming ownership. External types can
 /// implement [`LogValue`] directly using [`Value`] constructors such as [`Value::str`],
 /// [`Value::u64`], [`Value::owned`], [`Value::debug`], or [`Value::display`].
+/// With the `serde` feature, `kv::serde` adapts serializable values for structured logging.
 ///
 /// Because [`LogValue::log_value`] borrows `&self`, string values captured through [`LogValue`]
 /// project as [`ValueView::BorrowedStr`]; pass [`Value::static_str`] explicitly when `'static`
@@ -1151,8 +1103,6 @@ pub enum ValueView<'a> {
     Debug(DebugValue<'a>),
     /// A lazily display-formatted value.
     Display(DisplayValue<'a>),
-    /// A lazily serialized structured value.
-    Serde(SerdeValue<'a>),
 }
 
 impl fmt::Display for ValueView<'_> {
@@ -1198,7 +1148,6 @@ impl fmt::Display for ValueView<'_> {
             ValueView::Map(v) => fmt::Debug::fmt(v, f),
             ValueView::Debug(v) => fmt::Debug::fmt(v, f),
             ValueView::Display(v) => fmt::Display::fmt(v, f),
-            ValueView::Serde(v) => fmt::Display::fmt(v, f),
         }
     }
 }
@@ -1222,7 +1171,6 @@ impl serde::Serialize for ValueView<'_> {
             ValueView::Map(v) => v.serialize(serializer),
             ValueView::Debug(v) => serializer.collect_str(v),
             ValueView::Display(v) => serializer.collect_str(v),
-            ValueView::Serde(v) => v.serialize(serializer),
         }
     }
 }
@@ -1246,7 +1194,6 @@ impl ValueView<'_> {
             Self::Map(m) => ValueOwned::map(m.iter().map(|(k, v)| (k.to_owned(), v.to_owned()))),
             Self::Debug(d) => ValueOwned::str(format!("{d:?}")),
             Self::Display(d) => ValueOwned::str(d.to_string()),
-            Self::Serde(v) => v.to_owned(),
         }
     }
 }
@@ -1355,15 +1302,6 @@ impl<'a> ValueView<'a> {
     pub const fn to_bytes(&self) -> Option<&'a [u8]> {
         if let ValueView::Bytes(b) = self {
             Some(*b)
-        } else {
-            None
-        }
-    }
-
-    /// Returns the borrowed serializer if this view is [`ValueView::Serde`].
-    pub const fn to_serde(&self) -> Option<SerdeValue<'a>> {
-        if let ValueView::Serde(v) = self {
-            Some(*v)
         } else {
             None
         }

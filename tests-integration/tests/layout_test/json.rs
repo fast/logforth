@@ -20,7 +20,9 @@ use logforth::Error;
 use logforth::Layout;
 use logforth::LoggerBuilder;
 use logforth::diagnostic::StaticDiagnostic;
+use logforth::kv;
 use logforth::kv::Key;
+use logforth::kv::LogValue;
 use logforth::kv::Value;
 use logforth::kv::Visitor;
 use logforth::layout::JsonLayout;
@@ -128,6 +130,7 @@ fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
 
     let nested_list = [Value::i64(1), Value::f64(f64::NAN), Value::str("ok")];
     let nested_map = [(Key::new("k"), Value::u64(3))];
+    let bounds = kv::serde(&(i128::MIN, u128::MAX));
     let kvs = [
         (Key::new("zeta"), Value::u64(1)),
         (Key::new("alpha"), Value::bool(false)),
@@ -138,7 +141,7 @@ fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
         (Key::new("bytes"), Value::bytes(b"hi")),
         (Key::new("list"), Value::list(&nested_list)),
         (Key::new("map"), Value::map(&nested_map)),
-        (Key::new("bounds"), Value::serde(&(i128::MIN, u128::MAX))),
+        (Key::new("bounds"), bounds.log_value()),
     ];
 
     let req_id = 42u64;
@@ -205,22 +208,6 @@ fn json_layout_rolls_back_buffer_on_errors_without_panicking_and_routes_to_error
         .time(ts)
         .payload(format_args!("ok"))
         .build();
-    struct FallibleSerialize;
-
-    impl serde::Serialize for FallibleSerialize {
-        fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
-            Err(serde::ser::Error::custom("invalid field"))
-        }
-    }
-
-    let fields = [(Key::new("bad"), Value::serde(&FallibleSerialize))];
-    let bad_field = valid_record
-        .to_builder()
-        .key_values(fields.as_slice())
-        .build();
-    assert!(layout.format(&bad_field, &(), &mut buf).is_err());
-    assert_eq!(buf, b"untouched");
-
     let diag_err = layout
         .format(&valid_record, &FailingDiag, &mut buf)
         .unwrap_err();

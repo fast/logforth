@@ -146,36 +146,36 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 
 `logforth` enables no optional features by default. Enable only the components your application uses:
 
-| Category    | APIs                                         | Feature                          | Use                                                                                     |
-| :---------- | :------------------------------------------- | :------------------------------- | :-------------------------------------------------------------------------------------- |
-| Core APIs   | [`Logger`], [`Record`], [`kv`], [`info!`]    | *built-in*                       | Build loggers and emit structured records with key-value fields.                        |
-|             | [`Value::serde`], [`ValueOwned::from_serde`] | `serde`                          | Borrow or convert `serde::Serialize` values as [`kv`] fields and serialize [`kv`].      |
-| Appenders   | [`Stdout`], [`Stderr`], [`Testing`]          | *built-in*                       | Write formatted lines to standard output, standard error, or test output.               |
-|             | [`File`]                                     | `append-file`                    | Write to a single file or time- and size-rotated log files.                             |
-|             | [`Async`]                                    | `append-async`                   | Offload downstream appender I/O onto a background worker thread.                        |
-|             | [`Journald`]                                 | `append-journald`                | Send structured log entries directly to `systemd-journald` on Unix.                     |
-|             | [`SocketSyslog`], [`PosixSyslog`]            | `append-syslog`                  | Send logs to local or remote syslog daemons.                                            |
-|             | [`OpentelemetryLog`]                         | `append-opentelemetry`           | Export structured OpenTelemetry log batches with trace correlation.                     |
-|             | [`FastraceEvent`]                            | `append-fastrace`                | Attach log records as events on active [`fastrace`] spans.                              |
-| Layouts     | [`PlainTextLayout`]                          | *built-in*                       | Minimal uncolored single-line text output.                                              |
-|             | [`TextLayout`]                               | `layout-text`                    | Human-readable single-line text with timestamps and ANSI colors.                        |
-|             | [`LogfmtLayout`]                             | `layout-logfmt`                  | Single-line `key=value` [`logfmt`] output.                                              |
-|             | [`JsonLayout`]                               | `layout-json`                    | Single-line JSON output.                                                                |
-|             | [`GoogleCloudLoggingLayout`]                 | `layout-google-cloud-logging`    | Structured JSON output for Google Cloud Logging.                                        |
-| Filters     | [`LevelFilter`]                              | *built-in*                       | Filter records by severity threshold.                                                   |
-|             | [`RustLogFilter`]                            | `filter-rustlog`                 | Filter by module or target prefix using `RUST_LOG` directives.                          |
-| Diagnostics | [`StaticDiagnostic`]                         | *built-in*                       | Attach process-wide key-value fields such as service name or version.                   |
-|             | [`ThreadLocalDiagnostic`]                    | *built-in*                       | Attach scoped key-value fields on the current thread.                                   |
-|             | [`TaskLocalDiagnostic`]                      | `diagnostic-task-local`          | Attach scoped key-value fields to an async `Future`.                                    |
-|             | [`FastraceDiagnostic`]                       | `diagnostic-fastrace`            | Attach trace and span IDs from active [`fastrace`] spans.                               |
-| Bridges     | [`starter_log`]                              | `starter-log`                    | Quick-start presets for installing Logforth as the global [`log`] backend.              |
-|             | [`LogBridge`]                                | `bridge-log`, `bridge-log-serde` | Forward [`log`] records and `log::kv` fields into a `Logger`.                           |
+| Category    | APIs                                      | Feature                          | Use                                                                              |
+| :---------- | :---------------------------------------- | :------------------------------- | :------------------------------------------------------------------------------- |
+| Core APIs   | [`Logger`], [`Record`], [`kv`], [`info!`] | *built-in*                       | Build loggers and emit structured records with key-value fields.                 |
+|             | [`kv::serde`], [`ValueOwned::from_serde`] | `serde`                          | Convert `serde::Serialize` values into [`kv`] fields and serialize [`kv`] types. |
+| Appenders   | [`Stdout`], [`Stderr`], [`Testing`]       | *built-in*                       | Write formatted lines to standard output, standard error, or test output.        |
+|             | [`File`]                                  | `append-file`                    | Write to a single file or time- and size-rotated log files.                      |
+|             | [`Async`]                                 | `append-async`                   | Offload downstream appender I/O onto a background worker thread.                 |
+|             | [`Journald`]                              | `append-journald`                | Send structured log entries directly to `systemd-journald` on Unix.              |
+|             | [`SocketSyslog`], [`PosixSyslog`]         | `append-syslog`                  | Send logs to local or remote syslog daemons.                                     |
+|             | [`OpentelemetryLog`]                      | `append-opentelemetry`           | Export structured OpenTelemetry log batches with trace correlation.              |
+|             | [`FastraceEvent`]                         | `append-fastrace`                | Attach log records as events on active [`fastrace`] spans.                       |
+| Layouts     | [`PlainTextLayout`]                       | *built-in*                       | Minimal uncolored single-line text output.                                       |
+|             | [`TextLayout`]                            | `layout-text`                    | Human-readable single-line text with timestamps and ANSI colors.                 |
+|             | [`LogfmtLayout`]                          | `layout-logfmt`                  | Single-line `key=value` [`logfmt`] output.                                       |
+|             | [`JsonLayout`]                            | `layout-json`                    | Single-line JSON output.                                                         |
+|             | [`GoogleCloudLoggingLayout`]              | `layout-google-cloud-logging`    | Structured JSON output for Google Cloud Logging.                                 |
+| Filters     | [`LevelFilter`]                           | *built-in*                       | Filter records by severity threshold.                                            |
+|             | [`RustLogFilter`]                         | `filter-rustlog`                 | Filter by module or target prefix using `RUST_LOG` directives.                   |
+| Diagnostics | [`StaticDiagnostic`]                      | *built-in*                       | Attach process-wide key-value fields such as service name or version.            |
+|             | [`ThreadLocalDiagnostic`]                 | *built-in*                       | Attach scoped key-value fields on the current thread.                            |
+|             | [`TaskLocalDiagnostic`]                   | `diagnostic-task-local`          | Attach scoped key-value fields to an async `Future`.                             |
+|             | [`FastraceDiagnostic`]                    | `diagnostic-fastrace`            | Attach trace and span IDs from active [`fastrace`] spans.                        |
+| Bridges     | [`starter_log`]                           | `starter-log`                    | Quick-start presets for installing Logforth as the global [`log`] backend.       |
+|             | [`LogBridge`]                             | `bridge-log`, `bridge-log-serde` | Forward [`log`] records and `log::kv` fields into a `Logger`.                    |
 
 [`Logger`]: https://docs.rs/logforth/0.31.0/logforth/struct.Logger.html
 [`Record`]: https://docs.rs/logforth/0.31.0/logforth/record/struct.Record.html
 [`kv`]: https://docs.rs/logforth/0.31.0/logforth/kv/index.html
 [`info!`]: https://docs.rs/logforth/0.31.0/logforth/macro.info.html
-[`Value::serde`]: https://docs.rs/logforth/0.31.0/logforth/kv/struct.Value.html#method.serde
+[`kv::serde`]: https://docs.rs/logforth/0.31.0/logforth/kv/fn.serde.html
 [`ValueOwned::from_serde`]: https://docs.rs/logforth/0.31.0/logforth/kv/struct.ValueOwned.html#method.from_serde
 [`Stdout`]: https://docs.rs/logforth/0.31.0/logforth/append/struct.Stdout.html
 [`Stderr`]: https://docs.rs/logforth/0.31.0/logforth/append/struct.Stderr.html

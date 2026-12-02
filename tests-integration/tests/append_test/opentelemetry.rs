@@ -195,7 +195,7 @@ fn opentelemetry_appender_encodes_typed_attributes_and_diagnostics() {
             "raw" = Value::bytes(raw_bytes),
             "empty" = none_val,
             "list" = &nested_list,
-            "map" = Value::serde(&nested_map),
+            "map" = kv::serde(&nested_map),
         ],
         "structured event {}",
         7
