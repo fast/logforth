@@ -23,9 +23,10 @@
 //!   variants;
 //! - `body` defaults to the formatted [`Record::payload`] string (omitted when empty), or uses
 //!   custom bytes/values produced by [`MakeBody`] (such as [`MakeBodyLayout`]);
-//! - `module_path`, `file`, `line`, and `column` are attached as attributes when present;
-//! - [`Record::key_values`] and [`Diagnostic`] entries are mapped to typed [`AnyValue`] attributes,
-//!   with explicit record key-values taking precedence over diagnostics;
+//! - source location attributes, when present, use `code.function.name` ([`Record::module_path`]),
+//!   `code.file.path`, `code.line.number`, and `code.column.number`;
+//! - [`Record::key_values`] entries followed by [`Diagnostic`] entries unused by the trace context
+//!   are mapped to typed [`AnyValue`] attributes in order;
 //! - [`Diagnostic`] `"trace_id"` (32-digit non-zero hex) and `"span_id"` (16-digit non-zero hex),
 //!   plus optional boolean `"sampled"`, populate [`LogRecord::set_trace_context`].
 //!
@@ -67,6 +68,11 @@ use opentelemetry::logs::LogRecord;
 use opentelemetry::logs::Logger;
 use opentelemetry::logs::LoggerProvider;
 use opentelemetry_sdk::logs::SdkLoggerProvider;
+
+const ATTR_CODE_FUNCTION_NAME: &str = "code.function.name";
+const ATTR_CODE_FILE_PATH: &str = "code.file.path";
+const ATTR_CODE_LINE_NUMBER: &str = "code.line.number";
+const ATTR_CODE_COLUMN_NUMBER: &str = "code.column.number";
 
 // Keep synchronized with "Appendix: Key-Value Naming Conventions" in DESIGN.md.
 const KEY_TRACE_ID: &str = "trace_id";
@@ -176,23 +182,23 @@ impl Append for OpentelemetryLog {
         }
 
         if let Some(module_path) = record.module_path_static() {
-            log_record.add_attribute("module_path", module_path);
+            log_record.add_attribute(ATTR_CODE_FUNCTION_NAME, module_path);
         } else if let Some(module_path) = record.module_path() {
-            log_record.add_attribute("module_path", module_path.to_owned());
+            log_record.add_attribute(ATTR_CODE_FUNCTION_NAME, module_path.to_owned());
         }
 
         if let Some(file) = record.file_static() {
-            log_record.add_attribute("file", file);
+            log_record.add_attribute(ATTR_CODE_FILE_PATH, file);
         } else if let Some(file) = record.file() {
-            log_record.add_attribute("file", file.to_owned());
+            log_record.add_attribute(ATTR_CODE_FILE_PATH, file.to_owned());
         }
 
         if let Some(line) = record.line() {
-            log_record.add_attribute("line", line);
+            log_record.add_attribute(ATTR_CODE_LINE_NUMBER, line);
         }
 
         if let Some(column) = record.column() {
-            log_record.add_attribute("column", column);
+            log_record.add_attribute(ATTR_CODE_COLUMN_NUMBER, column);
         }
 
         let trace_context = extract_trace_context(diags)?;
@@ -200,8 +206,7 @@ impl Append for OpentelemetryLog {
             log_record.set_trace_context(trace_id, span_id, flags);
         }
 
-        let kvs = record.key_values();
-        for (key, value) in kvs {
+        for (key, value) in record.key_values() {
             log_record.add_attribute(key_to_key(key), value_to_any_value(value));
         }
         diags.visit(&mut |key: KeyView, value: ValueView| {
@@ -210,7 +215,7 @@ impl Append for OpentelemetryLog {
                 KEY_SAMPLED => matches!(trace_context, Some((_, _, Some(_)))),
                 _ => false,
             };
-            if kvs.get(key.as_str()).is_some() || consumed {
+            if consumed {
                 return Ok(());
             }
             log_record.add_attribute(key_to_key(key), value_to_any_value(value));

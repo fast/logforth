@@ -146,11 +146,9 @@ fn validate_socket_path(path: &Path) -> Result<(), Error> {
 /// ## Structured fields and key mangling
 ///
 /// [`Record::key_values`], active [`Diagnostic`] entries, and global extra fields registered via
-/// [`Journald::with_extra_field`] or [`Journald::with_extra_fields`] are emitted as structured
-/// journal fields. Explicit [`Record::key_values`] entries take precedence over [`Diagnostic`]
-/// entries with the same raw key name (distinct raw keys that sanitize or truncate to the same
-/// journal field name are both emitted as multi-value fields). [`ValueView::Bytes`] values are
-/// written as raw binary payloads; all other values are formatted via
+/// [`Journald::with_extra_field`] or [`Journald::with_extra_fields`] are emitted in that order as
+/// structured journal fields. Repeated field names produce multiple values. [`ValueView::Bytes`]
+/// values are written as raw binary payloads; all other values are formatted via
 /// [`Display`](std::fmt::Display).
 ///
 /// `systemd-journald` restricts client field names to ASCII uppercase letters, digits, and `_`,
@@ -382,15 +380,13 @@ impl Append for Journald {
             writeln!(&mut buffer, "CODE_LINE={line}").unwrap();
         }
 
-        let kvs = record.key_values();
-        kvs.visit(&mut |key: KeyView, value: ValueView| {
-            put_field_length_encoded(&mut buffer, FieldName::WriteEscaped(key.as_str()), value);
-            Ok(())
-        })?;
+        record
+            .key_values()
+            .visit(&mut |key: KeyView, value: ValueView| {
+                put_field_length_encoded(&mut buffer, FieldName::WriteEscaped(key.as_str()), value);
+                Ok(())
+            })?;
         diags.visit(&mut |key: KeyView, value: ValueView| {
-            if kvs.get(key.as_str()).is_some() {
-                return Ok(());
-            }
             put_field_length_encoded(&mut buffer, FieldName::WriteEscaped(key.as_str()), value);
             Ok(())
         })?;
