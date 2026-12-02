@@ -32,17 +32,17 @@
 use std::borrow::Borrow;
 use std::borrow::Cow;
 use std::fmt;
+use std::ops::Deref;
 use std::rc::Rc;
 use std::slice;
 use std::sync::Arc;
+use std::sync::LazyLock;
 
 use crate::Error;
 use crate::str::RefStr;
 
 #[cfg(feature = "serde")]
 mod value_serde;
-#[cfg(feature = "serde")]
-pub use self::value_serde::Serde;
 #[cfg(feature = "serde")]
 pub use self::value_serde::serde;
 
@@ -569,8 +569,7 @@ enum ValueState<'a> {
     List(&'a [Value<'a>]),
     Map(&'a [(Key<'a>, Value<'a>)]),
     Owned(&'a ValueOwned),
-    #[cfg(feature = "serde")]
-    Lazy(&'a (dyn value_serde::LazyOwned + Sync)),
+    Lazy(&'a (dyn Deref<Target = ValueOwned> + Sync)),
     Debug(&'a (dyn fmt::Debug + Sync)),
     Display(&'a (dyn fmt::Display + Sync)),
 }
@@ -591,8 +590,7 @@ impl fmt::Debug for ValueState<'_> {
             ValueState::List(v) => v.fmt(f),
             ValueState::Map(v) => v.fmt(f),
             ValueState::Owned(v) => v.fmt(f),
-            #[cfg(feature = "serde")]
-            ValueState::Lazy(v) => v.get().fmt(f),
+            ValueState::Lazy(v) => (**v).fmt(f),
             ValueState::Debug(v) => fmt::Debug::fmt(v, f),
             ValueState::Display(v) => fmt::Display::fmt(v, f),
         }
@@ -624,8 +622,7 @@ impl<'a> Value<'a> {
             ValueState::List(l) => ValueView::List(ListValue(ListValueState::Borrowed(l))),
             ValueState::Map(m) => ValueView::Map(MapValue(MapValueState::Borrowed(m))),
             ValueState::Owned(o) => o.view(),
-            #[cfg(feature = "serde")]
-            ValueState::Lazy(v) => v.get().view(),
+            ValueState::Lazy(v) => (**v).view(),
             ValueState::Debug(d) => ValueView::Debug(DebugValue(d)),
             ValueState::Display(d) => ValueView::Display(DisplayValue(d)),
         }
@@ -635,8 +632,7 @@ impl<'a> Value<'a> {
     pub fn to_owned(&self) -> ValueOwned {
         match self.0 {
             ValueState::Owned(o) => o.clone(),
-            #[cfg(feature = "serde")]
-            ValueState::Lazy(v) => v.get().clone(),
+            ValueState::Lazy(v) => (**v).clone(),
             _ => self.view().to_owned(),
         }
     }
@@ -851,6 +847,12 @@ impl LogValue for Vec<u8> {
 impl LogValue for Value<'_> {
     fn log_value(&self) -> Value<'_> {
         *self
+    }
+}
+
+impl<F: FnOnce() -> ValueOwned + Send> LogValue for LazyLock<ValueOwned, F> {
+    fn log_value(&self) -> Value<'_> {
+        Value(ValueState::Lazy(self))
     }
 }
 

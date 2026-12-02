@@ -14,56 +14,13 @@
 
 use std::fmt;
 use std::fmt::Write as _;
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 
 use crate::Error;
 use crate::kv::KeyOwned;
 use crate::kv::LogValue;
-use crate::kv::Value;
 use crate::kv::ValueOwned;
 use crate::kv::ValueOwnedState;
-use crate::kv::ValueState;
-
-pub(super) trait LazyOwned {
-    fn get(&self) -> &ValueOwned;
-}
-
-/// A borrowed field that caches its structured value on first access.
-pub struct Serde<'a, T: ?Sized> {
-    value: &'a T,
-    cache: OnceLock<ValueOwned>,
-}
-
-impl<'a, T: serde::Serialize + ?Sized> Serde<'a, T> {
-    /// Borrows a serializable value and defers serialization until the field is inspected.
-    pub const fn new(value: &'a T) -> Self {
-        Self {
-            value,
-            cache: OnceLock::new(),
-        }
-    }
-}
-
-impl<T: ?Sized> fmt::Debug for Serde<'_, T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Serde")
-            .field("cached", &self.cache.get())
-            .finish_non_exhaustive()
-    }
-}
-
-impl<T: serde::Serialize + ?Sized> LazyOwned for Serde<'_, T> {
-    fn get(&self) -> &ValueOwned {
-        self.cache
-            .get_or_init(|| ValueOwned::from_serde(self.value))
-    }
-}
-
-impl<T: serde::Serialize + Sync + ?Sized> LogValue for Serde<'_, T> {
-    fn log_value(&self) -> Value<'_> {
-        Value(ValueState::Lazy(self))
-    }
-}
 
 /// Borrows a serializable value for use as a structured log field.
 ///
@@ -80,8 +37,8 @@ impl<T: serde::Serialize + Sync + ?Sized> LogValue for Serde<'_, T> {
 /// let list = field.log_value().view().to_list().unwrap();
 /// assert_eq!(list.iter().next().unwrap().to_i64(), Some(2));
 /// ```
-pub const fn serde<T: serde::Serialize + ?Sized>(value: &T) -> Serde<'_, T> {
-    Serde::new(value)
+pub fn serde<T: serde::Serialize + Sync + ?Sized>(value: &T) -> impl LogValue {
+    LazyLock::new(move || ValueOwned::from_serde(value))
 }
 
 impl ValueOwned {
