@@ -49,6 +49,7 @@ fn json_layout_formats_timestamps_precisions_and_location_omission() {
         .module_path_static("app::http")
         .file_static("src/server/http.rs")
         .line(Some(42))
+        .column(None)
         .payload(format_args!("ready"))
         .build();
 
@@ -59,9 +60,10 @@ fn json_layout_formats_timestamps_precisions_and_location_omission() {
     );
 
     let zulu = offset_utc.clone().utc();
+    let with_column = record.to_builder().column(Some(7)).build();
     assert_eq!(
-        render(&zulu, &record, &()),
-        r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO","module_path":"app::http","file":"src/server/http.rs","line":42,"message":"ready"}"#,
+        render(&zulu, &with_column, &()),
+        r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO","module_path":"app::http","file":"src/server/http.rs","line":42,"column":7,"message":"ready"}"#,
     );
 
     let minus_five = zulu

@@ -243,6 +243,31 @@ impl Diagnostic for FailingDiag {
 }
 
 #[test]
+fn plain_text_layout_formats_optional_column_before_and_after_ownership() {
+    let layout = PlainTextLayout::new();
+    for (column, expected) in [
+        (Some(7), "0   INFO http.rs:42:7"),
+        (None, "0   INFO http.rs:42"),
+    ] {
+        let record = RecordBuilder::new()
+            .time(SystemTime::UNIX_EPOCH)
+            .file_static("src/http.rs")
+            .line(Some(42))
+            .column(column)
+            .build();
+        let mut buf = Vec::new();
+        layout.format(&record, &(), &mut buf).unwrap();
+        assert_eq!(buf, expected.as_bytes());
+
+        buf.clear();
+        record
+            .to_owned()
+            .with(|owned| layout.format(&owned, &(), &mut buf).unwrap());
+        assert_eq!(buf, expected.as_bytes());
+    }
+}
+
+#[test]
 fn plain_text_layout_omits_separator_for_empty_payloads() {
     let layout = PlainTextLayout::default();
     let base = RecordBuilder::new().time(SystemTime::UNIX_EPOCH).build();

@@ -92,6 +92,7 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
         .module_path_static("app::http")
         .file_static("src/server/http.rs")
         .line(Some(42))
+        .column(None)
         .key_values(kvs.as_slice())
         .payload(format_args!("server started"))
         .build();
@@ -158,13 +159,14 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
     );
 
     // Source location toggles and unset `Record` metadata.
+    let with_column = full.to_builder().column(Some(7)).build();
     assert_eq!(
-        render(&base_offset_utc.clone().no_file(), &full, &()),
+        render(&base_offset_utc.clone().no_file(), &with_column, &()),
         "2023-11-14T22:13:20.123456+00:00   INFO app::http: server started port=8080",
     );
     assert_eq!(
-        render(&base_offset_utc.clone().no_module_path(), &full, &()),
-        "2023-11-14T22:13:20.123456+00:00   INFO http.rs:42 server started port=8080",
+        render(&base_offset_utc.clone().no_module_path(), &with_column, &()),
+        "2023-11-14T22:13:20.123456+00:00   INFO http.rs:42:7 server started port=8080",
     );
     assert_eq!(
         render(

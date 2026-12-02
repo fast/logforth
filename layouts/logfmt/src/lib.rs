@@ -27,8 +27,8 @@
 //!   [`LogfmtLayout::precision`] and timezone offset or UTC `Z` suffix;
 //! - `level`: the severity name (`TRACE`..=`FATAL4`);
 //! - `module`: [`Record::module_path`] (omitted when unset);
-//! - `position`: `{filename}:{line}` derived from [`Record::filename`] and [`Record::line`]
-//!   (omitted when [`Record::filename`] is unset);
+//! - `position`: `{filename}:{line}:{column}` when [`Record::column`] is present and
+//!   `{filename}:{line}` otherwise (omitted when [`Record::filename`] is unset);
 //! - `message`: [`Record::payload`], followed by [`Record::key_values`] and [`Diagnostic`] entries.
 //!
 //! [`jiff`] is re-exported at the crate root so callers can configure [`TimeZone`] without adding a
@@ -73,11 +73,11 @@ use logforth_logfmt::Encoder;
 /// Output format:
 ///
 /// ```text
-/// timestamp=2025-03-31T21:04:28.986032+08:00 level=TRACE module=rs_log position=main.rs:22 message="Hello trace!"
-/// timestamp=2025-03-31T21:04:28.991233+08:00 level=DEBUG module=rs_log position=main.rs:23 message="Hello debug!"
-/// timestamp=2025-03-31T21:04:28.991239+08:00 level=INFO module=rs_log position=main.rs:24 message="Hello info!"
-/// timestamp=2025-03-31T21:04:28.991273+08:00 level=WARN module=rs_log position=main.rs:25 message="Hello warn!"
-/// timestamp=2025-03-31T21:04:28.991277+08:00 level=ERROR module=rs_log position=main.rs:26 message="Hello err!"
+/// timestamp=2025-03-31T21:04:28.986032+08:00 level=TRACE module=rs_log position=main.rs:22:5 message="Hello trace!"
+/// timestamp=2025-03-31T21:04:28.991233+08:00 level=DEBUG module=rs_log position=main.rs:23:5 message="Hello debug!"
+/// timestamp=2025-03-31T21:04:28.991239+08:00 level=INFO module=rs_log position=main.rs:24:5 message="Hello info!"
+/// timestamp=2025-03-31T21:04:28.991273+08:00 level=WARN module=rs_log position=main.rs:25:5 message="Hello warn!"
+/// timestamp=2025-03-31T21:04:28.991277+08:00 level=ERROR module=rs_log position=main.rs:26:5 message="Hello err!"
 /// ```
 ///
 /// # Encoding
@@ -237,8 +237,12 @@ impl Layout for LogfmtLayout {
 
         if let Some(file) = record.filename() {
             let line = record.line().unwrap_or_default();
-            enc.encode("position", format_args!("{file}:{line}"))
-                .map_err(|err| encode_error("position", err))?;
+            if let Some(column) = record.column() {
+                enc.encode("position", format_args!("{file}:{line}:{column}"))
+            } else {
+                enc.encode("position", format_args!("{file}:{line}"))
+            }
+            .map_err(|err| encode_error("position", err))?;
         }
 
         match record.payload_static() {

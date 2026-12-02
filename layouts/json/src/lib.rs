@@ -21,6 +21,7 @@
 //! - `module_path`: [`Record::module_path`] (omitted when unset);
 //! - `file`: [`Record::file`] (omitted when unset);
 //! - `line`: [`Record::line`] (omitted when unset);
+//! - `column`: [`Record::column`] (omitted when unset);
 //! - `message`: [`Record::payload`];
 //! - `attributes`: structured [`Record::key_values`] in callsite insertion order (omitted when
 //!   empty);
@@ -67,11 +68,11 @@ use serde::Serialize;
 /// Output format:
 ///
 /// ```json
-/// {"timestamp":"2024-08-11T22:44:57.172051+08:00","level":"ERROR","module_path":"file","file":"examples/file.rs","line":51,"message":"Hello error!"}
-/// {"timestamp":"2024-08-11T22:44:57.172187+08:00","level":"WARN","module_path":"file","file":"examples/file.rs","line":52,"message":"Hello warn!"}
-/// {"timestamp":"2024-08-11T22:44:57.172246+08:00","level":"INFO","module_path":"file","file":"examples/file.rs","line":53,"message":"Hello info!"}
-/// {"timestamp":"2024-08-11T22:44:57.172300+08:00","level":"DEBUG","module_path":"file","file":"examples/file.rs","line":54,"message":"Hello debug!"}
-/// {"timestamp":"2024-08-11T22:44:57.172353+08:00","level":"TRACE","module_path":"file","file":"examples/file.rs","line":55,"message":"Hello trace!"}
+/// {"timestamp":"2024-08-11T22:44:57.172051+08:00","level":"ERROR","module_path":"file","file":"examples/file.rs","line":51,"column":5,"message":"Hello error!"}
+/// {"timestamp":"2024-08-11T22:44:57.172187+08:00","level":"WARN","module_path":"file","file":"examples/file.rs","line":52,"column":5,"message":"Hello warn!"}
+/// {"timestamp":"2024-08-11T22:44:57.172246+08:00","level":"INFO","module_path":"file","file":"examples/file.rs","line":53,"column":5,"message":"Hello info!"}
+/// {"timestamp":"2024-08-11T22:44:57.172300+08:00","level":"DEBUG","module_path":"file","file":"examples/file.rs","line":54,"column":5,"message":"Hello debug!"}
+/// {"timestamp":"2024-08-11T22:44:57.172353+08:00","level":"TRACE","module_path":"file","file":"examples/file.rs","line":55,"column":5,"message":"Hello trace!"}
 /// ```
 ///
 /// # Structured Fields
@@ -207,6 +208,8 @@ struct RecordLine<'a> {
     file: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     line: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    column: Option<u32>,
     message: std::fmt::Arguments<'a>,
     #[serde(skip_serializing_if = "KeyValues::is_empty")]
     attributes: KeyValues<'a>,
@@ -232,6 +235,7 @@ impl Layout for JsonLayout {
             module_path: record.module_path(),
             file: record.file(),
             line: record.line(),
+            column: record.column(),
             message: record.payload(),
             attributes: record.key_values(),
         };
