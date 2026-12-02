@@ -60,12 +60,15 @@ Each `Record` is projected onto an `opentelemetry_sdk::logs::SdkLogRecord`:
 | `severity_number` / `text` | 1-to-1 mapping across all 24 `Level` variants (`Trace`..=`Fatal4` -> `Severity::Trace`..=`Severity::Fatal4`) and `Level::name()`.                                     |
 | `body`                     | `AnyValue::String` from `Record::payload()` (omitted when empty), or custom `AnyValue` via `MakeBody` (such as `MakeBodyLayout`).                                     |
 | `trace_context`            | Extracted from `Diagnostic` `("trace_id", "span_id")` (32- and 16-digit non-zero hex) and optional boolean `"sampled"`.                                               |
-| `attributes`               | Present `code.function.name` (`module_path`), `code.file.path`, `code.line.number`, `code.column.number`, `Record::key_values()`, and remaining `Diagnostic` entries. |
+| `attributes`               | Present `code.function.name` (`module_path`), `code.file.path`, `code.line.number`, `code.column.number`, remaining `Diagnostic` entries, and `Record::key_values()`. |
 
 | `OpentelemetryLog` method   | Effect                                                                                                   |
 | :-------------------------- | :------------------------------------------------------------------------------------------------------- |
 | `new(scope, provider)`      | Emits records through `provider` (`SdkLoggerProvider`) under `scope` (`InstrumentationScope`).           |
 | `with_make_body(make_body)` | Overrides how `SdkLogRecord` bodies (`AnyValue`) are constructed via a custom `MakeBody` implementation. |
+| `allow_duplicate_keys()`    | Forwards attributes in source location, diagnostic, then record order without deduplicating keys.        |
+
+By default, `OpentelemetryLog` enforces unique top-level attribute keys per the [OpenTelemetry attribute collection specification](https://opentelemetry.io/docs/specs/otel/common/#attribute-collections): explicit `Record::key_values()` override colliding `Diagnostic` entries, `Diagnostic` entries override `code.*` source location attributes, and the last entry wins within each source while preserving relative order. Because many receivers handle duplicate attribute keys unpredictably, callers enabling `allow_duplicate_keys()` are responsible for ensuring exported keys are unique unless targeting a custom processor designed for repeated keys.
 
 `opentelemetry` and `opentelemetry_sdk` are re-exported at `logforth_append_opentelemetry::{opentelemetry, opentelemetry_sdk}` so callers do not need direct Cargo dependencies solely to name SDK traits or types.
 

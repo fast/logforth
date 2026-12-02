@@ -227,6 +227,7 @@ fn opentelemetry_appender_encodes_typed_attributes_and_diagnostics() {
     assert_eq!(
         attrs,
         vec![
+            ("region".to_owned(), AnyValue::from("us-east-1")),
             ("env".to_owned(), AnyValue::from("from-record")),
             ("flag".to_owned(), AnyValue::Boolean(true)),
             ("small_u64".to_owned(), AnyValue::Int(99)),
@@ -255,10 +256,73 @@ fn opentelemetry_appender_encodes_typed_attributes_and_diagnostics() {
                 AnyValue::Map(Box::new(expected_map.clone()))
             ),
             ("serde".to_owned(), AnyValue::Map(Box::new(expected_map))),
-            ("env".to_owned(), AnyValue::from("from-diag")),
-            ("region".to_owned(), AnyValue::from("us-east-1")),
         ]
     );
+}
+
+#[test]
+fn opentelemetry_attribute_collisions_across_sources() {
+    let exporter = InMemoryLogExporter::default();
+    let provider = SdkLoggerProvider::builder()
+        .with_simple_exporter(exporter.clone())
+        .build();
+    let appender = || {
+        OpentelemetryLog::new(
+            InstrumentationScope::builder("attribute-collisions").build(),
+            provider.clone(),
+        )
+    };
+    let diags = [
+        StaticDiagnostic::new([("code.column.number", 20), ("code.line.number", 10)]),
+        StaticDiagnostic::new([("code.column.number", 21)]),
+    ];
+    let fields = [
+        (kv::Key::new("code.line.number"), Value::i64(30)),
+        (kv::Key::new("code.line.number"), Value::i64(31)),
+    ];
+    let record = RecordBuilder::new()
+        .line(Some(1))
+        .column(Some(2))
+        .key_values(&fields[..])
+        .build();
+
+    appender().append(&record, &diags).unwrap();
+    appender()
+        .allow_duplicate_keys()
+        .append(&record, &diags)
+        .unwrap();
+
+    let logs = exporter.get_emitted_logs().unwrap();
+    let line = |n| ("code.line.number".to_owned(), AnyValue::Int(n));
+    let column = |n| ("code.column.number".to_owned(), AnyValue::Int(n));
+    assert_eq!(attrs_vec(&logs[0].record), [column(21), line(31)]);
+    assert_eq!(
+        attrs_vec(&logs[1].record),
+        [
+            line(1),
+            column(2),
+            column(20),
+            line(10),
+            column(21),
+            line(30),
+            line(31)
+        ]
+    );
+
+    exporter.reset();
+    let mut fields = Vec::new();
+    for i in 0..20i64 {
+        fields.push((KeyOwned::new(format!("extra_{i}")), ValueOwned::from(i)));
+    }
+    fields.push((KeyOwned::new("code.line.number"), ValueOwned::from(31i64)));
+    let record = record.to_builder().key_values(&fields[..]).build();
+    appender().append(&record, &diags).unwrap();
+
+    let logs = exporter.get_emitted_logs().unwrap();
+    let mut expected = vec![column(21)];
+    expected.extend((0..20).map(|i| (format!("extra_{i}"), AnyValue::Int(i))));
+    expected.push(line(31));
+    assert_eq!(attrs_vec(&logs[0].record), expected);
 }
 
 #[test]
@@ -345,7 +409,6 @@ fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_inv
     assert_eq!(
         attrs_vec(&log),
         [
-            ("sampled".to_owned(), AnyValue::Boolean(false)),
             ("sampled".to_owned(), AnyValue::from("unknown")),
             ("trace_sampled".to_owned(), AnyValue::Boolean(true)),
         ]
@@ -366,7 +429,6 @@ fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_inv
         attrs_vec(&log),
         [
             attributes[1].clone(),
-            attributes[0].clone(),
             ("trace_id".to_owned(), AnyValue::from("invalid")),
         ]
     );

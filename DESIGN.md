@@ -71,5 +71,5 @@ Logforth separates three concerns into distinct primitives:
 
 ### Precedence and Reserved Top-Level Fields
 
-- Structured key-values and diagnostic entries are visited and emitted in order without cross-source deduplication unless a target format merges both into a single map (such as `GoogleCloudLoggingLayout`, where explicit `Record::key_values()` override colliding `Diagnostic` entries).
+- Structured key-values and diagnostic entries are visited in source order: targets that enforce unique keys in a shared namespace (such as `GoogleCloudLoggingLayout` and `OpentelemetryLog` by default) resolve collisions using last-entry-wins precedence with explicit `Record::key_values()` overriding `Diagnostic` entries, whereas stream layouts and multi-value sinks (such as `TextLayout`, `LogfmtLayout`, `JsonLayout`, and `Journald`) emit entries without cross-source deduplication.
 - Nested layouts isolate structured entries under dedicated sub-objects (`attributes` and `context`), whereas flat layouts and protocol sinks emit record metadata and key-values in a single flat namespace; avoid reusing reserved top-level field names such as `timestamp`, `level`, `severity`, `message`, `module`, `module_path`, `file`, `line`, `column`, `position`, or `code.*` when targeting flat sinks.
