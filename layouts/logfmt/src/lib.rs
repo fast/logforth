@@ -27,8 +27,9 @@
 //!   [`LogfmtLayout::precision`] and timezone offset or UTC `Z` suffix;
 //! - `level`: the severity name (`TRACE`..=`FATAL4`);
 //! - `module`: [`Record::module_path`] (omitted when unset);
-//! - `position`: `{filename}:{line}` derived from [`Record::filename`] and [`Record::line`]
-//!   (omitted when [`Record::filename`] is unset);
+//! - `position`: `{filename}:{line}:{column}` from [`Record::filename`], [`Record::line`], and
+//!   [`Record::column`], defaulting an unset line or column to `0` (omitted when the filename is
+//!   unset);
 //! - `message`: [`Record::payload`], followed by [`Record::key_values`] and [`Diagnostic`] entries.
 //!
 //! [`jiff`] is re-exported at the crate root so callers can configure [`TimeZone`] without adding a
@@ -73,11 +74,11 @@ use logforth_logfmt::Encoder;
 /// Output format:
 ///
 /// ```text
-/// timestamp=2025-03-31T21:04:28.986032+08:00 level=TRACE module=rs_log position=main.rs:22 message="Hello trace!"
-/// timestamp=2025-03-31T21:04:28.991233+08:00 level=DEBUG module=rs_log position=main.rs:23 message="Hello debug!"
-/// timestamp=2025-03-31T21:04:28.991239+08:00 level=INFO module=rs_log position=main.rs:24 message="Hello info!"
-/// timestamp=2025-03-31T21:04:28.991273+08:00 level=WARN module=rs_log position=main.rs:25 message="Hello warn!"
-/// timestamp=2025-03-31T21:04:28.991277+08:00 level=ERROR module=rs_log position=main.rs:26 message="Hello err!"
+/// timestamp=2025-03-31T21:04:28.986032+08:00 level=TRACE module=rs_log position=main.rs:22:5 message="Hello trace!"
+/// timestamp=2025-03-31T21:04:28.991233+08:00 level=DEBUG module=rs_log position=main.rs:23:5 message="Hello debug!"
+/// timestamp=2025-03-31T21:04:28.991239+08:00 level=INFO module=rs_log position=main.rs:24:5 message="Hello info!"
+/// timestamp=2025-03-31T21:04:28.991273+08:00 level=WARN module=rs_log position=main.rs:25:5 message="Hello warn!"
+/// timestamp=2025-03-31T21:04:28.991277+08:00 level=ERROR module=rs_log position=main.rs:26:5 message="Hello err!"
 /// ```
 ///
 /// # Encoding
@@ -100,10 +101,10 @@ use logforth_logfmt::Encoder;
 ///
 /// # Errors
 ///
-/// [`Layout::format`] returns an [`Error`] if [`Record::time`] falls outside [`jiff::Timestamp`]'s
-/// representable range, if a structured key is empty after stripping invalid characters, if a
-/// structured value's formatting implementation fails, or if visiting [`Record::key_values`] or
-/// [`Diagnostic`] returns an error.
+/// [`Layout::format`] returns an [`Error`] without modifying `buf` if [`Record::time`] falls
+/// outside [`jiff::Timestamp`]'s representable range, if a structured key is empty after stripping
+/// invalid characters, if a structured value's formatting implementation fails, or if visiting
+/// [`Record::key_values`] or [`Diagnostic`] returns an error.
 ///
 /// # Examples
 ///
@@ -184,6 +185,53 @@ impl LogfmtLayout {
         self.timezone = None;
         self
     }
+
+    fn do_format(
+        &self,
+        record: &Record,
+        diags: &dyn Diagnostic,
+        buf: &mut Vec<u8>,
+    ) -> Result<(), Error> {
+        let ts = Timestamp::try_from(record.time())
+            .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
+        buf.extend_from_slice(b"timestamp=");
+        let printer = DateTimePrinter::new().precision(Some(self.precision));
+        match &self.timezone {
+            Some(tz) => printer.print_timestamp_with_offset(&ts, tz.to_offset(ts), &mut *buf),
+            None => printer.print_timestamp(&ts, &mut *buf),
+        }
+        .map_err(|err| Error::new("failed to format record timestamp").with_source(err))?;
+        buf.push(b' ');
+
+        let mut enc = Encoder::new(buf);
+        enc.encode_str("level", record.level().name())
+            .map_err(|err| encode_error("level", err))?;
+
+        if let Some(module) = record.module_path() {
+            enc.encode_str("module", module)
+                .map_err(|err| encode_error("module", err))?;
+        }
+
+        if let Some(file) = record.filename() {
+            let line = record.line().unwrap_or_default();
+            let column = record.column().unwrap_or_default();
+            enc.encode("position", format_args!("{file}:{line}:{column}"))
+                .map_err(|err| encode_error("position", err))?;
+        }
+
+        match record.payload_static() {
+            Some(msg) => enc
+                .encode_str("message", msg)
+                .map_err(|err| encode_error("message", err))?,
+            None => enc
+                .encode("message", record.payload())
+                .map_err(|err| Error::new("failed to format record payload").with_source(err))?,
+        }
+
+        let mut visit = |key: KeyView, value: ValueView| encode_kv(&mut enc, key.as_str(), value);
+        record.key_values().visit(&mut visit)?;
+        diags.visit(&mut visit)
+    }
 }
 
 fn encode_error(key: &str, err: EncodeError) -> Error {
@@ -212,46 +260,11 @@ impl Layout for LogfmtLayout {
         diags: &dyn Diagnostic,
         buf: &mut Vec<u8>,
     ) -> Result<(), Error> {
-        let ts = Timestamp::try_from(record.time())
-            .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
-        let entry_start = buf.len();
-        buf.extend_from_slice(b"timestamp=");
-        let printer = DateTimePrinter::new().precision(Some(self.precision));
-        if let Err(err) = match &self.timezone {
-            Some(tz) => printer.print_timestamp_with_offset(&ts, tz.to_offset(ts), &mut *buf),
-            None => printer.print_timestamp(&ts, &mut *buf),
-        } {
-            buf.truncate(entry_start);
-            return Err(Error::new("failed to format record timestamp").with_source(err));
+        let start = buf.len();
+        if let Err(err) = self.do_format(record, diags, buf) {
+            buf.truncate(start);
+            return Err(err);
         }
-        buf.push(b' ');
-
-        let mut enc = Encoder::new(buf);
-        enc.encode_str("level", record.level().name())
-            .map_err(|err| encode_error("level", err))?;
-
-        if let Some(module) = record.module_path() {
-            enc.encode_str("module", module)
-                .map_err(|err| encode_error("module", err))?;
-        }
-
-        if let Some(file) = record.filename() {
-            let line = record.line().unwrap_or_default();
-            enc.encode("position", format_args!("{file}:{line}"))
-                .map_err(|err| encode_error("position", err))?;
-        }
-
-        match record.payload_static() {
-            Some(msg) => enc
-                .encode_str("message", msg)
-                .map_err(|err| encode_error("message", err))?,
-            None => enc
-                .encode("message", record.payload())
-                .map_err(|err| Error::new("failed to format record payload").with_source(err))?,
-        }
-
-        let mut visit = |key: KeyView, value: ValueView| encode_kv(&mut enc, key.as_str(), value);
-        record.key_values().visit(&mut visit)?;
-        diags.visit(&mut visit)
+        Ok(())
     }
 }

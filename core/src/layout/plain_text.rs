@@ -27,15 +27,17 @@ use crate::record::Record;
 /// A zero-dependency layout that formats log records as single-line plain text.
 ///
 /// Timestamps are rendered as signed nanoseconds relative to [`SystemTime::UNIX_EPOCH`], followed
-/// by the right-aligned 6-character severity name, module path, source filename and line number,
-/// message payload, [`Record::key_values`], and [`Diagnostic`] entries:
+/// by the right-aligned 6-character severity name, module path, source location, message payload,
+/// [`Record::key_values`], and [`Diagnostic`] entries. The source location is
+/// `filename:line:column` when [`Record::filename`] is set, defaulting an unset line or column to
+/// `0`. The location is omitted when the filename is unset.
 ///
 /// ```text
-/// 1760092868730397000  ERROR simple: simple.rs:24 Hello error!
-/// 1760092868730572000   WARN simple: simple.rs:25 Hello warn!
-/// 1760092868730576000   INFO simple: simple.rs:26 Hello info!
-/// 1760092868730579000  DEBUG simple: simple.rs:27 Hello debug!
-/// 1760092868730581000  TRACE simple: simple.rs:28 Hello trace!
+/// 1760092868730397000  ERROR simple: simple.rs:24:5 Hello error!
+/// 1760092868730572000   WARN simple: simple.rs:25:5 Hello warn!
+/// 1760092868730576000   INFO simple: simple.rs:26:5 Hello info!
+/// 1760092868730579000  DEBUG simple: simple.rs:27:5 Hello debug!
+/// 1760092868730581000  TRACE simple: simple.rs:28:5 Hello trace!
 /// ```
 ///
 /// # Errors
@@ -100,7 +102,8 @@ impl PlainTextLayout {
 
         if let Some(file) = record.filename() {
             let line = record.line().unwrap_or_default();
-            write!(writer, " {file}:{line}").map_err(make_error)?;
+            let column = record.column().unwrap_or_default();
+            write!(writer, " {file}:{line}:{column}").map_err(make_error)?;
         }
 
         let msg_start = writer.0.len();

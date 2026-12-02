@@ -20,7 +20,8 @@
 //! - the right-aligned 6-character severity name, colored per severity band via [`anstyle`] unless
 //!   [`TextLayout::no_color`] is set;
 //! - the module path (unless unset or hidden with [`TextLayout::no_module_path`]);
-//! - the source filename and line number (unless unset or hidden with [`TextLayout::no_file`]);
+//! - the source location as `filename:line:column`, defaulting an unset line or column to `0`
+//!   (omitted when the filename is unset or [`TextLayout::no_file`] is set);
 //! - the message payload, followed by [`Record::key_values`] and [`Diagnostic`] entries as
 //!   `key=value` pairs.
 //!
@@ -71,11 +72,11 @@ use logforth_core::record::Record;
 /// Output format:
 ///
 /// ```text
-/// 2024-08-11T22:44:57.172105+08:00  ERROR file: file.rs:51 Hello error!
-/// 2024-08-11T22:44:57.172219+08:00   WARN file: file.rs:52 Hello warn!
-/// 2024-08-11T22:44:57.172276+08:00   INFO file: file.rs:53 Hello info!
-/// 2024-08-11T22:44:57.172329+08:00  DEBUG file: file.rs:54 Hello debug!
-/// 2024-08-11T22:44:57.172382+08:00  TRACE file: file.rs:55 Hello trace!
+/// 2024-08-11T22:44:57.172105+08:00  ERROR file: file.rs:51:5 Hello error!
+/// 2024-08-11T22:44:57.172219+08:00   WARN file: file.rs:52:5 Hello warn!
+/// 2024-08-11T22:44:57.172276+08:00   INFO file: file.rs:53:5 Hello info!
+/// 2024-08-11T22:44:57.172329+08:00  DEBUG file: file.rs:54:5 Hello debug!
+/// 2024-08-11T22:44:57.172382+08:00  TRACE file: file.rs:55:5 Hello trace!
 /// ```
 ///
 /// # Coloring
@@ -90,8 +91,9 @@ use logforth_core::record::Record;
 ///
 /// # Source Location and Timestamps
 ///
-/// Source location segments can be hidden with [`TextLayout::no_module_path`] and
-/// [`TextLayout::no_file`], and are omitted automatically when unset on [`Record`].
+/// The module path is shown when set unless hidden with [`TextLayout::no_module_path`]. The
+/// source location is `filename:line:column`, defaulting an unset line or column to `0`. It is
+/// omitted when the filename is unset or [`TextLayout::no_file`] is set.
 ///
 /// Timestamps can be hidden with [`TextLayout::no_timestamp`], or configured with
 /// [`TextLayout::precision`] (default: `6` for microseconds), [`TextLayout::timezone`] (default:
@@ -209,7 +211,7 @@ impl TextLayout {
         self
     }
 
-    /// Omits the source filename and line number from formatted records.
+    /// Omits the source filename, line number, and column number from formatted records.
     pub fn no_file(mut self) -> Self {
         self.no_file = true;
         self
@@ -328,7 +330,8 @@ impl TextLayout {
             && let Some(file) = record.filename()
         {
             let line = record.line().unwrap_or_default();
-            write!(writer, " {file}:{line}").map_err(make_error)?;
+            let column = record.column().unwrap_or_default();
+            write!(writer, " {file}:{line}:{column}").map_err(make_error)?;
         }
 
         let msg_start = writer.0.len();
