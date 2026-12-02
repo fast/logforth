@@ -15,6 +15,7 @@ cargo add opentelemetry-otlp --no-default-features --features logs,http-proto,re
 
 ```rust
 use logforth_append_opentelemetry::OpentelemetryLog;
+use logforth_append_opentelemetry::opentelemetry::InstrumentationScope;
 use logforth_append_opentelemetry::opentelemetry_sdk::Resource;
 use logforth_append_opentelemetry::opentelemetry_sdk::logs::SdkLoggerProvider;
 use logforth_core::LoggerBuilder;
@@ -33,11 +34,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_batch_exporter(exporter)
         .with_resource(Resource::builder().with_service_name("my_service").build())
         .build();
+    let scope = InstrumentationScope::builder("my_service").build();
 
     let logger = LoggerBuilder::new()
         .dispatch(|d| {
             d.filter(LevelFilter::MoreSevereEqual(Level::Info))
-                .append(OpentelemetryLog::new("my_service", provider))
+                .append(OpentelemetryLog::new(scope, provider))
         })
         .build();
 
@@ -47,7 +49,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-## Record mapping and constructors
+## Record mapping and API
 
 Each `Record` is projected onto an `opentelemetry_sdk::logs::SdkLogRecord`:
 
@@ -60,39 +62,20 @@ Each `Record` is projected onto an `opentelemetry_sdk::logs::SdkLogRecord`:
 | `trace_context`            | Extracted from `Diagnostic` `("trace_id", "span_id")` (32- and 16-digit non-zero hex) and optional boolean `"sampled"`.             |
 | `attributes`               | Present `module_path`, `file`, `line`, `column`, followed by typed `Record::key_values()` and unshadowed `Diagnostic` entries.      |
 
-| `OpentelemetryLog` method         | Effect                                                                                                                     |
-| :-------------------------------- | :------------------------------------------------------------------------------------------------------------------------- |
-| `new(name, provider)`             | Emits records through `provider` (`SdkLoggerProvider`) under an `InstrumentationScope` named `name`.                       |
-| `new_with_scope(scope, provider)` | Emits records through `provider` under a custom `InstrumentationScope` (`version`, `schema_url`, and scope `attributes`).  |
-| `with_make_body(make_body)`       | Overrides how `SdkLogRecord` bodies (`AnyValue`) are constructed via a custom `MakeBody` implementation.                   |
+| `OpentelemetryLog` method   | Effect                                                                                                       |
+| :-------------------------- | :----------------------------------------------------------------------------------------------------------- |
+| `new(scope, provider)`      | Emits records through `provider` (`SdkLoggerProvider`) under `scope` (`InstrumentationScope`).               |
+| `with_make_body(make_body)` | Overrides how `SdkLogRecord` bodies (`AnyValue`) are constructed via a custom `MakeBody` implementation.     |
 
 `opentelemetry` and `opentelemetry_sdk` are re-exported at `logforth_append_opentelemetry::{opentelemetry, opentelemetry_sdk}` so callers do not need direct Cargo dependencies solely to name SDK traits or types.
 
-### Sharing a provider and custom processors
+## Usage notes
 
-Because `OpentelemetryLog` accepts an `SdkLoggerProvider` directly, one provider (configured with custom `Resource` attributes or a tuned `BatchLogProcessor`) can back multiple logging channels with distinct `InstrumentationScope` descriptors:
-
-```rust
-use logforth_append_opentelemetry::OpentelemetryLog;
-use logforth_append_opentelemetry::opentelemetry::InstrumentationScope;
-use logforth_append_opentelemetry::opentelemetry_sdk::logs::SdkLoggerProvider;
-
-let provider = SdkLoggerProvider::builder().build();
-let general = OpentelemetryLog::new("app", provider.clone());
-let billing = OpentelemetryLog::new_with_scope(
-    InstrumentationScope::builder("billing")
-        .with_version("1.0.0")
-        .build(),
-    provider.clone(),
-);
-```
-
-## Trace correlation and operational notes
-
-- **Trace-log correlation**: Pair `OpentelemetryLog` with [`logforth-diagnostic-fastrace`](https://crates.io/crates/logforth-diagnostic-fastrace) (`FastraceDiagnostic`) or any `Diagnostic` emitting `"trace_id"` (32-digit non-zero hex) and `"span_id"` (16-digit non-zero hex), plus optional boolean `"sampled"`, to populate `LogRecord::set_trace_context`. Explicit `Record::key_values()` entries always remain ordinary `attributes`.
-- **Filter exporter transport targets at `DEBUG` / `TRACE`**: OpenTelemetry's re-entrancy suppression (`Context::enter_telemetry_suppressed_scope`) is thread-local to the SDK batch worker thread, so any `LogExporter` that dispatches network I/O onto dedicated threads or spawned async tasks runs outside that guard. When bridging global `log` output at `DEBUG` or `TRACE`, raise the threshold for your exporter's transport crates to `WARN` (for example, `reqwest` for OTLP/HTTP, or `h2`, `hyper`, `tonic`, and `tower` when `tracing/log` is active) to prevent exporter log amplification.
-- **Provider lifecycle and `static` loggers**: `Append::flush` calls `SdkLoggerProvider::force_flush`. `SdkLoggerProvider` is internally reference-counted: dropping one `OpentelemetryLog` never shuts down sibling appenders sharing the same provider, and `opentelemetry_sdk` automatically shuts down the provider when its final reference drops. Because Rust does not drop `static` items on process exit, retain a clone of `SdkLoggerProvider` and call `provider.shutdown()` explicitly before exiting when storing a `Logger` in a `static`.
-- **Custom body construction (`MakeBody` vs. `MakeBodyLayout`)**: `MakeBody` is an open extension trait that can construct any `AnyValue` body (`String`, `Map`, `ListAny`, `Bytes`, or scalar) from `Record` and `Diagnostic`. Because `logforth_core::Layout::format` writes raw `Vec<u8>` bytes, the built-in `MakeBodyLayout` adapter emits `AnyValue::Bytes` (OTLP `bytes_value`, which backends such as Grafana Loki display as Base64); implement `MakeBody` directly when emitting UTF-8 `AnyValue::String` or structured `AnyValue` bodies.
+- **Sharing a provider and custom processors**: Configure `Resource`, `SimpleLogProcessor`, or `BatchLogProcessor` (`BatchConfigBuilder`) on `SdkLoggerProvider::builder()`, then clone `provider` into each `OpentelemetryLog::new(scope, provider.clone())` channel.
+- **Provider lifecycle and `static` loggers**: `Append::flush` calls `SdkLoggerProvider::force_flush`. `SdkLoggerProvider` is internally reference-counted and shuts down automatically when its last reference drops; when storing a `Logger` in a `static`, keep a `provider` clone and call `provider.shutdown()` before process exit.
+- **Trace-log correlation**: Pair `OpentelemetryLog` with [`logforth-diagnostic-fastrace`](https://crates.io/crates/logforth-diagnostic-fastrace) (`FastraceDiagnostic`) or any `Diagnostic` emitting `"trace_id"` (32-digit non-zero hex) and `"span_id"` (16-digit non-zero hex), plus optional boolean `"sampled"`, to populate `LogRecord::set_trace_context`.
+- **Filter exporter transport targets at `DEBUG` / `TRACE`**: When bridging global `log` output at `DEBUG` or `TRACE`, raise thresholds for your exporter's transport crates (such as `reqwest`, `h2`, `hyper`, `tonic`, and `tower`) to `WARN` to avoid log amplification outside the SDK batch worker thread.
+- **Custom body construction (`MakeBody` vs. `MakeBodyLayout`)**: `MakeBody` can construct any `AnyValue` (`String`, `Map`, `ListAny`, `Bytes`, or scalar). Because `Layout::format` outputs `Vec<u8>`, `MakeBodyLayout` emits `AnyValue::Bytes` (OTLP `bytes_value`, rendered as Base64 in backends like Grafana Loki); implement `MakeBody` directly to emit UTF-8 `AnyValue::String` or structured `AnyValue` bodies.
 
 ## Documentation
 

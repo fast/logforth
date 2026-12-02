@@ -14,14 +14,16 @@
 
 //! How to export structured logs and active trace context to OpenTelemetry?
 //!
-//! Build an `SdkLoggerProvider` with a batch exporter and a service resource. Pair
-//! `OpentelemetryLog::new` with `FastraceDiagnostic` to attach the active span's trace context.
+//! Build an `SdkLoggerProvider` with a batch exporter and a service resource. Pass the payment
+//! scope and provider to `OpentelemetryLog::new`, then add `FastraceDiagnostic` to the dispatch
+//! to attach the active span's trace context.
 //! The local logger owns the only appender using the provider. Dropping the logger at the end
 //! of `main` releases the last provider reference, flushes the batch, and shuts down the exporter.
 
 use fastrace::Span;
 use fastrace::collector::SpanContext;
 use logforth::append::OpentelemetryLog;
+use logforth::append::opentelemetry::opentelemetry::InstrumentationScope;
 use logforth::append::opentelemetry::opentelemetry::Key;
 use logforth::append::opentelemetry::opentelemetry_sdk::Resource;
 use logforth::append::opentelemetry::opentelemetry_sdk::error::OTelSdkResult;
@@ -74,7 +76,10 @@ fn main() {
     let logger = logforth::builder()
         .dispatch(|d| {
             d.diagnostic(FastraceDiagnostic::new())
-                .append(OpentelemetryLog::new("payment", provider))
+                .append(OpentelemetryLog::new(
+                    InstrumentationScope::builder("payment").build(),
+                    provider,
+                ))
         })
         .build();
 

@@ -71,7 +71,10 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
                 .build(),
         )
         .build();
-    let appender = OpentelemetryLog::new("scope-service", provider);
+    let appender = OpentelemetryLog::new(
+        InstrumentationScope::builder("scope-service").build(),
+        provider,
+    );
 
     let historical_time = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let before = SystemTime::now();
@@ -158,7 +161,10 @@ fn opentelemetry_appender_encodes_typed_attributes_and_gives_record_kvs_preceden
     let provider = SdkLoggerProvider::builder()
         .with_batch_exporter(exporter.clone())
         .build();
-    let appender = OpentelemetryLog::new("typed-scope", provider);
+    let appender = OpentelemetryLog::new(
+        InstrumentationScope::builder("typed-scope").build(),
+        provider,
+    );
     let diag = StaticDiagnostic::new([("env", "from-diag"), ("region", "us-east-1")]);
 
     let logger = LoggerBuilder::new()
@@ -242,7 +248,10 @@ fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_inv
     let provider = SdkLoggerProvider::builder()
         .with_batch_exporter(exporter.clone())
         .build();
-    let appender = OpentelemetryLog::new("trace-scope", provider);
+    let appender = OpentelemetryLog::new(
+        InstrumentationScope::builder("trace-scope").build(),
+        provider,
+    );
     let emit = |record: &Record, diags: &dyn Diagnostic| {
         appender.append(record, diags).unwrap();
         appender.flush().unwrap();
@@ -359,8 +368,9 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
     let provider = SdkLoggerProvider::builder()
         .with_batch_exporter(exporter.clone())
         .build();
-    let appender = OpentelemetryLog::new("json-body", provider)
-        .with_make_body(MakeBodyLayout::new(JsonLayout::new().utc()));
+    let appender =
+        OpentelemetryLog::new(InstrumentationScope::builder("json-body").build(), provider)
+            .with_make_body(MakeBodyLayout::new(JsonLayout::new().utc()));
     let logger = LoggerBuilder::new()
         .dispatch(|d| d.append(appender))
         .build();
@@ -382,7 +392,9 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
     let provider = SdkLoggerProvider::builder()
         .with_batch_exporter(fail_exporter.clone())
         .build();
-    let fail_appender = OpentelemetryLog::new("fail-body", provider).with_make_body(FailingBody);
+    let fail_appender =
+        OpentelemetryLog::new(InstrumentationScope::builder("fail-body").build(), provider)
+            .with_make_body(FailingBody);
     let error_sink = RecordingErrorSink::default();
     let fail_logger = LoggerBuilder::new()
         .error_sink(error_sink.clone())
@@ -411,8 +423,11 @@ fn opentelemetry_appenders_preserve_scopes_and_share_provider_lifetime() {
     let billing = InstrumentationScope::builder("billing")
         .with_version("2")
         .build();
-    let first = OpentelemetryLog::new("cart", provider.clone());
-    let second = OpentelemetryLog::new_with_scope(billing.clone(), provider.clone())
+    let first = OpentelemetryLog::new(
+        InstrumentationScope::builder("cart").build(),
+        provider.clone(),
+    );
+    let second = OpentelemetryLog::new(billing.clone(), provider.clone())
         .with_make_body(MakeBodyLayout::new(JsonLayout::new().utc()));
     let record = RecordBuilder::new()
         .payload(format_args!("checkout"))

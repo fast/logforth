@@ -29,10 +29,14 @@
 //! - [`Diagnostic`] `"trace_id"` (32-digit non-zero hex) and `"span_id"` (16-digit non-zero hex),
 //!   plus optional boolean `"sampled"`, populate [`LogRecord::set_trace_context`].
 //!
-//! [`opentelemetry`] and [`opentelemetry_sdk`] are re-exported at the crate root. The provider is
-//! internally reference-counted and shuts down automatically when its last reference drops.
-//! When storing a [`Logger`][logforth_core::Logger] in a `static`, retain a clone of the provider
-//! and call [`SdkLoggerProvider::shutdown`] before process exit.
+//! Build an [`SdkLoggerProvider`] with `with_batch_exporter`, `with_simple_exporter`, or a custom
+//! [`LogProcessor`](opentelemetry_sdk::logs::LogProcessor). Use [`Resource`](opentelemetry_sdk::Resource)
+//! to describe the service. To share one pipeline across channels, pass a provider clone and a
+//! distinct [`InstrumentationScope`] to each [`OpentelemetryLog::new`] call. The provider shuts
+//! down when its last reference drops. For a [`Logger`][logforth_core::Logger] stored in a
+//! `static`, retain a provider clone and call [`SdkLoggerProvider::shutdown`] before exit.
+//!
+//! This crate re-exports [`opentelemetry`] and [`opentelemetry_sdk`] at its root.
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(missing_docs)]
@@ -40,7 +44,6 @@
 pub extern crate opentelemetry;
 pub extern crate opentelemetry_sdk;
 
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
@@ -76,6 +79,7 @@ const KEY_SAMPLED: &str = "sampled";
 ///
 /// ```
 /// use logforth_append_opentelemetry::OpentelemetryLog;
+/// use opentelemetry::InstrumentationScope;
 /// use opentelemetry_otlp::LogExporter;
 /// use opentelemetry_sdk::logs::SdkLoggerProvider;
 ///
@@ -83,7 +87,10 @@ const KEY_SAMPLED: &str = "sampled";
 /// let provider = SdkLoggerProvider::builder()
 ///     .with_batch_exporter(exporter)
 ///     .build();
-/// let appender = OpentelemetryLog::new("service_name", provider);
+/// let appender = OpentelemetryLog::new(
+///     InstrumentationScope::builder("my_service").build(),
+///     provider,
+/// );
 /// ```
 #[derive(Debug)]
 pub struct OpentelemetryLog {
@@ -93,23 +100,10 @@ pub struct OpentelemetryLog {
 }
 
 impl OpentelemetryLog {
-    /// Creates an appender with the named instrumentation scope.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use logforth_append_opentelemetry::OpentelemetryLog;
-    /// use opentelemetry_sdk::logs::SdkLoggerProvider;
-    ///
-    /// let provider = SdkLoggerProvider::builder().build();
-    /// let appender = OpentelemetryLog::new("cart", provider);
-    /// ```
-    pub fn new(name: impl Into<Cow<'static, str>>, provider: SdkLoggerProvider) -> Self {
-        let scope = InstrumentationScope::builder(name).build();
-        Self::new_with_scope(scope, provider)
-    }
-
-    /// Creates an appender that emits records under the supplied instrumentation scope.
+    /// Creates an appender for the supplied instrumentation scope.
+    /// Start with `InstrumentationScope::builder("name")` and optionally set metadata with
+    /// `with_version`, `with_schema_url`, or `with_attributes` before calling `build`.
+    /// Clone the provider to share its pipeline across channels with different scopes.
     ///
     /// # Examples
     ///
@@ -122,9 +116,9 @@ impl OpentelemetryLog {
     /// let scope = InstrumentationScope::builder("billing")
     ///     .with_version("1.2")
     ///     .build();
-    /// let appender = OpentelemetryLog::new_with_scope(scope, provider);
+    /// let appender = OpentelemetryLog::new(scope, provider);
     /// ```
-    pub fn new_with_scope(scope: InstrumentationScope, provider: SdkLoggerProvider) -> Self {
+    pub fn new(scope: InstrumentationScope, provider: SdkLoggerProvider) -> Self {
         let logger = provider.logger_with_scope(scope);
         OpentelemetryLog {
             make_body: None,
@@ -133,11 +127,8 @@ impl OpentelemetryLog {
         }
     }
 
-    /// Sets how the appender constructs each log record's body.
-    ///
-    /// By default, a nonempty payload becomes an [`AnyValue::String`] and an empty payload
-    /// leaves the body unset. A custom [`MakeBody`] can return any [`AnyValue`] variant.
-    /// [`MakeBodyLayout`] encodes a layout's output as [`AnyValue::Bytes`].
+    /// Overrides the default [`AnyValue::String`] body, which is omitted when the payload is empty.
+    /// Pass a custom [`MakeBody`] or wrap a layout in [`MakeBodyLayout`].
     ///
     /// # Examples
     ///
@@ -145,11 +136,15 @@ impl OpentelemetryLog {
     /// use logforth_append_opentelemetry::MakeBodyLayout;
     /// use logforth_append_opentelemetry::OpentelemetryLog;
     /// use logforth_layout_json::JsonLayout;
+    /// use opentelemetry::InstrumentationScope;
     /// use opentelemetry_sdk::logs::SdkLoggerProvider;
     ///
     /// let provider = SdkLoggerProvider::builder().build();
-    /// let appender = OpentelemetryLog::new("my_service", provider)
-    ///     .with_make_body(MakeBodyLayout::new(JsonLayout::default()));
+    /// let appender = OpentelemetryLog::new(
+    ///     InstrumentationScope::builder("my_service").build(),
+    ///     provider,
+    /// )
+    /// .with_make_body(MakeBodyLayout::new(JsonLayout::default()));
     /// ```
     pub fn with_make_body(mut self, make_body: impl Into<Box<dyn MakeBody>>) -> Self {
         self.make_body = Some(make_body.into());
@@ -260,16 +255,10 @@ fn log_level_to_otel_severity(level: Level) -> opentelemetry::logs::Severity {
     }
 }
 
-/// Custom strategy for constructing the [`AnyValue`] body of an OpenTelemetry log record.
-///
-/// Implement [`MakeBody`] to build any [`AnyValue`] variant from a [`Record`] and active
-/// [`Diagnostic`]s. The body can hold structured [`AnyValue::Map`] or [`AnyValue::ListAny`]
-/// values, custom [`AnyValue::String`] text, scalars, or binary payloads.
-///
-/// Because [`Layout::format`] writes raw bytes into a `Vec<u8>`, the built-in [`MakeBodyLayout`]
-/// adapter emits [`AnyValue::Bytes`] (OTLP `bytes_value`), which backends such as Grafana Loki
-/// often display as Base64. To emit the UTF-8 output of a [`Layout`] as [`AnyValue::String`],
-/// implement [`MakeBody`] directly as shown in the example.
+/// A custom constructor for any [`AnyValue`] log body.
+/// Implement this trait to emit a UTF-8 [`AnyValue::String`] from a [`Layout`] or to build a
+/// structured [`AnyValue::Map`] or [`AnyValue::ListAny`]. [`MakeBodyLayout`] emits
+/// [`AnyValue::Bytes`].
 ///
 /// # Examples
 ///
@@ -282,6 +271,7 @@ fn log_level_to_otel_severity(level: Level) -> opentelemetry::logs::Severity {
 /// use logforth_core::Layout;
 /// use logforth_core::record::Record;
 /// use logforth_layout_json::JsonLayout;
+/// use opentelemetry::InstrumentationScope;
 /// use opentelemetry_sdk::logs::SdkLoggerProvider;
 ///
 /// #[derive(Debug)]
@@ -298,8 +288,11 @@ fn log_level_to_otel_severity(level: Level) -> opentelemetry::logs::Severity {
 /// }
 ///
 /// let provider = SdkLoggerProvider::builder().build();
-/// OpentelemetryLog::new("my_service", provider)
-///     .with_make_body(MakeStringBody(JsonLayout::default()));
+/// OpentelemetryLog::new(
+///     InstrumentationScope::builder("my_service").build(),
+///     provider,
+/// )
+/// .with_make_body(MakeStringBody(JsonLayout::default()));
 /// ```
 pub trait MakeBody: fmt::Debug + Send + Sync + 'static {
     /// Constructs the [`AnyValue`] body for `record` with active `diags`.
@@ -324,12 +317,8 @@ impl<T: MakeBody + ?Sized> MakeBody for &'static T {
     }
 }
 
-/// A [`MakeBody`] adapter that formats records with a [`Layout`] into [`AnyValue::Bytes`].
-///
-/// [`Layout::format`] writes raw bytes into a `Vec<u8>`. [`MakeBodyLayout`] wraps that buffer
-/// directly as [`AnyValue::Bytes`] (OTLP `bytes_value`) without UTF-8 conversion. Backends such
-/// as Grafana Loki often display these bytes as Base64. Implement [`MakeBody`] directly to
-/// return [`AnyValue::String`] or structured [`AnyValue`] variants.
+/// A body adapter that wraps the `Vec<u8>` written by [`Layout::format`] as [`AnyValue::Bytes`].
+/// Backends such as Grafana Loki often display this OTLP `bytes_value` as Base64.
 #[derive(Debug)]
 pub struct MakeBodyLayout {
     layout: Box<dyn Layout>,
