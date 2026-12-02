@@ -15,13 +15,10 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
-use std::net::IpAddr;
-use std::net::SocketAddr;
 use std::num::NonZeroI16;
 use std::num::NonZeroI128;
 use std::num::NonZeroU32;
 use std::num::NonZeroU128;
-use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
@@ -363,49 +360,6 @@ struct StatusBytes;
 impl Serialize for StatusBytes {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_bytes(b"\xde\xad")
-    }
-}
-
-#[test]
-fn paths_and_addresses_capture_borrowed_and_promote_to_strings() {
-    let path = Path::new("logs/日本語");
-    let buf = path.to_path_buf();
-    for value in [path.log_value(), buf.log_value()] {
-        assert!(matches!(
-            value.view(),
-            ValueView::BorrowedStr("logs/日本語")
-        ));
-    }
-    let original = buf.to_str().unwrap().as_ptr();
-    let owned = ValueOwned::from(buf);
-    assert_eq!(owned.view().to_str().unwrap().as_ptr(), original);
-
-    let ip: IpAddr = "::1".parse().unwrap();
-    let addr = SocketAddr::new(ip, 8080);
-    for (value, owned, expected) in [
-        (ip.log_value(), ValueOwned::from(ip), "::1"),
-        (addr.log_value(), ValueOwned::from(addr), "[::1]:8080"),
-    ] {
-        assert_eq!(value.view().to_display().unwrap().to_string(), expected);
-        assert_eq!(owned.view().to_str(), Some(expected));
-    }
-}
-
-#[cfg(unix)]
-#[test]
-fn non_utf8_paths_format_and_promote_lossily() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-
-    let path = Path::new(OsStr::from_bytes(b"logs/\xff"));
-    let view = path.log_value().view();
-    assert_eq!(view.to_display().unwrap().to_string(), "logs/�");
-    for owned in [
-        view.to_owned(),
-        ValueOwned::from(path),
-        ValueOwned::from(path.to_path_buf()),
-    ] {
-        assert_eq!(owned.view().to_str(), Some("logs/�"));
     }
 }
 

@@ -32,9 +32,6 @@
 use std::borrow::Borrow;
 use std::borrow::Cow;
 use std::fmt;
-use std::net;
-use std::path::Path;
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::slice;
 use std::sync::Arc;
@@ -285,33 +282,24 @@ impl serde::Serialize for DebugValue<'_> {
 
 /// A value captured through its [`fmt::Display`] representation.
 #[derive(Clone, Copy)]
-pub struct DisplayValue<'a>(DisplayValueState<'a>);
-
-#[derive(Clone, Copy)]
-enum DisplayValueState<'a> {
-    Display(&'a dyn fmt::Display),
-    Path(&'a Path),
-}
+pub struct DisplayValue<'a>(&'a dyn fmt::Display);
 
 impl<'a> DisplayValue<'a> {
     /// Creates a new [`DisplayValue`] from a [`fmt::Display`] reference.
     pub const fn new(d: &'a dyn fmt::Display) -> Self {
-        Self(DisplayValueState::Display(d))
+        Self(d)
     }
 }
 
 impl fmt::Debug for DisplayValue<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(self, f)
+        fmt::Display::fmt(&self.0, f)
     }
 }
 
 impl fmt::Display for DisplayValue<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.0 {
-            DisplayValueState::Display(d) => fmt::Display::fmt(d, f),
-            DisplayValueState::Path(p) => fmt::Display::fmt(&p.display(), f),
-        }
+        fmt::Display::fmt(&self.0, f)
     }
 }
 
@@ -628,7 +616,6 @@ enum ValueState<'a> {
     Owned(&'a ValueOwned),
     Debug(&'a (dyn fmt::Debug + Sync)),
     Display(&'a (dyn fmt::Display + Sync)),
-    Path(&'a Path),
     #[cfg(feature = "serde")]
     Serde(&'a (dyn ErasedSerde + Sync)),
 }
@@ -651,7 +638,6 @@ impl fmt::Debug for ValueState<'_> {
             ValueState::Owned(v) => v.fmt(f),
             ValueState::Debug(v) => fmt::Debug::fmt(v, f),
             ValueState::Display(v) => fmt::Display::fmt(v, f),
-            ValueState::Path(p) => fmt::Display::fmt(&p.display(), f),
             #[cfg(feature = "serde")]
             ValueState::Serde(s) => SerdeValue(*s).fmt(f),
         }
@@ -684,8 +670,7 @@ impl<'a> Value<'a> {
             ValueState::Map(m) => ValueView::Map(MapValue(MapValueState::Borrowed(m))),
             ValueState::Owned(o) => o.view(),
             ValueState::Debug(d) => ValueView::Debug(DebugValue(d)),
-            ValueState::Display(d) => ValueView::Display(DisplayValue::new(d)),
-            ValueState::Path(p) => ValueView::Display(DisplayValue(DisplayValueState::Path(p))),
+            ValueState::Display(d) => ValueView::Display(DisplayValue(d)),
             #[cfg(feature = "serde")]
             ValueState::Serde(s) => ValueView::Serde(SerdeValue(s)),
         }
@@ -895,44 +880,6 @@ impl LogValue for String {
     }
 }
 
-impl LogValue for Path {
-    fn log_value(&self) -> Value<'_> {
-        match self.to_str() {
-            Some(s) => Value::str(s),
-            None => Value(ValueState::Path(self)),
-        }
-    }
-}
-
-impl LogValue for PathBuf {
-    fn log_value(&self) -> Value<'_> {
-        self.as_path().log_value()
-    }
-}
-
-macro_rules! impl_address_value {
-    ($ty:ty) => {
-        impl LogValue for $ty {
-            fn log_value(&self) -> Value<'_> {
-                Value::display(self)
-            }
-        }
-
-        impl From<$ty> for ValueOwned {
-            fn from(value: $ty) -> Self {
-                Self::str(value.to_string())
-            }
-        }
-    };
-}
-
-impl_address_value!(net::IpAddr);
-impl_address_value!(net::Ipv4Addr);
-impl_address_value!(net::Ipv6Addr);
-impl_address_value!(net::SocketAddr);
-impl_address_value!(net::SocketAddrV4);
-impl_address_value!(net::SocketAddrV6);
-
 impl LogValue for [u8] {
     fn log_value(&self) -> Value<'_> {
         Value::bytes(self)
@@ -1062,28 +1009,6 @@ impl_value_owned_from!(&'static str, |v| Self::str(v));
 impl_value_owned_from!(Cow<'static, str>, |v| Self::str(v));
 impl_value_owned_from!(Vec<u8>, |v| Self::bytes(v));
 impl_value_owned_from!(Box<[u8]>, |v| Self::bytes(v));
-
-impl_value_owned_from!(&Path, |v| Self::str(v.to_string_lossy().into_owned()));
-impl_value_owned_from!(Box<Path>, |v| Self::from(v.into_path_buf()));
-
-impl From<PathBuf> for ValueOwned {
-    fn from(path: PathBuf) -> Self {
-        Self::str(
-            path.into_os_string()
-                .into_string()
-                .unwrap_or_else(|s| s.to_string_lossy().into_owned()),
-        )
-    }
-}
-
-impl From<Cow<'_, Path>> for ValueOwned {
-    fn from(path: Cow<'_, Path>) -> Self {
-        match path {
-            Cow::Borrowed(p) => Self::from(p),
-            Cow::Owned(p) => Self::from(p),
-        }
-    }
-}
 
 impl From<Value<'_>> for ValueOwned {
     fn from(v: Value<'_>) -> Self {
