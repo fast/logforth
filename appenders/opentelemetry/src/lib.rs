@@ -15,8 +15,8 @@
 //! OpenTelemetry Logs integration for Logforth.
 //!
 //! [`OpentelemetryLog`] converts each Logforth [`Record`] into an OpenTelemetry
-//! [`SdkLogRecord`](opentelemetry_sdk::logs::SdkLogRecord) and batches exports through any
-//! [`LogExporter`]:
+//! [`SdkLogRecord`](opentelemetry_sdk::logs::SdkLogRecord) and exports records through an
+//! [`SdkLoggerProvider`]:
 //! - `timestamp` is set from [`Record::time`] (event creation time) and `observed_timestamp` is set
 //!   from [`SystemTime::now`] when appended;
 //! - `severity_number` and `severity_text` map 1-to-1 across all 24 OpenTelemetry-aligned [`Level`]
@@ -29,9 +29,10 @@
 //! - [`Diagnostic`] `"trace_id"` (32-digit non-zero hex) and `"span_id"` (16-digit non-zero hex),
 //!   plus optional boolean `"sampled"`, populate [`LogRecord::set_trace_context`].
 //!
-//! [`opentelemetry`] and [`opentelemetry_sdk`] are re-exported at the crate root. Call
-//! [`Logger::flush`](logforth_core::Logger::flush) before process exit when storing a logger in a
-//! `static` so pending batches are flushed.
+//! [`opentelemetry`] and [`opentelemetry_sdk`] are re-exported at the crate root. The provider is
+//! internally reference-counted and shuts down automatically when its last reference drops.
+//! When storing a [`Logger`][logforth_core::Logger] in a `static`, retain a clone of the provider
+//! and call [`SdkLoggerProvider::shutdown`] before process exit.
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(missing_docs)]
@@ -55,7 +56,6 @@ use logforth_core::record::Level;
 use logforth_core::record::Record;
 use opentelemetry::InstrumentationScope;
 use opentelemetry::Key;
-use opentelemetry::KeyValue;
 use opentelemetry::SpanId;
 use opentelemetry::TraceFlags;
 use opentelemetry::TraceId;
@@ -63,9 +63,6 @@ use opentelemetry::logs::AnyValue;
 use opentelemetry::logs::LogRecord;
 use opentelemetry::logs::Logger;
 use opentelemetry::logs::LoggerProvider;
-use opentelemetry_sdk::Resource;
-use opentelemetry_sdk::logs::LogExporter;
-use opentelemetry_sdk::logs::LoggerProviderBuilder;
 use opentelemetry_sdk::logs::SdkLoggerProvider;
 
 // Keep synchronized with "Appendix: Key-Value Naming Conventions" in DESIGN.md.
@@ -73,220 +70,46 @@ const KEY_TRACE_ID: &str = "trace_id";
 const KEY_SPAN_ID: &str = "span_id";
 const KEY_SAMPLED: &str = "sampled";
 
-/// A builder to configure and create an [`OpentelemetryLog`] appender.
-#[derive(Debug)]
-pub struct OpentelemetryLogBuilder {
-    scope: InstrumentationScope,
-    provider_builder: LoggerProviderBuilder,
-    labels: Vec<(Cow<'static, str>, Cow<'static, str>)>,
-    make_body: Option<Box<dyn MakeBody>>,
-}
-
-impl OpentelemetryLogBuilder {
-    /// Creates a new [`OpentelemetryLogBuilder`] backed by a batch processor over `log_exporter`.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use logforth_append_opentelemetry::OpentelemetryLogBuilder;
-    /// use opentelemetry_otlp::LogExporter;
-    /// use opentelemetry_otlp::WithExportConfig;
-    ///
-    /// let log_exporter = LogExporter::builder()
-    ///     .with_http()
-    ///     .with_endpoint("http://localhost:4317")
-    ///     .build()
-    ///     .unwrap();
-    /// let builder = OpentelemetryLogBuilder::new("my_service", log_exporter);
-    /// ```
-    pub fn new(name: impl Into<String>, log_exporter: impl LogExporter + 'static) -> Self {
-        OpentelemetryLogBuilder {
-            scope: InstrumentationScope::builder(name.into()).build(),
-            provider_builder: SdkLoggerProvider::builder().with_batch_exporter(log_exporter),
-            labels: vec![],
-            make_body: None,
-        }
-    }
-
-    /// Replaces the instrumentation scope initially created from the builder's name.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use logforth_append_opentelemetry::OpentelemetryLogBuilder;
-    /// use opentelemetry::InstrumentationScope;
-    /// use opentelemetry_otlp::LogExporter;
-    ///
-    /// let exporter = LogExporter::builder().with_http().build().unwrap();
-    /// let scope = InstrumentationScope::builder("billing")
-    ///     .with_version("1.2")
-    ///     .build();
-    /// let appender = OpentelemetryLogBuilder::new("my_service", exporter)
-    ///     .scope(scope)
-    ///     .build();
-    /// ```
-    pub fn scope(mut self, scope: InstrumentationScope) -> Self {
-        self.scope = scope;
-        self
-    }
-
-    /// Adds a label to the logs.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use logforth_append_opentelemetry::OpentelemetryLogBuilder;
-    /// use opentelemetry_otlp::LogExporter;
-    /// use opentelemetry_otlp::WithExportConfig;
-    ///
-    /// let log_exporter = LogExporter::builder()
-    ///     .with_http()
-    ///     .with_endpoint("http://localhost:4317")
-    ///     .build()
-    ///     .unwrap();
-    /// let builder = OpentelemetryLogBuilder::new("my_service", log_exporter);
-    /// builder.label("env", "production");
-    /// ```
-    pub fn label(
-        mut self,
-        key: impl Into<Cow<'static, str>>,
-        value: impl Into<Cow<'static, str>>,
-    ) -> Self {
-        self.labels.push((key.into(), value.into()));
-        self
-    }
-
-    /// Adds multiple labels to the logs.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use logforth_append_opentelemetry::OpentelemetryLogBuilder;
-    /// use opentelemetry_otlp::LogExporter;
-    /// use opentelemetry_otlp::WithExportConfig;
-    ///
-    /// let log_exporter = LogExporter::builder()
-    ///     .with_http()
-    ///     .with_endpoint("http://localhost:4317")
-    ///     .build()
-    ///     .unwrap();
-    /// let builder = OpentelemetryLogBuilder::new("my_service", log_exporter);
-    /// builder.labels(vec![("env", "production"), ("version", "1.0")]);
-    /// ```
-    pub fn labels<K, V>(mut self, labels: impl IntoIterator<Item = (K, V)>) -> Self
-    where
-        K: Into<Cow<'static, str>>,
-        V: Into<Cow<'static, str>>,
-    {
-        self.labels
-            .extend(labels.into_iter().map(|(k, v)| (k.into(), v.into())));
-        self
-    }
-
-    /// Configures a custom [`MakeBody`] implementation to construct the [`AnyValue`] body of each
-    /// log record.
-    ///
-    /// By default, [`OpentelemetryLog`] formats [`Record::payload`] as [`AnyValue::String`].
-    /// A [`MakeBody`] implementation can produce any [`AnyValue`] variant (scalars, strings,
-    /// bytes, lists, or maps) from the [`Record`] and active [`Diagnostic`]s. The built-in
-    /// [`MakeBodyLayout`] adapter wraps the `Vec<u8>` output of a [`Layout`] as
-    /// [`AnyValue::Bytes`] (OTLP `bytes_value`).
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use logforth_append_opentelemetry::MakeBodyLayout;
-    /// use logforth_append_opentelemetry::OpentelemetryLogBuilder;
-    /// use logforth_layout_json::JsonLayout;
-    /// use opentelemetry_otlp::LogExporter;
-    /// use opentelemetry_otlp::WithExportConfig;
-    ///
-    /// let log_exporter = LogExporter::builder()
-    ///     .with_http()
-    ///     .with_endpoint("http://localhost:4317")
-    ///     .build()
-    ///     .unwrap();
-    /// let builder = OpentelemetryLogBuilder::new("my_service", log_exporter);
-    /// builder.make_body(MakeBodyLayout::new(JsonLayout::default()));
-    /// ```
-    pub fn make_body(mut self, make_body: impl Into<Box<dyn MakeBody>>) -> Self {
-        self.make_body = Some(make_body.into());
-        self
-    }
-
-    /// Builds the [`OpentelemetryLog`] appender.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use logforth_append_opentelemetry::OpentelemetryLogBuilder;
-    /// use opentelemetry_otlp::LogExporter;
-    /// use opentelemetry_otlp::WithExportConfig;
-    ///
-    /// let log_exporter = LogExporter::builder()
-    ///     .with_http()
-    ///     .with_endpoint("http://localhost:4317")
-    ///     .build()
-    ///     .unwrap();
-    /// let builder = OpentelemetryLogBuilder::new("my_service", log_exporter);
-    /// let otlp_appender = builder.build();
-    /// ```
-    pub fn build(self) -> OpentelemetryLog {
-        let OpentelemetryLogBuilder {
-            scope,
-            provider_builder,
-            labels,
-            make_body,
-        } = self;
-
-        let resource = Resource::builder()
-            .with_attributes(
-                labels
-                    .into_iter()
-                    .map(|(key, value)| KeyValue::new(key, value)),
-            )
-            .build();
-
-        let provider = provider_builder.with_resource(resource).build();
-        let logger = provider.logger_with_scope(scope);
-
-        OpentelemetryLog {
-            make_body,
-            logger,
-            provider,
-            owned_provider: true,
-        }
-    }
-}
-
 /// An appender that sends log records to OpenTelemetry.
 ///
 /// # Examples
 ///
 /// ```
-/// use logforth_append_opentelemetry::OpentelemetryLogBuilder;
+/// use logforth_append_opentelemetry::OpentelemetryLog;
 /// use opentelemetry_otlp::LogExporter;
-/// use opentelemetry_otlp::WithExportConfig;
+/// use opentelemetry_sdk::logs::SdkLoggerProvider;
 ///
-/// let log_exporter = LogExporter::builder()
-///     .with_http()
-///     .with_endpoint("http://localhost:4317")
-///     .build()
-///     .unwrap();
-/// let otlp_appender = OpentelemetryLogBuilder::new("service_name", log_exporter).build();
+/// let exporter = LogExporter::builder().with_http().build().unwrap();
+/// let provider = SdkLoggerProvider::builder()
+///     .with_batch_exporter(exporter)
+///     .build();
+/// let appender = OpentelemetryLog::new("service_name", provider);
 /// ```
 #[derive(Debug)]
 pub struct OpentelemetryLog {
     make_body: Option<Box<dyn MakeBody>>,
     logger: opentelemetry_sdk::logs::SdkLogger,
     provider: SdkLoggerProvider,
-    owned_provider: bool,
 }
 
 impl OpentelemetryLog {
-    /// Creates an appender that emits records under `scope` through a shared provider.
+    /// Creates an appender with the named instrumentation scope.
     ///
-    /// Dropping the appender releases its references without explicitly shutting down the provider.
+    /// # Examples
+    ///
+    /// ```
+    /// use logforth_append_opentelemetry::OpentelemetryLog;
+    /// use opentelemetry_sdk::logs::SdkLoggerProvider;
+    ///
+    /// let provider = SdkLoggerProvider::builder().build();
+    /// let appender = OpentelemetryLog::new("cart", provider);
+    /// ```
+    pub fn new(name: impl Into<Cow<'static, str>>, provider: SdkLoggerProvider) -> Self {
+        let scope = InstrumentationScope::builder(name).build();
+        Self::new_with_scope(scope, provider)
+    }
+
+    /// Creates an appender that emits records under the supplied instrumentation scope.
     ///
     /// # Examples
     ///
@@ -296,22 +119,25 @@ impl OpentelemetryLog {
     /// use opentelemetry_sdk::logs::SdkLoggerProvider;
     ///
     /// let provider = SdkLoggerProvider::builder().build();
-    /// let scope = InstrumentationScope::builder("my_service").build();
-    /// let appender = OpentelemetryLog::from_provider(provider.clone(), scope);
-    /// drop(appender);
-    /// provider.shutdown().unwrap();
+    /// let scope = InstrumentationScope::builder("billing")
+    ///     .with_version("1.2")
+    ///     .build();
+    /// let appender = OpentelemetryLog::new_with_scope(scope, provider);
     /// ```
-    pub fn from_provider(provider: SdkLoggerProvider, scope: InstrumentationScope) -> Self {
+    pub fn new_with_scope(scope: InstrumentationScope, provider: SdkLoggerProvider) -> Self {
         let logger = provider.logger_with_scope(scope);
         OpentelemetryLog {
             make_body: None,
             logger,
             provider,
-            owned_provider: false,
         }
     }
 
     /// Sets how the appender constructs each log record's body.
+    ///
+    /// By default, a nonempty payload becomes an [`AnyValue::String`] and an empty payload
+    /// leaves the body unset. A custom [`MakeBody`] can return any [`AnyValue`] variant.
+    /// [`MakeBodyLayout`] encodes a layout's output as [`AnyValue::Bytes`].
     ///
     /// # Examples
     ///
@@ -319,12 +145,10 @@ impl OpentelemetryLog {
     /// use logforth_append_opentelemetry::MakeBodyLayout;
     /// use logforth_append_opentelemetry::OpentelemetryLog;
     /// use logforth_layout_json::JsonLayout;
-    /// use opentelemetry::InstrumentationScope;
     /// use opentelemetry_sdk::logs::SdkLoggerProvider;
     ///
     /// let provider = SdkLoggerProvider::builder().build();
-    /// let scope = InstrumentationScope::builder("my_service").build();
-    /// let appender = OpentelemetryLog::from_provider(provider, scope)
+    /// let appender = OpentelemetryLog::new("my_service", provider)
     ///     .with_make_body(MakeBodyLayout::new(JsonLayout::default()));
     /// ```
     pub fn with_make_body(mut self, make_body: impl Into<Box<dyn MakeBody>>) -> Self {
@@ -407,15 +231,6 @@ impl Append for OpentelemetryLog {
     }
 }
 
-impl Drop for OpentelemetryLog {
-    fn drop(&mut self) {
-        // Shared providers shut down via the caller or when the last SDK provider reference drops.
-        if self.owned_provider {
-            let _ = self.provider.shutdown();
-        }
-    }
-}
-
 fn log_level_to_otel_severity(level: Level) -> opentelemetry::logs::Severity {
     match level {
         Level::Trace => opentelemetry::logs::Severity::Trace,
@@ -460,14 +275,14 @@ fn log_level_to_otel_severity(level: Level) -> opentelemetry::logs::Severity {
 ///
 /// ```
 /// use logforth_append_opentelemetry::MakeBody;
-/// use logforth_append_opentelemetry::OpentelemetryLogBuilder;
+/// use logforth_append_opentelemetry::OpentelemetryLog;
 /// use logforth_append_opentelemetry::opentelemetry::logs::AnyValue;
 /// use logforth_core::Diagnostic;
 /// use logforth_core::Error;
 /// use logforth_core::Layout;
 /// use logforth_core::record::Record;
 /// use logforth_layout_json::JsonLayout;
-/// use opentelemetry_otlp::LogExporter;
+/// use opentelemetry_sdk::logs::SdkLoggerProvider;
 ///
 /// #[derive(Debug)]
 /// struct MakeStringBody<L>(L);
@@ -482,9 +297,9 @@ fn log_level_to_otel_severity(level: Level) -> opentelemetry::logs::Severity {
 ///     }
 /// }
 ///
-/// let log_exporter = LogExporter::builder().with_http().build().unwrap();
-/// OpentelemetryLogBuilder::new("my_service", log_exporter)
-///     .make_body(MakeStringBody(JsonLayout::default()));
+/// let provider = SdkLoggerProvider::builder().build();
+/// OpentelemetryLog::new("my_service", provider)
+///     .with_make_body(MakeStringBody(JsonLayout::default()));
 /// ```
 pub trait MakeBody: fmt::Debug + Send + Sync + 'static {
     /// Constructs the [`AnyValue`] body for `record` with active `diags`.

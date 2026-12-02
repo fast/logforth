@@ -28,6 +28,7 @@ fastrace = { workspace = true, features = ["enable"] }
 log = { workspace = true, features = ["kv_serde", "std"] }
 logforth = { workspace = true, features = [
   "append-fastrace",
+  "append-opentelemetry",
   "bridge-log",
   "bridge-log-serde",
   "diagnostic-fastrace",
@@ -72,6 +73,14 @@ path = "src/redact_layout.rs"
 [[example]]
 name = "testing_capture"
 path = "src/testing_capture.rs"
+
+[[example]]
+name = "opentelemetry_basic"
+path = "src/opentelemetry_basic.rs"
+
+[[example]]
+name = "opentelemetry_shared_provider"
+path = "src/opentelemetry_shared_provider.rs"
 
 [lints]
 workspace = true

@@ -18,3 +18,5 @@ cargo run -p examples --example <name>
 * **How to dynamically enable `DEBUG` logs for flagged requests while keeping `INFO` globally?** See [`dynamic_filter.rs`](src/dynamic_filter.rs).
 * **How to log `serde` structs and redact sensitive fields in a custom `Layout`?** See [`redact_layout.rs`](src/redact_layout.rs).
 * **How to capture and assert structured log records in tests?** See [`testing_capture.rs`](src/testing_capture.rs).
+* **How to export structured logs and active trace context to OpenTelemetry?** See [`opentelemetry_basic.rs`](src/opentelemetry_basic.rs).
+* **How to share a tuned OpenTelemetry `SdkLoggerProvider` across process-global channels with explicit shutdown?** See [`opentelemetry_shared_provider.rs`](src/opentelemetry_shared_provider.rs).
