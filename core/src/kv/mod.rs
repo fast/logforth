@@ -314,8 +314,6 @@ pub(super) trait ErasedSerde {
     fn to_owned(&self) -> ValueOwned;
     #[cfg(feature = "serde")]
     fn try_to_owned(&self) -> Result<ValueOwned, Error>;
-    #[cfg(feature = "serde")]
-    fn as_erased_serialize(&self) -> &dyn erased_serde::Serialize;
 }
 
 /// A borrowed value serialized on demand.

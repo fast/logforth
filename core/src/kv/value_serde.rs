@@ -30,15 +30,12 @@ impl<T: serde::Serialize> ErasedSerde for T {
     fn try_to_owned(&self) -> Result<ValueOwned, Error> {
         ValueOwned::try_from_serde(self)
     }
-
-    fn as_erased_serialize(&self) -> &dyn erased_serde::Serialize {
-        self
-    }
 }
 
 impl serde::Serialize for SerdeValue<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        erased_serde::serialize(self.0.as_erased_serialize(), serializer)
+        let owned = self.try_to_owned().map_err(serde::ser::Error::custom)?;
+        owned.view().serialize(serializer)
     }
 }
 

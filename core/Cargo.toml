@@ -33,11 +33,10 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [features]
 default = []
-serde = ["dep:erased-serde", "dep:serde"]
+serde = ["dep:serde"]
 
 [dependencies]
 # Optional dependencies
-erased-serde = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 
 [lints]
