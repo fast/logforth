@@ -420,51 +420,27 @@ fn lazy_serde_skips_rejected_records_and_memoizes_across_dispatches() {
     assert_eq!(calls.0.load(Ordering::Relaxed), 1);
 
     let value = ValueSerde::new(&calls);
-    let snapshot = value.to_owned();
     let count = |view: ValueView<'_>| {
         let map = view.to_map().unwrap();
         map.get("count").unwrap().to_u64()
     };
-    assert_eq!(count(snapshot.view()), Some(42));
+    assert_eq!(count(value.view()), Some(42));
     assert_eq!(count(value.view()), Some(42));
     assert_eq!(count(value.into_owned().view()), Some(42));
     assert_eq!(calls.0.load(Ordering::Relaxed), 2);
-
-    let value = ValueSerde::new(&calls);
-    assert_eq!(count(value.try_to_owned().unwrap().view()), Some(42));
-    assert_eq!(count(value.try_into_owned().unwrap().view()), Some(42));
-    assert_eq!(calls.0.load(Ordering::Relaxed), 3);
 
     assert_eq!(
         ValueSerde::new("unsized str").log_value().view().to_str(),
         Some("unsized str")
     );
 
-    struct CountFallible(AtomicUsize);
-
-    impl Serialize for CountFallible {
-        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-            self.0.fetch_add(1, Ordering::Relaxed);
-            FallibleSerialize.serialize(serializer)
-        }
-    }
-
-    let calls = CountFallible(AtomicUsize::new(0));
-    let value = ValueSerde::new(&calls);
-    let fallback = &*value;
     assert_eq!(
-        fallback.view().to_str(),
+        ValueSerde::new(&FallibleSerialize)
+            .log_value()
+            .view()
+            .to_str(),
         Some("<serde error: cannot serialize secret>")
     );
-    assert_eq!(
-        value.try_to_owned().unwrap_err().message(),
-        "cannot serialize secret"
-    );
-    assert_eq!(
-        value.try_into_owned().unwrap_err().message(),
-        "cannot serialize secret"
-    );
-    assert_eq!(calls.0.load(Ordering::Relaxed), 1);
 }
 
 impl Serialize for FallibleSerialize {

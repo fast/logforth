@@ -24,19 +24,12 @@ use crate::kv::Value;
 use crate::kv::ValueOwned;
 use crate::kv::ValueOwnedState;
 
-/// A borrowed [`serde::Serialize`] value that can be logged as a structured field or captured as
-/// a [`ValueOwned`] snapshot.
+/// A borrowed [`serde::Serialize`] value for lazy structured logging.
 ///
-/// The adapter dereferences to [`ValueOwned`] and implements [`LogValue`] when `T: Sync`.
-/// Logging borrows the adapter and defers serialization until a dispatch inspects the field.
-/// The first inspection caches the result, including any error, for subsequent reads and
-/// dispatches.
-///
-/// [`into_owned`](Self::into_owned), [`try_into_owned`](Self::try_into_owned), and
-/// `ValueOwned::from` consume the adapter and return the snapshot without cloning it.
-/// [`to_owned`](Self::to_owned) and [`try_to_owned`](Self::try_to_owned) populate the same cache
-/// and clone the snapshot so the adapter can be reused. If serialization fails, infallible reads
-/// and conversions yield the string `"<serde error: {message}>"`.
+/// The first dereference serializes the value and caches the [`ValueOwned`] snapshot.
+/// If serialization fails, the snapshot contains the string `"<serde error: {message}>"`.
+/// When `T: Sync`, [`LogValue`] lets dispatches share this snapshot and defers
+/// serialization until a dispatch inspects the field.
 ///
 /// # Examples
 ///
@@ -51,19 +44,11 @@ use crate::kv::ValueOwnedState;
 /// ```
 pub struct ValueSerde<'a, T: serde::Serialize + ?Sized> {
     value: &'a T,
-    cache: OnceLock<CachedValue>,
-}
-
-enum CachedValue {
-    Ok(ValueOwned),
-    Err {
-        message: String,
-        fallback: ValueOwned,
-    },
+    cache: OnceLock<ValueOwned>,
 }
 
 impl<'a, T: serde::Serialize + ?Sized> ValueSerde<'a, T> {
-    /// Borrows a value and defers serialization until inspection or conversion.
+    /// Creates an adapter that borrows the value without serializing it.
     pub const fn new(value: &'a T) -> Self {
         Self {
             value,
@@ -71,73 +56,31 @@ impl<'a, T: serde::Serialize + ?Sized> ValueSerde<'a, T> {
         }
     }
 
-    /// Returns a clone of the cached snapshot or its error placeholder, serializing on first use.
-    pub fn to_owned(&self) -> ValueOwned {
-        (**self).clone()
-    }
-
-    /// Consumes the adapter and returns its snapshot or error placeholder.
+    /// Consumes the adapter and moves out the cached snapshot, serializing the value if needed.
     ///
-    /// Moves the cached value if available, otherwise serializes the borrowed value directly.
+    /// A serialization failure yields the string `"<serde error: {message}>"`.
     pub fn into_owned(self) -> ValueOwned {
-        match self.cache.into_inner() {
-            Some(
-                CachedValue::Ok(owned)
-                | CachedValue::Err {
-                    fallback: owned, ..
-                },
-            ) => owned,
-            None => Self::serialize(self.value),
-        }
-    }
-
-    /// Returns a clone of the cached snapshot, serializing on first use.
-    ///
-    /// # Errors
-    ///
-    /// Returns the cached serialization error if the value could not be serialized.
-    pub fn try_to_owned(&self) -> Result<ValueOwned, Error> {
-        match self.resolve() {
-            CachedValue::Ok(owned) => Ok(owned.clone()),
-            CachedValue::Err { message, .. } => Err(Error::new(message.clone())),
-        }
-    }
-
-    /// Consumes the adapter and returns its snapshot, serializing only if the cache is empty.
-    ///
-    /// # Errors
-    ///
-    /// Returns the serialization error from the cached result or the direct conversion.
-    pub fn try_into_owned(self) -> Result<ValueOwned, Error> {
-        match self.cache.into_inner() {
-            Some(CachedValue::Ok(owned)) => Ok(owned),
-            Some(CachedValue::Err { message, .. }) => Err(Error::new(message)),
-            None => Self::try_serialize(self.value),
-        }
-    }
-
-    fn resolve(&self) -> &CachedValue {
         self.cache
-            .get_or_init(|| match Self::try_serialize(self.value) {
-                Ok(owned) => CachedValue::Ok(owned),
-                Err(err) => {
-                    let message = err.message().to_owned();
-                    let fallback = Self::error_value(&message);
-                    CachedValue::Err { message, fallback }
-                }
-            })
+            .into_inner()
+            .unwrap_or_else(|| Self::serialize(self.value))
+    }
+
+    /// Consumes the adapter and serializes the borrowed value even if a snapshot is cached.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error from this serialization attempt.
+    pub fn try_into_owned(self) -> Result<ValueOwned, Error> {
+        Self::try_serialize(self.value)
     }
 
     fn serialize(value: &T) -> ValueOwned {
-        Self::try_serialize(value).unwrap_or_else(|err| Self::error_value(err.message()))
+        Self::try_serialize(value)
+            .unwrap_or_else(|err| ValueOwned::str(format!("<serde error: {}>", err.message())))
     }
 
     fn try_serialize(value: &T) -> Result<ValueOwned, Error> {
         value.serialize(ValueSerializer).map_err(|err| err.0)
-    }
-
-    fn error_value(message: &str) -> ValueOwned {
-        ValueOwned::str(format!("<serde error: {message}>"))
     }
 }
 
@@ -145,12 +88,7 @@ impl<T: serde::Serialize + ?Sized> Deref for ValueSerde<'_, T> {
     type Target = ValueOwned;
 
     fn deref(&self) -> &Self::Target {
-        match self.resolve() {
-            CachedValue::Ok(owned)
-            | CachedValue::Err {
-                fallback: owned, ..
-            } => owned,
-        }
+        self.cache.get_or_init(|| Self::serialize(self.value))
     }
 }
 
