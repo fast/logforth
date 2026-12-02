@@ -79,8 +79,6 @@
 
 pub extern crate log;
 
-use log::Metadata;
-use log::Record;
 use logforth_core::Error;
 use logforth_core::Logger;
 use logforth_core::kv::Key;
@@ -154,7 +152,7 @@ impl LogBridge {
             .expect("failed to install global log logger");
     }
 
-    fn forward_log(&self, record: &Record) {
+    fn forward_log(&self, record: &log::Record) {
         let level = level_to_level(record.level());
         if !self.logger.enabled(level) {
             return;
@@ -216,11 +214,11 @@ impl From<Logger> for LogBridge {
 }
 
 impl log::Log for LogBridge {
-    fn enabled(&self, metadata: &Metadata) -> bool {
+    fn enabled(&self, metadata: &log::Metadata) -> bool {
         self.logger.enabled(level_to_level(metadata.level()))
     }
 
-    fn log(&self, record: &Record) {
+    fn log(&self, record: &log::Record) {
         self.forward_log(record);
     }
 
@@ -245,6 +243,8 @@ mod kv {
     use logforth_core::kv::Key;
     use logforth_core::kv::Value;
     use logforth_core::kv::ValueOwned;
+    #[cfg(feature = "serde")]
+    use logforth_core::kv::ValueSerde;
 
     use crate::KEY_LOG_TARGET;
 
@@ -311,7 +311,7 @@ mod kv {
         impl<'a> log::kv::VisitValue<'a> for ValueVisitor<'a> {
             fn visit_any(&mut self, value: log::kv::Value) -> Result<(), log::kv::Error> {
                 #[cfg(feature = "serde")]
-                let owned = ValueOwned::from_serde(&value);
+                let owned = ValueSerde::new(&value).into_owned();
                 #[cfg(not(feature = "serde"))]
                 let owned = {
                     let mut buf = String::new();

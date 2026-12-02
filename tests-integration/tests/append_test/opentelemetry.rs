@@ -44,6 +44,7 @@ use logforth::kv;
 use logforth::kv::KeyOwned;
 use logforth::kv::Value;
 use logforth::kv::ValueOwned;
+use logforth::kv::ValueSerde;
 use logforth::layout::JsonLayout;
 use logforth::record::Level;
 use logforth::record::Record;
@@ -179,6 +180,7 @@ fn opentelemetry_appender_encodes_typed_attributes_and_diagnostics() {
 
     let nested_list = ValueOwned::list([ValueOwned::from(1i64), ValueOwned::from("two")]);
     let nested_map = ValueOwned::map([(KeyOwned::new("k"), ValueOwned::from(true))]);
+    let serde = HashMap::from([("k", true)]);
     let raw_bytes: &[u8] = b"\x00\xff";
     let none_val: Option<u64> = None;
 
@@ -197,6 +199,7 @@ fn opentelemetry_appender_encodes_typed_attributes_and_diagnostics() {
             "empty" = none_val,
             "list" = &nested_list,
             "map" = &nested_map,
+            "serde" = ValueSerde::new(&serde),
         ],
         "structured event {}",
         7
@@ -247,7 +250,11 @@ fn opentelemetry_appender_encodes_typed_attributes_and_diagnostics() {
                 "list".to_owned(),
                 AnyValue::ListAny(Box::new(vec![AnyValue::Int(1), AnyValue::from("two")]))
             ),
-            ("map".to_owned(), AnyValue::Map(Box::new(expected_map))),
+            (
+                "map".to_owned(),
+                AnyValue::Map(Box::new(expected_map.clone()))
+            ),
+            ("serde".to_owned(), AnyValue::Map(Box::new(expected_map))),
             ("env".to_owned(), AnyValue::from("from-diag")),
             ("region".to_owned(), AnyValue::from("us-east-1")),
         ]

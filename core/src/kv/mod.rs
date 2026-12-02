@@ -23,6 +23,10 @@
 //! - **Owned snapshots** ([`KeyOwned`], [`ValueOwned`]) carry `'static + Send + Sync` structured
 //!   trees across thread boundaries and diagnostic scopes.
 //!
+//! With the `serde` feature enabled, `ValueSerde` adapts `serde::Serialize` values into lazy
+//! borrowed [`Value`] fields or [`ValueOwned`] snapshots, and key-value carriers and views
+//! implement `serde::Serialize`.
+//!
 //! Iteration over [`KeyValues`] and [`MapValue`] preserves insertion order, while point lookups via
 //! [`KeyValues::get`] and [`MapValue::get`] resolve duplicate keys using last-entry-wins order.
 //!
@@ -32,6 +36,7 @@
 use std::borrow::Borrow;
 use std::borrow::Cow;
 use std::fmt;
+use std::ops::Deref;
 use std::rc::Rc;
 use std::slice;
 use std::sync::Arc;
@@ -41,6 +46,8 @@ use crate::str::RefStr;
 
 #[cfg(feature = "serde")]
 mod value_serde;
+#[cfg(feature = "serde")]
+pub use self::value_serde::ValueSerde;
 
 /// A visitor that walks structured key-value pairs.
 ///
@@ -564,9 +571,10 @@ enum ValueState<'a> {
     Bytes(&'a [u8]),
     List(&'a [Value<'a>]),
     Map(&'a [(Key<'a>, Value<'a>)]),
-    Owned(&'a ValueOwned),
     Debug(&'a (dyn fmt::Debug + Sync)),
     Display(&'a (dyn fmt::Display + Sync)),
+    Owned(&'a ValueOwned),
+    LazyOwned(&'a (dyn Deref<Target = ValueOwned> + Sync)),
 }
 
 impl fmt::Debug for ValueState<'_> {
@@ -584,9 +592,10 @@ impl fmt::Debug for ValueState<'_> {
             ValueState::Bytes(v) => v.fmt(f),
             ValueState::List(v) => v.fmt(f),
             ValueState::Map(v) => v.fmt(f),
-            ValueState::Owned(v) => v.fmt(f),
             ValueState::Debug(v) => fmt::Debug::fmt(v, f),
             ValueState::Display(v) => fmt::Display::fmt(v, f),
+            ValueState::Owned(v) => v.fmt(f),
+            ValueState::LazyOwned(v) => (**v).fmt(f),
         }
     }
 }
@@ -615,9 +624,10 @@ impl<'a> Value<'a> {
             ValueState::Bytes(b) => ValueView::Bytes(b),
             ValueState::List(l) => ValueView::List(ListValue(ListValueState::Borrowed(l))),
             ValueState::Map(m) => ValueView::Map(MapValue(MapValueState::Borrowed(m))),
-            ValueState::Owned(o) => o.view(),
             ValueState::Debug(d) => ValueView::Debug(DebugValue(d)),
             ValueState::Display(d) => ValueView::Display(DisplayValue(d)),
+            ValueState::Owned(o) => o.view(),
+            ValueState::LazyOwned(v) => (**v).view(),
         }
     }
 
@@ -625,6 +635,7 @@ impl<'a> Value<'a> {
     pub fn to_owned(&self) -> ValueOwned {
         match self.0 {
             ValueState::Owned(o) => o.clone(),
+            ValueState::LazyOwned(v) => (**v).clone(),
             _ => self.view().to_owned(),
         }
     }
@@ -694,11 +705,6 @@ impl<'a> Value<'a> {
         Value(ValueState::Map(m))
     }
 
-    /// Creates a value borrowing an owned [`ValueOwned`].
-    pub const fn owned(v: &'a ValueOwned) -> Self {
-        Value(ValueState::Owned(v))
-    }
-
     /// Creates a value that is formatted lazily with [`fmt::Debug`].
     pub const fn debug(d: &'a (dyn fmt::Debug + Sync)) -> Self {
         Value(ValueState::Debug(d))
@@ -708,18 +714,45 @@ impl<'a> Value<'a> {
     pub const fn display(d: &'a (dyn fmt::Display + Sync)) -> Self {
         Value(ValueState::Display(d))
     }
+
+    /// Creates a value borrowing an owned [`ValueOwned`].
+    pub const fn owned(v: &'a ValueOwned) -> Self {
+        Value(ValueState::Owned(v))
+    }
+
+    /// Creates a value borrowing a lazily initialized [`ValueOwned`].
+    ///
+    /// Inspection dereferences the source, which can be any `Deref<Target = ValueOwned> + Sync`
+    /// type such as `std::sync::LazyLock<ValueOwned, F>`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::LazyLock;
+    ///
+    /// use logforth_core::kv::Value;
+    /// use logforth_core::kv::ValueOwned;
+    ///
+    /// let lazy = LazyLock::new(|| ValueOwned::from("computed"));
+    /// let value = Value::lazy_owned(&lazy);
+    /// assert_eq!(value.view().to_str(), Some("computed"));
+    /// ```
+    pub const fn lazy_owned(v: &'a (dyn Deref<Target = ValueOwned> + Sync)) -> Self {
+        Value(ValueState::LazyOwned(v))
+    }
 }
 
 /// A value that can be captured as a borrowed structured [`Value`] for logging.
 ///
-/// Structured field expressions in Logforth's native logging macros (`["key" = value]`) require
-/// [`LogValue`] and borrow `value` in place without consuming ownership. External types can
-/// implement [`LogValue`] directly using [`Value`] constructors such as [`Value::str`],
-/// [`Value::u64`], [`Value::owned`], [`Value::debug`], or [`Value::display`].
+/// Native logging macros use this trait to borrow the value in a field such as `["key" = value]`.
+/// Custom types can expose a scalar with [`Value::str`] or [`Value::u64`], borrow a snapshot with
+/// [`Value::owned`] or [`Value::lazy_owned`], or defer formatting with [`Value::debug`] or
+/// [`Value::display`]. With the `serde` feature, `kv::ValueSerde` provides this trait for a
+/// borrowed `serde::Serialize + Sync` value.
 ///
-/// Because [`LogValue::log_value`] borrows `&self`, string values captured through [`LogValue`]
-/// project as [`ValueView::BorrowedStr`]; pass [`Value::static_str`] explicitly when `'static`
-/// string provenance is needed across asynchronous boundaries.
+/// Capturing a string through [`LogValue::log_value`] ties its borrow to `&self` and yields
+/// [`ValueView::BorrowedStr`]. Pass [`Value::static_str`] explicitly to preserve a string's
+/// `'static` lifetime across asynchronous boundaries.
 pub trait LogValue {
     /// Projects `self` as a borrowed [`Value`].
     fn log_value(&self) -> Value<'_>;
