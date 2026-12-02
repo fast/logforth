@@ -237,14 +237,18 @@ impl Append for OpentelemetryLog {
                 log_record.add_attribute(key_to_key(key), value_to_any_value(value));
             }
         } else {
-            let mut attributes: Vec<(Key, Option<AnyValue>)> = Vec::new();
+            let kvs = record.key_values();
+            let mut attributes: Vec<(Key, Option<AnyValue>)> = if kvs.is_empty() {
+                Vec::new()
+            } else {
+                Vec::with_capacity(kvs.len() + 4)
+            };
             diags.visit(&mut |key: KeyView, value: ValueView| {
                 if !consumed(key.as_str()) {
                     attributes.push((key_to_key(key), Some(value_to_any_value(value))));
                 }
                 Ok(())
             })?;
-            let kvs = record.key_values();
             if !kvs.is_empty() {
                 attributes.reserve(kvs.len());
             }
