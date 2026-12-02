@@ -14,10 +14,9 @@
 
 //! How to log `serde` structs and redact sensitive fields in a custom `Layout`?
 //!
-//! Borrow `serde::Serialize` values as structured fields with `ValueSerde::new(&attempt)`, then
-//! wrap an inner `Layout` with a custom `Layout` that walks record key-values and diagnostics via
-//! `ValueView`, replacing sensitive keys across top-level and nested maps or lists before
-//! delegating formatting.
+//! Pass `ValueSerde::new(&attempt)` to borrow a `serde::Serialize` struct as a structured log
+//! field, and wrap an inner `Layout` in a custom `Layout` that walks record fields and diagnostics
+//! via `ValueView` to redact sensitive keys across nested maps and lists before formatting.
 
 use std::collections::BTreeMap;
 

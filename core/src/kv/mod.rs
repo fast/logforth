@@ -23,6 +23,10 @@
 //! - **Owned snapshots** ([`KeyOwned`], [`ValueOwned`]) carry `'static + Send + Sync` structured
 //!   trees across thread boundaries and diagnostic scopes.
 //!
+//! With the `serde` feature enabled, `ValueSerde` adapts `serde::Serialize` values into lazy
+//! borrowed [`Value`] fields or [`ValueOwned`] snapshots, and key-value carriers and views
+//! implement `serde::Serialize`.
+//!
 //! Iteration over [`KeyValues`] and [`MapValue`] preserves insertion order, while point lookups via
 //! [`KeyValues::get`] and [`MapValue::get`] resolve duplicate keys using last-entry-wins order.
 //!
@@ -715,19 +719,40 @@ impl<'a> Value<'a> {
     pub const fn owned(v: &'a ValueOwned) -> Self {
         Value(ValueState::Owned(v))
     }
+
+    /// Creates a value borrowing a lazily initialized [`ValueOwned`].
+    ///
+    /// Inspection dereferences the source, which can be any `Deref<Target = ValueOwned> + Sync`
+    /// type such as `std::sync::LazyLock<ValueOwned, F>`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::LazyLock;
+    ///
+    /// use logforth_core::kv::Value;
+    /// use logforth_core::kv::ValueOwned;
+    ///
+    /// let lazy = LazyLock::new(|| ValueOwned::from("computed"));
+    /// let value = Value::lazy_owned(&lazy);
+    /// assert_eq!(value.view().to_str(), Some("computed"));
+    /// ```
+    pub const fn lazy_owned(v: &'a (dyn Deref<Target = ValueOwned> + Sync)) -> Self {
+        Value(ValueState::LazyOwned(v))
+    }
 }
 
 /// A value that can be captured as a borrowed structured [`Value`] for logging.
 ///
-/// Structured field expressions in Logforth's native logging macros (`["key" = value]`) require
-/// [`LogValue`] and borrow `value` in place without consuming ownership. External types can
-/// implement [`LogValue`] directly using [`Value`] constructors such as [`Value::str`],
-/// [`Value::u64`], [`Value::owned`], [`Value::debug`], or [`Value::display`].
-/// With the `serde` feature, `kv::ValueSerde` adapts serializable values for structured logging.
+/// Native logging macros use this trait to borrow the value in a field such as `["key" = value]`.
+/// Custom types can expose a scalar with [`Value::str`] or [`Value::u64`], borrow a snapshot with
+/// [`Value::owned`] or [`Value::lazy_owned`], or defer formatting with [`Value::debug`] or
+/// [`Value::display`]. With the `serde` feature, `kv::ValueSerde` provides this trait for a
+/// borrowed `serde::Serialize + Sync` value.
 ///
-/// Because [`LogValue::log_value`] borrows `&self`, string values captured through [`LogValue`]
-/// project as [`ValueView::BorrowedStr`]; pass [`Value::static_str`] explicitly when `'static`
-/// string provenance is needed across asynchronous boundaries.
+/// Capturing a string through [`LogValue::log_value`] ties its borrow to `&self` and yields
+/// [`ValueView::BorrowedStr`]. Pass [`Value::static_str`] explicitly to preserve a string's
+/// `'static` lifetime across asynchronous boundaries.
 pub trait LogValue {
     /// Projects `self` as a borrowed [`Value`].
     fn log_value(&self) -> Value<'_>;
