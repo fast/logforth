@@ -86,7 +86,7 @@ All significant changes to this project will be documented in this file.
 * Perform lossless checked range conversions across integer variants in `ValueView::{to_i64, to_u64, to_i128, to_u128}` in `logforth-core`.
 * Map `kv::ValueView::Bytes` to `AnyValue::Bytes` and omit empty default message bodies (leaving `SdkLogRecord::body` unset) in `logforth-append-opentelemetry`.
 * Format escaped journal field names without intermediate `String` allocations and write `kv::ValueView::Bytes` as raw binary field payloads in `logforth-append-journald`.
-* Derive `PartialEq`, `Eq`, `Hash`, and `Default` (`Rfc3164`) for `SyslogFormat`, format syslog records outside the sender lock, and reuse stream framing buffers across records in `logforth-append-syslog`.
+* Mark `Framing` in `logforth-syslog` and `SyslogFormat` in `logforth-append-syslog` as `#[non_exhaustive]`, derive `PartialEq`, `Eq`, `Hash`, and `Default` (`Rfc3164`) for `SyslogFormat`, format syslog records outside the sender lock, and reuse stream framing buffers across records in `logforth-append-syslog`.
 
 ### Bug fixes
 
