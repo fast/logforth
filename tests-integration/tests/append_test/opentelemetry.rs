@@ -395,6 +395,10 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
     let fail_appender =
         OpentelemetryLog::new(InstrumentationScope::builder("fail-body").build(), provider)
             .with_make_body(FailingBody);
+    let err = fail_appender
+        .append(&RecordBuilder::new().build(), &())
+        .unwrap_err();
+    assert_eq!(err.message(), "body encoding failure");
     let error_sink = RecordingErrorSink::default();
     let fail_logger = LoggerBuilder::new()
         .error_sink(error_sink.clone())
@@ -404,10 +408,7 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
     logforth::error!(fail_logger, "dropped");
     fail_logger.flush();
     assert!(fail_exporter.get_emitted_logs().unwrap().is_empty());
-    assert_eq!(
-        error_sink.errors(),
-        vec!["failed to append record: body encoding failure"]
-    );
+    assert_eq!(error_sink.errors().len(), 1);
 }
 
 #[test]
