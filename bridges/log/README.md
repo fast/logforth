@@ -46,6 +46,8 @@ fn main() -> Result<(), logforth_core::Error> {
 
 When routing individual call sites with `log::info!(logger: bridge, ...)` without installing a global logger, ensure the process-wide `log::max_level()` ceiling (which defaults to `Off`) covers the bridge's active levels via `log::set_max_level(log::max_level().max(bridge.max_level()))`.
 
+`log` is re-exported at `logforth_bridge_log::log` so callers do not need a direct Cargo dependency solely to name `log::LevelFilter` or related types.
+
 ## Mapping semantics
 
 Each `log::Level` maps 1-to-1 to the corresponding `logforth_core::record::Level`:

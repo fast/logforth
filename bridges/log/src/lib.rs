@@ -29,6 +29,9 @@
 //! without the `logforth` facade, or when passing an explicit [`LogBridge`] to
 //! `log::info!(logger: bridge, ...)`.
 //!
+//! The crate re-exports `log` at `logforth_bridge_log::log`, so callers can use
+//! [`log::LevelFilter`] and related types without adding a separate dependency.
+//!
 //! [`logforth::starter_log`]: https://docs.rs/logforth/0.31.0/logforth/starter_log/index.html
 //!
 //! # Mapping semantics
@@ -68,6 +71,8 @@
 //! To use `log::info!(logger: bridge, ...)` without installing a global logger, also raise the
 //! process-wide [`log::max_level()`] (default `Off`), for example with
 //! `log::set_max_level(log::max_level().max(bridge.max_level()))`.
+
+pub extern crate log;
 
 use log::Metadata;
 use log::Record;

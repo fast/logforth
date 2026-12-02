@@ -85,9 +85,20 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
         appender.append(&bare, &()).unwrap();
     }
 
+    appender.append(&RecordBuilder::new().build(), &()).unwrap();
+    let empty = "";
+    appender
+        .append(
+            &RecordBuilder::new()
+                .payload(format_args!("{empty}"))
+                .build(),
+            &(),
+        )
+        .unwrap();
+
     appender.flush().unwrap();
     let logs = exporter.get_emitted_logs().unwrap();
-    assert_eq!(logs.len(), 1 + Level::ALL.len());
+    assert_eq!(logs.len(), 1 + Level::ALL.len() + 2);
 
     let first = &logs[0];
     assert_eq!(first.instrumentation.name(), "scope-service");
@@ -123,6 +134,8 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
         assert_eq!(emitted.severity_text(), Some(level.name()));
         assert!(emitted.attributes_iter().next().is_none());
     }
+    assert_eq!(logs[1 + Level::ALL.len()].record.body(), None);
+    assert_eq!(logs[2 + Level::ALL.len()].record.body(), None);
 
     assert!(!exporter.is_shutdown_called());
     drop(appender);

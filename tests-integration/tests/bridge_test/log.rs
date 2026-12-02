@@ -52,7 +52,10 @@ fn max_level_accessors_enabled_and_flush() {
     }
 
     let noop = LogBridge::default();
-    assert_eq!(noop.max_level(), log::LevelFilter::Off);
+    assert_eq!(
+        noop.max_level(),
+        logforth::bridge::log::log::LevelFilter::Off
+    );
     assert!(!noop.logger().enabled(Level::Error));
     for (filter, expected) in [
         (LevelFilter::Equal(Level::Fatal), log::LevelFilter::Off),

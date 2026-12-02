@@ -103,8 +103,12 @@ impl PlainTextLayout {
             write!(writer, " {file}:{line}").map_err(make_error)?;
         }
 
-        let message = record.payload();
-        write!(writer, " {message}").map_err(make_error)?;
+        let msg_start = writer.0.len();
+        writer.0.push(b' ');
+        write!(writer, "{}", record.payload()).map_err(make_error)?;
+        if writer.0.len() == msg_start + 1 {
+            writer.0.pop();
+        }
 
         record.key_values().visit(&mut writer)?;
         diags.visit(&mut writer)
