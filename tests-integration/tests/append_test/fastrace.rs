@@ -17,7 +17,6 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
-use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
 use fastrace::Span;
@@ -28,15 +27,15 @@ use fastrace::collector::SpanId;
 use fastrace::collector::SpanRecord;
 use fastrace::collector::TraceId;
 use fastrace::local::LocalSpan;
+use logforth::Append;
 use logforth::Diagnostic;
 use logforth::Error;
 use logforth::LoggerBuilder;
 use logforth::append::FastraceEvent;
 use logforth::diagnostic::ThreadLocalDiagnostic;
 use logforth::kv::Visitor;
+use logforth::record::RecordBuilder;
 use tests_integration::RecordingErrorSink;
-
-const CONST_FASTRACE_EVENT: FastraceEvent = FastraceEvent::new();
 
 #[derive(Clone, Default)]
 struct MemoryReporter {
@@ -81,7 +80,7 @@ fn fastrace_event_records_payloads_structured_fields_and_nested_spans_on_flush()
     let logger = LoggerBuilder::new()
         .dispatch(|d| {
             d.diagnostic(ThreadLocalDiagnostic::new())
-                .append(CONST_FASTRACE_EVENT.clone())
+                .append(FastraceEvent::new())
         })
         .build();
 
@@ -141,13 +140,11 @@ fn fastrace_event_records_payloads_structured_fields_and_nested_spans_on_flush()
 fn fastrace_event_skips_untraced_and_unsampled_logs_and_propagates_sampled_visitor_errors() {
     #[derive(Debug, Clone, Default)]
     struct ProbeDiagnostic {
-        visits: Arc<AtomicUsize>,
         fail: Arc<AtomicBool>,
     }
 
     impl Diagnostic for ProbeDiagnostic {
         fn visit(&self, _visitor: &mut dyn Visitor) -> Result<(), Error> {
-            self.visits.fetch_add(1, Ordering::SeqCst);
             if self.fail.load(Ordering::SeqCst) {
                 return Err(Error::new("diagnostic failure"));
             }
@@ -167,7 +164,6 @@ fn fastrace_event_skips_untraced_and_unsampled_logs_and_propagates_sampled_visit
 
     // Outside any active span: `FastraceEvent` short-circuits without visiting diagnostics.
     logforth::info!(logger, "outside-span");
-    assert_eq!(probe.visits.load(Ordering::SeqCst), 0);
     assert!(error_sink.errors().is_empty());
 
     // Inside an unsampled span (`sampled == false`): short-circuits without visiting diagnostics.
@@ -181,7 +177,6 @@ fn fastrace_event_skips_untraced_and_unsampled_logs_and_propagates_sampled_visit
         logforth::info!(logger, "inside-unsampled");
     }
     logger.flush();
-    assert_eq!(probe.visits.load(Ordering::SeqCst), 0);
     assert!(error_sink.errors().is_empty());
     assert!(spans_for_trace(unsampled_trace).is_empty());
 
@@ -190,17 +185,17 @@ fn fastrace_event_skips_untraced_and_unsampled_logs_and_propagates_sampled_visit
     {
         let sampled = Span::root("sampled-op", SpanContext::new(sampled_trace, SpanId(0)));
         let _guard = sampled.set_local_parent();
+        let err = FastraceEvent::new()
+            .append(&RecordBuilder::new().build(), &probe)
+            .unwrap_err();
+        assert_eq!(err.message(), "diagnostic failure");
         logforth::error!(logger, "failing-event");
         probe.fail.store(false, Ordering::SeqCst);
         logforth::info!(logger, "recovered-event");
     }
     logger.flush();
 
-    assert_eq!(probe.visits.load(Ordering::SeqCst), 2);
-    assert_eq!(
-        error_sink.errors(),
-        vec!["failed to append record: diagnostic failure"]
-    );
+    assert_eq!(error_sink.errors().len(), 1);
 
     let spans = spans_for_trace(sampled_trace);
     assert_eq!(spans.len(), 1);

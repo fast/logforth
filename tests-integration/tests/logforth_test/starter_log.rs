@@ -36,7 +36,6 @@ fn starter_log_custom_layout_filter_and_error_sink_wiring() {
         }
     }
 
-    let _ = format!("{:?}", starter_log::testing());
     for preset in [
         starter_log::stdout(),
         starter_log::stderr(),

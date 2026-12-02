@@ -4,477 +4,240 @@
 
 ### Improvements
 
-* Leverage `log::kv::Key::to_static_str` when possible.
+* Reuse `'static` string keys in `logforth-bridge-log` via `log::kv::Key::to_static_str` when available.
 
 ## v0.30.0 (2026-06-03)
 
 ### Breaking changes
 
-* Bump minimum supported Rust version (MSRV) to 1.89.0.
-* `Append` has no more `exit` method. Users should keep a logger handle and compose `Logger::flush()` with their own graceful shutdown logic.
-* `Async` appender's `flush` method is now blocking until all buffered logs are flushed by worker threads. Any errors during flushing will be propagated back to the `flush` caller.
-* `Record::payload` is now `std::fmt::Arguments` instead of `Cow<'static, str>`.
-* `RecordOwned::as_record` has been removed; use `RecordOwned::with` instead. (This is a limitation of Rust as described [here](https://github.com/rust-lang/rust/issues/92698#issuecomment-3311144848).)
-* `logforth_core::Error::with_source` now set the optional source field instead of append a sources list.
-* `logforth_core::kv` has been totally redesigned to decouple from `value-bag`. See [PR-229](https://github.com/fast/logforth/pull/229) for details.
-* `logforth_core::filter::env_filter` is now factored out into `logforth-filter-rustlog` crate. `EnvFilter` is renamed to `RustLogFilter`. So do other related types and feature flags.
+* Raise the minimum supported Rust version (MSRV) from `1.85.0` to `1.89.0`.
+* Remove `Append::exit`; retain a `Logger` handle and call `Logger::flush()` during application shutdown.
+* `Async::flush` now blocks until the worker thread drains and flushes all buffered records (routing downstream flush errors through the configured `Trap`).
+* Change `Record::payload` from `&str` to `std::fmt::Arguments` and `RecordBuilder::payload` from `impl Into<Cow<'static, str>>` to `std::fmt::Arguments`.
+* Remove `RecordOwned::as_record`; use `RecordOwned::with` to access a borrowed `Record` view.
+* Rename `logforth_core::Error::set_source` to `Error::with_source` (panicking if a source is already set) and add `Error::sources`.
+* Redesign `logforth_core::kv` to remove the `value-bag` dependency.
+* Move `logforth_core::filter::env_filter` into the `logforth-filter-rustlog` crate and rename `EnvFilter` (along with its related types and feature flags) to `RustLogFilter`.
 
 ## v0.29.1 (2025-11-03)
 
 ### Bug fixes
 
-* `Record::target_static` should return `&'static str` instead of `&str`.
+* `Record::target_static` now returns `Option<&'static str>` instead of `Option<&str>`.
 
 ## v0.29.0 (2025-11-03)
 
 ### Breaking changes
 
-* Rename `DefaultTrap` to `BestEffortTrap` for better clarity.
+* Rename `DefaultTrap` to `BestEffortTrap`.
 * Rename `logforth_core::record::Metadata` to `FilterCriteria`.
-* Redesign `LevelFilter` to allow different comparison methods.
-* Redesign `Level` as opentelemetry severity numbers.
-    * Add `Level::Fatal` variant to represent fatal level logs.
-* `LogStarterStdStreamBuilder`'s setter follows builder pattern.
-  * `LogStarterStdStreamBuilder::with_layout` is now `layout`.
-  * `LogStarterStdStreamBuilder::with_filter` is now `filter`.
+* Redesign `LevelFilter` to support exact, negated, and directional severity comparisons.
+* Align `Level` with OpenTelemetry severity numbers and add `Level::Fatal` variants.
+* Rename `LogStarterStdStreamBuilder::with_layout` and `LogStarterStdStreamBuilder::with_filter` to `layout` and `filter`.
 
 ### New features
 
-* Add `logforth-diagnostic-task-local` and `TaskLocalDiagnostic` to support task-local key-value context.
+* Add `logforth-diagnostic-task-local` and `TaskLocalDiagnostic` for task-local key-value diagnostic context.
 
 ### Bug fixes
 
-* Fix `FastraceDiagnostic` does not format `trace_id` and `span_id` as hex strings.
+* `FastraceDiagnostic` now formats `trace_id` and `span_id` as hexadecimal strings.
 
 ## v0.28.1 (2025-10-06)
 
-### Documentation changes
+### Improvements
 
-* `doc_auto_cfg` is now `doc_cfg`.
+* Build docs.rs documentation with `doc_cfg` instead of `doc_auto_cfg`.
 
 ## v0.28.0 (2025-10-06)
 
 ### Breaking changes
 
-#### Interfaces
-
-* To work with the `log` crate, now it's recommended to add the "starter-log" feature flag and set both:
-    ```rust
-    fn main() {
-        logforth::starter_log::builder().apply();
-    }
-    ```
-* `TextLayout` is now behind `layout-text` feature flag, and colored is always available when the feature is enabled.
-* `EnvFilter` is now self-hosted. Some methods may be changed, but the general user experience should retain:
-    * `EnvFilter`'s constructors (`from_env`, etc.) are moved to `EnvFilterBuilder`.
-* There is no longer `NonBlocking` related logics.
-
-#### File appender
-
-* `SingleFile` appender is removed. You can replace it with `append::File`.
-* `RollingFile` is now `File` and is behind `append-file` flag.
-* `File` appender now requires `filename` when constructing.
-* `File`'s `filename_prefix` is now renamed to mandatory `filename`.
-* `File`'s `max_log_files` now takes `NonZeroUsize`.
-* `File`'s rollover strategy methods has been changed:
-    * `max_file_size` -> `rollover_size` and takes `NonZeroUsize`
-    * `rotation` -> `rollover_minutely`, `rollover_hourly`, `rollover_daily`
-    * By default, no rollover is performed.
-* Rollover filename strategy has been changed:
-    ```
-    given:
-    filename = app
-    filename_suffix = log
-    max_log_files = 3
-
-    before rollover:
-    app.log
-    app.1.log
-    app.2.log
-
-    after rollover:
-    app.log
-    app.1.log - old app.log
-    app.2.log - old app.1.log
-    - old app.2.log deleted
-    ```
-
-#### Developments
-
-* All interfaces that return `anyhow::Result` is now using a result over `logforth::Error`.
-* Internal log structs are migrated from `log` crate to self-hosted types. This should not affect most users, but if you are customizing appender, layout, filter, and diagnostic, you should replace `log::Record`, `log::Metadata`, or `log::Level`, with `logforth::Record`, `logforth::Metadata`, or `logforth::Level`.
-* All components are factored out into their own crates.
-
-#### Minors
-
-* `JsonLayout` now collects diagnostics context into a separate field `diags`.
-* Upgrade to opentelemetry 0.31.0.
+* Split Logforth components into dedicated `logforth-*` crates behind feature flags on `logforth`, moving `TextLayout` behind `layout-text` (with color support always enabled when `layout-text` is active).
+* Replace `anyhow::Result` across public interfaces with `Result<_, logforth::Error>`, and replace `log` crate record types (`log::Record`, `log::Metadata`, `log::Level`) on custom `Append`, `Layout`, `Filter`, and `Diagnostic` implementations with Logforth's own `Record`, `Metadata`, and `Level` types.
+* Recommend configuring global `log` integration via `logforth::starter_log::builder().apply()` behind the `starter-log` feature flag.
+* Replace built-in appender `NonBlocking` workers with the explicit `Async` wrapper appender.
+* Remove `SingleFile` appender and rename `RollingFile` to `File` behind the `append-file` feature flag, requiring `filename` as a literal stem (renaming `filename_prefix` to `filename`), taking `NonZeroUsize` in `max_log_files`, disabling rollover by default, renaming `max_file_size` to `rollover_size`, replacing `rotation` with `rollover_minutely`, `rollover_hourly`, and `rollover_daily`, and numbering rolled archives sequentially (`<filename>[.<date>].1.<suffix>`, `<filename>[.<date>].2.<suffix>`, ...) instead of by timestamp alone.
+* Move `EnvFilter` constructors (`from_env`, etc.) onto `EnvFilterBuilder` in the self-hosted directive parser.
+* `JsonLayout` now collects diagnostic context into a separate `"diags"` field.
+* Upgrade `opentelemetry` to `0.31.0`.
 
 ### Notable changes
 
-* Timestamp format in `TextLayout`, `JsonLayout`, and `LogfmtLayout` is changed from RFC 9557 to RFC 3339 format.
-  * That is, from "2025-01-10T15:22:37.868815+08:00[Asia/Shanghai]" to "2025-01-10T15:22:37.868815+08:00".
+* Format timestamps in `TextLayout`, `JsonLayout`, and `LogfmtLayout` as RFC 3339 (`+HH:MM`) instead of RFC 9557 (`+HH:MM[Zone]`).
 
 ### New features
 
-* `PlainTextLayout` is added to support plain text format without any extra dependency.
-* `Async` appender is added to support async logging with configurable buffer size and worker threads.
-* `Trap` trait and a default `DefaultTrap` is added to support handling internal errors.
+* Add `PlainTextLayout` with zero external dependencies.
+* Add `Async` appender for buffered background-thread logging with a configurable thread name and buffer limit.
+* Add `Trap` and `DefaultTrap` for handling internal pipeline errors.
 
 ## v0.27.0 (2025-08-18)
 
 ### Notable changes
 
-* Bump the Rust edition to 2024.
-* Claim stabilize targets for the crate.
+* Upgrade the workspace Rust edition to `2024` and declare supported target platforms.
 
 ## v0.26.2 (2025-07-13)
 
 ### Bug fixes
 
-* `RollingFile` appender now correctly delete old files on systems where `create_time` is not available ([#142](https://github.com/fast/logforth/pull/142))
+* `RollingFile` no longer fails to prune old log files on filesystems without `create_time` metadata.
 
 ## v0.26.1 (2025-06-05)
 
 ### New features
 
-* Implement `Testing` appender that sends logs to `eprintln!`.
+* Add `Testing` appender to emit records through `eprintln!` for test output capture.
 
 ## v0.26.0 (2025-06-04)
 
 ### Breaking changes
 
-* `OpenTelemetryLogBuild::build` is now infallible.
-* Upgrade to opentelemetry 0.30.0.
-* Feature flags are renamed with prefix like `append-rolling-file` and `layout-json`.
-* `OpenTelemetryLog` appender now accepts `MakeBody` over `Layout`.
-* `Filter::matches` and `Filter::enabled` now take an extra `&[Box<dyn Diagnostic>]` argument to retrieve the mapped diagnostics context.
+* Upgrade `opentelemetry` to `0.30.0`.
+* Rename feature flags with component prefixes such as `append-rolling-file` and `layout-json`.
+* `OpentelemetryLogBuilder::build` is now infallible, and `OpentelemetryLog` accepts `MakeBody` instead of `Layout`.
+* `Filter::matches` and `Filter::enabled` now receive `&[Box<dyn Diagnostic>]` to inspect diagnostic context.
 
 ## v0.25.0 (2025-05-15)
 
 ### Breaking changes
 
-* `OpenTelemetryLogBuild::new` now accepts `opentelemetry_otlp::LogExporter`.
-* Bump minimum supported Rust version (MSRV) to 1.85.0.
+* Raise the minimum supported Rust version (MSRV) to `1.85.0`.
+* `OpentelemetryLogBuilder::new` now accepts `opentelemetry_otlp::LogExporter`.
 
 ### Improvements
 
-* `FastraceDiagnostic` now exports `sampled` attribute.
+* Export the `sampled` attribute in `FastraceDiagnostic`.
 
 ## v0.24.0 (2025-04-09)
 
 ### Breaking changes
 
-* `Diagnostic` is now a trait. `Visitor`'s method signature is simplified.
-* `Append::flush` is now fallible.
-* `Diagnostic`'s and `Visitor`'s `visit` methods are fallible.
-* `NonBlocking` related types and the feature flag are now private.
-* `logforth::Builder` is renamed to `logforth::LoggerBuilder`.
-* `LoggerBuilder` has no longer an option to configure the global `max_level`. Check its documentation for more details.
-* Constructing `RollingFile` and `Syslog` appender is heavily simplified.
-
-Before:
-
-```rust
-fn construct_rolling_file() {
-    let rolling_writer = RollingFileWriter::builder()
-        .rotation(Rotation::Daily)
-        .filename_prefix("app_log")
-        .build("logs")
-        .unwrap();
-
-    let (non_blocking, _guard) = rolling_file::non_blocking(rolling_writer).finish();
-
-    logforth::builder()
-        .dispatch(|d| {
-            d.filter(log::LevelFilter::Trace)
-                .append(RollingFile::new(non_blocking).with_layout(JsonLayout::default()))
-        })
-        .apply();
-}
-
-fn construct_syslog() {
-    let syslog_writer = SyslogWriter::tcp_well_known().unwrap();
-    let (non_blocking, _guard) = syslog::non_blocking(syslog_writer).finish();
-
-    logforth::builder()
-        .dispatch(|d| {
-            d.filter(log::LevelFilter::Trace)
-                .append(Syslog::new(non_blocking))
-        })
-        .apply();
-}
-```
-
-After:
-
-```rust
-fn construct_rolling_file() {
-    let (rolling_writer, _guard) = RollingFileBuilder::new("logs")
-        .layout(JsonLayout::default())
-        .rotation(Rotation::Daily)
-        .filename_prefix("app_log")
-        .build()
-        .unwrap();
-
-    logforth::builder()
-        .dispatch(|d| d.filter(log::LevelFilter::Trace).append(rolling_writer))
-        .apply();
-}
-
-fn construct_syslog() {
-    let (append, _guard) = SyslogBuilder::tcp_well_known().unwrap().build();
-
-    logforth::builder()
-        .dispatch(|d| d.filter(log::LevelFilter::Trace).append(append))
-        .apply();
-}
-```
-
+* Convert `Diagnostic` into a trait with fallible `visit`, make `Visitor::visit` and `Append::flush` fallible, and remove public `NonBlocking` types and its feature flag.
+* Rename `logforth::Builder` to `logforth::LoggerBuilder` and remove global `max_level` configuration from `LoggerBuilder`.
+* Simplify `RollingFileBuilder` and `SyslogBuilder` construction by integrating `NonBlocking` management into the appenders (`RollingFileBuilder::new("logs")...build()` and `SyslogBuilder::tcp_well_known()?.build()`).
 
 ### New features
 
-* Add `LogfmtLayout` to support logfmt format.
-* Add `GoogleStructuredLogLayout` to support Google structured log format.
-* `LoggerBuilder` now has a `build` method to construct the `Logger` for use.
+* Add `LogfmtLayout` for `logfmt` formatting.
+* Add `GoogleStructuredLogLayout` for Google Cloud Structured Logging.
+* Add `LoggerBuilder::build` to construct a `Logger` without installing it globally.
 
 ## v0.23.1 (2025-03-23)
 
 ### Improvements
 
-* Upgrade to opentelemetry 0.29.0 to avoid transitive dependency to axum.
+* Upgrade `opentelemetry` to `0.29.0` to drop the transitive `axum` dependency.
 
 ## v0.23.0 (2025-03-17)
 
 ### Breaking changes
 
-* `Layout` and `Filter` as traits
-* Default features are now empty; no more `colored` in default.
+* Convert `Layout` and `Filter` into traits.
+* Remove all default Cargo features, including `colored`.
 
 ### New features
 
-* Add `StaticDiagnostic` for globally configuring context.
+* Add `StaticDiagnostic` for static key-value diagnostic context.
 
 ## v0.22.1 (2025-02-20)
 
-### Refactor
+### New features
 
-* Revisit all `pub(crate)` methods:
-  * Expose `Layout::format` and all layout impls `format` method.
-  * Expose `Nonblocking` methods to make it usable outside this crate.
+* Expose `Layout::format` on `Layout` and built-in layout types, and expose `NonBlocking` methods publicly.
 
 ## v0.22.0 (2025-02-13)
 
 ### Breaking changes
 
-* Upgrade `jiff` to 0.2.0 and `opentelemetry` to 0.28.0.
+* Upgrade `jiff` to `0.2.0` and `opentelemetry` to `0.28.0`.
 
 ## v0.21.0 (2025-01-15)
 
 ### Breaking changes
 
-* Re-export `colored` to decouple the dependency. In addition, replace the `no-color` feature flag with the `colored` feature flag.
+* Replace the `no-color` feature flag with `colored` and re-export `colored`.
 
 ## v0.20.0 (2025-01-08)
 
 ### Breaking changes
 
-* Bump MSRV to 1.80 for upgrading `colored` to 3.0.
-* Layout and Appender now accept a new argument `diagnostics: &[Diagnostic]` to retrieve the mapped diagnostics context. Users can use `logforth::diagnostic::Visitor` to visit the diagnostics context.
+* Raise the minimum supported Rust version (MSRV) to `1.80.0` for `colored` `3.0`.
+* Pass `diagnostics: &[Diagnostic]` to layouts and appenders, inspected via `logforth::diagnostic::Visitor`.
 
 ### New features
 
-* Add `logforth::diagnostic::FastraceDiagnostic` to support attaching trace id to as key-value context.
-* Add `logforth::diagnostic::ThreadLocalDiagnostic` to support attaching thread local key-value context.
+* Add `logforth::diagnostic::FastraceDiagnostic` for trace and span IDs and `logforth::diagnostic::ThreadLocalDiagnostic` for thread-local key-value context.
 
 ## v0.19.2 (2025-01-03)
 
-### Fixes
+### Bug fixes
 
-* Fix minimum version required for env_filter should be 0.1.1 ([#87](https://github.com/fast/logforth/pull/87)).
+* Require at least `env_filter` `0.1.1`.
 
 ## v0.19.1 (2024-12-20)
 
-### Refactor
+### Improvements
 
-* Migrate from `log`'s `kv_unstable` feature to `kv` feature ([#85](https://github.com/fast/logforth/pull/85)).
+* Migrate from `log`'s `kv_unstable` feature to the stable `kv` feature.
 
 ## v0.19.0 (2024-12-07)
 
-### Breaking Changes
+### Breaking changes
 
-* `module_path` is replaced by `target` in `JsonLayout` and `TextLayout` ([#82](https://github.com/fast/logforth/pull/82)).
-* Error perform logging now prints error in Debug format ([#84](https://github.com/fast/logforth/pull/84))
+* Replace `module_path` with `target` in `JsonLayout` and `TextLayout`.
+* Format internal logging errors using `Debug` instead of `Display`.
 
 ## v0.18.1 (2024-11-17)
 
 ### New features
 
-* Re-export `broadcast` and `native_tls` constructors from fasyslog ([#81](https://github.com/fast/logforth/pull/81)).
+* Re-export `broadcast` and `native_tls` constructors from `fasyslog`.
 
 ## v0.18.0 (2024-11-14)
 
 ### Breaking changes
 
-* The mapping between syslog severity and log's level is changed.
-  * `log::Level::Error` is mapped to `syslog::Severity::Error` (unchanged).
-  * `log::Level::Warn` is mapped to `syslog::Severity::Warning` (unchanged).
-  * `log::Level::Info` is mapped to `syslog::Severity::Notice` (changed).
-  * `log::Level::Debug` is mapped to `syslog::Severity::Info` (changed).
-  * `log::Level::Trace` is mapped to `syslog::Severity::Debug` (unchanged).
+* Map `log::Level::Info` to `syslog::Severity::Notice` and `log::Level::Debug` to `syslog::Severity::Info` (keeping `Error`, `Warn`, and `Trace` unchanged).
 
 ### New features
 
-* Add `journald` feature to support journald appenders ([#80](https://github.com/fast/logforth/pull/80)).
+* Add the `journald` feature flag and appender.
 
 ## v0.17.1 (2024-11-12)
 
-### Refactors
+### Breaking changes
 
-* Change the re-export of `syslog` to `logforth::syslog::fasyslog` ([#74](https://github.com/fast/logforth/pull/74))
+* Move the `syslog` re-export to `logforth::append::syslog::fasyslog`.
 
 ## v0.17.0 (2024-11-12)
 
-### New features
-
-* Add `syslog` feature to support syslog appenders ([#72](https://github.com/fast/logforth/pull/72))
-
 ### Breaking changes
 
-Two breaking changes in [#72](https://github.com/fast/logforth/pull/72):
+* Rename the `rolling_file` feature flag to `rolling-file`.
+* Parameterize `NonBlocking` over its appender type and move `NonBlocking` builders to `<appender>::non_blocking(...)`.
 
-1. `rolling_file` feature flag is renamed to `rolling-file`.
-2. `NonBlocking` related structures and methods are relocated, now you'd construct a non-blocking like:
+### New features
 
-```rust
-fn main() {
-    let rolling_writer = RollingFileWriter::builder()
-        .rotation(Rotation::Daily)
-        .filename_prefix("app_log")
-        .build("logs")
-        .unwrap();
-
-    let (non_blocking, _guard) = rolling_file::non_blocking(rolling_writer).finish();
-
-    logforth::builder()
-        .dispatch(|d| {
-            d.filter(log::LevelFilter::Trace)
-                .append(RollingFile::new(non_blocking).with_layout(JsonLayout::default()))
-        })
-        .apply();
-}
-```
-
-or:
-
-```rust
-fn main() {
-    let syslog_writer = SyslogWriter::tcp_well_known().unwrap();
-    let (non_blocking, _guard) = syslog::non_blocking(syslog_writer).finish();
-
-    logforth::builder()
-        .dispatch(|d| {
-            d.filter(log::LevelFilter::Trace)
-                .append(Syslog::new(non_blocking))
-        })
-        .apply();
-}
-```
-
-Note that each `NonBlocking` now has a type parameter to ensure that they match the corresponding appenders.
+* Add the `syslog` feature flag and appender.
 
 ## v0.16.0 (2024-10-30)
 
 ### Breaking changes
 
-Two minor breaking changes in [#71](https://github.com/fast/logforth/pull/71):
-
-1. `JsonLayout`'s field `tz` is now private. You can change it with the new `timezone` method, like `JsonLayout::default().timezone(TimeZone::UTC)`.
-2. `DispatchBuilder` now always accepts `filter` first, and then `append`. Once an `append` is configured, no more `filter` can be added. This is for a strict order on config so that the code is more consistent.
+* Make `JsonLayout`'s `tz` field private; configure it via `JsonLayout::timezone(tz)`.
+* Require `DispatchBuilder` filters to be configured before appenders.
 
 ## v0.15.0 (2024-10-30)
 
 ### Breaking changes
 
-API is further improve in both [#69](https://github.com/fast/logforth/pull/69) and [#70](https://github.com/fast/logforth/pull/70).
-
-Now the logger build logic is like:
-
-```rust
-use log::LevelFilter;
-use logforth::append;
-use logforth::layout::JsonLayout;
-
-fn main() {
-    logforth::builder()
-        .dispatch(|b| b.filter(LevelFilter::Debug).append(append::Stderr::default().with_layout(JsonLayout::default())))
-        .dispatch(|b| b.filter(LevelFilter::Info).append(append::Stdout::default().with_layout(JsonLayout::default())))
-        .apply();
-}
-```
-
-And we provide a convenient way to build the logger with default setup (stderr or stdout, with RUST_LOG envvar respected):
-
-```rust
-fn main() {
-    logforth::stderr().apply();
-    // or logforth::stdout().apply(); // for logging to stdout
-}
-```
+* Simplify logger setup around `logforth::builder().dispatch(...).apply()` and add `logforth::stderr().apply()` and `logforth::stdout().apply()` presets respecting `RUST_LOG`.
 
 ## v0.14.0 (2024-10-28)
 
 ### Breaking changes
 
-1. refactor: layouts and encoders should be nested to appenders ([#64](https://github.com/fast/logforth/pull/64))
-
-    Previous code:
-
-    ```rust
-    fn main() {
-        Logger::new()
-            .dispatch(
-                Dispatch::new()
-                    .filter(LevelFilter::Trace)
-                    .layout(JsonLayout::default())
-                    .append(append::Stdout),
-            )
-            .apply()
-            .unwrap();
-
-        log::error!("Hello error!");
-        log::warn!("Hello warn!");
-        log::info!("Hello info!");
-        log::debug!("Hello debug!");
-        log::trace!("Hello trace!");
-    }
-    ```
-
-    New code:
-
-    ```rust
-    fn main() {
-        Logger::new()
-            .dispatch(
-                Dispatch::new()
-                    .filter(LevelFilter::Trace)
-                    .append(append::Stdout::default().with_layout(JsonLayout::default())),
-            )
-            .apply()
-            .unwrap();
-
-        log::error!("Hello error!");
-        log::warn!("Hello warn!");
-        log::info!("Hello info!");
-        log::debug!("Hello debug!");
-        log::trace!("Hello trace!");
-    }
-    ```
-
-    Besides, the default layout of Stdout, Stderr, and RollingFile is changed from `IdenticalLayout` to `TextLayout`.
-
-2. refactor: unify level/target filter to directive filter ([#65](https://github.com/fast/logforth/pull/65))
-
-    Most `From` conversions are kept so that typically you won't notice the change. But if you directly use `LevelFilter` and `TargetFilter`, they are now removed. The functionalities can be covered by `EnvFilter`.
-
-    Also, the feature flag `env-filter` is removed. The `EnvFilter` is always available now.
+* Move layouts from `Dispatch` onto individual appenders (`append::Stdout::default().with_layout(...)`), and change the default layout of `Stdout`, `Stderr`, and `RollingFile` from `IdenticalLayout` to `TextLayout`.
+* Remove `LevelFilter`, `TargetFilter`, and the `env-filter` feature flag in favor of always-enabled `EnvFilter`.

@@ -35,7 +35,7 @@ fn main() -> Result<(), logforth_core::Error> {
 
 Inspect structured fields with `journalctl -t my-service -o verbose` or `journalctl -t my-service -o json-pretty`.
 
-## Field mapping and priority levels
+## Field mapping and options
 
 `Journald::append` encodes each `Record` directly into native journal fields without an intermediate text `Layout`:
 
@@ -48,6 +48,14 @@ Inspect structured fields with `journalctl -t my-service -o verbose` or `journal
 | `CODE_FILE` / `CODE_LINE` | `Record::file()` and `Record::line()`, emitted when present.                                                                                      |
 | `CODE_MODULE`             | `Record::module_path()`, emitted when present.                                                                                                    |
 | `<STRUCTURED_KEY>`        | Sanitized `Record::key_values()`, non-colliding `Diagnostic` entries, and `with_extra_field` / `with_extra_fields` entries (`Bytes` stay binary). |
+
+| `Journald` method            | Effect                                                                                 |
+| :--------------------------- | :------------------------------------------------------------------------------------- |
+| `new()`                      | Opens and probes `/run/systemd/journal/socket`.                                        |
+| `from_socket_path(path)`     | Opens and probes a custom Unix datagram socket path.                                   |
+| `with_syslog_identifier(id)` | Sets `SYSLOG_IDENTIFIER` (`""` omits it; default is the current executable file name). |
+| `with_extra_field(k, v)`     | Appends a static custom journal field (`AsRef<str>`, `AsRef<[u8]>`) to every entry.    |
+| `with_extra_fields(iter)`    | Appends multiple static custom journal fields to every entry.                          |
 
 Logforth's 24 `Level` variants map to syslog/journal priority numbers following the OpenTelemetry severity mapping:
 
@@ -62,14 +70,7 @@ Logforth's 24 `Level` variants map to syslog/journal priority numbers following 
 | `Info`                                                                       | `6`        | `info`         |
 | `Debug`, `Debug2`, `Debug3`, `Debug4`, `Trace`, `Trace2`, `Trace3`, `Trace4` | `7`        | `debug`        |
 
-### Field name sanitization
-
-`systemd-journald` restricts client field names to ASCII `A`..=`Z`, `0`..=`9`, and `_`, reserves leading `_` names for daemon-trusted fields (such as `_PID` and `_SYSTEMD_UNIT`), and caps names at 64 bytes. Structured and extra field keys are sanitized as follows:
-
-1. Empty keys become `EMPTY`.
-2. ASCII lowercase letters are uppercased, and characters outside `A`..=`Z`, `0`..=`9`, and `_` are replaced with `_`.
-3. Keys starting with `_` or `0`..=`9` after sanitization are prefixed with `ESCAPED_` (for example, `_pid` becomes `ESCAPED__PID` and `logforth.log_target` becomes `LOGFORTH_LOG_TARGET`).
-4. Names exceeding 64 bytes are truncated to 64 bytes.
+`systemd-journald` restricts client field names to ASCII `A`..=`Z`, `0`..=`9`, and `_`, reserves leading `_` names for daemon-trusted fields (such as `_PID` and `_SYSTEMD_UNIT`), and caps names at 64 bytes. Structured and extra field keys are sanitized automatically: empty keys become `EMPTY`; ASCII lowercase letters are uppercased and disallowed characters become `_`; leading `_` or `0`..=`9` characters are prefixed with `ESCAPED_` (for example, `_pid` becomes `ESCAPED__PID` and `logforth.log_target` becomes `LOGFORTH_LOG_TARGET`); and names are truncated to 64 bytes.
 
 ## Operational notes
 

@@ -1,10 +1,20 @@
 # Logforth Core
 
-`logforth-core` provides the logging pipeline, structured record and key-value model, native logging macros, operational error handling, and extension traits used by Logforth.
+`logforth-core` provides the core logging pipeline ([`Logger`], [`LoggerBuilder`], [`DispatchBuilder`]), structured [`Record`] and [`kv`] model, native logging macros, operational [`Error`] handling, and extension traits ([`Append`], [`Layout`], [`Filter`], [`Diagnostic`], [`ErrorSink`]).
 
-Most applications should depend on the [`logforth`](https://crates.io/crates/logforth) facade crate, which re-exports `logforth-core` and wires optional appender, layout, filter, diagnostic, and ecosystem bridge crates behind feature flags.
+[`Logger`]: https://docs.rs/logforth-core/0.5.0/logforth_core/struct.Logger.html
+[`LoggerBuilder`]: https://docs.rs/logforth-core/0.5.0/logforth_core/struct.LoggerBuilder.html
+[`DispatchBuilder`]: https://docs.rs/logforth-core/0.5.0/logforth_core/struct.DispatchBuilder.html
+[`Record`]: https://docs.rs/logforth-core/0.5.0/logforth_core/record/struct.Record.html
+[`kv`]: https://docs.rs/logforth-core/0.5.0/logforth_core/kv/index.html
+[`Error`]: https://docs.rs/logforth-core/0.5.0/logforth_core/error/struct.Error.html
+[`Append`]: https://docs.rs/logforth-core/0.5.0/logforth_core/append/trait.Append.html
+[`Layout`]: https://docs.rs/logforth-core/0.5.0/logforth_core/layout/trait.Layout.html
+[`Filter`]: https://docs.rs/logforth-core/0.5.0/logforth_core/filter/trait.Filter.html
+[`Diagnostic`]: https://docs.rs/logforth-core/0.5.0/logforth_core/diagnostic/trait.Diagnostic.html
+[`ErrorSink`]: https://docs.rs/logforth-core/0.5.0/logforth_core/error/trait.ErrorSink.html
 
-Depend on `logforth-core` directly when implementing a custom `Append`, `Layout`, `Filter`, `Diagnostic`, or `ErrorSink`, accepting an injected `Logger` in a library (defaulting to `Logger::noop()`), or composing split `logforth-*` crates without the facade.
+Most applications should depend on the [`logforth`](https://crates.io/crates/logforth) facade crate, which re-exports `logforth-core` and wires optional appender, layout, filter, diagnostic, and ecosystem bridge crates behind feature flags. Depend on `logforth-core` directly when implementing a custom `Append`, `Layout`, `Filter`, `Diagnostic`, or `ErrorSink`, accepting an injected `Logger` in a library (defaulting to `Logger::noop()`), or composing split `logforth-*` crates without the facade.
 
 ## Quick start
 

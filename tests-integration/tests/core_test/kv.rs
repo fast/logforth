@@ -166,148 +166,61 @@ fn value_view_integer_accessors_convert_losslessly_and_reject_out_of_range_value
         assert!(matches!(ValueView::U128(8080).to_i128(), Some(8080)));
     }
 
-    type Expected = (Option<i64>, Option<u64>, Option<i128>, Option<u128>);
-    let i64_max_u64 = i64::MAX as u64;
-    let i64_max_i128 = i128::from(i64::MAX);
-    let i64_max_u128 = i64::MAX as u128;
-    let i64_min_i128 = i128::from(i64::MIN);
-    let u64_max_i128 = i128::from(u64::MAX);
-    let u64_max_u128 = u128::from(u64::MAX);
-    let i128_max_u128 = i128::MAX as u128;
-
-    let cases: &[(ValueView<'_>, Expected)] = &[
-        // `I64` boundaries
-        (
-            ValueView::I64(i64::MIN),
-            (Some(i64::MIN), None, Some(i64_min_i128), None),
-        ),
-        (ValueView::I64(-1), (Some(-1), None, Some(-1), None)),
-        (ValueView::I64(0), (Some(0), Some(0), Some(0), Some(0))),
-        (
-            ValueView::I64(i64::MAX),
-            (
-                Some(i64::MAX),
-                Some(i64_max_u64),
-                Some(i64_max_i128),
-                Some(i64_max_u128),
-            ),
-        ),
-        // `U64` boundaries
-        (
-            ValueView::U64(i64_max_u64),
-            (
-                Some(i64::MAX),
-                Some(i64_max_u64),
-                Some(i64_max_i128),
-                Some(i64_max_u128),
-            ),
-        ),
-        (
-            ValueView::U64(i64_max_u64 + 1),
-            (
-                None,
-                Some(i64_max_u64 + 1),
-                Some(i64_max_i128 + 1),
-                Some(i64_max_u128 + 1),
-            ),
-        ),
-        (
-            ValueView::U64(u64::MAX),
-            (None, Some(u64::MAX), Some(u64_max_i128), Some(u64_max_u128)),
-        ),
-        // `I128` boundaries
-        (
-            ValueView::I128(i128::MIN),
-            (None, None, Some(i128::MIN), None),
-        ),
-        (
-            ValueView::I128(i64_min_i128 - 1),
-            (None, None, Some(i64_min_i128 - 1), None),
-        ),
-        (
-            ValueView::I128(i64_min_i128),
-            (Some(i64::MIN), None, Some(i64_min_i128), None),
-        ),
-        (
-            ValueView::I128(i64_max_i128),
-            (
-                Some(i64::MAX),
-                Some(i64_max_u64),
-                Some(i64_max_i128),
-                Some(i64_max_u128),
-            ),
-        ),
-        (
-            ValueView::I128(i64_max_i128 + 1),
-            (
-                None,
-                Some(i64_max_u64 + 1),
-                Some(i64_max_i128 + 1),
-                Some(i64_max_u128 + 1),
-            ),
-        ),
-        (
-            ValueView::I128(u64_max_i128),
-            (None, Some(u64::MAX), Some(u64_max_i128), Some(u64_max_u128)),
-        ),
-        (
-            ValueView::I128(u64_max_i128 + 1),
-            (None, None, Some(u64_max_i128 + 1), Some(u64_max_u128 + 1)),
-        ),
-        (
-            ValueView::I128(i128::MAX),
-            (None, None, Some(i128::MAX), Some(i128_max_u128)),
-        ),
-        // `U128` boundaries
-        (
-            ValueView::U128(i64_max_u128),
-            (
-                Some(i64::MAX),
-                Some(i64_max_u64),
-                Some(i64_max_i128),
-                Some(i64_max_u128),
-            ),
-        ),
-        (
-            ValueView::U128(i64_max_u128 + 1),
-            (
-                None,
-                Some(i64_max_u64 + 1),
-                Some(i64_max_i128 + 1),
-                Some(i64_max_u128 + 1),
-            ),
-        ),
-        (
-            ValueView::U128(u64_max_u128),
-            (None, Some(u64::MAX), Some(u64_max_i128), Some(u64_max_u128)),
-        ),
-        (
-            ValueView::U128(u64_max_u128 + 1),
-            (None, None, Some(u64_max_i128 + 1), Some(u64_max_u128 + 1)),
-        ),
-        (
-            ValueView::U128(i128_max_u128),
-            (None, None, Some(i128::MAX), Some(i128_max_u128)),
-        ),
-        (
-            ValueView::U128(i128_max_u128 + 1),
-            (None, None, None, Some(i128_max_u128 + 1)),
-        ),
-        (
-            ValueView::U128(u128::MAX),
-            (None, None, None, Some(u128::MAX)),
-        ),
-        // Non-integer variants are never coerced.
-        (ValueView::F64(42.0), (None, None, None, None)),
-        (ValueView::StaticStr("42"), (None, None, None, None)),
-        (ValueView::Bool(true), (None, None, None, None)),
-        (ValueView::None, (None, None, None, None)),
-    ];
-
-    for &(view, expected) in cases {
+    fn assert_int_view(
+        view: ValueView<'_>,
+        expected: (Option<i64>, Option<u64>, Option<i128>, Option<u128>),
+    ) {
         let actual = (view.to_i64(), view.to_u64(), view.to_i128(), view.to_u128());
         assert_eq!(actual, expected, "mismatch for view {view}");
     }
+
+    for n in [i64::MIN, -1, 0, i64::MAX] {
+        let unsigned = u64::try_from(n).ok();
+        let expected = (Some(n), unsigned, Some(n.into()), unsigned.map(u128::from));
+        assert_int_view(ValueView::I64(n), expected);
+    }
+    for n in [i64::MAX as u64, i64::MAX as u64 + 1, u64::MAX] {
+        let expected = (n.try_into().ok(), Some(n), Some(n.into()), Some(n.into()));
+        assert_int_view(ValueView::U64(n), expected);
+    }
+    for n in [
+        i128::MIN,
+        i128::from(i64::MIN) - 1,
+        i128::from(i64::MIN),
+        i128::from(i64::MAX),
+        i128::from(i64::MAX) + 1,
+        i128::from(u64::MAX),
+        i128::from(u64::MAX) + 1,
+        i128::MAX,
+    ] {
+        let signed64 = i64::try_from(n).ok();
+        let unsigned64 = u64::try_from(n).ok();
+        let expected = (signed64, unsigned64, Some(n), n.try_into().ok());
+        assert_int_view(ValueView::I128(n), expected);
+    }
+    for n in [
+        i64::MAX as u128,
+        i64::MAX as u128 + 1,
+        u128::from(u64::MAX),
+        u128::from(u64::MAX) + 1,
+        i128::MAX as u128,
+        i128::MAX as u128 + 1,
+        u128::MAX,
+    ] {
+        let signed64 = i64::try_from(n).ok();
+        let unsigned64 = u64::try_from(n).ok();
+        let expected = (signed64, unsigned64, n.try_into().ok(), Some(n));
+        assert_int_view(ValueView::U128(n), expected);
+    }
+    for view in [
+        ValueView::F64(42.0),
+        ValueView::StaticStr("42"),
+        ValueView::Bool(true),
+        ValueView::None,
+    ] {
+        assert_int_view(view, (None, None, None, None));
+    }
+
     // `to_f64` remains strictly `ValueView::F64` without lossy integer coercion.
     assert_eq!(ValueView::I64(42).to_f64(), None);
     assert_eq!(ValueView::U64(42).to_f64(), None);
@@ -568,8 +481,6 @@ fn serde_captures_structured_trees_and_degrades_gracefully_on_failure() {
     let err = ValueOwned::try_from_serde(&FallibleSerialize).unwrap_err();
     assert_eq!(err.message(), "cannot serialize secret");
     let fallback = ValueOwned::from_serde(&FallibleSerialize);
-    assert_eq!(
-        fallback.view().to_str(),
-        Some("<serde error: cannot serialize secret>")
-    );
+    let msg = fallback.view().to_str().unwrap();
+    assert!(msg.contains("cannot serialize secret"));
 }

@@ -27,7 +27,7 @@ use crate::Error;
 /// best-effort basis: they must silently absorb their own delivery failures, never panic, and
 /// never route log records back into the owning [`Logger`](crate::Logger).
 pub trait ErrorSink: fmt::Debug + Send + Sync + 'static {
-    /// Process an internal runtime error on a best-effort basis.
+    /// Processes an internal runtime error on a best-effort basis.
     fn sink(&self, err: &Error);
 }
 

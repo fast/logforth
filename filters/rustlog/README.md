@@ -29,7 +29,21 @@ fn build_logger() -> Result<logforth_core::Logger, logforth_core::Error> {
 }
 ```
 
-## Directive syntax
+## Configuration and directive syntax
+
+`RustLogFilterBuilder` parses directive strings from environment variables or explicit specifications and allows programmatic overrides:
+
+| `RustLogFilterBuilder` method  | Effect                                                                                      |
+| :----------------------------- | :------------------------------------------------------------------------------------------ |
+| `new()`                        | Creates an empty builder (defaults unmatched fallback to `Error` if nothing is configured). |
+| `from_default_env()`           | Parses `RUST_LOG` when set; returns an empty builder when unset.                            |
+| `from_default_env_or(default)` | Parses `RUST_LOG` when set, or `default` when unset.                                        |
+| `from_env(name)`               | Parses environment variable `name` when set; returns an empty builder when unset.           |
+| `from_env_or(name, default)`   | Parses environment variable `name` when set, or `default` when unset.                       |
+| `from_spec(spec)`              | Parses a comma-separated directive string directly.                                         |
+| `fallback(filter)`             | Sets the unmatched fallback `LevelFilter`.                                                  |
+| `prefix(prefix, filter)`       | Sets the `LevelFilter` for a target prefix (`""` sets the fallback).                        |
+| `build()`                      | Builds the `RustLogFilter` (prefix-only builders default unmatched targets to `Off`).       |
 
 Specifications consist of comma-separated directives evaluated case-insensitively across all 24 Logforth severity levels (`trace`, `trace2`..`trace4`, `debug`..`debug4`, `info`..`info4`, `warn`..`warn4`, `error`..`error4`, `fatal`..`fatal4`) plus the pseudo-levels `off` and `all`:
 

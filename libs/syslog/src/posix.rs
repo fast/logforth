@@ -159,6 +159,7 @@ fn native_facility(facility: Facility) -> libc::c_int {
 }
 
 /// Configures the process-global identity, options, and default facility through `openlog(3)`.
+///
 /// The C library may retain the identity pointer for subsequent writes.
 pub fn openlog(ident: Option<&'static CStr>, options: LogOptions, facility: Facility) {
     #[cfg(any(
@@ -191,6 +192,7 @@ pub fn closelog() {
 }
 
 /// Logs a message through `syslog(3)`, replacing interior NULs with spaces.
+///
 /// Zero facility bits select the process default set by `openlog(3)`, initially LOG_USER.
 pub fn syslog(facility: Option<Facility>, severity: Severity, message: &str) {
     let priority = facility.map_or(0, native_facility)

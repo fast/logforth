@@ -270,10 +270,11 @@ impl fmt::Debug for TcpTlsSender {
 }
 
 impl TcpTlsSender {
-    /// Resolves the collector address once, connects a TCP stream, and passes it to
-    /// `handshake` to establish TLS using the caller's TLS library. Framing defaults to
-    /// RFC 5425 §4.3 octet counting. After a write or flush error, the next send opens
-    /// another TCP connection using the retained addresses and calls `handshake` again.
+    /// Resolves the collector address once, connects a TCP stream, and passes it to `handshake` to
+    /// establish TLS.
+    ///
+    /// Framing defaults to RFC 5425 §4.3 octet counting. After a write or flush error, the next
+    /// send opens another TCP connection using the retained addresses and calls `handshake` again.
     ///
     /// # Errors
     ///
