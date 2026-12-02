@@ -138,6 +138,9 @@ fn rfc5424_filters_header_fields_and_escapes_structured_data() {
         SdElement::new("alarm", &[]).unwrap(),
         SdElement::new("ssign", &[]).unwrap(),
         SdElement::new("ssign-cert", &[]).unwrap(),
+        SdElement::new("snmp", &[]).unwrap(),
+        SdElement::new("PCNNode", &[]).unwrap(),
+        SdElement::new("PCNTerm", &[]).unwrap(),
         SdElement::new("req@32473.1.2", &params).unwrap(),
     ];
     let mut buf = Vec::new();
@@ -154,7 +157,7 @@ fn rfc5424_filters_header_fields_and_escapes_structured_data() {
     assert_eq!(
         String::from_utf8(buf).unwrap(),
         format!(
-            r#"<13>1 1970-01-01T00:00:00.123456Z {} {} {} {} [origin][meta][timeQuality][alarm][ssign][ssign-cert][req@32473.1.2 path="a\"\\\]b"] ok"#,
+            r#"<13>1 1970-01-01T00:00:00.123456Z {} {} {} {} [origin][meta][timeQuality][alarm][ssign][ssign-cert][snmp][PCNNode][PCNTerm][req@32473.1.2 path="a\"\\\]b"] ok"#,
             "x".repeat(255),
             "x".repeat(48),
             "x".repeat(128),
