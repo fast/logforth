@@ -66,9 +66,9 @@ Each `Record` is projected onto an `opentelemetry_sdk::logs::SdkLogRecord`:
 | :-------------------------- | :------------------------------------------------------------------------------------------------------- |
 | `new(scope, provider)`      | Emits records through `provider` (`SdkLoggerProvider`) under `scope` (`InstrumentationScope`).           |
 | `with_make_body(make_body)` | Overrides how `SdkLogRecord` bodies (`AnyValue`) are constructed via a custom `MakeBody` implementation. |
-| `allow_duplicate_keys()`    | Passes repeated top-level attribute keys to the SDK in source location, diagnostic, then record order.   |
+| `allow_duplicate_keys()`    | Forwards attributes in source location, diagnostic, then record order without deduplicating keys.        |
 
-By default, explicit record fields override diagnostics, diagnostics override source location, and the last value wins within each source. With `allow_duplicate_keys()`, callers using OTLP must ensure that their keys are unique. Receivers may handle duplicates unpredictably. See the [OpenTelemetry attribute collection specification](https://opentelemetry.io/docs/specs/otel/common/#attribute-collections).
+By default, `OpentelemetryLog` enforces unique top-level attribute keys per the [OpenTelemetry attribute collection specification](https://opentelemetry.io/docs/specs/otel/common/#attribute-collections): explicit `Record::key_values()` override colliding `Diagnostic` entries, `Diagnostic` entries override `code.*` source location attributes, and the last entry wins within each source while preserving relative order. Because many receivers handle duplicate attribute keys unpredictably, callers enabling `allow_duplicate_keys()` are responsible for ensuring exported keys are unique unless targeting a custom processor designed for repeated keys.
 
 `opentelemetry` and `opentelemetry_sdk` are re-exported at `logforth_append_opentelemetry::{opentelemetry, opentelemetry_sdk}` so callers do not need direct Cargo dependencies solely to name SDK traits or types.
 

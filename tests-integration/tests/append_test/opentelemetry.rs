@@ -308,6 +308,21 @@ fn opentelemetry_attribute_collisions_across_sources() {
             line(31)
         ]
     );
+
+    exporter.reset();
+    let mut fields = Vec::new();
+    for i in 0..20i64 {
+        fields.push((KeyOwned::new(format!("extra_{i}")), ValueOwned::from(i)));
+    }
+    fields.push((KeyOwned::new("code.line.number"), ValueOwned::from(31i64)));
+    let record = record.to_builder().key_values(&fields[..]).build();
+    appender().append(&record, &diags).unwrap();
+
+    let logs = exporter.get_emitted_logs().unwrap();
+    let mut expected = vec![column(21)];
+    expected.extend((0..20).map(|i| (format!("extra_{i}"), AnyValue::Int(i))));
+    expected.push(line(31));
+    assert_eq!(attrs_vec(&logs[0].record), expected);
 }
 
 #[test]
