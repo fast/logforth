@@ -463,6 +463,7 @@ impl fmt::Display for Level {
 /// when [`LevelFilter::test`] succeeds and [`FilterResult::Reject`](crate::filter::FilterResult::Reject)
 /// otherwise.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+#[non_exhaustive]
 pub enum LevelFilter {
     /// Disables all levels.
     Off,
