@@ -65,22 +65,27 @@ impl<'a, T: serde::Serialize + ?Sized> ValueSerde<'a, T> {
             .unwrap_or_else(|| Self::serialize(self.value))
     }
 
-    /// Consumes the adapter and serializes the borrowed value even if a snapshot is cached.
+    /// Immediately serializes the borrowed value into a [`ValueOwned`] snapshot.
     ///
     /// # Errors
     ///
-    /// Returns the error from this serialization attempt.
-    pub fn try_into_owned(self) -> Result<ValueOwned, Error> {
-        Self::try_serialize(self.value)
+    /// Returns an error if the value fails to serialize.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use logforth_core::kv::ValueSerde;
+    ///
+    /// let snapshot = ValueSerde::try_serialize("ready").unwrap();
+    /// assert_eq!(snapshot.view().to_str(), Some("ready"));
+    /// ```
+    pub fn try_serialize(value: &'a T) -> Result<ValueOwned, Error> {
+        value.serialize(ValueSerializer).map_err(|err| err.0)
     }
 
-    fn serialize(value: &T) -> ValueOwned {
+    fn serialize(value: &'a T) -> ValueOwned {
         Self::try_serialize(value)
             .unwrap_or_else(|err| ValueOwned::str(format!("<serde error: {}>", err.message())))
-    }
-
-    fn try_serialize(value: &T) -> Result<ValueOwned, Error> {
-        value.serialize(ValueSerializer).map_err(|err| err.0)
     }
 }
 
