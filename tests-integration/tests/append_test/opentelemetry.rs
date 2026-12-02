@@ -41,14 +41,14 @@ use logforth::diagnostic::FastraceDiagnostic;
 use logforth::diagnostic::StaticDiagnostic;
 use logforth::diagnostic::ThreadLocalDiagnostic;
 use logforth::kv;
+use logforth::kv::KeyOwned;
 use logforth::kv::Value;
 use logforth::kv::ValueOwned;
+use logforth::kv::ValueSerde;
 use logforth::layout::JsonLayout;
 use logforth::record::Level;
 use logforth::record::Record;
 use logforth::record::RecordBuilder;
-use logforth_core::kv::KeyOwned;
-use logforth_core::kv::ValueSerde;
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::logs::SdkLoggerProvider;
 use tests_integration::RecordingErrorSink;
@@ -250,7 +250,11 @@ fn opentelemetry_appender_encodes_typed_attributes_and_diagnostics() {
                 "list".to_owned(),
                 AnyValue::ListAny(Box::new(vec![AnyValue::Int(1), AnyValue::from("two")]))
             ),
-            ("map".to_owned(), AnyValue::Map(Box::new(expected_map))),
+            (
+                "map".to_owned(),
+                AnyValue::Map(Box::new(expected_map.clone()))
+            ),
+            ("serde".to_owned(), AnyValue::Map(Box::new(expected_map))),
             ("env".to_owned(), AnyValue::from("from-diag")),
             ("region".to_owned(), AnyValue::from("us-east-1")),
         ]

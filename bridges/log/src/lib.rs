@@ -311,7 +311,7 @@ mod kv {
         impl<'a> log::kv::VisitValue<'a> for ValueVisitor<'a> {
             fn visit_any(&mut self, value: log::kv::Value) -> Result<(), log::kv::Error> {
                 #[cfg(feature = "serde")]
-                let owned = ValueOwned::from_serde(&value);
+                let owned = logforth_core::kv::ValueSerde::new(&value).to_owned();
                 #[cfg(not(feature = "serde"))]
                 let owned = {
                     let mut buf = String::new();

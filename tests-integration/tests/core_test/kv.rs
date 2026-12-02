@@ -28,7 +28,6 @@ use logforth_core::Diagnostic;
 use logforth_core::Error;
 use logforth_core::Filter;
 use logforth_core::filter::FilterResult;
-use logforth_core::kv;
 use logforth_core::kv::DebugValue;
 use logforth_core::kv::DisplayValue;
 use logforth_core::kv::Key;
@@ -419,6 +418,14 @@ fn lazy_serde_skips_rejected_records_and_memoizes_across_dispatches() {
         });
     }
     assert_eq!(calls.0.load(Ordering::Relaxed), 1);
+
+    let value = ValueSerde::new(&calls);
+    for _ in 0..2 {
+        let map = value.view().to_map().unwrap();
+        assert_eq!(map.get("count").unwrap().to_u64(), Some(42));
+    }
+    assert_eq!(calls.0.load(Ordering::Relaxed), 2);
+
     assert_eq!(
         ValueSerde::new("unsized str").log_value().view().to_str(),
         Some("unsized str")

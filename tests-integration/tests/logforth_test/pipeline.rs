@@ -41,7 +41,7 @@ use logforth::diagnostic::TaskLocalDiagnostic;
 use logforth::diagnostic::ThreadLocalDiagnostic;
 use logforth::diagnostic::task_local::FutureExt;
 use logforth::filter::rustlog::RustLogFilterBuilder;
-use logforth::kv;
+use logforth::kv::ValueSerde;
 use logforth::layout::GoogleCloudLoggingLayout;
 use logforth::layout::JsonLayout;
 use logforth::layout::LogfmtLayout;
@@ -49,7 +49,6 @@ use logforth::layout::TextLayout;
 use logforth::record::Level;
 use logforth::record::LevelFilter;
 use logforth::record::Record;
-use logforth_core::kv::ValueSerde;
 use tests_integration::RecordingAppender;
 
 #[test]

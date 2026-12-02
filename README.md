@@ -149,7 +149,7 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 | Category    | APIs                                      | Feature                          | Use                                                                              |
 | :---------- | :---------------------------------------- | :------------------------------- | :------------------------------------------------------------------------------- |
 | Core APIs   | [`Logger`], [`Record`], [`kv`], [`info!`] | *built-in*                       | Build loggers and emit structured records with key-value fields.                 |
-|             | [`kv::serde`], [`ValueOwned::from_serde`] | `serde`                          | Convert `serde::Serialize` values into [`kv`] fields and serialize [`kv`] types. |
+|             | [`ValueSerde`]                            | `serde`                          | Convert `serde::Serialize` values into [`kv`] fields and serialize [`kv`] types. |
 | Appenders   | [`Stdout`], [`Stderr`], [`Testing`]       | *built-in*                       | Write formatted lines to standard output, standard error, or test output.        |
 |             | [`File`]                                  | `append-file`                    | Write to a single file or time- and size-rotated log files.                      |
 |             | [`Async`]                                 | `append-async`                   | Offload downstream appender I/O onto a background worker thread.                 |
@@ -175,8 +175,7 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 [`Record`]: https://docs.rs/logforth/0.31.0/logforth/record/struct.Record.html
 [`kv`]: https://docs.rs/logforth/0.31.0/logforth/kv/index.html
 [`info!`]: https://docs.rs/logforth/0.31.0/logforth/macro.info.html
-[`kv::serde`]: https://docs.rs/logforth/0.31.0/logforth/kv/fn.serde.html
-[`ValueOwned::from_serde`]: https://docs.rs/logforth/0.31.0/logforth/kv/struct.ValueOwned.html#method.from_serde
+[`ValueSerde`]: https://docs.rs/logforth/0.31.0/logforth/kv/struct.ValueSerde.html
 [`Stdout`]: https://docs.rs/logforth/0.31.0/logforth/append/struct.Stdout.html
 [`Stderr`]: https://docs.rs/logforth/0.31.0/logforth/append/struct.Stderr.html
 [`Testing`]: https://docs.rs/logforth/0.31.0/logforth/append/struct.Testing.html

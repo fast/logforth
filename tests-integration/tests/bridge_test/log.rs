@@ -25,11 +25,11 @@ use log::kv::VisitSource;
 use logforth::bridge::log::LogBridge;
 use logforth::filter::rustlog::RustLogFilterBuilder;
 use logforth::kv::ValueOwned;
+use logforth::kv::ValueSerde;
 use logforth::kv::ValueView;
 use logforth::record::Level;
 use logforth::record::LevelFilter;
 use logforth::record::RecordBuilder;
-use logforth_core::kv::ValueSerde;
 use serde::Serialize;
 use tests_integration::RecordingAppender;
 
