@@ -25,8 +25,8 @@
 //!   custom bytes/values produced by [`MakeBody`] (such as [`MakeBodyLayout`]);
 //! - source location attributes, when present, use `code.function.name` ([`Record::module_path`]),
 //!   `code.file.path`, `code.line.number`, and `code.column.number`;
-//! - [`Record::key_values`] entries followed by [`Diagnostic`] entries unused by the trace context
-//!   are mapped to typed [`AnyValue`] attributes in order;
+//! - attribute keys are unique by default. On collision, explicit [`Record::key_values`] override
+//!   [`Diagnostic`] entries, which override source location. Within a source the last value wins;
 //! - [`Diagnostic`] `"trace_id"` (32-digit non-zero hex) and `"span_id"` (16-digit non-zero hex),
 //!   plus optional boolean `"sampled"`, populate [`LogRecord::set_trace_context`].
 //!
@@ -45,6 +45,7 @@
 pub extern crate opentelemetry;
 pub extern crate opentelemetry_sdk;
 
+use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
@@ -101,6 +102,7 @@ const KEY_SAMPLED: &str = "sampled";
 #[derive(Debug)]
 pub struct OpentelemetryLog {
     make_body: Option<Box<dyn MakeBody>>,
+    allow_duplicate_keys: bool,
     logger: opentelemetry_sdk::logs::SdkLogger,
     provider: SdkLoggerProvider,
 }
@@ -129,6 +131,7 @@ impl OpentelemetryLog {
         let logger = provider.logger_with_scope(scope);
         OpentelemetryLog {
             make_body: None,
+            allow_duplicate_keys: false,
             logger,
             provider,
         }
@@ -158,6 +161,16 @@ impl OpentelemetryLog {
         self.make_body = Some(make_body.into());
         self
     }
+
+    /// Passes top-level log attributes to the SDK in source location, diagnostic, then record
+    /// order, including repeated keys.
+    ///
+    /// Callers using OTLP must ensure that their attribute keys are unique. Receivers may
+    /// handle duplicates unpredictably.
+    pub fn allow_duplicate_keys(mut self) -> Self {
+        self.allow_duplicate_keys = true;
+        self
+    }
 }
 
 impl Append for OpentelemetryLog {
@@ -181,34 +194,40 @@ impl Append for OpentelemetryLog {
             }
         }
 
-        if let Some(module_path) = record.module_path_static() {
-            log_record.add_attribute(ATTR_CODE_FUNCTION_NAME, module_path);
-        } else if let Some(module_path) = record.module_path() {
-            log_record.add_attribute(ATTR_CODE_FUNCTION_NAME, module_path.to_owned());
-        }
-
-        if let Some(file) = record.file_static() {
-            log_record.add_attribute(ATTR_CODE_FILE_PATH, file);
-        } else if let Some(file) = record.file() {
-            log_record.add_attribute(ATTR_CODE_FILE_PATH, file.to_owned());
-        }
-
-        if let Some(line) = record.line() {
-            log_record.add_attribute(ATTR_CODE_LINE_NUMBER, line);
-        }
-
-        if let Some(column) = record.column() {
-            log_record.add_attribute(ATTR_CODE_COLUMN_NUMBER, column);
-        }
-
         let trace_context = extract_trace_context(diags)?;
         if let Some((trace_id, span_id, flags)) = trace_context {
             log_record.set_trace_context(trace_id, span_id, flags);
         }
 
-        for (key, value) in record.key_values() {
-            log_record.add_attribute(key_to_key(key), value_to_any_value(value));
+        let mut attributes = Vec::new();
+        let mut add_attribute = |key: Key, value: AnyValue| {
+            if self.allow_duplicate_keys {
+                log_record.add_attribute(key, value);
+            } else {
+                attributes.push((key, Some(value)));
+            }
+        };
+
+        if let Some(module_path) = record.module_path_static() {
+            add_attribute(ATTR_CODE_FUNCTION_NAME.into(), module_path.into());
+        } else if let Some(module_path) = record.module_path() {
+            add_attribute(
+                ATTR_CODE_FUNCTION_NAME.into(),
+                module_path.to_owned().into(),
+            );
         }
+        if let Some(file) = record.file_static() {
+            add_attribute(ATTR_CODE_FILE_PATH.into(), file.into());
+        } else if let Some(file) = record.file() {
+            add_attribute(ATTR_CODE_FILE_PATH.into(), file.to_owned().into());
+        }
+        if let Some(line) = record.line() {
+            add_attribute(ATTR_CODE_LINE_NUMBER.into(), line.into());
+        }
+        if let Some(column) = record.column() {
+            add_attribute(ATTR_CODE_COLUMN_NUMBER.into(), column.into());
+        }
+
         diags.visit(&mut |key: KeyView, value: ValueView| {
             let consumed = match key.as_str() {
                 KEY_TRACE_ID | KEY_SPAN_ID => trace_context.is_some(),
@@ -218,9 +237,24 @@ impl Append for OpentelemetryLog {
             if consumed {
                 return Ok(());
             }
-            log_record.add_attribute(key_to_key(key), value_to_any_value(value));
+            add_attribute(key_to_key(key), value_to_any_value(value));
             Ok(())
         })?;
+        for (key, value) in record.key_values() {
+            add_attribute(key_to_key(key), value_to_any_value(value));
+        }
+        // Visiting backwards keeps the last value without reordering the surviving attributes.
+        let mut seen = BTreeSet::new();
+        for (key, value) in attributes.iter_mut().rev() {
+            if !seen.insert(key.as_str()) {
+                *value = None;
+            }
+        }
+        for (key, value) in attributes {
+            if let Some(value) = value {
+                log_record.add_attribute(key, value);
+            }
+        }
 
         self.logger.emit(log_record);
         Ok(())

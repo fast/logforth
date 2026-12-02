@@ -60,12 +60,15 @@ Each `Record` is projected onto an `opentelemetry_sdk::logs::SdkLogRecord`:
 | `severity_number` / `text` | 1-to-1 mapping across all 24 `Level` variants (`Trace`..=`Fatal4` -> `Severity::Trace`..=`Severity::Fatal4`) and `Level::name()`.                                     |
 | `body`                     | `AnyValue::String` from `Record::payload()` (omitted when empty), or custom `AnyValue` via `MakeBody` (such as `MakeBodyLayout`).                                     |
 | `trace_context`            | Extracted from `Diagnostic` `("trace_id", "span_id")` (32- and 16-digit non-zero hex) and optional boolean `"sampled"`.                                               |
-| `attributes`               | Present `code.function.name` (`module_path`), `code.file.path`, `code.line.number`, `code.column.number`, `Record::key_values()`, and remaining `Diagnostic` entries. |
+| `attributes`               | Present `code.function.name` (`module_path`), `code.file.path`, `code.line.number`, `code.column.number`, remaining `Diagnostic` entries, and `Record::key_values()`. |
 
 | `OpentelemetryLog` method   | Effect                                                                                                   |
 | :-------------------------- | :------------------------------------------------------------------------------------------------------- |
 | `new(scope, provider)`      | Emits records through `provider` (`SdkLoggerProvider`) under `scope` (`InstrumentationScope`).           |
 | `with_make_body(make_body)` | Overrides how `SdkLogRecord` bodies (`AnyValue`) are constructed via a custom `MakeBody` implementation. |
+| `allow_duplicate_keys()`    | Passes repeated top-level attribute keys to the SDK in source location, diagnostic, then record order.   |
+
+By default, explicit record fields override diagnostics, diagnostics override source location, and the last value wins within each source. With `allow_duplicate_keys()`, callers using OTLP must ensure that their keys are unique. Receivers may handle duplicates unpredictably. See the [OpenTelemetry attribute collection specification](https://opentelemetry.io/docs/specs/otel/common/#attribute-collections).
 
 `opentelemetry` and `opentelemetry_sdk` are re-exported at `logforth_append_opentelemetry::{opentelemetry, opentelemetry_sdk}` so callers do not need direct Cargo dependencies solely to name SDK traits or types.
 
