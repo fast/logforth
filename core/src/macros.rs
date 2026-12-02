@@ -25,29 +25,35 @@ pub mod __private {
     use crate::record::RecordBuilder;
 
     #[derive(Debug, Clone, Copy)]
-    pub struct Location {
+    pub struct SourceFile {
         module_path: &'static str,
         file: &'static str,
+    }
+
+    impl SourceFile {
+        pub const fn new(module_path: &'static str, file: &'static str) -> Self {
+            Self { module_path, file }
+        }
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    pub struct Location {
+        source: &'static SourceFile,
         line: u32,
         column: u32,
     }
 
     impl Location {
-        pub const fn new(
-            module_path: &'static str,
-            file: &'static str,
-            line: u32,
-            column: u32,
-        ) -> Self {
+        pub const fn new(source: &'static SourceFile, line: u32, column: u32) -> Self {
             Self {
-                module_path,
-                file,
+                source,
                 line,
                 column,
             }
         }
     }
 
+    #[inline(never)]
     pub fn log(
         logger: &Logger,
         level: Level,
@@ -57,8 +63,8 @@ pub mod __private {
     ) {
         let record = RecordBuilder::new()
             .level(level)
-            .module_path_static(loc.module_path)
-            .file_static(loc.file)
+            .module_path_static(loc.source.module_path)
+            .file_static(loc.source.file)
             .line(Some(loc.line))
             .column(Some(loc.column))
             .key_values(KeyValues::from(kvs))
@@ -86,10 +92,14 @@ macro_rules! __log_impl {
                         __logforth_logger,
                         __logforth_level,
                         {
-                            static LOC: $crate::__private::Location =
-                                $crate::__private::Location::new(
+                            const SOURCE: $crate::__private::SourceFile =
+                                $crate::__private::SourceFile::new(
                                     ::core::module_path!(),
                                     ::core::file!(),
+                                );
+                            static LOC: $crate::__private::Location =
+                                $crate::__private::Location::new(
+                                    &SOURCE,
                                     ::core::line!(),
                                     ::core::column!(),
                                 );
