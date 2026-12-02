@@ -165,10 +165,15 @@ fn opentelemetry_appender_encodes_typed_attributes_and_gives_record_kvs_preceden
         InstrumentationScope::builder("typed-scope").build(),
         provider,
     );
-    let diag = StaticDiagnostic::new([("env", "from-diag"), ("region", "us-east-1")]);
+    let first = StaticDiagnostic::new([
+        ("env", "from-diag"),
+        ("file", "earlier"),
+        ("line", "earlier"),
+    ]);
+    let second = StaticDiagnostic::new([("file", "diag.rs"), ("region", "us-east-1")]);
 
     let logger = LoggerBuilder::new()
-        .dispatch(|d| d.diagnostic(diag).append(appender))
+        .dispatch(|d| d.diagnostic([first, second]).append(appender))
         .build();
 
     let nested_list = ValueOwned::list([ValueOwned::from(1i64), ValueOwned::from("two")]);
@@ -179,7 +184,9 @@ fn opentelemetry_appender_encodes_typed_attributes_and_gives_record_kvs_preceden
     logforth::info!(
         logger,
         [
+            "line" = 1,
             "env" = "from-record",
+            "line" = 77,
             "flag" = true,
             "small_u64" = 99u64,
             "huge_u64" = u64::MAX,
@@ -204,7 +211,7 @@ fn opentelemetry_appender_encodes_typed_attributes_and_gives_record_kvs_preceden
 
     let attrs: Vec<(String, AnyValue)> = attrs_vec(rec)
         .into_iter()
-        .filter(|(k, _)| !matches!(k.as_str(), "module_path" | "file" | "line" | "column"))
+        .filter(|(k, _)| !matches!(k.as_str(), "module_path" | "column"))
         .collect();
 
     let mut expected_map = HashMap::new();
@@ -214,6 +221,7 @@ fn opentelemetry_appender_encodes_typed_attributes_and_gives_record_kvs_preceden
         attrs,
         vec![
             ("env".to_owned(), AnyValue::from("from-record")),
+            ("line".to_owned(), AnyValue::Int(77)),
             ("flag".to_owned(), AnyValue::Boolean(true)),
             ("small_u64".to_owned(), AnyValue::Int(99)),
             ("huge_u64".to_owned(), AnyValue::from(u64::MAX.to_string())),
@@ -237,6 +245,7 @@ fn opentelemetry_appender_encodes_typed_attributes_and_gives_record_kvs_preceden
                 AnyValue::ListAny(Box::new(vec![AnyValue::Int(1), AnyValue::from("two")]))
             ),
             ("map".to_owned(), AnyValue::Map(Box::new(expected_map))),
+            ("file".to_owned(), AnyValue::from("diag.rs")),
             ("region".to_owned(), AnyValue::from("us-east-1")),
         ]
     );
@@ -326,7 +335,6 @@ fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_inv
     assert_eq!(
         attrs_vec(&log),
         [
-            ("sampled".to_owned(), AnyValue::Boolean(false)),
             ("sampled".to_owned(), AnyValue::from("unknown")),
             ("trace_sampled".to_owned(), AnyValue::Boolean(true)),
         ]
@@ -347,7 +355,6 @@ fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_inv
         attrs_vec(&log),
         [
             attributes[1].clone(),
-            attributes[0].clone(),
             ("trace_id".to_owned(), AnyValue::from("invalid")),
         ]
     );

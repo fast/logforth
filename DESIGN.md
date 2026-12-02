@@ -71,5 +71,5 @@ Logforth separates three concerns into distinct primitives:
 
 ### Precedence and Reserved Top-Level Fields
 
-- When `Record::key_values()` and `Diagnostic` emit the same key, map-based outputs give precedence to explicit `Record` key-values over `Diagnostic` entries.
+- When `Record::key_values()` and `Diagnostic` emit the same key, map-based outputs give precedence to explicit `Record` key-values over `Diagnostic` entries, and duplicate keys within `Record::key_values()`, nested `MapValue`s, or composed `Diagnostic`s resolve with last-entry-wins order.
 - Nested layouts isolate structured entries under dedicated sub-objects (`attributes` and `context`), whereas flat layouts and protocol sinks emit record metadata and key-values in a single flat namespace; avoid reusing reserved top-level field names such as `timestamp`, `level`, `severity`, `message`, `module`, or `module_path` when targeting flat sinks.

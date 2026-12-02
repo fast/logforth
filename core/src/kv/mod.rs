@@ -23,8 +23,8 @@
 //! - **Owned snapshots** ([`KeyOwned`], [`ValueOwned`]) carry `'static + Send + Sync` structured
 //!   trees across thread boundaries and diagnostic scopes.
 //!
-//! Iteration over [`KeyValues`] and [`MapValue`] preserves insertion order, while point lookups via
-//! [`KeyValues::get`] and [`MapValue::get`] resolve duplicate keys using last-entry-wins order.
+//! Iteration over [`KeyValues`] and [`MapValue`] preserves insertion order. Their `get` methods
+//! and `serde::Serialize` implementations resolve duplicate keys using last-entry-wins order.
 //!
 //! Keys prefixed with `logforth.` are reserved by Logforth; avoid using `logforth.*` for
 //! application-defined fields unless intentionally invoking a documented behavior.
@@ -448,8 +448,61 @@ impl fmt::Debug for MapValue<'_> {
 #[cfg(feature = "serde")]
 impl serde::Serialize for MapValue<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_map(self.iter())
+        match self.0 {
+            MapValueState::Borrowed(entries) => serialize_dedup_slice(
+                entries,
+                serializer,
+                |(k, v)| (k.view(), v.view()),
+                |(k, _)| k.as_str(),
+            ),
+            MapValueState::Owned(entries) => serialize_dedup_slice(
+                entries,
+                serializer,
+                |(k, v)| (k.view(), v.view()),
+                |(k, _)| k.as_str(),
+            ),
+        }
     }
+}
+
+#[cfg(feature = "serde")]
+fn serialize_dedup_slice<'a, T, S: serde::Serializer>(
+    entries: &'a [T],
+    serializer: S,
+    project: impl Fn(&'a T) -> (KeyView<'a>, ValueView<'a>),
+    key_str: impl Fn(&'a T) -> &'a str,
+) -> Result<S::Ok, S::Error> {
+    use serde::ser::SerializeMap;
+
+    if entries.len() <= 1 {
+        let mut map = serializer.serialize_map(Some(entries.len()))?;
+        if let Some(entry) = entries.first() {
+            let (key, value) = project(entry);
+            map.serialize_entry(&key, &value)?;
+        }
+        return map.end();
+    }
+
+    let shadowed = |i: usize| {
+        let key = key_str(&entries[i]);
+        entries[i + 1..].iter().any(|later| key_str(later) == key)
+    };
+    let dup_count = (0..entries.len()).filter(|&i| shadowed(i)).count();
+    let mut map = serializer.serialize_map(Some(entries.len() - dup_count))?;
+    if dup_count == 0 {
+        for entry in entries {
+            let (key, value) = project(entry);
+            map.serialize_entry(&key, &value)?;
+        }
+    } else {
+        for (i, entry) in entries.iter().enumerate() {
+            if !shadowed(i) {
+                let (key, value) = project(entry);
+                map.serialize_entry(&key, &value)?;
+            }
+        }
+    }
+    map.end()
 }
 
 impl<'a> MapValue<'a> {
@@ -1352,7 +1405,20 @@ impl fmt::Debug for KeyValues<'_> {
 #[cfg(feature = "serde")]
 impl serde::Serialize for KeyValues<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_map(self.iter())
+        match self.0 {
+            KeyValuesState::Borrowed(entries) => serialize_dedup_slice(
+                entries,
+                serializer,
+                |(k, v)| (k.view(), v.view()),
+                |(k, _)| k.as_str(),
+            ),
+            KeyValuesState::Owned(entries) => serialize_dedup_slice(
+                entries,
+                serializer,
+                |(k, v)| (k.view(), v.view()),
+                |(k, _)| k.as_str(),
+            ),
+        }
     }
 }
 

@@ -124,11 +124,21 @@ fn json_layout_formats_timestamps_precisions_and_location_omission() {
 fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
     let ts = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let layout = JsonLayout::new().utc().precision(0);
-    let diags = StaticDiagnostic::new([("env", "prod"), ("region", "us-east-1")]);
+    let first = StaticDiagnostic::new([("env", "dev"), ("region", "local"), ("service", "api")]);
+    let second = StaticDiagnostic::new([
+        ("env".to_owned(), "prod"),
+        ("region".to_owned(), "us-east-1"),
+    ]);
+    let diags = [&first, &second];
 
     let nested_list = [Value::i64(1), Value::f64(f64::NAN), Value::str("ok")];
-    let nested_map = [(Key::new("k"), Value::u64(3))];
+    let nested_map = [
+        (Key::new("k"), Value::u64(1)),
+        (Key::new("keep"), Value::bool(true)),
+        (Key::new("k"), Value::u64(3)),
+    ];
     let kvs = [
+        (Key::new("alpha"), Value::bool(true)),
         (Key::new("zeta"), Value::u64(1)),
         (Key::new("alpha"), Value::bool(false)),
         (Key::new("none"), Value::none()),
@@ -160,8 +170,8 @@ fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
             r#"{"timestamp":"2023-11-14T22:13:20Z","level":"WARN2","module_path":"app::worker","file":"src/worker.rs","line":99,"message":"handled \"req\" 42\nnext","#,
             r#""attributes":{"zeta":1,"alpha":false,"none":null,"inf":null,"#,
             r#""big_u":340282366920938463463374607431768211455,"big_i":-170141183460469231731687303715884105728,"#,
-            r#""bytes":[104,105],"list":[1,null,"ok"],"map":{"k":3}},"#,
-            r#""context":{"env":"prod","region":"us-east-1"}}"#,
+            r#""bytes":[104,105],"list":[1,null,"ok"],"map":{"keep":true,"k":3}},"#,
+            r#""context":{"service":"api","env":"prod","region":"us-east-1"}}"#,
         ),
     );
 }
@@ -211,6 +221,14 @@ fn json_layout_rolls_back_buffer_on_errors_without_panicking_and_routes_to_error
 
     let mid_err = layout
         .format(&valid_record, &PartialFailingDiag, &mut buf)
+        .unwrap_err();
+    assert_eq!(mid_err.message(), "partial diagnostic failure");
+    assert_eq!(buf, b"untouched");
+
+    let first = StaticDiagnostic::new([("k", 0)]);
+    let partial = [&first as &dyn Diagnostic, &PartialFailingDiag];
+    let mid_err = layout
+        .format(&valid_record, &partial, &mut buf)
         .unwrap_err();
     assert_eq!(mid_err.message(), "partial diagnostic failure");
     assert_eq!(buf, b"untouched");

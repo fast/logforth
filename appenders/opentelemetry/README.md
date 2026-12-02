@@ -60,7 +60,7 @@ Each `Record` is projected onto an `opentelemetry_sdk::logs::SdkLogRecord`:
 | `severity_number` / `text` | 1-to-1 mapping across all 24 `Level` variants (`Trace`..=`Fatal4` -> `Severity::Trace`..=`Severity::Fatal4`) and `Level::name()`.   |
 | `body`                     | `AnyValue::String` from `Record::payload()` (omitted when empty), or custom `AnyValue` via `MakeBody` (such as `MakeBodyLayout`).   |
 | `trace_context`            | Extracted from `Diagnostic` `("trace_id", "span_id")` (32- and 16-digit non-zero hex) and optional boolean `"sampled"`.             |
-| `attributes`               | Present `module_path`, `file`, `line`, `column`, followed by typed `Record::key_values()` and unshadowed `Diagnostic` entries.      |
+| `attributes`               | Unique attributes from `module_path`, `file`, `line`, `column`, `Record::key_values()`, and `Diagnostic`s (`kvs > diags > location`, last-entry-wins). |
 
 | `OpentelemetryLog` method   | Effect                                                                                                       |
 | :-------------------------- | :----------------------------------------------------------------------------------------------------------- |

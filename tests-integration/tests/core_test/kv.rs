@@ -355,6 +355,109 @@ fn container_display_formats_values_consistently_across_sync_and_owned_paths() {
 
 #[test]
 fn duplicate_keys_preserve_insertion_order_and_resolve_get_with_last_entry_wins() {
+    use serde::de::value::Error as SerdeError;
+    use serde::ser::Impossible;
+    use serde::ser::SerializeMap;
+
+    struct MapLength(Option<usize>);
+
+    impl SerializeMap for MapLength {
+        type Ok = Option<usize>;
+        type Error = SerdeError;
+
+        fn serialize_key<T: ?Sized + Serialize>(&mut self, _: &T) -> Result<(), Self::Error> {
+            Ok(())
+        }
+
+        fn serialize_value<T: ?Sized + Serialize>(&mut self, _: &T) -> Result<(), Self::Error> {
+            Ok(())
+        }
+
+        fn end(self) -> Result<Self::Ok, Self::Error> {
+            Ok(self.0)
+        }
+    }
+
+    macro_rules! unused_methods {
+        ($($name:ident($($arg:ty),*) -> $result:ident;)*) => {
+            $(fn $name(self, $(_: $arg),*) -> Result<Self::$result, Self::Error> {
+                unreachable!()
+            })*
+        };
+    }
+
+    struct MapLengthSerializer;
+
+    impl serde::Serializer for MapLengthSerializer {
+        type Ok = Option<usize>;
+        type Error = SerdeError;
+        type SerializeMap = MapLength;
+        type SerializeSeq = Impossible<Self::Ok, Self::Error>;
+        type SerializeTuple = Impossible<Self::Ok, Self::Error>;
+        type SerializeTupleStruct = Impossible<Self::Ok, Self::Error>;
+        type SerializeTupleVariant = Impossible<Self::Ok, Self::Error>;
+        type SerializeStruct = Impossible<Self::Ok, Self::Error>;
+        type SerializeStructVariant = Impossible<Self::Ok, Self::Error>;
+
+        fn serialize_map(self, len: Option<usize>) -> Result<MapLength, Self::Error> {
+            Ok(MapLength(len))
+        }
+
+        unused_methods! {
+            serialize_bool(bool) -> Ok;
+            serialize_i8(i8) -> Ok;
+            serialize_i16(i16) -> Ok;
+            serialize_i32(i32) -> Ok;
+            serialize_i64(i64) -> Ok;
+            serialize_u8(u8) -> Ok;
+            serialize_u16(u16) -> Ok;
+            serialize_u32(u32) -> Ok;
+            serialize_u64(u64) -> Ok;
+            serialize_f32(f32) -> Ok;
+            serialize_f64(f64) -> Ok;
+            serialize_char(char) -> Ok;
+            serialize_str(&str) -> Ok;
+            serialize_bytes(&[u8]) -> Ok;
+            serialize_none() -> Ok;
+            serialize_unit() -> Ok;
+            serialize_unit_struct(&'static str) -> Ok;
+            serialize_unit_variant(&'static str, u32, &'static str) -> Ok;
+            serialize_seq(Option<usize>) -> SerializeSeq;
+            serialize_tuple(usize) -> SerializeTuple;
+            serialize_tuple_struct(&'static str, usize) -> SerializeTupleStruct;
+            serialize_tuple_variant(&'static str, u32, &'static str, usize) -> SerializeTupleVariant;
+            serialize_struct(&'static str, usize) -> SerializeStruct;
+            serialize_struct_variant(&'static str, u32, &'static str, usize) -> SerializeStructVariant;
+        }
+
+        fn serialize_some<T: ?Sized + Serialize>(self, _: &T) -> Result<Self::Ok, Self::Error> {
+            unreachable!()
+        }
+
+        fn serialize_newtype_struct<T: ?Sized + Serialize>(
+            self,
+            _: &'static str,
+            _: &T,
+        ) -> Result<Self::Ok, Self::Error> {
+            unreachable!()
+        }
+
+        fn serialize_newtype_variant<T: ?Sized + Serialize>(
+            self,
+            _: &'static str,
+            _: u32,
+            _: &'static str,
+            _: &T,
+        ) -> Result<Self::Ok, Self::Error> {
+            unreachable!()
+        }
+    }
+
+    assert_eq!(
+        KeyValues::empty().serialize(MapLengthSerializer).unwrap(),
+        Some(0)
+    );
+
     let k = Key::new("dup");
     let other = Key::new("other");
     let inner_entries = [
@@ -384,6 +487,8 @@ fn duplicate_keys_preserve_insertion_order_and_resolve_get_with_last_entry_wins(
         assert_eq!(visited_keys, ["dup", "other", "dup"]);
 
         let inner_map = kvs.get("dup").unwrap().to_map().unwrap();
+        assert_eq!(kvs.serialize(MapLengthSerializer).unwrap(), Some(2));
+        assert_eq!(inner_map.serialize(MapLengthSerializer).unwrap(), Some(2));
         assert_eq!(inner_map.len(), 3);
         let inner_keys: Vec<_> = (&inner_map).into_iter().map(|(k, _)| k.as_str()).collect();
         assert_eq!(inner_keys, ["dup", "other", "dup"]);
@@ -391,6 +496,15 @@ fn duplicate_keys_preserve_insertion_order_and_resolve_get_with_last_entry_wins(
         assert_eq!(inner_map.get("other").unwrap().to_str(), Some("keep"));
         assert!(inner_map.get("missing").is_none());
         assert!(kvs.get("missing").is_none());
+
+        let serialized = ValueOwned::try_from_serde(&kvs).unwrap();
+        let outer = serialized.view().to_map().unwrap();
+        let inner = outer.get("dup").unwrap().to_map().unwrap();
+        for map in [outer, inner] {
+            let keys: Vec<_> = map.iter().map(|(key, _)| key.as_str()).collect();
+            assert_eq!(keys, ["other", "dup"]);
+        }
+        assert_eq!(inner.get("dup").unwrap().to_i64(), Some(2));
     };
 
     verify(&record);
