@@ -24,7 +24,7 @@ logforth_core::info!(logger, ["port" = 8080], "server listening");
 
 ## Output format and options
 
-By default, `TextLayout` renders an RFC 3339 timestamp with microsecond precision and timezone offset, a right-aligned 6-character severity name, the module path, the source location (`filename:line:column` when `Record::column` is present and `filename:line` otherwise), the message payload, and any structured key-value and diagnostic entries:
+By default, `TextLayout` renders an RFC 3339 timestamp with microsecond precision and timezone offset, a right-aligned 6-character severity name, the module path, the source location (`filename:line:column`, defaulting unset line or column numbers to `0`), the message payload, and any structured key-value and diagnostic entries:
 
 ```text
 2024-08-11T22:44:57.172105+08:00  ERROR app::http: server.rs:51:5 request failed status=500
@@ -37,7 +37,7 @@ By default, `TextLayout` renders an RFC 3339 timestamp with microsecond precisio
 | `fatal_color(c)` .. `trace_color(c)` | Customizes the foreground [`Color`] for all 4 levels in that severity band.          |
 | `no_color()`                         | Disables ANSI coloring (recommended when formatting into files or pipes).            |
 | `no_module_path()`                   | Omits the `{module_path}:` segment from formatted records.                           |
-| `no_file()`                          | Omits the `{filename}:{line}[:{column}]` segment from formatted records.             |
+| `no_file()`                          | Omits the `{filename}:{line}:{column}` segment from formatted records.               |
 | `no_timestamp()`                     | Omits the timestamp segment from formatted records.                                  |
 | `precision(p)`                       | Sets fractional-second digits (`0`..=`9`, default: `6` for microseconds).            |
 | `timezone(tz)`                       | Sets the [`TimeZone`] for numeric `+HH:MM` offsets (default: `TimeZone::system()`).  |

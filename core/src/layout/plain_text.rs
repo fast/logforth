@@ -29,7 +29,8 @@ use crate::record::Record;
 /// Timestamps are rendered as signed nanoseconds relative to [`SystemTime::UNIX_EPOCH`], followed
 /// by the right-aligned 6-character severity name, module path, source location, message payload,
 /// [`Record::key_values`], and [`Diagnostic`] entries. The source location is
-/// `filename:line:column` when [`Record::column`] is present and `filename:line` otherwise.
+/// `filename:line:column` when [`Record::filename`] is set, defaulting an unset line or column to
+/// `0`. The location is omitted when the filename is unset.
 ///
 /// ```text
 /// 1760092868730397000  ERROR simple: simple.rs:24:5 Hello error!
@@ -101,12 +102,8 @@ impl PlainTextLayout {
 
         if let Some(file) = record.filename() {
             let line = record.line().unwrap_or_default();
-            if let Some(column) = record.column() {
-                write!(writer, " {file}:{line}:{column}")
-            } else {
-                write!(writer, " {file}:{line}")
-            }
-            .map_err(make_error)?;
+            let column = record.column().unwrap_or_default();
+            write!(writer, " {file}:{line}:{column}").map_err(make_error)?;
         }
 
         let msg_start = writer.0.len();

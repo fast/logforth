@@ -20,9 +20,8 @@
 //! - the right-aligned 6-character severity name, colored per severity band via [`anstyle`] unless
 //!   [`TextLayout::no_color`] is set;
 //! - the module path (unless unset or hidden with [`TextLayout::no_module_path`]);
-//! - the source location as `filename:line:column` when [`Record::column`] is present and
-//!   `filename:line` otherwise (omitted when the filename is unset or [`TextLayout::no_file`] is
-//!   set);
+//! - the source location as `filename:line:column`, defaulting an unset line or column to `0`
+//!   (omitted when the filename is unset or [`TextLayout::no_file`] is set);
 //! - the message payload, followed by [`Record::key_values`] and [`Diagnostic`] entries as
 //!   `key=value` pairs.
 //!
@@ -92,9 +91,9 @@ use logforth_core::record::Record;
 ///
 /// # Source Location and Timestamps
 ///
-/// The module path and filename are shown when set. The filename is followed by the line number
-/// and, when present, the column number. Use [`TextLayout::no_module_path`] to hide the module
-/// path and [`TextLayout::no_file`] to hide the entire file location.
+/// The module path is shown when set unless hidden with [`TextLayout::no_module_path`]. The
+/// source location is `filename:line:column`, defaulting an unset line or column to `0`. It is
+/// omitted when the filename is unset or [`TextLayout::no_file`] is set.
 ///
 /// Timestamps can be hidden with [`TextLayout::no_timestamp`], or configured with
 /// [`TextLayout::precision`] (default: `6` for microseconds), [`TextLayout::timezone`] (default:
@@ -331,12 +330,8 @@ impl TextLayout {
             && let Some(file) = record.filename()
         {
             let line = record.line().unwrap_or_default();
-            if let Some(column) = record.column() {
-                write!(writer, " {file}:{line}:{column}")
-            } else {
-                write!(writer, " {file}:{line}")
-            }
-            .map_err(make_error)?;
+            let column = record.column().unwrap_or_default();
+            write!(writer, " {file}:{line}:{column}").map_err(make_error)?;
         }
 
         let msg_start = writer.0.len();
