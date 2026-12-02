@@ -21,8 +21,13 @@ use std::num::NonZeroU32;
 use std::num::NonZeroU128;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
 
+use logforth_core::Diagnostic;
 use logforth_core::Error;
+use logforth_core::Filter;
+use logforth_core::filter::FilterResult;
 use logforth_core::kv::DebugValue;
 use logforth_core::kv::DisplayValue;
 use logforth_core::kv::Key;
@@ -32,10 +37,14 @@ use logforth_core::kv::KeyView;
 use logforth_core::kv::LogValue;
 use logforth_core::kv::Value;
 use logforth_core::kv::ValueOwned;
+use logforth_core::kv::ValueSerde;
 use logforth_core::kv::ValueView;
+use logforth_core::record::Level;
+use logforth_core::record::LevelFilter;
 use logforth_core::record::Record;
 use logforth_core::record::RecordBuilder;
 use serde::Serialize;
+use tests_integration::RecordingAppender;
 
 #[test]
 fn keys_preserve_static_provenance_and_satisfy_borrow_str_equivalence() {
@@ -357,6 +366,83 @@ impl Serialize for StatusBytes {
 
 struct FallibleSerialize;
 
+#[test]
+fn lazy_serde_skips_rejected_records_and_memoizes_across_dispatches() {
+    struct CountCalls(AtomicUsize);
+
+    impl Serialize for CountCalls {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            serializer.collect_map([("count", 42u64)])
+        }
+    }
+
+    #[derive(Debug)]
+    struct RejectDrop;
+
+    impl Filter for RejectDrop {
+        fn filter_level(&self, _: Level) -> FilterResult {
+            FilterResult::Neutral
+        }
+
+        fn filter(&self, record: &Record, _: &dyn Diagnostic) -> FilterResult {
+            if record.payload().as_str() == Some("drop") {
+                FilterResult::Reject
+            } else {
+                FilterResult::Neutral
+            }
+        }
+    }
+
+    let sink = RecordingAppender::default();
+    let logger = logforth_core::builder()
+        .dispatch(|d| {
+            d.filter(LevelFilter::Equal(Level::Warn))
+                .append(sink.clone())
+        })
+        .dispatch(|d| d.filter(RejectDrop).append(sink.clone()))
+        .build();
+    let calls = CountCalls(AtomicUsize::new(0));
+    assert!(logger.enabled(Level::Info));
+    logforth_core::info!(logger, ["payload" = ValueSerde::new(&calls)], "drop");
+    assert!(sink.events().is_empty());
+    assert_eq!(calls.0.load(Ordering::Relaxed), 0);
+
+    logforth_core::warn!(logger, ["payload" = ValueSerde::new(&calls)], "keep");
+    let events = sink.events();
+    assert_eq!(events.len(), 2);
+    for event in events {
+        event.record.with(|r| {
+            let map = r.key_values().get("payload").unwrap().to_map().unwrap();
+            assert_eq!(map.get("count").unwrap().to_u64(), Some(42));
+        });
+    }
+    assert_eq!(calls.0.load(Ordering::Relaxed), 1);
+
+    let value = ValueSerde::new(&calls);
+    let count = |view: ValueView<'_>| {
+        let map = view.to_map().unwrap();
+        map.get("count").unwrap().to_u64()
+    };
+    assert_eq!(count(value.view()), Some(42));
+    assert_eq!(count(value.view()), Some(42));
+    assert_eq!(count(value.into_owned().view()), Some(42));
+    assert_eq!(calls.0.load(Ordering::Relaxed), 2);
+
+    assert_eq!(
+        ValueSerde::new("unsized str").log_value().view().to_str(),
+        Some("unsized str")
+    );
+
+    assert_eq!(
+        ValueSerde::new(&FallibleSerialize)
+            .log_value()
+            .view()
+            .to_str(),
+        Some("<serde error: cannot serialize secret>")
+    );
+}
+
 impl Serialize for FallibleSerialize {
     fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
         Err(serde::ser::Error::custom("cannot serialize secret"))
@@ -384,7 +470,7 @@ fn serde_captures_structured_trees_and_degrades_gracefully_on_failure() {
         numeric_map: BTreeMap::from([(200, "ok")]),
     };
 
-    let owned = ValueOwned::try_from_serde(&payload).unwrap();
+    let owned = ValueSerde::new(&payload).try_into_owned().unwrap();
     let root = owned.view().to_map().unwrap();
 
     assert!(matches!(root.get("unit").unwrap(), ValueView::None));
@@ -442,7 +528,7 @@ fn serde_captures_structured_trees_and_degrades_gracefully_on_failure() {
     assert_eq!(numeric_map.get("200").unwrap().to_str(), Some("ok"));
 
     // Round-trip `ValueOwned`, `KeyValues`, `DebugValue`, and `DisplayValue` through `Serialize`.
-    let reserialized = ValueOwned::try_from_serde(&owned).unwrap();
+    let reserialized = ValueSerde::new(&owned).try_into_owned().unwrap();
     assert_eq!(
         reserialized
             .view()
@@ -457,30 +543,35 @@ fn serde_captures_structured_trees_and_degrades_gracefully_on_failure() {
         (Key::new("dbg"), Value::debug(&42_u32)),
         (Key::new("disp"), Value::display(&"plain")),
     ];
-    let serialized_kvs =
-        ValueOwned::try_from_serde(&KeyValues::from(fmt_entries.as_slice())).unwrap();
+    let serialized_kvs = ValueSerde::new(&KeyValues::from(fmt_entries.as_slice()))
+        .try_into_owned()
+        .unwrap();
     let kvs_map = serialized_kvs.view().to_map().unwrap();
     assert_eq!(kvs_map.get("dbg").unwrap().to_str(), Some("42"));
     assert_eq!(kvs_map.get("disp").unwrap().to_str(), Some("plain"));
     assert_eq!(
-        ValueOwned::try_from_serde(&DebugValue::new(&7_u8))
+        ValueSerde::new(&DebugValue::new(&7_u8))
+            .try_into_owned()
             .unwrap()
             .view()
             .to_str(),
         Some("7")
     );
     assert_eq!(
-        ValueOwned::try_from_serde(&DisplayValue::new(&"ok"))
-            .unwrap()
+        ValueOwned::from(ValueSerde::new(&DisplayValue::new(&"ok")))
             .view()
             .to_str(),
         Some("ok")
     );
 
     // Fallible `Serialize` implementations return `Err` or a non-panicking placeholder string.
-    let err = ValueOwned::try_from_serde(&FallibleSerialize).unwrap_err();
+    let err = ValueSerde::new(&FallibleSerialize)
+        .try_into_owned()
+        .unwrap_err();
     assert_eq!(err.message(), "cannot serialize secret");
-    let fallback = ValueOwned::from_serde(&FallibleSerialize);
-    let msg = fallback.view().to_str().unwrap();
-    assert!(msg.contains("cannot serialize secret"));
+    let fallback = ValueSerde::new(&FallibleSerialize).into_owned();
+    assert_eq!(
+        fallback.view().to_str(),
+        Some("<serde error: cannot serialize secret>")
+    );
 }

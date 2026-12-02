@@ -21,7 +21,9 @@ use logforth::Layout;
 use logforth::LoggerBuilder;
 use logforth::diagnostic::StaticDiagnostic;
 use logforth::kv::Key;
+use logforth::kv::LogValue;
 use logforth::kv::Value;
+use logforth::kv::ValueSerde;
 use logforth::kv::Visitor;
 use logforth::layout::JsonLayout;
 use logforth::layout::json::jiff::tz;
@@ -128,6 +130,7 @@ fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
 
     let nested_list = [Value::i64(1), Value::f64(f64::NAN), Value::str("ok")];
     let nested_map = [(Key::new("k"), Value::u64(3))];
+    let bounds = ValueSerde::new(&(i128::MIN, u128::MAX));
     let kvs = [
         (Key::new("zeta"), Value::u64(1)),
         (Key::new("alpha"), Value::bool(false)),
@@ -138,6 +141,7 @@ fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
         (Key::new("bytes"), Value::bytes(b"hi")),
         (Key::new("list"), Value::list(&nested_list)),
         (Key::new("map"), Value::map(&nested_map)),
+        (Key::new("bounds"), bounds.log_value()),
     ];
 
     let req_id = 42u64;
@@ -160,7 +164,8 @@ fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
             r#"{"timestamp":"2023-11-14T22:13:20Z","level":"WARN2","module_path":"app::worker","file":"src/worker.rs","line":99,"message":"handled \"req\" 42\nnext","#,
             r#""attributes":{"zeta":1,"alpha":false,"none":null,"inf":null,"#,
             r#""big_u":340282366920938463463374607431768211455,"big_i":-170141183460469231731687303715884105728,"#,
-            r#""bytes":[104,105],"list":[1,null,"ok"],"map":{"k":3}},"#,
+            r#""bytes":[104,105],"list":[1,null,"ok"],"map":{"k":3},"#,
+            r#""bounds":[-170141183460469231731687303715884105728,340282366920938463463374607431768211455]},"#,
             r#""context":{"env":"prod","region":"us-east-1"}}"#,
         ),
     );

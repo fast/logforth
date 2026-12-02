@@ -14,29 +14,101 @@
 
 use std::fmt;
 use std::fmt::Write as _;
+use std::ops::Deref;
+use std::sync::OnceLock;
 
 use crate::Error;
 use crate::kv::KeyOwned;
+use crate::kv::LogValue;
+use crate::kv::Value;
 use crate::kv::ValueOwned;
 use crate::kv::ValueOwnedState;
 
-impl ValueOwned {
-    /// Serializes a [`serde::Serialize`] value into an owned structured [`ValueOwned`].
-    ///
-    /// If serialization fails, returns a string placeholder describing the failure instead of
-    /// panicking.
-    pub fn from_serde(value: &(impl serde::Serialize + ?Sized)) -> Self {
-        Self::try_from_serde(value)
-            .unwrap_or_else(|err| Self::str(format!("<serde error: {}>", err.message())))
+/// A borrowed [`serde::Serialize`] value for lazy structured logging.
+///
+/// The first dereference serializes the value and caches the [`ValueOwned`] snapshot.
+/// If serialization fails, the snapshot contains the string `"<serde error: {message}>"`.
+/// When `T: Sync`, [`LogValue`] lets dispatches share this snapshot and defers
+/// serialization until a dispatch inspects the field.
+///
+/// # Examples
+///
+/// ```
+/// use logforth_core::kv::LogValue;
+/// use logforth_core::kv::ValueSerde;
+///
+/// let field = ValueSerde::new(&[2, 3]);
+/// let list = field.log_value().view().to_list().unwrap();
+/// assert_eq!(list.iter().next().unwrap().to_i64(), Some(2));
+/// assert_eq!(field.into_owned().view().to_list().unwrap().len(), 2);
+/// ```
+pub struct ValueSerde<'a, T: serde::Serialize + ?Sized> {
+    value: &'a T,
+    cache: OnceLock<ValueOwned>,
+}
+
+impl<'a, T: serde::Serialize + ?Sized> ValueSerde<'a, T> {
+    /// Creates an adapter that borrows the value without serializing it.
+    pub const fn new(value: &'a T) -> Self {
+        Self {
+            value,
+            cache: OnceLock::new(),
+        }
     }
 
-    /// Attempts to serialize a [`serde::Serialize`] value into an owned structured [`ValueOwned`].
+    /// Consumes the adapter and moves out the cached snapshot, serializing the value if needed.
+    ///
+    /// A serialization failure yields the string `"<serde error: {message}>"`.
+    pub fn into_owned(self) -> ValueOwned {
+        self.cache
+            .into_inner()
+            .unwrap_or_else(|| Self::serialize(self.value))
+    }
+
+    /// Consumes the adapter and serializes the borrowed value even if a snapshot is cached.
     ///
     /// # Errors
     ///
-    /// Returns an [`Error`] if `value`'s [`serde::Serialize`] implementation fails.
-    pub fn try_from_serde(value: &(impl serde::Serialize + ?Sized)) -> Result<Self, Error> {
+    /// Returns the error from this serialization attempt.
+    pub fn try_into_owned(self) -> Result<ValueOwned, Error> {
+        Self::try_serialize(self.value)
+    }
+
+    fn serialize(value: &T) -> ValueOwned {
+        Self::try_serialize(value)
+            .unwrap_or_else(|err| ValueOwned::str(format!("<serde error: {}>", err.message())))
+    }
+
+    fn try_serialize(value: &T) -> Result<ValueOwned, Error> {
         value.serialize(ValueSerializer).map_err(|err| err.0)
+    }
+}
+
+impl<T: serde::Serialize + ?Sized> Deref for ValueSerde<'_, T> {
+    type Target = ValueOwned;
+
+    fn deref(&self) -> &Self::Target {
+        self.cache.get_or_init(|| Self::serialize(self.value))
+    }
+}
+
+impl<T: serde::Serialize + ?Sized> fmt::Debug for ValueSerde<'_, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ValueSerde")
+            .field("value", &"<serialized>")
+            .finish()
+    }
+}
+
+impl<T: serde::Serialize + ?Sized> From<ValueSerde<'_, T>> for ValueOwned {
+    fn from(value: ValueSerde<'_, T>) -> Self {
+        value.into_owned()
+    }
+}
+
+impl<T: serde::Serialize + Sync + ?Sized> LogValue for ValueSerde<'_, T> {
+    fn log_value(&self) -> Value<'_> {
+        Value::lazy_owned(self)
     }
 }
 

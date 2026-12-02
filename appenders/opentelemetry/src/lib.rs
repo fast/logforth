@@ -68,6 +68,7 @@ use opentelemetry::logs::AnyValue;
 use opentelemetry::logs::LogRecord;
 use opentelemetry::logs::Logger;
 use opentelemetry::logs::LoggerProvider;
+use opentelemetry_sdk::logs::SdkLogger;
 use opentelemetry_sdk::logs::SdkLoggerProvider;
 
 const ATTR_CODE_FUNCTION_NAME: &str = "code.function.name";
@@ -101,10 +102,10 @@ const KEY_SAMPLED: &str = "sampled";
 /// ```
 #[derive(Debug)]
 pub struct OpentelemetryLog {
+    logger: SdkLogger,
+    provider: SdkLoggerProvider,
     make_body: Option<Box<dyn MakeBody>>,
     allow_duplicate_keys: bool,
-    logger: opentelemetry_sdk::logs::SdkLogger,
-    provider: SdkLoggerProvider,
 }
 
 impl OpentelemetryLog {
@@ -130,10 +131,10 @@ impl OpentelemetryLog {
     pub fn new(scope: InstrumentationScope, provider: SdkLoggerProvider) -> Self {
         let logger = provider.logger_with_scope(scope);
         OpentelemetryLog {
-            make_body: None,
-            allow_duplicate_keys: false,
             logger,
             provider,
+            make_body: None,
+            allow_duplicate_keys: false,
         }
     }
 
