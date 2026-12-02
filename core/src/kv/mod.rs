@@ -76,7 +76,7 @@ impl fmt::Display for Key<'_> {
 #[cfg(feature = "serde")]
 impl serde::Serialize for Key<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(self)
+        serializer.serialize_str(self.as_str())
     }
 }
 
@@ -175,7 +175,7 @@ impl fmt::Display for KeyOwned {
 #[cfg(feature = "serde")]
 impl serde::Serialize for KeyOwned {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(self)
+        serializer.serialize_str(self.as_str())
     }
 }
 
@@ -224,7 +224,7 @@ impl fmt::Display for KeyView<'_> {
 #[cfg(feature = "serde")]
 impl serde::Serialize for KeyView<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(self)
+        serializer.serialize_str(self.as_str())
     }
 }
 
@@ -449,57 +449,32 @@ impl fmt::Debug for MapValue<'_> {
 impl serde::Serialize for MapValue<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self.0 {
-            MapValueState::Borrowed(entries) => serialize_dedup_slice(
-                entries,
-                serializer,
-                |(k, v)| (k.view(), v.view()),
-                |(k, _)| k.as_str(),
-            ),
-            MapValueState::Owned(entries) => serialize_dedup_slice(
-                entries,
-                serializer,
-                |(k, v)| (k.view(), v.view()),
-                |(k, _)| k.as_str(),
-            ),
+            MapValueState::Borrowed(entries) => serialize_dedup_slice(entries, serializer),
+            MapValueState::Owned(entries) => serialize_dedup_slice(entries, serializer),
         }
     }
 }
 
 #[cfg(feature = "serde")]
-fn serialize_dedup_slice<'a, T, S: serde::Serializer>(
-    entries: &'a [T],
-    serializer: S,
-    project: impl Fn(&'a T) -> (KeyView<'a>, ValueView<'a>),
-    key_str: impl Fn(&'a T) -> &'a str,
-) -> Result<S::Ok, S::Error> {
+fn serialize_dedup_slice<K, V, S>(entries: &[(K, V)], serializer: S) -> Result<S::Ok, S::Error>
+where
+    K: AsRef<str> + serde::Serialize,
+    V: serde::Serialize,
+    S: serde::Serializer,
+{
     use serde::ser::SerializeMap;
 
-    if entries.len() <= 1 {
-        let mut map = serializer.serialize_map(Some(entries.len()))?;
-        if let Some(entry) = entries.first() {
-            let (key, value) = project(entry);
-            map.serialize_entry(&key, &value)?;
-        }
-        return map.end();
-    }
-
     let shadowed = |i: usize| {
-        let key = key_str(&entries[i]);
-        entries[i + 1..].iter().any(|later| key_str(later) == key)
+        let key = entries[i].0.as_ref();
+        entries[i + 1..]
+            .iter()
+            .any(|(later, _)| later.as_ref() == key)
     };
-    let dup_count = (0..entries.len()).filter(|&i| shadowed(i)).count();
-    let mut map = serializer.serialize_map(Some(entries.len() - dup_count))?;
-    if dup_count == 0 {
-        for entry in entries {
-            let (key, value) = project(entry);
-            map.serialize_entry(&key, &value)?;
-        }
-    } else {
-        for (i, entry) in entries.iter().enumerate() {
-            if !shadowed(i) {
-                let (key, value) = project(entry);
-                map.serialize_entry(&key, &value)?;
-            }
+    let unique = (0..entries.len()).filter(|&i| !shadowed(i)).count();
+    let mut map = serializer.serialize_map(Some(unique))?;
+    for (i, (key, value)) in entries.iter().enumerate() {
+        if unique == entries.len() || !shadowed(i) {
+            map.serialize_entry(key, value)?;
         }
     }
     map.end()
@@ -531,6 +506,7 @@ impl<'a> MapValue<'a> {
     }
 
     /// Returns the value for `key`, using the last matching entry if duplicate keys exist.
+    #[inline]
     pub fn get(&self, key: &str) -> Option<ValueView<'a>> {
         match self.0 {
             MapValueState::Borrowed(p) => p
@@ -584,6 +560,7 @@ impl fmt::Debug for MapValueIter<'_> {
 impl<'a> Iterator for MapValueIter<'a> {
     type Item = (KeyView<'a>, ValueView<'a>);
 
+    #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         match &mut self.0 {
             MapValueIterState::Borrowed(v) => v.next().map(|(k, v)| (k.view(), v.view())),
@@ -1406,18 +1383,8 @@ impl fmt::Debug for KeyValues<'_> {
 impl serde::Serialize for KeyValues<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self.0 {
-            KeyValuesState::Borrowed(entries) => serialize_dedup_slice(
-                entries,
-                serializer,
-                |(k, v)| (k.view(), v.view()),
-                |(k, _)| k.as_str(),
-            ),
-            KeyValuesState::Owned(entries) => serialize_dedup_slice(
-                entries,
-                serializer,
-                |(k, v)| (k.view(), v.view()),
-                |(k, _)| k.as_str(),
-            ),
+            KeyValuesState::Borrowed(entries) => serialize_dedup_slice(entries, serializer),
+            KeyValuesState::Owned(entries) => serialize_dedup_slice(entries, serializer),
         }
     }
 }
@@ -1455,6 +1422,7 @@ impl<'a> KeyValues<'a> {
     }
 
     /// Returns the value for `key`, using the last matching entry if duplicate keys exist.
+    #[inline]
     pub fn get(&self, key: &str) -> Option<ValueView<'a>> {
         match self.0 {
             KeyValuesState::Borrowed(p) => p
@@ -1532,6 +1500,7 @@ impl fmt::Debug for KeyValuesIter<'_> {
 impl<'a> Iterator for KeyValuesIter<'a> {
     type Item = (KeyView<'a>, ValueView<'a>);
 
+    #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         match &mut self.0 {
             KeyValuesIterState::Borrowed(iter) => iter.next().map(|(k, v)| (k.view(), v.view())),

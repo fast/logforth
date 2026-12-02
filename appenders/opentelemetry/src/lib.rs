@@ -45,7 +45,6 @@
 pub extern crate opentelemetry;
 pub extern crate opentelemetry_sdk;
 
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
@@ -55,7 +54,6 @@ use logforth_core::Diagnostic;
 use logforth_core::Error;
 use logforth_core::Layout;
 use logforth_core::append::Append;
-use logforth_core::kv::KeyValues;
 use logforth_core::kv::KeyView;
 use logforth_core::kv::ValueView;
 use logforth_core::record::Level;
@@ -75,11 +73,6 @@ use opentelemetry_sdk::logs::SdkLoggerProvider;
 const KEY_TRACE_ID: &str = "trace_id";
 const KEY_SPAN_ID: &str = "span_id";
 const KEY_SAMPLED: &str = "sampled";
-
-const LOC_MODULE_PATH: u8 = 1;
-const LOC_FILE: u8 = 2;
-const LOC_LINE: u8 = 4;
-const LOC_COLUMN: u8 = 8;
 
 /// An appender that sends log records to OpenTelemetry.
 ///
@@ -183,76 +176,73 @@ impl Append for OpentelemetryLog {
             }
         }
 
-        let summary = inspect_diags(diags)?;
         let kvs = record.key_values();
-        let mut kv_loc_mask = 0;
-        if !kvs.is_empty() {
-            for (key, _) in kvs.iter() {
-                kv_loc_mask |= location_bit(key.as_str());
+        let mut kv_iter = kvs.iter();
+        while let Some((key, value)) = kv_iter.next() {
+            if !kv_iter
+                .clone()
+                .any(|(later, _)| later.as_str() == key.as_str())
+            {
+                log_record.add_attribute(key_to_key(key), value_to_any_value(value));
             }
-        }
-        let blocked_loc = summary.loc_mask | kv_loc_mask;
-        if blocked_loc & LOC_MODULE_PATH == 0 {
-            if let Some(module_path) = record.module_path_static() {
-                log_record.add_attribute("module_path", module_path);
-            } else if let Some(module_path) = record.module_path() {
-                log_record.add_attribute("module_path", module_path.to_owned());
-            }
-        }
-        if blocked_loc & LOC_FILE == 0 {
-            if let Some(file) = record.file_static() {
-                log_record.add_attribute("file", file);
-            } else if let Some(file) = record.file() {
-                log_record.add_attribute("file", file.to_owned());
-            }
-        }
-        if let Some(line) = record.line()
-            && blocked_loc & LOC_LINE == 0
-        {
-            log_record.add_attribute("line", line);
-        }
-        if let Some(column) = record.column()
-            && blocked_loc & LOC_COLUMN == 0
-        {
-            log_record.add_attribute("column", column);
         }
 
-        if let Some((trace_id, span_id, flags)) = summary.trace_context {
+        let (trace_context, has_diag) = extract_trace_context(diags)?;
+        if let Some((trace_id, span_id, flags)) = trace_context {
             log_record.set_trace_context(trace_id, span_id, flags);
         }
-
-        if kvs.len() <= 1 {
-            if let Some((key, value)) = kvs.iter().next() {
-                log_record.add_attribute(key_to_key(key), value_to_any_value(value));
-            }
-        } else {
-            let mut iter = kvs.iter();
-            while let Some((key, value)) = iter.next() {
-                if iter
-                    .clone()
-                    .any(|(later, _)| later.as_str() == key.as_str())
-                {
-                    continue;
+        if has_diag {
+            let mut diag_attrs: Vec<(Key, AnyValue)> = Vec::new();
+            diags.visit(&mut |key: KeyView, value: ValueView| {
+                let consumed = match key.as_str() {
+                    KEY_TRACE_ID | KEY_SPAN_ID => trace_context.is_some(),
+                    KEY_SAMPLED => matches!(trace_context, Some((_, _, Some(_)))),
+                    _ => false,
+                };
+                if !consumed && kvs.get(key.as_str()).is_none() {
+                    upsert_attr(&mut diag_attrs, key, value);
                 }
-                log_record.add_attribute(key_to_key(key), value_to_any_value(value));
-            }
-        }
-        if summary.has_unconsumed {
-            if summary.needs_dedup {
-                append_dedup_diags(diags, summary.trace_context, kvs, &mut log_record)?;
-            } else {
-                diags.visit(&mut |key: KeyView, value: ValueView| {
-                    if consumed(key.as_str(), summary.trace_context)
-                        || kvs.get(key.as_str()).is_some()
-                    {
-                        return Ok(());
-                    }
-                    log_record.add_attribute(key_to_key(key), value_to_any_value(value));
-                    Ok(())
-                })?;
-            }
+                Ok(())
+            })?;
+            log_record.add_attributes(diag_attrs);
         }
 
+        if let Some(module_path) = record.module_path()
+            && !log_record
+                .attributes_iter()
+                .any(|(k, _)| k.as_str() == "module_path")
+        {
+            let value = match record.module_path_static() {
+                Some(value) => AnyValue::from(value),
+                None => AnyValue::from(module_path.to_owned()),
+            };
+            log_record.add_attribute("module_path", value);
+        }
+        if let Some(file) = record.file()
+            && !log_record
+                .attributes_iter()
+                .any(|(k, _)| k.as_str() == "file")
+        {
+            let value = match record.file_static() {
+                Some(value) => AnyValue::from(value),
+                None => AnyValue::from(file.to_owned()),
+            };
+            log_record.add_attribute("file", value);
+        }
+        if let Some(line) = record.line()
+            && !log_record
+                .attributes_iter()
+                .any(|(k, _)| k.as_str() == "line")
+        {
+            log_record.add_attribute("line", AnyValue::from(line));
+        }
+        if let Some(column) = record.column()
+            && !log_record
+                .attributes_iter()
+                .any(|(k, _)| k.as_str() == "column")
+        {
+            log_record.add_attribute("column", AnyValue::from(column));
+        }
         self.logger.emit(log_record);
         Ok(())
     }
@@ -385,129 +375,33 @@ impl MakeBody for MakeBodyLayout {
     }
 }
 
-#[derive(Clone, Copy)]
-struct FastSeen {
-    keys: [&'static str; 8],
-    len: usize,
-}
-
-impl FastSeen {
-    const fn new() -> Self {
-        Self {
-            keys: [""; 8],
-            len: 0,
-        }
-    }
-
-    fn insert_unique(&mut self, key: KeyView<'_>) -> bool {
-        let Some(s) = key.to_static_str() else {
-            return false;
-        };
-        if self.len == self.keys.len() || self.keys[..self.len].contains(&s) {
-            return false;
-        }
-        self.keys[self.len] = s;
-        self.len += 1;
-        true
+fn upsert_attr(attrs: &mut Vec<(Key, AnyValue)>, key: KeyView, value: ValueView) {
+    let value = value_to_any_value(value);
+    if let Some((_, existing)) = attrs.iter_mut().find(|(k, _)| k.as_str() == key.as_str()) {
+        *existing = value;
+    } else {
+        attrs.push((key_to_key(key), value));
     }
 }
 
 type TraceContext = (TraceId, SpanId, Option<TraceFlags>);
 
-#[derive(Clone, Copy)]
-struct DiagSummary {
-    trace_context: Option<TraceContext>,
-    has_unconsumed: bool,
-    needs_dedup: bool,
-    loc_mask: u8,
-}
-
-fn location_bit(key: &str) -> u8 {
-    match key {
-        "module_path" => LOC_MODULE_PATH,
-        "file" => LOC_FILE,
-        "line" => LOC_LINE,
-        "column" => LOC_COLUMN,
-        _ => 0,
-    }
-}
-
-fn consumed(key: &str, trace_context: Option<TraceContext>) -> bool {
-    match key {
-        KEY_TRACE_ID | KEY_SPAN_ID => trace_context.is_some(),
-        KEY_SAMPLED => matches!(trace_context, Some((_, _, Some(_)))),
-        _ => false,
-    }
-}
-
-#[cold]
-fn append_dedup_diags(
-    diags: &dyn Diagnostic,
-    trace_context: Option<TraceContext>,
-    kvs: KeyValues<'_>,
-    log_record: &mut impl LogRecord,
-) -> Result<(), Error> {
-    let mut last_idx: Vec<(Cow<'static, str>, usize)> = Vec::new();
-    let mut idx = 0;
-    diags.visit(&mut |key: KeyView, _: ValueView| {
-        if let Some((_, last)) = last_idx.iter_mut().find(|(name, _)| name == key.as_str()) {
-            *last = idx;
-        } else {
-            last_idx.push((key.to_cow(), idx));
-        }
-        idx += 1;
-        Ok(())
-    })?;
-    idx = 0;
-    diags.visit(&mut |key: KeyView, value: ValueView| {
-        let cur = idx;
-        idx += 1;
-        if !consumed(key.as_str(), trace_context)
-            && last_idx
-                .iter()
-                .any(|(name, last)| *last == cur && name == key.as_str())
-            && kvs.get(key.as_str()).is_none()
-        {
-            log_record.add_attribute(key_to_key(key), value_to_any_value(value));
-        }
-        Ok(())
-    })
-}
-
-fn inspect_diags(diags: &dyn Diagnostic) -> Result<DiagSummary, Error> {
+fn extract_trace_context(diags: &dyn Diagnostic) -> Result<(Option<TraceContext>, bool), Error> {
     let mut trace_id = None;
     let mut span_id = None;
     let mut sampled = None;
-    let mut seen = FastSeen::new();
-    let mut needs_dedup = false;
-    let mut loc_mask = 0;
-    let mut total_count = 0usize;
-    let mut trace_id_count = 0;
-    let mut span_id_count = 0;
-    let mut sampled_count = 0;
+    let mut has_diag = false;
     diags.visit(&mut |key: KeyView, value: ValueView| {
-        total_count += 1;
-        if !needs_dedup && !seen.insert_unique(key) {
-            needs_dedup = true;
-        }
+        has_diag = true;
         match key.as_str() {
-            KEY_TRACE_ID => {
-                trace_id_count += 1;
-                trace_id = parse_trace_id(value);
-            }
-            KEY_SPAN_ID => {
-                span_id_count += 1;
-                span_id = parse_span_id(value);
-            }
-            KEY_SAMPLED => {
-                sampled_count += 1;
-                sampled = value.to_bool();
-            }
-            key => loc_mask |= location_bit(key),
+            KEY_TRACE_ID => trace_id = parse_trace_id(value),
+            KEY_SPAN_ID => span_id = parse_span_id(value),
+            KEY_SAMPLED => sampled = value.to_bool(),
+            _ => {}
         }
         Ok(())
     })?;
-    let trace_context = trace_id.zip(span_id).map(|(trace_id, span_id)| {
+    let context = trace_id.zip(span_id).map(|(trace_id, span_id)| {
         let flags = sampled.map(|flag| {
             if flag {
                 TraceFlags::SAMPLED
@@ -517,17 +411,7 @@ fn inspect_diags(diags: &dyn Diagnostic) -> Result<DiagSummary, Error> {
         });
         (trace_id, span_id, flags)
     });
-    let consumed_count = match trace_context {
-        None => 0,
-        Some((_, _, None)) => trace_id_count + span_id_count,
-        Some((_, _, Some(_))) => trace_id_count + span_id_count + sampled_count,
-    };
-    Ok(DiagSummary {
-        trace_context,
-        has_unconsumed: total_count > consumed_count,
-        needs_dedup,
-        loc_mask,
-    })
+    Ok((context, has_diag))
 }
 
 fn parse_trace_id(value: ValueView<'_>) -> Option<TraceId> {

@@ -52,8 +52,6 @@
 
 pub extern crate jiff;
 
-use std::borrow::Cow;
-
 use jiff::Timestamp;
 use jiff::fmt::StdFmtWrite;
 use jiff::fmt::temporal::DateTimePrinter;
@@ -220,33 +218,6 @@ struct RecordLine<'a> {
     attributes: KeyValues<'a>,
 }
 
-#[derive(Clone, Copy)]
-struct FastSeen {
-    keys: [&'static str; 8],
-    len: usize,
-}
-
-impl FastSeen {
-    const fn new() -> Self {
-        Self {
-            keys: [""; 8],
-            len: 0,
-        }
-    }
-
-    fn insert_unique(&mut self, key: KeyView<'_>) -> bool {
-        let Some(s) = key.to_static_str() else {
-            return false;
-        };
-        if self.len == self.keys.len() || self.keys[..self.len].contains(&s) {
-            return false;
-        }
-        self.keys[self.len] = s;
-        self.len += 1;
-        true
-    }
-}
-
 impl Layout for JsonLayout {
     fn format(
         &self,
@@ -254,6 +225,10 @@ impl Layout for JsonLayout {
         diags: &dyn Diagnostic,
         buf: &mut Vec<u8>,
     ) -> Result<(), Error> {
+        fn make_error(src: impl Into<Box<dyn std::error::Error + Send + Sync + 'static>>) -> Error {
+            Error::new("failed to serialize log record").with_source(src)
+        }
+
         let ts = Timestamp::try_from(record.time())
             .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
 
@@ -278,94 +253,46 @@ impl Layout for JsonLayout {
             return Err(make_error(err));
         }
 
-        let record_end = buf.len();
-        let mut seen = FastSeen::new();
-        let mut needs_dedup = false;
-        let mut has_diag = false;
+        let mut entries: Vec<(usize, usize, usize)> = Vec::new();
         if let Err(err) = diags.visit(&mut |key: KeyView, value: ValueView| {
-            if !needs_dedup {
-                if seen.insert_unique(key) {
-                    write_entry(buf, &mut has_diag, key, value)?;
-                } else {
-                    needs_dedup = true;
+            if entries.is_empty() {
+                entries.reserve(8);
+                let popped = buf.pop();
+                debug_assert_eq!(popped, Some(b'}'));
+                buf.extend_from_slice(b",\"context\":{");
+            } else {
+                buf.push(b',');
+            }
+            let start = buf.len();
+            serde_json::to_writer(&mut *buf, &key).map_err(make_error)?;
+            let key_end = buf.len();
+            buf.push(b':');
+            serde_json::to_writer(&mut *buf, &value).map_err(make_error)?;
+            let end = buf.len();
+            if let Some(pos) = entries
+                .iter()
+                .position(|&(s, ke, _)| buf[s..ke] == buf[start..key_end])
+            {
+                let (old_start, _, old_end) = entries.remove(pos);
+                let removed = old_end + 1 - old_start;
+                buf.drain(old_start..old_end + 1);
+                for (s, ke, e) in &mut entries[pos..] {
+                    *s -= removed;
+                    *ke -= removed;
+                    *e -= removed;
                 }
+                entries.push((start - removed, key_end - removed, end - removed));
+            } else {
+                entries.push((start, key_end, end));
             }
             Ok(())
         }) {
             buf.truncate(start_len);
             return Err(err);
         }
-        if needs_dedup {
-            return rewrite_dedup_context(diags, start_len, record_end, buf);
-        }
-        if has_diag {
+        if !entries.is_empty() {
             buf.extend_from_slice(b"}}");
         }
         Ok(())
     }
-}
-
-fn make_error(src: impl Into<Box<dyn std::error::Error + Send + Sync + 'static>>) -> Error {
-    Error::new("failed to serialize log record").with_source(src)
-}
-
-fn write_entry(
-    buf: &mut Vec<u8>,
-    has_diag: &mut bool,
-    key: KeyView,
-    value: ValueView,
-) -> Result<(), Error> {
-    if !*has_diag {
-        *has_diag = true;
-        let popped = buf.pop();
-        debug_assert_eq!(popped, Some(b'}'));
-        buf.extend_from_slice(b",\"context\":{");
-    } else {
-        buf.push(b',');
-    }
-    serde_json::to_writer(&mut *buf, &key).map_err(make_error)?;
-    buf.push(b':');
-    serde_json::to_writer(buf, &value).map_err(make_error)
-}
-
-#[cold]
-fn rewrite_dedup_context(
-    diags: &dyn Diagnostic,
-    start_len: usize,
-    record_end: usize,
-    buf: &mut Vec<u8>,
-) -> Result<(), Error> {
-    buf.truncate(record_end - 1);
-    buf.push(b'}');
-    let mut has_diag = false;
-    let mut last_idx: Vec<(Cow<'static, str>, usize)> = Vec::new();
-    let mut idx = 0;
-    diags
-        .visit(&mut |key: KeyView, _: ValueView| {
-            if let Some((_, last)) = last_idx.iter_mut().find(|(name, _)| name == key.as_str()) {
-                *last = idx;
-            } else {
-                last_idx.push((key.to_cow(), idx));
-            }
-            idx += 1;
-            Ok(())
-        })
-        .inspect_err(|_| buf.truncate(start_len))?;
-    idx = 0;
-    diags
-        .visit(&mut |key: KeyView, value: ValueView| {
-            let emit = last_idx
-                .iter()
-                .any(|(name, last)| *last == idx && name == key.as_str());
-            idx += 1;
-            if emit {
-                write_entry(buf, &mut has_diag, key, value)?;
-            }
-            Ok(())
-        })
-        .inspect_err(|_| buf.truncate(start_len))?;
-    if has_diag {
-        buf.extend_from_slice(b"}}");
-    }
-    Ok(())
 }
