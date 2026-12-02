@@ -44,6 +44,44 @@ fn render<L: Layout>(layout: &L, record: &Record<'_>, diags: &dyn Diagnostic) ->
 }
 
 #[test]
+fn text_layout_omits_separator_for_empty_payloads() {
+    let layout = TextLayout::new().utc().no_color();
+    let no_ts = layout.clone().no_timestamp();
+    let base = RecordBuilder::new().build();
+    let kvs = [(Key::new("port"), Value::u64(8080))];
+    let diags = StaticDiagnostic::new([("env", "prod")]);
+    let empty = "";
+    let payload = format_args!("{empty}");
+    for record in [base.to_builder().payload(payload).build(), base] {
+        assert_eq!(render(&no_ts, &record, &()), "  INFO");
+        let located = record
+            .to_builder()
+            .module_path_static("app::http")
+            .file_static("src/server/http.rs")
+            .line(Some(42))
+            .build();
+        assert_eq!(
+            render(&no_ts, &located, &()),
+            "  INFO app::http: http.rs:42"
+        );
+        let fields = located.to_builder().key_values(kvs.as_slice()).build();
+        assert_eq!(
+            render(&no_ts, &fields, &diags),
+            "  INFO app::http: http.rs:42 port=8080 env=prod"
+        );
+    }
+
+    let sink = RecordingAppender::with_layout(layout);
+    let logger = LoggerBuilder::new()
+        .dispatch(|d| d.append(sink.clone()))
+        .build();
+    logforth::info!(logger, ["port" = 8080]);
+    let lines = sink.lines();
+    assert!(lines[0].ends_with(" port=8080"));
+    assert!(!lines[0].ends_with("  port=8080"));
+}
+
+#[test]
 fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
     let ts = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_700);
     let kvs = [(Key::new("port"), Value::u64(8080))];
