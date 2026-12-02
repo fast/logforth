@@ -31,6 +31,7 @@ pub use self::unix::UnixStreamSender;
 
 /// Record boundaries for syslog stream transports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
 pub enum Framing {
     /// Replaces CR and LF bytes with spaces and appends LF.
     #[default]

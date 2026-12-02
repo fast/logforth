@@ -36,6 +36,7 @@ use logforth_syslog::UdpSender;
 
 /// Wire format of emitted syslog messages.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
 pub enum SyslogFormat {
     /// The BSD Syslog Protocol.
     #[default]
