@@ -76,7 +76,7 @@ impl fmt::Display for Key<'_> {
 #[cfg(feature = "serde")]
 impl serde::Serialize for Key<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(self)
+        serializer.serialize_str(self.as_str())
     }
 }
 
@@ -175,7 +175,7 @@ impl fmt::Display for KeyOwned {
 #[cfg(feature = "serde")]
 impl serde::Serialize for KeyOwned {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(self)
+        serializer.serialize_str(self.as_str())
     }
 }
 
@@ -224,7 +224,7 @@ impl fmt::Display for KeyView<'_> {
 #[cfg(feature = "serde")]
 impl serde::Serialize for KeyView<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(self)
+        serializer.serialize_str(self.as_str())
     }
 }
 

@@ -39,15 +39,15 @@ Inspect structured fields with `journalctl -t my-service -o verbose` or `journal
 
 `Journald::append` encodes each `Record` directly into native journal fields without an intermediate text `Layout`:
 
-| Journal field             | Source and behavior                                                                                                                               |
-| :------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `PRIORITY`                | Decimal syslog priority `"0"`..=`"7"` mapped from `Record::level()` (see table below).                                                            |
-| `MESSAGE`                 | Formatted `Record::payload()`, length-prefixed so multiline messages are preserved intact.                                                        |
-| `SYSLOG_PID`              | Current process ID (`std::process::id()`).                                                                                                        |
-| `SYSLOG_IDENTIFIER`       | Defaults to the current executable file name; override via `with_syslog_identifier(...)` or pass `""` to omit.                                    |
-| `CODE_FILE` / `CODE_LINE` | `Record::file()` and `Record::line()`, emitted when present.                                                                                      |
-| `CODE_MODULE`             | `Record::module_path()`, emitted when present.                                                                                                    |
-| `<STRUCTURED_KEY>`        | Sanitized `Record::key_values()`, non-colliding `Diagnostic` entries, and `with_extra_field` / `with_extra_fields` entries (`Bytes` stay binary). |
+| Journal field             | Source and behavior                                                                                                                        |
+| :------------------------ | :----------------------------------------------------------------------------------------------------------------------------------------- |
+| `PRIORITY`                | Decimal syslog priority `"0"`..=`"7"` mapped from `Record::level()` (see table below).                                                     |
+| `MESSAGE`                 | Formatted `Record::payload()`, length-prefixed so multiline messages are preserved intact.                                                 |
+| `SYSLOG_PID`              | Current process ID (`std::process::id()`).                                                                                                 |
+| `SYSLOG_IDENTIFIER`       | Defaults to the current executable file name; override via `with_syslog_identifier(...)` or pass `""` to omit.                             |
+| `CODE_FILE` / `CODE_LINE` | `Record::file()` and `Record::line()`, emitted when present.                                                                               |
+| `CODE_MODULE`             | `Record::module_path()`, emitted when present.                                                                                             |
+| `<STRUCTURED_KEY>`        | Sanitized `Record::key_values()`, active `Diagnostic` entries, and `with_extra_field` / `with_extra_fields` entries (`Bytes` stay binary). |
 
 | `Journald` method            | Effect                                                                                 |
 | :--------------------------- | :------------------------------------------------------------------------------------- |
