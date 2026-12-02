@@ -15,10 +15,18 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
+use std::ffi::OsStr;
+use std::ffi::OsString;
+use std::net::IpAddr;
+use std::net::SocketAddr;
 use std::num::NonZeroI16;
 use std::num::NonZeroI128;
 use std::num::NonZeroU32;
 use std::num::NonZeroU128;
+use std::num::Saturating;
+use std::num::Wrapping;
+use std::path::Path;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
@@ -163,6 +171,135 @@ fn log_value_and_value_owned_project_scalars_containers_and_wrappers() {
     let items: Vec<_> = list_view.into_iter().collect();
     assert_eq!(items[0].to_i64(), Some(1));
     assert_eq!(items[1].to_static_str(), Some("two"));
+}
+
+#[test]
+fn std_types_project_into_log_value_and_value_owned() {
+    assert_eq!(size_of::<Value<'_>>(), size_of::<ValueView<'_>>());
+    #[cfg(target_pointer_width = "64")]
+    assert_eq!(size_of::<Value<'_>>(), 32);
+
+    let path = Path::new("static/path");
+    let mut path_buf = PathBuf::from("owned/path");
+    let cow = Cow::Borrowed(path);
+    let os = OsStr::new("os");
+    let mut text = String::from("text");
+    let os_string = OsString::from(os);
+    for (value, expected) in [
+        (path.log_value(), "static/path"),
+        (path_buf.log_value(), "owned/path"),
+        (cow.log_value(), "static/path"),
+        (os.log_value(), "os"),
+        (os_string.log_value(), "os"),
+        (LogValue::log_value(&text.as_mut_str()), "text"),
+    ] {
+        assert!(matches!(value.view(), ValueView::BorrowedStr(s) if s == expected));
+    }
+    assert_eq!(
+        LogValue::log_value(&&mut path_buf).view().to_str(),
+        Some("owned/path")
+    );
+    assert_eq!(ValueOwned::from(os_string).view().to_str(), Some("os"));
+    assert_eq!(
+        ValueOwned::from(path_buf).view().to_str(),
+        Some("owned/path")
+    );
+    assert_eq!(
+        ValueOwned::from(Cow::Owned(String::from("owned")))
+            .view()
+            .to_str(),
+        Some("owned")
+    );
+    for (value, expected) in [
+        (path.display().log_value(), "static/path"),
+        (os.display().log_value(), "os"),
+    ] {
+        assert_eq!(value.view().to_display().unwrap().to_string(), expected);
+    }
+
+    #[cfg(any(unix, windows))]
+    {
+        #[cfg(unix)]
+        let (os, expected) = {
+            use std::os::unix::ffi::OsStrExt;
+
+            (
+                OsStr::from_bytes(b"/tmp/\xff/segment"),
+                "/tmp/\u{fffd}/segment",
+            )
+        };
+        #[cfg(windows)]
+        let invalid = {
+            use std::os::windows::ffi::OsStringExt;
+
+            OsString::from_wide(&[0x0061, 0xD800])
+        };
+        #[cfg(windows)]
+        let (os, expected) = (invalid.as_os_str(), "a\u{fffd}");
+
+        let path = Path::new(os);
+        let fields = [
+            (Key::new("path"), path.log_value()),
+            (Key::new("os"), os.log_value()),
+        ];
+        let record = RecordBuilder::new().key_values(fields.as_slice()).build();
+        let serialized = ValueSerde::new(&record.key_values())
+            .try_into_owned()
+            .unwrap();
+        let map = serialized.view().to_map().unwrap();
+        for (key, view) in record.key_values() {
+            assert!(view.to_str().is_none());
+            assert_eq!(view.to_display().unwrap().to_string(), expected);
+            assert_eq!(view.to_owned().view().to_str(), Some(expected));
+            assert_eq!(map.get(key.as_str()).unwrap().to_str(), Some(expected));
+        }
+        assert_eq!(
+            ValueOwned::from(path.to_path_buf()).view().to_str(),
+            Some(expected)
+        );
+    }
+
+    let ip = IpAddr::from([127, 0, 0, 1]);
+    let socket = SocketAddr::new(ip, 8080);
+    let wrapped = Wrapping(7_u32);
+    let saturated = Saturating(-3_i16);
+    let sink = RecordingAppender::default();
+    let logger = logforth_core::builder()
+        .dispatch(|d| d.append(sink.clone()))
+        .build();
+    logforth_core::info!(
+        logger,
+        [
+            "ip" = ip,
+            "socket" = socket,
+            "wrapped" = wrapped,
+            "saturated" = saturated
+        ],
+        "network"
+    );
+    sink.events()[0].record.with(|r| {
+        let fields = r.key_values();
+        assert_eq!(fields.get("ip").unwrap().to_str(), Some("127.0.0.1"));
+        assert_eq!(
+            fields.get("socket").unwrap().to_str(),
+            Some("127.0.0.1:8080")
+        );
+        assert!(matches!(fields.get("wrapped"), Some(ValueView::U64(7))));
+        assert!(matches!(fields.get("saturated"), Some(ValueView::I64(-3))));
+    });
+    assert_eq!(ValueOwned::from(ip).view().to_str(), Some("127.0.0.1"));
+    assert_eq!(
+        ValueOwned::from(socket).view().to_str(),
+        Some("127.0.0.1:8080")
+    );
+    assert!(matches!(
+        ValueOwned::from(wrapped).view(),
+        ValueView::U64(7)
+    ));
+    assert!(matches!(
+        ValueOwned::from(saturated).view(),
+        ValueView::I64(-3)
+    ));
 }
 
 #[test]

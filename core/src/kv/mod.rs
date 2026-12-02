@@ -35,8 +35,20 @@
 
 use std::borrow::Borrow;
 use std::borrow::Cow;
+use std::ffi::OsStr;
+use std::ffi::OsString;
 use std::fmt;
+use std::net::IpAddr;
+use std::net::Ipv4Addr;
+use std::net::Ipv6Addr;
+use std::net::SocketAddr;
+use std::net::SocketAddrV4;
+use std::net::SocketAddrV6;
+use std::num::Saturating;
+use std::num::Wrapping;
 use std::ops::Deref;
+use std::path::Path;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::slice;
 use std::sync::Arc;
@@ -289,24 +301,33 @@ impl serde::Serialize for DebugValue<'_> {
 
 /// A value captured through its [`fmt::Display`] representation.
 #[derive(Clone, Copy)]
-pub struct DisplayValue<'a>(&'a dyn fmt::Display);
+pub struct DisplayValue<'a>(DisplayValueState<'a>);
+
+#[derive(Clone, Copy)]
+enum DisplayValueState<'a> {
+    Display(&'a dyn fmt::Display),
+    OsStr(&'a OsStr),
+}
 
 impl<'a> DisplayValue<'a> {
     /// Creates a new [`DisplayValue`] from a [`fmt::Display`] reference.
     pub const fn new(d: &'a dyn fmt::Display) -> Self {
-        Self(d)
+        Self(DisplayValueState::Display(d))
     }
 }
 
 impl fmt::Debug for DisplayValue<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.0, f)
+        fmt::Display::fmt(self, f)
     }
 }
 
 impl fmt::Display for DisplayValue<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.0, f)
+        match self.0 {
+            DisplayValueState::Display(d) => fmt::Display::fmt(d, f),
+            DisplayValueState::OsStr(s) => fmt::Display::fmt(&s.display(), f),
+        }
     }
 }
 
@@ -573,6 +594,7 @@ enum ValueState<'a> {
     Map(&'a [(Key<'a>, Value<'a>)]),
     Debug(&'a (dyn fmt::Debug + Sync)),
     Display(&'a (dyn fmt::Display + Sync)),
+    OsStr(&'a OsStr),
     Owned(&'a ValueOwned),
     LazyOwned(&'a (dyn Deref<Target = ValueOwned> + Sync)),
 }
@@ -594,6 +616,7 @@ impl fmt::Debug for ValueState<'_> {
             ValueState::Map(v) => v.fmt(f),
             ValueState::Debug(v) => fmt::Debug::fmt(v, f),
             ValueState::Display(v) => fmt::Display::fmt(v, f),
+            ValueState::OsStr(v) => fmt::Display::fmt(&v.display(), f),
             ValueState::Owned(v) => v.fmt(f),
             ValueState::LazyOwned(v) => (**v).fmt(f),
         }
@@ -625,7 +648,10 @@ impl<'a> Value<'a> {
             ValueState::List(l) => ValueView::List(ListValue(ListValueState::Borrowed(l))),
             ValueState::Map(m) => ValueView::Map(MapValue(MapValueState::Borrowed(m))),
             ValueState::Debug(d) => ValueView::Debug(DebugValue(d)),
-            ValueState::Display(d) => ValueView::Display(DisplayValue(d)),
+            ValueState::Display(d) => {
+                ValueView::Display(DisplayValue(DisplayValueState::Display(d)))
+            }
+            ValueState::OsStr(s) => ValueView::Display(DisplayValue(DisplayValueState::OsStr(s))),
             ValueState::Owned(o) => o.view(),
             ValueState::LazyOwned(v) => (**v).view(),
         }
@@ -745,10 +771,11 @@ impl<'a> Value<'a> {
 /// A value that can be captured as a borrowed structured [`Value`] for logging.
 ///
 /// Native logging macros use this trait to borrow the value in a field such as `["key" = value]`.
-/// Custom types can expose a scalar with [`Value::str`] or [`Value::u64`], borrow a snapshot with
-/// [`Value::owned`] or [`Value::lazy_owned`], or defer formatting with [`Value::debug`] or
-/// [`Value::display`]. With the `serde` feature, `kv::ValueSerde` provides this trait for a
-/// borrowed `serde::Serialize + Sync` value.
+/// Built-in implementations cover scalars, strings, byte slices, paths, OS strings, and network
+/// addresses. Custom types can expose a scalar with [`Value::str`] or [`Value::u64`], borrow a
+/// snapshot with [`Value::owned`] or [`Value::lazy_owned`], or defer formatting with
+/// [`Value::debug`] or [`Value::display`]. With the `serde` feature, `kv::ValueSerde` provides this
+/// trait for a borrowed `serde::Serialize + Sync` value.
 ///
 /// Capturing a string through [`LogValue::log_value`] ties its borrow to `&self` and yields
 /// [`ValueView::BorrowedStr`]. Pass [`Value::static_str`] explicitly to preserve a string's
@@ -759,6 +786,12 @@ pub trait LogValue {
 }
 
 impl<T: LogValue + ?Sized> LogValue for &T {
+    fn log_value(&self) -> Value<'_> {
+        (**self).log_value()
+    }
+}
+
+impl<T: LogValue + ?Sized> LogValue for &mut T {
     fn log_value(&self) -> Value<'_> {
         (**self).log_value()
     }
@@ -794,6 +827,18 @@ impl<T: LogValue> LogValue for Option<T> {
             Some(v) => v.log_value(),
             None => Value::none(),
         }
+    }
+}
+
+impl<T: LogValue> LogValue for Wrapping<T> {
+    fn log_value(&self) -> Value<'_> {
+        self.0.log_value()
+    }
+}
+
+impl<T: LogValue> LogValue for Saturating<T> {
+    fn log_value(&self) -> Value<'_> {
+        self.0.log_value()
     }
 }
 
@@ -847,6 +892,81 @@ impl LogValue for str {
 impl LogValue for String {
     fn log_value(&self) -> Value<'_> {
         Value::str(self.as_str())
+    }
+}
+
+impl LogValue for OsStr {
+    fn log_value(&self) -> Value<'_> {
+        match self.to_str() {
+            Some(s) => Value::str(s),
+            None => Value(ValueState::OsStr(self)),
+        }
+    }
+}
+
+impl LogValue for OsString {
+    fn log_value(&self) -> Value<'_> {
+        self.as_os_str().log_value()
+    }
+}
+
+impl LogValue for std::ffi::os_str::Display<'_> {
+    fn log_value(&self) -> Value<'_> {
+        Value::display(self)
+    }
+}
+
+impl LogValue for Path {
+    fn log_value(&self) -> Value<'_> {
+        self.as_os_str().log_value()
+    }
+}
+
+impl LogValue for PathBuf {
+    fn log_value(&self) -> Value<'_> {
+        self.as_path().log_value()
+    }
+}
+
+impl LogValue for std::path::Display<'_> {
+    fn log_value(&self) -> Value<'_> {
+        Value::display(self)
+    }
+}
+
+impl LogValue for IpAddr {
+    fn log_value(&self) -> Value<'_> {
+        Value::display(self)
+    }
+}
+
+impl LogValue for Ipv4Addr {
+    fn log_value(&self) -> Value<'_> {
+        Value::display(self)
+    }
+}
+
+impl LogValue for Ipv6Addr {
+    fn log_value(&self) -> Value<'_> {
+        Value::display(self)
+    }
+}
+
+impl LogValue for SocketAddr {
+    fn log_value(&self) -> Value<'_> {
+        Value::display(self)
+    }
+}
+
+impl LogValue for SocketAddrV4 {
+    fn log_value(&self) -> Value<'_> {
+        Value::display(self)
+    }
+}
+
+impl LogValue for SocketAddrV6 {
+    fn log_value(&self) -> Value<'_> {
+        Value::display(self)
     }
 }
 
@@ -979,6 +1099,40 @@ impl_value_owned_from!(&'static str, |v| Self::str(v));
 impl_value_owned_from!(Cow<'static, str>, |v| Self::str(v));
 impl_value_owned_from!(Vec<u8>, |v| Self::bytes(v));
 impl_value_owned_from!(Box<[u8]>, |v| Self::bytes(v));
+
+impl_value_owned_from!(IpAddr, |v| Self::str(v.to_string()));
+impl_value_owned_from!(Ipv4Addr, |v| Self::str(v.to_string()));
+impl_value_owned_from!(Ipv6Addr, |v| Self::str(v.to_string()));
+impl_value_owned_from!(SocketAddr, |v| Self::str(v.to_string()));
+impl_value_owned_from!(SocketAddrV4, |v| Self::str(v.to_string()));
+impl_value_owned_from!(SocketAddrV6, |v| Self::str(v.to_string()));
+
+impl From<OsString> for ValueOwned {
+    fn from(v: OsString) -> Self {
+        match v.into_string() {
+            Ok(s) => Self::str(s),
+            Err(os) => Self::str(os.to_string_lossy().into_owned()),
+        }
+    }
+}
+
+impl From<PathBuf> for ValueOwned {
+    fn from(v: PathBuf) -> Self {
+        Self::from(v.into_os_string())
+    }
+}
+
+impl<T: Into<ValueOwned>> From<Wrapping<T>> for ValueOwned {
+    fn from(v: Wrapping<T>) -> Self {
+        v.0.into()
+    }
+}
+
+impl<T: Into<ValueOwned>> From<Saturating<T>> for ValueOwned {
+    fn from(v: Saturating<T>) -> Self {
+        v.0.into()
+    }
+}
 
 impl From<Value<'_>> for ValueOwned {
     fn from(v: Value<'_>) -> Self {
@@ -1213,7 +1367,10 @@ impl ValueView<'_> {
             Self::List(l) => ValueOwned::list(l.iter().map(|v| v.to_owned())),
             Self::Map(m) => ValueOwned::map(m.iter().map(|(k, v)| (k.to_owned(), v.to_owned()))),
             Self::Debug(d) => ValueOwned::str(format!("{d:?}")),
-            Self::Display(d) => ValueOwned::str(d.to_string()),
+            Self::Display(d) => match d.0 {
+                DisplayValueState::Display(d) => ValueOwned::str(d.to_string()),
+                DisplayValueState::OsStr(s) => ValueOwned::str(s.to_string_lossy().into_owned()),
+            },
         }
     }
 }
