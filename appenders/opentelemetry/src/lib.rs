@@ -25,7 +25,7 @@
 //! - `trace_context` comes from [`Diagnostic`] entries when both `trace_id` and `span_id` are
 //!   nonzero hexadecimal IDs of 32 and 16 digits respectively. An optional boolean `sampled` sets
 //!   the trace flags. Unconsumed entries remain available as attributes.
-//! - `attributes` begin with the available source location fields (`module_path` from
+//! - `attributes` begin with the available source location fields (`code.module.name` from
 //!   [`Record::module_path`], `code.file.path`, `code.line.number`, and `code.column.number`),
 //!   followed by diagnostic entries and then [`Record::key_values`]. By default only the last
 //!   occurrence of each key survives, in its original position.
@@ -78,9 +78,9 @@ use opentelemetry_sdk::logs::SdkLogRecord;
 use opentelemetry_sdk::logs::SdkLogger;
 use opentelemetry_sdk::logs::SdkLoggerProvider;
 
-// Rust compile-time callsites expose only `module_path!()`, not the enclosing function name.
-// See https://github.com/open-telemetry/semantic-conventions/issues/4440.
-const ATTR_MODULE_PATH: &str = "module_path";
+// Rust compile-time callsites expose only `module_path!()` without a function name.
+// `code.module.name` is proposed in https://github.com/open-telemetry/semantic-conventions/issues/4440.
+const ATTR_CODE_MODULE_NAME: &str = "code.module.name";
 const ATTR_CODE_FILE_PATH: &str = "code.file.path";
 const ATTR_CODE_LINE_NUMBER: &str = "code.line.number";
 const ATTR_CODE_COLUMN_NUMBER: &str = "code.column.number";
@@ -304,13 +304,13 @@ fn add_source_location(
     mut keep: impl FnMut(&str) -> bool,
 ) {
     if let Some(module_path) = record.module_path_static() {
-        if keep(ATTR_MODULE_PATH) {
-            log_record.add_attribute(ATTR_MODULE_PATH, module_path);
+        if keep(ATTR_CODE_MODULE_NAME) {
+            log_record.add_attribute(ATTR_CODE_MODULE_NAME, module_path);
         }
     } else if let Some(module_path) = record.module_path()
-        && keep(ATTR_MODULE_PATH)
+        && keep(ATTR_CODE_MODULE_NAME)
     {
-        log_record.add_attribute(ATTR_MODULE_PATH, module_path.to_owned());
+        log_record.add_attribute(ATTR_CODE_MODULE_NAME, module_path.to_owned());
     }
 
     if let Some(file) = record.file_static() {
