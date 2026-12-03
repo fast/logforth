@@ -16,25 +16,18 @@ use std::time::Duration;
 use std::time::SystemTime;
 
 use logforth::Diagnostic;
-use logforth::Error;
 use logforth::Layout;
 use logforth::LoggerBuilder;
 use logforth::diagnostic::StaticDiagnostic;
 use logforth::kv::Key;
 use logforth::kv::Value;
-use logforth::kv::Visitor;
 use logforth::layout::GoogleCloudLoggingLayout;
 use logforth::record::Level;
-use logforth::record::Record;
 use logforth::record::RecordBuilder;
+use tests_integration::FailingDiagnostic;
 use tests_integration::RecordingAppender;
 use tests_integration::RecordingErrorSink;
-
-fn render<L: Layout>(layout: &L, record: &Record<'_>, diags: &dyn Diagnostic) -> String {
-    let mut buf = Vec::new();
-    layout.format(record, diags, &mut buf).unwrap();
-    String::from_utf8(buf).unwrap()
-}
+use tests_integration::render_layout;
 
 #[test]
 fn gcl_layout_maps_severity_bands_omits_empty_source_location_and_preserves_prefix() {
@@ -58,7 +51,7 @@ fn gcl_layout_maps_severity_bands_omits_empty_source_location_and_preserves_pref
             .payload(format_args!("event"))
             .build();
         assert_eq!(
-            render(&layout, &record, &()),
+            render_layout(&layout, &record, &()),
             format!(
                 r#"{{"severity":"{expected_severity}","timestamp":"2023-11-14T22:13:20.1234567Z","message":"event"}}"#
             ),
@@ -124,7 +117,7 @@ fn gcl_layout_routes_trace_fields_stringifies_labels_overrides_diags_and_preserv
         .trace_project_id("demo-proj")
         .label_keys(["region", "label_override", "port", "canary", "tier"]);
     assert_eq!(
-        render(&with_trace, &record, &composed_diags),
+        render_layout(&with_trace, &record, &composed_diags),
         concat!(
             r#"{"big_u":340282366920938463463374607431768211455,"#,
             r#""list":[340282366920938463463374607431768211455,null],"#,
@@ -153,7 +146,7 @@ fn gcl_layout_routes_trace_fields_stringifies_labels_overrides_diags_and_preserv
         .payload(format_args!("ok"))
         .build();
     assert_eq!(
-        render(&without_trace, &plain_record, &()),
+        render_layout(&without_trace, &plain_record, &()),
         r#"{"sampled":true,"trace_id":"abc","severity":"INFO","timestamp":"2023-11-14T22:13:20Z","message":"ok"}"#,
     );
 }
@@ -189,27 +182,27 @@ fn gcl_layout_extracts_trace_context_only_from_diagnostics() {
         r#""logging.googleapis.com/spanId":"0011223344556677","logging.googleapis.com/trace_sampled":true"#,
     );
     assert_eq!(
-        render(&layout, &standalone, &()),
+        render_layout(&layout, &standalone, &()),
         format!("{{{record_id},{envelope}}}")
     );
     assert_eq!(
-        render(&layout, &standalone, &diags),
+        render_layout(&layout, &standalone, &diags),
         format!("{{{record_id},{envelope},{diagnostic_context}}}")
     );
     let labeled = layout.clone().label_keys(["trace_id", "sampled"]);
     assert_eq!(
-        render(&labeled, &standalone, &diags),
+        render_layout(&labeled, &standalone, &diags),
         format!(
             r#"{{{envelope},"logging.googleapis.com/labels":{{{record_id}}},{diagnostic_context}}}"#
         )
     );
     let record_span = r#""span_id":"7766554433221100""#;
     assert_eq!(
-        render(&layout, &complete, &()),
+        render_layout(&layout, &complete, &()),
         format!(r#"{{"sampled":false,{record_span},{record_id},{envelope}}}"#)
     );
     assert_eq!(
-        render(&labeled, &complete, &diags),
+        render_layout(&labeled, &complete, &diags),
         format!(
             r#"{{{record_span},{envelope},"logging.googleapis.com/labels":{{"sampled":"false",{record_id}}},{diagnostic_context}}}"#
         )
@@ -237,28 +230,19 @@ fn gcl_layout_routes_diagnostic_fields_after_invalid_id_overrides() {
     let trace =
         r#""logging.googleapis.com/trace":"projects/demo/traces/0123456789abcdef0123456789abcdef""#;
     assert_eq!(
-        render(&layout, &record, &&diags[..3]),
+        render_layout(&layout, &record, &&diags[..3]),
         format!(
             r#"{{"span_id":"invalid",{envelope},{trace},"logging.googleapis.com/trace_sampled":false}}"#
         )
     );
     assert_eq!(
-        render(&layout, &record, &&diags[..4]),
+        render_layout(&layout, &record, &&diags[..4]),
         format!(r#"{{"sampled":"unknown","span_id":"invalid",{envelope},{trace}}}"#)
     );
     assert_eq!(
-        render(&layout, &record, &diags),
+        render_layout(&layout, &record, &diags),
         format!(r#"{{"sampled":"unknown","span_id":"invalid","trace_id":"invalid",{envelope}}}"#)
     );
-}
-
-#[derive(Debug)]
-struct FailingDiag;
-
-impl Diagnostic for FailingDiag {
-    fn visit(&self, _: &mut dyn Visitor) -> Result<(), Error> {
-        Err(Error::new("gcl diagnostic failure"))
-    }
 }
 
 #[test]
@@ -279,7 +263,11 @@ fn gcl_layout_rolls_back_buffer_on_errors_without_panicking_and_routes_to_error_
         .payload(format_args!("ok"))
         .build();
     let diag_err = layout
-        .format(&valid_record, &FailingDiag, &mut buf)
+        .format(
+            &valid_record,
+            &FailingDiagnostic::new("gcl diagnostic failure"),
+            &mut buf,
+        )
         .unwrap_err();
     assert_eq!(diag_err.message(), "gcl diagnostic failure");
     assert_eq!(buf, b"untouched");
@@ -288,7 +276,10 @@ fn gcl_layout_rolls_back_buffer_on_errors_without_panicking_and_routes_to_error_
     let sink = RecordingAppender::with_layout(layout);
     let logger = LoggerBuilder::new()
         .error_sink(errors.clone())
-        .dispatch(|d| d.diagnostic(FailingDiag).append(sink.clone()))
+        .dispatch(|d| {
+            d.diagnostic(FailingDiagnostic::new("gcl diagnostic failure"))
+                .append(sink.clone())
+        })
         .build();
 
     logger.log(&bad_ts_record);

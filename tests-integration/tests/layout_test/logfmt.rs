@@ -15,28 +15,20 @@
 use std::time::Duration;
 use std::time::SystemTime;
 
-use logforth::Diagnostic;
-use logforth::Error;
 use logforth::Layout;
 use logforth::LoggerBuilder;
 use logforth::diagnostic::StaticDiagnostic;
 use logforth::kv::Key;
 use logforth::kv::Value;
-use logforth::kv::Visitor;
 use logforth::layout::LogfmtLayout;
 use logforth::layout::logfmt::jiff::tz;
 use logforth::layout::logfmt::jiff::tz::TimeZone;
 use logforth::record::Level;
-use logforth::record::Record;
 use logforth::record::RecordBuilder;
+use tests_integration::FailingDiagnostic;
 use tests_integration::RecordingAppender;
 use tests_integration::RecordingErrorSink;
-
-fn render<L: Layout>(layout: &L, record: &Record<'_>, diags: &dyn Diagnostic) -> String {
-    let mut buf = Vec::new();
-    layout.format(record, diags, &mut buf).unwrap();
-    String::from_utf8(buf).unwrap()
-}
+use tests_integration::render_layout;
 
 #[test]
 fn logfmt_layout_formats_timestamps_precisions_and_location_omission() {
@@ -53,13 +45,13 @@ fn logfmt_layout_formats_timestamps_precisions_and_location_omission() {
 
     let offset_utc = LogfmtLayout::new().timezone(TimeZone::UTC);
     assert_eq!(
-        render(&offset_utc, &record, &()),
+        render_layout(&offset_utc, &record, &()),
         "timestamp=2023-11-14T22:13:20.123456+00:00 level=INFO module=app::http position=http.rs:42:7 message=ready",
     );
 
     let zulu = offset_utc.clone().utc();
     assert_eq!(
-        render(&zulu, &record, &()),
+        render_layout(&zulu, &record, &()),
         "timestamp=2023-11-14T22:13:20.123456Z level=INFO module=app::http position=http.rs:42:7 message=ready",
     );
 
@@ -85,7 +77,7 @@ fn logfmt_layout_formats_timestamps_precisions_and_location_omission() {
     for (precision, expected_ts) in precision_cases {
         let layout = LogfmtLayout::default().utc().precision(precision);
         assert_eq!(
-            render(&layout, &record, &()),
+            render_layout(&layout, &record, &()),
             format!(
                 "timestamp={expected_ts} level=INFO module=app::http position=http.rs:42:7 message=ready"
             ),
@@ -99,7 +91,7 @@ fn logfmt_layout_formats_timestamps_precisions_and_location_omission() {
         .payload(format_args!("ready"))
         .build();
     assert_eq!(
-        render(&zulu, &unset_location, &()),
+        render_layout(&zulu, &unset_location, &()),
         "timestamp=2023-11-14T22:13:20.123456Z level=INFO message=ready",
     );
 
@@ -110,7 +102,7 @@ fn logfmt_layout_formats_timestamps_precisions_and_location_omission() {
         .column(None)
         .build();
     assert_eq!(
-        render(&zulu, &file_without_coordinates, &()),
+        render_layout(&zulu, &file_without_coordinates, &()),
         "timestamp=2023-11-14T22:13:20.123456Z level=INFO position=http.rs:0:0 message=ready",
     );
 }
@@ -139,7 +131,7 @@ fn logfmt_layout_aligns_quoting_escaping_null_and_key_sanitization_with_go_logfm
     ];
 
     let outcome = "failed";
-    let out = render(
+    let out = render_layout(
         &layout,
         &RecordBuilder::new()
             .time(ts)
@@ -162,15 +154,6 @@ fn logfmt_layout_aligns_quoting_escaping_null_and_key_sanitization_with_go_logfm
             r#" list="[1, \"two\"]" map="{\"k\": 3}" raw="b\"hi\"" spacedkey=9 baddiagkey="us east" env=prod"#,
         ),
     );
-}
-
-#[derive(Debug)]
-struct FailingDiag;
-
-impl Diagnostic for FailingDiag {
-    fn visit(&self, _: &mut dyn Visitor) -> Result<(), Error> {
-        Err(Error::new("diagnostic failure"))
-    }
 }
 
 #[test]
@@ -204,7 +187,11 @@ fn logfmt_layout_rejects_empty_keys_and_surfaces_timestamp_and_diag_errors() {
         .build();
     assert!(
         layout
-            .format(&valid_record, &FailingDiag, &mut buf)
+            .format(
+                &valid_record,
+                &FailingDiagnostic::new("diagnostic failure"),
+                &mut buf
+            )
             .is_err()
     );
     assert_eq!(buf, b"untouched");
@@ -213,7 +200,10 @@ fn logfmt_layout_rejects_empty_keys_and_surfaces_timestamp_and_diag_errors() {
     let sink = RecordingAppender::with_layout(layout);
     let logger = LoggerBuilder::new()
         .error_sink(errors.clone())
-        .dispatch(|d| d.diagnostic(FailingDiag).append(sink.clone()))
+        .dispatch(|d| {
+            d.diagnostic(FailingDiagnostic::new("diagnostic failure"))
+                .append(sink.clone())
+        })
         .build();
 
     logger.log(&bad_ts_record);

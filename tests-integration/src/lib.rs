@@ -26,6 +26,7 @@ use logforth_core::ErrorSink;
 use logforth_core::Layout;
 use logforth_core::kv::KeyView;
 use logforth_core::kv::ValueView;
+use logforth_core::kv::Visitor;
 use logforth_core::layout::PlainTextLayout;
 use logforth_core::record::Record;
 use logforth_core::record::RecordOwned;
@@ -116,12 +117,13 @@ impl Append for RecordingAppender {
         let mut formatted = Vec::new();
         self.state.layout.format(record, diags, &mut formatted)?;
         let diagnostics = collect_diagnostics(diags)?;
-        self.state.events.lock().unwrap().push(CapturedEvent {
+        let event = CapturedEvent {
             record: record.to_owned(),
             payload_static: record.payload_static(),
             formatted,
             diagnostics,
-        });
+        };
+        self.state.events.lock().unwrap().push(event);
         Ok(())
     }
 
@@ -155,6 +157,25 @@ impl Append for FailingAppender {
     }
 }
 
+/// A [`Diagnostic`] test double that always fails with a fixed message.
+#[derive(Debug, Clone, Copy)]
+pub struct FailingDiagnostic {
+    message: &'static str,
+}
+
+impl FailingDiagnostic {
+    /// Creates a diagnostic that returns the given error message when visited.
+    pub const fn new(message: &'static str) -> Self {
+        Self { message }
+    }
+}
+
+impl Diagnostic for FailingDiagnostic {
+    fn visit(&self, _: &mut dyn Visitor) -> Result<(), Error> {
+        Err(Error::new(self.message))
+    }
+}
+
 /// A thread-safe [`ErrorSink`] test double that records alternate-formatted error strings.
 #[derive(Debug, Clone, Default)]
 pub struct RecordingErrorSink {
@@ -182,4 +203,11 @@ pub fn collect_diagnostics(diags: &dyn Diagnostic) -> Result<Vec<(String, String
         Ok(())
     })?;
     Ok(entries)
+}
+
+/// Formats a record and its diagnostics as UTF-8 text.
+pub fn render_layout<L: Layout>(layout: &L, record: &Record<'_>, diags: &dyn Diagnostic) -> String {
+    let mut buf = Vec::new();
+    layout.format(record, diags, &mut buf).unwrap();
+    String::from_utf8(buf).unwrap()
 }
