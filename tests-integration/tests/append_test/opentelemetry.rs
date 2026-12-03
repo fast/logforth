@@ -170,7 +170,7 @@ fn opentelemetry_appender_encodes_typed_attributes_and_diagnostics() {
         .build();
     let appender = OpentelemetryLog::new(
         InstrumentationScope::builder("typed-scope").build(),
-        provider,
+        provider.clone(),
     );
     let diag = StaticDiagnostic::new([("env", "from-diag"), ("region", "us-east-1")]);
 
@@ -204,7 +204,7 @@ fn opentelemetry_appender_encodes_typed_attributes_and_diagnostics() {
         "structured event {}",
         7
     );
-    logger.flush();
+    provider.force_flush().unwrap();
 
     let logs = exporter.get_emitted_logs().unwrap();
     assert_eq!(logs.len(), 1);
@@ -449,15 +449,17 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
     let provider = SdkLoggerProvider::builder()
         .with_batch_exporter(exporter.clone())
         .build();
-    let appender =
-        OpentelemetryLog::new(InstrumentationScope::builder("json-body").build(), provider)
-            .with_make_body(MakeBodyLayout::new(JsonLayout::new().utc()));
+    let appender = OpentelemetryLog::new(
+        InstrumentationScope::builder("json-body").build(),
+        provider.clone(),
+    )
+    .with_make_body(MakeBodyLayout::new(JsonLayout::new().utc()));
     let logger = LoggerBuilder::new()
         .dispatch(|d| d.append(appender))
         .build();
 
     logforth::info!(logger, ["port" = 8080u64], "json body line");
-    logger.flush();
+    provider.force_flush().unwrap();
 
     let logs = exporter.get_emitted_logs().unwrap();
     assert_eq!(logs.len(), 1);
@@ -473,9 +475,11 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
     let provider = SdkLoggerProvider::builder()
         .with_batch_exporter(fail_exporter.clone())
         .build();
-    let fail_appender =
-        OpentelemetryLog::new(InstrumentationScope::builder("fail-body").build(), provider)
-            .with_make_body(FailingBody);
+    let fail_appender = OpentelemetryLog::new(
+        InstrumentationScope::builder("fail-body").build(),
+        provider.clone(),
+    )
+    .with_make_body(FailingBody);
     let err = fail_appender
         .append(&RecordBuilder::new().build(), &())
         .unwrap_err();
@@ -487,7 +491,7 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
         .build();
 
     logforth::error!(fail_logger, "dropped");
-    fail_logger.flush();
+    provider.force_flush().unwrap();
     assert!(fail_exporter.get_emitted_logs().unwrap().is_empty());
     assert_eq!(error_sink.errors().len(), 1);
 }

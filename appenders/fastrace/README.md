@@ -33,7 +33,7 @@ let logger = LoggerBuilder::new()
     logforth_core::info!(logger, ["user_id" = 42u64], "request completed");
 }
 
-logger.flush();
+fastrace::flush();
 ```
 
 ## Event mapping and composition
@@ -52,7 +52,7 @@ Operational notes:
 
 - **Pair with `FastraceDiagnostic` on separate dispatches**: Use `FastraceEvent` on a dedicated `Dispatch` to record logs as span events inside traces, and attach [`logforth-diagnostic-fastrace`](https://crates.io/crates/logforth-diagnostic-fastrace) (`FastraceDiagnostic`) on stream/file dispatches (such as `Stderr` or `File`) so log lines carry `trace_id` and `span_id` without duplicating those IDs onto the span events themselves.
 - **Keep `FastraceEvent` on the caller thread**: Do not wrap `FastraceEvent` inside [`logforth-append-async`](https://crates.io/crates/logforth-append-async); `LocalSpan::add_event` inspects the calling thread's local span stack, which is unavailable on a background worker thread.
-- **Flush before exit**: `FastraceEvent::flush` delegates to `fastrace::flush()`. Call `logger.flush()` before shutdown so completed span records are delivered to the active `fastrace` reporter.
+- **Flush traces before exit**: Call `fastrace::flush()` at process shutdown so completed span records are delivered to the active `fastrace` reporter.
 
 ## Documentation
 

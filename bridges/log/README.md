@@ -14,7 +14,6 @@
 >     // Preset driven by `RUST_LOG` (or call `.install()` on any `logforth::builder()`):
 >     logforth::starter_log::stderr().install();
 >     log::info!(port = 8080; "server started");
->     log::logger().flush();
 > }
 > ```
 
@@ -44,7 +43,6 @@ fn main() -> Result<(), logforth_core::Error> {
 
     LogBridge::new(logger).try_install()?;
     log::info!("server started");
-    log::logger().flush();
     Ok(())
 }
 ```
@@ -69,6 +67,7 @@ Each `log::Level` maps 1-to-1 to the corresponding `logforth_core::record::Level
 - **Explicit target overrides (`"logforth.log_target"`)**: When `record.target()` equals `record.module_path()` (the default for `log::info!(...)`), no extra key-value is added and `Record::module_path()` carries the caller module. When an explicit `target: "..."` differs from `module_path`, `LogBridge` prepends `"logforth.log_target"` so `logforth-filter-rustlog` matches the custom target while keeping `Record::module_path()` intact.
 - **Source location (`column` absent in `log`)**: `log::Record` carries `module_path`, `file`, and `line`, with no column number. Bridged records therefore leave `Record::column()` as `None`, which renders as `:0` (`filename:line:0`) in `PlainTextLayout`, `TextLayout`, and `LogfmtLayout` and omits `"column"` in `JsonLayout` and `OpentelemetryLog`.
 - **Structured `log::kv` pairs and `serde` feature**: Primitives (`null`, `bool`, integers, floats, `char`) and borrowed strings are forwarded without per-field heap allocations. Enable the optional `serde` Cargo feature (`log/kv_serde` + `logforth-core/serde`) to preserve nested maps, lists, byte buffers (such as `serde_bytes`), and enum variants captured with `:serde`; without `serde`, complex values (`:?`, `:%`, and `:err` when `log/kv_std` is enabled) format into strings via `Display`.
+- **No-op `Log::flush`**: `LogBridge::flush` is a no-op because `Logger` is a non-owning emission handle; retain sink lifecycle handles (such as `AsyncGuard` or `SdkLoggerProvider`) in `main` when asynchronous or batching sinks must drain before process exit.
 
 ## Documentation
 

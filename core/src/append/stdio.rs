@@ -146,11 +146,4 @@ impl Append for Stderr {
             .map_err(|err| Error::new("failed to write to stderr").with_source(err))?;
         Ok(())
     }
-
-    fn flush(&self) -> Result<(), Error> {
-        std::io::stderr()
-            .flush()
-            .map_err(|err| Error::new("failed to flush stderr").with_source(err))?;
-        Ok(())
-    }
 }

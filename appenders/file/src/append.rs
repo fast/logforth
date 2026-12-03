@@ -172,9 +172,4 @@ impl Append for File {
         let mut writer = self.writer();
         writer.write_all(&bytes)
     }
-
-    fn flush(&self) -> Result<(), Error> {
-        let mut writer = self.writer();
-        writer.flush()
-    }
 }

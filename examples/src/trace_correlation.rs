@@ -81,5 +81,5 @@ fn main() {
         let _unsampled = unsampled.set_local_parent();
         logforth::warn!(logger, "health check delayed");
     }
-    logger.flush();
+    fastrace::flush();
 }

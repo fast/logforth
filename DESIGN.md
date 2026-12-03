@@ -42,7 +42,7 @@ Logforth separates three concerns into distinct primitives:
 - Logging pipelines must never panic on runtime operational failures such as out-of-range timestamps, broken pipes, closed descriptors, log rotation or retention errors, or fallible wire serialization. Leaf components return structured `Error`s (committing active record writes before surfacing post-write rollover or cleanup errors), synchronous execution roots route recoverable `Error`s to `ErrorSink` while asynchronous workers additionally isolate unwind panics via `ErrorSink`, and `ErrorSink` implementations silently absorb their own delivery failures without panicking or routing records back into their owning `Logger`.
 - User `Display` and `Debug` formatting and value destruction execute outside appender I/O locks.
 - Thread-local and task-local diagnostics access thread-local storage exclusively via fallible lookups (`LocalKey::try_with`) so logging during thread teardown degrades to an empty context instead of aborting.
-- Because Rust does not run destructors on `static` items at process exit, buffered and asynchronous pipelines require an explicit `flush()` before shutdown.
+- Because Rust does not run destructors on `static` items at process exit, asynchronous or batching sinks expose dedicated lifecycle handles (such as `AsyncGuard` or external SDK providers) bound in `main` so in-flight records drain deterministically on shutdown even when `Logger` handles live in statics.
 
 ## Ecosystem Interop
 

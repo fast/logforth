@@ -284,7 +284,6 @@ fn gcl_layout_rolls_back_buffer_on_errors_without_panicking_and_routes_to_error_
 
     logger.log(&bad_ts_record);
     logger.log(&valid_record);
-    logger.flush();
 
     assert!(sink.lines().is_empty());
     assert_eq!(errors.errors().len(), 2);

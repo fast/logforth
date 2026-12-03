@@ -81,5 +81,4 @@ fn main() {
         let _debug = ThreadLocalDiagnostic::scope([("debug", true)]);
         handle_checkout(&logger, "ord-101");
     }
-    logger.flush();
 }

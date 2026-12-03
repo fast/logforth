@@ -229,8 +229,6 @@ fn journald_maps_severity_bands_and_encodes_envelope_and_multiline_messages() {
             "mismatch for {level:?}"
         );
     }
-
-    appender.flush().unwrap();
 }
 
 #[test]

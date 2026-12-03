@@ -111,8 +111,4 @@ impl Append for PosixSyslog {
         }
         Ok(())
     }
-
-    fn flush(&self) -> Result<(), Error> {
-        Ok(())
-    }
 }

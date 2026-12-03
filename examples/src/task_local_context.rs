@@ -58,5 +58,4 @@ async fn main() {
     for task in tasks {
         task.await.expect("request task failed");
     }
-    logger.flush();
 }
