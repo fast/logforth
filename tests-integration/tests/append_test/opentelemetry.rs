@@ -74,7 +74,7 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
         .build();
     let appender = OpentelemetryLog::new(
         InstrumentationScope::builder("scope-service").build(),
-        provider,
+        provider.clone(),
     );
 
     let historical_time = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
@@ -110,7 +110,8 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
         )
         .unwrap();
 
-    appender.flush().unwrap();
+    provider.force_flush().unwrap();
+    drop(provider);
     let logs = exporter.get_emitted_logs().unwrap();
     assert_eq!(logs.len(), 1 + Level::ALL.len() + 2);
 
@@ -333,11 +334,11 @@ fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_inv
         .build();
     let appender = OpentelemetryLog::new(
         InstrumentationScope::builder("trace-scope").build(),
-        provider,
+        provider.clone(),
     );
     let emit = |record: &Record, diags: &dyn Diagnostic| {
         appender.append(record, diags).unwrap();
-        appender.flush().unwrap();
+        provider.force_flush().unwrap();
         let log = exporter.get_emitted_logs().unwrap().pop().unwrap();
         exporter.reset();
         log.record

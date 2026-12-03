@@ -41,15 +41,15 @@ On each `Append::append` call, `Async` snapshots the record payload, structured 
 | :------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------- |
 | `max_buffered_records(n)`  | Limits buffered pending records to `n` (`NonZeroUsize`). When omitted, buffering is unbounded.                                                |
 | `overflow_block()`         | Blocks the calling thread when the record buffer is full until space frees up (default).                                                      |
-| `overflow_drop_incoming()` | Drops incoming log records without error when the record buffer is full; `flush` still blocks until all previously buffered records complete. |
-| `error_sink(sink)`         | Routes worker-side `Append` errors and caught panics to `sink` (default: `StderrErrorSink`) without terminating the worker thread.            |
-| `append(appender)`         | Registers a downstream `Append` driven sequentially on the worker thread (skipping thread creation when no appenders are registered).         |
+| `overflow_drop_incoming()` | Drops incoming log records without error when the record buffer is full; `AsyncGuard::flush` still blocks until all previously buffered records complete. |
+| `error_sink(sink)`         | Routes worker-side `Append` errors and caught panics to `sink` (default: `StderrErrorSink`) without terminating the worker thread.                        |
+| `append(appender)`         | Registers a downstream `Append` driven sequentially on the worker thread (skipping thread creation when no appenders are registered).                     |
 
 ## Flushing and shutdown
 
 - `Async` is cheaply `Clone`able so multiple dispatch branches or channel loggers can share one worker queue without wrapping `Async` in an `Arc`.
-- `AsyncGuard::flush` (and `Append::flush` on `Async`) enqueues a barrier onto the worker queue (blocking even under `overflow_drop_incoming`) and waits until all preceding records have been processed and every inner appender has completed `Append::flush`.
-- Dropping `AsyncGuard` signals shutdown, drains all pending records, flushes every inner appender, and joins the worker thread (unless dropped on the worker thread itself), even when `Logger` handles remain alive in `static` items at process exit.
+- `AsyncGuard::flush` enqueues a barrier onto the worker queue (blocking even under `overflow_drop_incoming`) and waits until all preceding records have been processed.
+- Dropping `AsyncGuard` signals shutdown, drains all pending records, and joins the worker thread (unless dropped on the worker thread itself), even when `Logger` handles remain alive in `static` items at process exit.
 
 The single-worker queue design is adapted from [`spdlog-rs`'s `AsyncPoolSink`](https://docs.rs/spdlog-rs/0.5.3/spdlog/sink/struct.AsyncPoolSink.html), simplified to a single ordered drain thread with synchronous `flush` barriers.
 
