@@ -27,6 +27,7 @@ release = false
 fastrace = { workspace = true, features = ["enable"] }
 log = { workspace = true, features = ["kv_serde", "std"] }
 logforth = { workspace = true, features = [
+  "append-async",
   "append-fastrace",
   "append-opentelemetry",
   "bridge-log",
@@ -45,6 +46,10 @@ tokio = { workspace = true, features = ["macros", "rt", "time"] }
 [[example]]
 name = "library_logger"
 path = "src/library_logger.rs"
+
+[[example]]
+name = "multi_logger_pipeline"
+path = "src/multi_logger_pipeline.rs"
 
 [[example]]
 name = "per_module_logger"
