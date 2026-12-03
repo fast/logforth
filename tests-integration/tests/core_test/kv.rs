@@ -426,7 +426,6 @@ fn lazy_serde_skips_rejected_records_and_memoizes_across_dispatches() {
     };
     assert_eq!(count(value.view()), Some(42));
     assert_eq!(count(value.view()), Some(42));
-    assert_eq!(count(value.into_owned().view()), Some(42));
     assert_eq!(calls.0.load(Ordering::Relaxed), 2);
 
     assert_eq!(
@@ -470,7 +469,7 @@ fn serde_captures_structured_trees_and_degrades_gracefully_on_failure() {
         numeric_map: BTreeMap::from([(200, "ok")]),
     };
 
-    let owned = ValueSerde::new(&payload).try_into_owned().unwrap();
+    let owned = ValueOwned::try_from_serde(&payload).unwrap();
     let root = owned.view().to_map().unwrap();
 
     assert!(matches!(root.get("unit").unwrap(), ValueView::None));
@@ -528,7 +527,7 @@ fn serde_captures_structured_trees_and_degrades_gracefully_on_failure() {
     assert_eq!(numeric_map.get("200").unwrap().to_str(), Some("ok"));
 
     // Round-trip `ValueOwned`, `KeyValues`, `DebugValue`, and `DisplayValue` through `Serialize`.
-    let reserialized = ValueSerde::new(&owned).try_into_owned().unwrap();
+    let reserialized = ValueOwned::try_from_serde(&owned).unwrap();
     assert_eq!(
         reserialized
             .view()
@@ -543,33 +542,29 @@ fn serde_captures_structured_trees_and_degrades_gracefully_on_failure() {
         (Key::new("dbg"), Value::debug(&42_u32)),
         (Key::new("disp"), Value::display(&"plain")),
     ];
-    let serialized_kvs = ValueSerde::new(&KeyValues::from(fmt_entries.as_slice()))
-        .try_into_owned()
-        .unwrap();
+    let serialized_kvs =
+        ValueOwned::try_from_serde(&KeyValues::from(fmt_entries.as_slice())).unwrap();
     let kvs_map = serialized_kvs.view().to_map().unwrap();
     assert_eq!(kvs_map.get("dbg").unwrap().to_str(), Some("42"));
     assert_eq!(kvs_map.get("disp").unwrap().to_str(), Some("plain"));
     assert_eq!(
-        ValueSerde::new(&DebugValue::new(&7_u8))
-            .try_into_owned()
+        ValueOwned::try_from_serde(&DebugValue::new(&7_u8))
             .unwrap()
             .view()
             .to_str(),
         Some("7")
     );
     assert_eq!(
-        ValueOwned::from(ValueSerde::new(&DisplayValue::new(&"ok")))
+        ValueOwned::from_serde(&DisplayValue::new(&"ok"))
             .view()
             .to_str(),
         Some("ok")
     );
 
     // Fallible `Serialize` implementations return `Err` or a non-panicking placeholder string.
-    let err = ValueSerde::new(&FallibleSerialize)
-        .try_into_owned()
-        .unwrap_err();
+    let err = ValueOwned::try_from_serde(&FallibleSerialize).unwrap_err();
     assert_eq!(err.message(), "cannot serialize secret");
-    let fallback = ValueSerde::new(&FallibleSerialize).into_owned();
+    let fallback = ValueOwned::from_serde(&FallibleSerialize);
     assert_eq!(
         fallback.view().to_str(),
         Some("<serde error: cannot serialize secret>")

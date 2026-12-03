@@ -23,9 +23,9 @@
 //! - **Owned snapshots** ([`KeyOwned`], [`ValueOwned`]) carry `'static + Send + Sync` structured
 //!   trees across thread boundaries and diagnostic scopes.
 //!
-//! With the `serde` feature enabled, `ValueSerde` adapts `serde::Serialize` values into lazy
-//! borrowed [`Value`] fields or [`ValueOwned`] snapshots, and key-value carriers and views
-//! implement `serde::Serialize`.
+//! With the `serde` feature enabled, [`ValueOwned::from_serde`] and [`ValueOwned::try_from_serde`]
+//! eagerly capture [`ValueOwned`] snapshots, while [`ValueSerde`] initializes structured fields
+//! lazily. Key-value carriers and views implement `serde::Serialize`.
 //!
 //! Iteration over [`KeyValues`] and [`MapValue`] preserves insertion order, while point lookups via
 //! [`KeyValues::get`] and [`MapValue::get`] resolve duplicate keys using last-entry-wins order.
