@@ -135,10 +135,7 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
     assert_eq!(
         attrs_vec(&first.record),
         vec![
-            (
-                "code.function.name".to_owned(),
-                AnyValue::from("app::billing")
-            ),
+            ("module_path".to_owned(), AnyValue::from("app::billing")),
             (
                 "code.file.path".to_owned(),
                 AnyValue::from("src/billing.rs")
@@ -216,7 +213,7 @@ fn opentelemetry_appender_encodes_typed_attributes_and_diagnostics() {
         .filter(|(k, _)| {
             !matches!(
                 k.as_str(),
-                "code.function.name" | "code.file.path" | "code.line.number" | "code.column.number"
+                "module_path" | "code.file.path" | "code.line.number" | "code.column.number"
             )
         })
         .collect();
