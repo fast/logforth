@@ -41,6 +41,7 @@ mod logging {
     }
 
     static LOGGERS: OnceLock<Loggers> = OnceLock::new();
+    // Fallback used before `init()` so early subsystem calls drop records silently.
     static NOOP_LOGGERS: Loggers = Loggers {
         general: Logger::noop(),
         query: Logger::noop(),
@@ -51,6 +52,7 @@ mod logging {
         LOGGERS.get().unwrap_or(&NOOP_LOGGERS)
     }
 
+    // Holds one handle per unique sink so shutdown flushes each sink once instead of per channel.
     pub struct FlushGuard {
         sinks: Vec<Arc<dyn Append>>,
     }
@@ -72,6 +74,7 @@ mod logging {
     }
 
     pub fn init() -> Result<FlushGuard, logforth::Error> {
+        // Tag records with the channel name and route them to shared `Arc` clones of the sinks.
         fn channel_logger(
             channel: &'static str,
             json_filter: impl Into<Box<dyn Filter>>,
@@ -93,6 +96,7 @@ mod logging {
                 .build()
         }
 
+        // Construct each physical sink once: async JSON on stdout, warn+ alerts on stderr.
         let json_sink = Arc::new(
             AsyncBuilder::new("example-json")
                 .append(Stdout::new().with_layout(JsonLayout::new().utc()))
@@ -144,7 +148,10 @@ mod compactor {
 }
 
 fn main() -> Result<(), logforth::Error> {
+    // Safe before `init()`: hits `NOOP_LOGGERS` and is silently discarded.
     query_engine::execute("SELECT 1");
+
+    // Dropping `_guard` on exit flushes `json_sink` and `alert_sink` once each.
     let _guard = logging::init()?;
     logforth::info!(logging::loggers().general, "warehouse started");
     query_engine::execute("SELECT count(*) FROM orders");
