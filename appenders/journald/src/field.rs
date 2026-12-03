@@ -62,7 +62,6 @@ fn write_escaped_key(key: &str, buffer: &mut Vec<u8>) {
 fn put_field_name(buffer: &mut Vec<u8>, name: FieldName<'_>) {
     match name {
         FieldName::WellFormed(name) => buffer.extend_from_slice(name.as_bytes()),
-        FieldName::WriteEscaped("") => buffer.extend_from_slice(b"EMPTY"),
         FieldName::WriteEscaped(name) => write_escaped_key(name, buffer),
     }
 }
@@ -77,15 +76,13 @@ impl PutAsFieldValue for &[u8] {
     }
 }
 
-impl PutAsFieldValue for &str {
-    fn put_field_value(self, buffer: &mut Vec<u8>) {
-        buffer.extend_from_slice(self.as_bytes());
-    }
-}
-
 impl PutAsFieldValue for std::fmt::Arguments<'_> {
     fn put_field_value(self, buffer: &mut Vec<u8>) {
-        write!(buffer, "{self}").unwrap();
+        if let Some(s) = self.as_str() {
+            buffer.extend_from_slice(s.as_bytes());
+        } else {
+            write!(buffer, "{self}").unwrap();
+        }
     }
 }
 

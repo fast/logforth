@@ -344,15 +344,11 @@ impl Append for Journald {
             FieldName::WellFormed("PRIORITY"),
             level_to_priority(record.level()),
         );
-        if let Some(payload) = record.payload_static() {
-            put_field_length_encoded(&mut buffer, FieldName::WellFormed("MESSAGE"), payload);
-        } else {
-            put_field_length_encoded(
-                &mut buffer,
-                FieldName::WellFormed("MESSAGE"),
-                record.payload(),
-            );
-        }
+        put_field_length_encoded(
+            &mut buffer,
+            FieldName::WellFormed("MESSAGE"),
+            record.payload(),
+        );
 
         writeln!(&mut buffer, "SYSLOG_PID={}", std::process::id()).unwrap();
         if !self.syslog_identifier.is_empty() {
