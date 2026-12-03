@@ -23,9 +23,9 @@
 //! - **Owned snapshots** ([`KeyOwned`], [`ValueOwned`]) carry `'static + Send + Sync` structured
 //!   trees across thread boundaries and diagnostic scopes.
 //!
-//! With the `serde` feature enabled, `ValueSerde` adapts `serde::Serialize` values into lazy
-//! borrowed [`Value`] fields or [`ValueOwned`] snapshots, and key-value carriers and views
-//! implement `serde::Serialize`.
+//! With the `serde` feature enabled, [`ValueOwned::from_serde`] and [`ValueOwned::try_from_serde`]
+//! eagerly capture [`ValueOwned`] snapshots, while [`ValueSerde`] initializes structured fields
+//! lazily. Key-value carriers and views implement `serde::Serialize`.
 //!
 //! Iteration over [`KeyValues`] and [`MapValue`] preserves insertion order, while point lookups via
 //! [`KeyValues::get`] and [`MapValue::get`] resolve duplicate keys using last-entry-wins order.
@@ -199,10 +199,7 @@ impl KeyOwned {
 
     /// Returns a read-only [`KeyView`] of this owned key.
     pub fn view(&self) -> KeyView<'_> {
-        KeyView(match &self.0 {
-            Cow::Borrowed(s) => RefStr::Static(s),
-            Cow::Owned(s) => RefStr::Borrowed(s),
-        })
+        KeyView(RefStr::from(&self.0))
     }
 }
 
@@ -436,66 +433,40 @@ impl<'a> Iterator for ListValueIter<'a> {
 
 /// A borrowed view over a map value.
 #[derive(Clone, Copy)]
-pub struct MapValue<'a>(MapValueState<'a>);
-
-#[derive(Clone, Copy)]
-enum MapValueState<'a> {
-    Borrowed(&'a [(Key<'a>, Value<'a>)]),
-    Owned(&'a [(KeyOwned, ValueOwned)]),
-}
+pub struct MapValue<'a>(KeyValues<'a>);
 
 impl fmt::Debug for MapValue<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_map()
-            .entries(self.iter().map(|(k, v)| (k.as_str(), ContainerEntry(v))))
-            .finish()
+        self.0.fmt(f)
     }
 }
 
 #[cfg(feature = "serde")]
 impl serde::Serialize for MapValue<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_map(self.iter())
+        self.0.serialize(serializer)
     }
 }
 
 impl<'a> MapValue<'a> {
     /// Returns the number of key-value pairs.
     pub const fn len(&self) -> usize {
-        match self.0 {
-            MapValueState::Borrowed(p) => p.len(),
-            MapValueState::Owned(p) => p.len(),
-        }
+        self.0.len()
     }
 
     /// Returns `true` if there are no key-value pairs.
     pub const fn is_empty(&self) -> bool {
-        match self.0 {
-            MapValueState::Borrowed(p) => p.is_empty(),
-            MapValueState::Owned(p) => p.is_empty(),
-        }
+        self.0.is_empty()
     }
 
     /// Returns an iterator over the map key-value pairs in insertion order.
     pub fn iter(&self) -> MapValueIter<'a> {
-        match self.0 {
-            MapValueState::Borrowed(v) => MapValueIter(MapValueIterState::Borrowed(v.iter())),
-            MapValueState::Owned(v) => MapValueIter(MapValueIterState::Owned(v.iter())),
-        }
+        MapValueIter(self.0.iter())
     }
 
     /// Returns the value for `key`, using the last matching entry if duplicate keys exist.
     pub fn get(&self, key: &str) -> Option<ValueView<'a>> {
-        match self.0 {
-            MapValueState::Borrowed(p) => p
-                .iter()
-                .rev()
-                .find_map(|(k, v)| (k.view().as_str() == key).then(|| v.view())),
-            MapValueState::Owned(p) => p
-                .iter()
-                .rev()
-                .find_map(|(k, v)| (k.view().as_str() == key).then(|| v.view())),
-        }
+        self.0.get(key)
     }
 }
 
@@ -519,19 +490,11 @@ impl<'a> IntoIterator for &MapValue<'a> {
 
 /// An iterator over map key-value pairs.
 #[derive(Clone)]
-pub struct MapValueIter<'a>(MapValueIterState<'a>);
-
-#[derive(Clone)]
-enum MapValueIterState<'a> {
-    Borrowed(slice::Iter<'a, (Key<'a>, Value<'a>)>),
-    Owned(slice::Iter<'a, (KeyOwned, ValueOwned)>),
-}
+pub struct MapValueIter<'a>(KeyValuesIter<'a>);
 
 impl fmt::Debug for MapValueIter<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_map()
-            .entries(self.clone().map(|(k, v)| (k.as_str(), ContainerEntry(v))))
-            .finish()
+        self.0.fmt(f)
     }
 }
 
@@ -539,17 +502,11 @@ impl<'a> Iterator for MapValueIter<'a> {
     type Item = (KeyView<'a>, ValueView<'a>);
 
     fn next(&mut self) -> Option<Self::Item> {
-        match &mut self.0 {
-            MapValueIterState::Borrowed(v) => v.next().map(|(k, v)| (k.view(), v.view())),
-            MapValueIterState::Owned(v) => v.next().map(|(k, v)| (k.view(), v.view())),
-        }
+        self.0.next()
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
-        match &self.0 {
-            MapValueIterState::Borrowed(v) => v.size_hint(),
-            MapValueIterState::Owned(v) => v.size_hint(),
-        }
+        self.0.size_hint()
     }
 }
 
@@ -623,7 +580,7 @@ impl<'a> Value<'a> {
             ValueState::Str(RefStr::Borrowed(s)) => ValueView::BorrowedStr(s),
             ValueState::Bytes(b) => ValueView::Bytes(b),
             ValueState::List(l) => ValueView::List(ListValue(ListValueState::Borrowed(l))),
-            ValueState::Map(m) => ValueView::Map(MapValue(MapValueState::Borrowed(m))),
+            ValueState::Map(m) => ValueView::Map(MapValue(KeyValues::from(m))),
             ValueState::Debug(d) => ValueView::Debug(DebugValue(d)),
             ValueState::Display(d) => ValueView::Display(DisplayValue(d)),
             ValueState::Owned(o) => o.view(),
@@ -1024,7 +981,7 @@ impl ValueOwned {
             ValueOwnedState::Str(Cow::Owned(s)) => ValueView::BorrowedStr(s.as_str()),
             ValueOwnedState::Bytes(b) => ValueView::Bytes(b),
             ValueOwnedState::List(l) => ValueView::List(ListValue(ListValueState::Owned(l))),
-            ValueOwnedState::Map(m) => ValueView::Map(MapValue(MapValueState::Owned(m))),
+            ValueOwnedState::Map(m) => ValueView::Map(MapValue(KeyValues::from(m.as_ref()))),
         }
     }
 

@@ -517,29 +517,13 @@ fn value_to_any_value(value: ValueView) -> AnyValue {
         ValueView::Debug(v) => AnyValue::String(v.to_string().into()),
         ValueView::Display(v) => AnyValue::String(v.to_string().into()),
         ValueView::Bool(v) => AnyValue::Boolean(v),
-        ValueView::I64(v) => AnyValue::Int(v),
         ValueView::F64(v) => AnyValue::Double(v),
-        // the following three integer transforms follow what `opentelemetry-appender-log` does:
+        // Integer overflow follows the string fallback used by `opentelemetry-appender-log`.
         // https://github.com/open-telemetry/opentelemetry-rust/blob/f7b0dd99/opentelemetry-appender-log/src/lib.rs#L259-L287
-        ValueView::U64(v) => {
-            if let Ok(i) = i64::try_from(v) {
-                AnyValue::Int(i)
-            } else {
-                AnyValue::String(v.to_string().into())
-            }
-        }
-        ValueView::I128(v) => {
-            if let Ok(i) = i64::try_from(v) {
-                AnyValue::Int(i)
-            } else {
-                AnyValue::String(v.to_string().into())
-            }
-        }
-        ValueView::U128(v) => {
-            if let Ok(i) = i64::try_from(v) {
-                AnyValue::Int(i)
-            } else {
-                AnyValue::String(v.to_string().into())
+        ValueView::I64(_) | ValueView::U64(_) | ValueView::I128(_) | ValueView::U128(_) => {
+            match value.to_i64() {
+                Some(i) => AnyValue::Int(i),
+                None => AnyValue::String(value.to_string().into()),
             }
         }
         ValueView::List(v) => {

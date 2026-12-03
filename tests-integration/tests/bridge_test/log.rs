@@ -25,7 +25,6 @@ use log::kv::VisitSource;
 use logforth::bridge::log::LogBridge;
 use logforth::filter::rustlog::RustLogFilterBuilder;
 use logforth::kv::ValueOwned;
-use logforth::kv::ValueSerde;
 use logforth::kv::ValueView;
 use logforth::record::Level;
 use logforth::record::LevelFilter;
@@ -302,8 +301,8 @@ fn fallible_kv_source_and_failing_display_never_panic() {
         assert_eq!(fields.get("first").unwrap().to_u64(), Some(7));
     });
 
-    assert!(ValueSerde::new(&FailingDisplay).try_into_owned().is_err());
-    let fallback = ValueSerde::new(&FailingDisplay).into_owned();
+    assert!(ValueOwned::try_from_serde(&FailingDisplay).is_err());
+    let fallback = ValueOwned::from_serde(&FailingDisplay);
     bridge.log(
         &log::Record::builder()
             .key_values(&[("failure", Value::from_display(&FailingDisplay))])

@@ -47,11 +47,6 @@ impl PosixSyslog {
             layout: None,
         }
     }
-
-    /// Creates a builder for POSIX syslog delivery.
-    pub const fn builder() -> PosixSyslogBuilder {
-        PosixSyslogBuilder::new()
-    }
 }
 
 /// A builder for POSIX syslog delivery.
