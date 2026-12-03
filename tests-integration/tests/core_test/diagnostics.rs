@@ -31,6 +31,7 @@ use logforth_core::kv::Value;
 use logforth_core::kv::Visitor;
 use logforth_core::record::Record;
 use logforth_core::record::RecordBuilder;
+use tests_integration::FailingDiagnostic;
 use tests_integration::RecordingAppender;
 use tests_integration::collect_diagnostics;
 
@@ -46,15 +47,6 @@ impl Diagnostic for ScopedDiag<'_> {
             Key::borrowed(self.key).view(),
             Value::str(self.value).view(),
         )
-    }
-}
-
-#[derive(Debug)]
-struct FailingDiag;
-
-impl Diagnostic for FailingDiag {
-    fn visit(&self, _: &mut dyn Visitor) -> Result<(), Error> {
-        Err(Error::new("diagnostic read failed"))
     }
 }
 
@@ -186,7 +178,11 @@ fn composite_diagnostics_visit_in_order_chain_non_static_borrows_and_short_circu
         value: "unreachable",
         calls: AtomicUsize::new(0),
     };
-    let err = collect_diagnostics(&[&FailingDiag as &dyn Diagnostic, &trailing]).unwrap_err();
+    let err = collect_diagnostics(&[
+        &FailingDiagnostic::new("diagnostic read failed") as &dyn Diagnostic,
+        &trailing,
+    ])
+    .unwrap_err();
     assert_eq!(err.message(), "diagnostic read failed");
     assert_eq!(trailing.calls.load(Ordering::Relaxed), 0);
 }

@@ -17,19 +17,21 @@ use logforth_append_async::AsyncBuilder;
 use logforth_core::LoggerBuilder;
 use logforth_core::append::Stderr;
 
-let async_append = AsyncBuilder::new("logforth-async")
-    .max_buffered_records(NonZeroUsize::new(1024).unwrap())
-    .overflow_drop_incoming()
-    .append(Stderr::new())
-    .build()?;
+fn main() -> Result<(), logforth_core::Error> {
+    let async_append = AsyncBuilder::new("logforth-async")
+        .max_buffered_records(NonZeroUsize::new(1024).unwrap())
+        .overflow_drop_incoming()
+        .append(Stderr::new())
+        .build()?;
 
-let logger = LoggerBuilder::new()
-    .dispatch(|d| d.append(async_append))
-    .build();
+    let logger = LoggerBuilder::new()
+        .dispatch(|d| d.append(async_append))
+        .build();
 
-logforth_core::info!(logger, ["port" = 8080], "server listening");
-logger.flush();
-# Ok::<(), logforth_core::Error>(())
+    logforth_core::info!(logger, ["port" = 8080], "server listening");
+    logger.flush();
+    Ok(())
+}
 ```
 
 ## Semantics and options

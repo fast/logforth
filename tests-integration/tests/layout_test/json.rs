@@ -29,16 +29,11 @@ use logforth::layout::JsonLayout;
 use logforth::layout::json::jiff::tz;
 use logforth::layout::json::jiff::tz::TimeZone;
 use logforth::record::Level;
-use logforth::record::Record;
 use logforth::record::RecordBuilder;
+use tests_integration::FailingDiagnostic;
 use tests_integration::RecordingAppender;
 use tests_integration::RecordingErrorSink;
-
-fn render<L: Layout>(layout: &L, record: &Record<'_>, diags: &dyn Diagnostic) -> String {
-    let mut buf = Vec::new();
-    layout.format(record, diags, &mut buf).unwrap();
-    String::from_utf8(buf).unwrap()
-}
+use tests_integration::render_layout;
 
 #[test]
 fn json_layout_formats_timestamps_precisions_and_location_omission() {
@@ -55,14 +50,14 @@ fn json_layout_formats_timestamps_precisions_and_location_omission() {
 
     let offset_utc = JsonLayout::new().timezone(TimeZone::UTC);
     assert_eq!(
-        render(&offset_utc, &record, &()),
+        render_layout(&offset_utc, &record, &()),
         r#"{"timestamp":"2023-11-14T22:13:20.123456+00:00","level":"INFO","module_path":"app::http","file":"src/server/http.rs","line":42,"message":"ready"}"#,
     );
 
     let zulu = offset_utc.clone().utc();
     let with_column = record.to_builder().column(Some(7)).build();
     assert_eq!(
-        render(&zulu, &with_column, &()),
+        render_layout(&zulu, &with_column, &()),
         r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO","module_path":"app::http","file":"src/server/http.rs","line":42,"column":7,"message":"ready"}"#,
     );
 
@@ -88,7 +83,7 @@ fn json_layout_formats_timestamps_precisions_and_location_omission() {
     for (precision, expected_ts) in precision_cases {
         let layout = JsonLayout::default().utc().precision(precision);
         assert_eq!(
-            render(&layout, &record, &()),
+            render_layout(&layout, &record, &()),
             format!(
                 r#"{{"timestamp":"{expected_ts}","level":"INFO","module_path":"app::http","file":"src/server/http.rs","line":42,"message":"ready"}}"#
             ),
@@ -101,13 +96,13 @@ fn json_layout_formats_timestamps_precisions_and_location_omission() {
         .payload(format_args!("ready"))
         .build();
     assert_eq!(
-        render(&zulu, &unset_location, &()),
+        render_layout(&zulu, &unset_location, &()),
         r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO","message":"ready"}"#,
     );
 
     let without_file = record.to_builder().file(None).build();
     assert_eq!(
-        render(&zulu, &without_file, &()),
+        render_layout(&zulu, &without_file, &()),
         r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO","module_path":"app::http","line":42,"message":"ready"}"#,
     );
 
@@ -117,7 +112,7 @@ fn json_layout_formats_timestamps_precisions_and_location_omission() {
         .line(None)
         .build();
     assert_eq!(
-        render(&zulu, &file_without_line, &()),
+        render_layout(&zulu, &file_without_line, &()),
         r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO","file":"src/server/http.rs","column":7,"message":"ready"}"#,
     );
 }
@@ -145,7 +140,7 @@ fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
     ];
 
     let req_id = 42u64;
-    let out = render(
+    let out = render_layout(
         &layout,
         &RecordBuilder::new()
             .time(ts)
@@ -169,15 +164,6 @@ fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
             r#""context":{"env":"prod","region":"us-east-1"}}"#,
         ),
     );
-}
-
-#[derive(Debug)]
-struct FailingDiag;
-
-impl Diagnostic for FailingDiag {
-    fn visit(&self, _: &mut dyn Visitor) -> Result<(), Error> {
-        Err(Error::new("diagnostic failure"))
-    }
 }
 
 #[derive(Debug)]
@@ -209,7 +195,11 @@ fn json_layout_rolls_back_buffer_on_errors_without_panicking_and_routes_to_error
         .payload(format_args!("ok"))
         .build();
     let diag_err = layout
-        .format(&valid_record, &FailingDiag, &mut buf)
+        .format(
+            &valid_record,
+            &FailingDiagnostic::new("diagnostic failure"),
+            &mut buf,
+        )
         .unwrap_err();
     assert_eq!(diag_err.message(), "diagnostic failure");
     assert_eq!(buf, b"untouched");
@@ -224,7 +214,10 @@ fn json_layout_rolls_back_buffer_on_errors_without_panicking_and_routes_to_error
     let sink = RecordingAppender::with_layout(layout);
     let logger = LoggerBuilder::new()
         .error_sink(errors.clone())
-        .dispatch(|d| d.diagnostic(FailingDiag).append(sink.clone()))
+        .dispatch(|d| {
+            d.diagnostic(FailingDiagnostic::new("diagnostic failure"))
+                .append(sink.clone())
+        })
         .build();
 
     logger.log(&bad_ts_record);

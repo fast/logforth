@@ -238,7 +238,15 @@ impl<'a> SdElement<'a> {
         });
         let registered = matches!(
             id,
-            "timeQuality" | "origin" | "meta" | "alarm" | "ssign" | "ssign-cert"
+            "timeQuality"
+                | "origin"
+                | "meta"
+                | "alarm"
+                | "ssign"
+                | "ssign-cert"
+                | "snmp"
+                | "PCNNode"
+                | "PCNTerm"
         );
         if !valid_sd_name(id) || !(qualified || registered) {
             return Err(FormatError(FormatErrorKind::InvalidSdId));

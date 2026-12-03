@@ -343,6 +343,8 @@ mod unix {
     use std::os::unix::net::UnixDatagram;
     use std::os::unix::net::UnixListener;
 
+    use logforth::append::syslog::PosixSyslogBuilder;
+
     use super::*;
 
     #[test]
@@ -420,7 +422,7 @@ mod unix {
             .dispatch(|d| d.append(PosixSyslog::new()))
             .dispatch(|d| {
                 d.append(
-                    PosixSyslog::builder()
+                    PosixSyslogBuilder::new()
                         .facility(Facility::Local0)
                         .layout(JsonLayout::new())
                         .build(),

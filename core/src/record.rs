@@ -291,16 +291,8 @@ impl RecordOwned {
         f(Record {
             now: self.now,
             level: self.level,
-            module_path: match &self.module_path {
-                Some(Cow::Borrowed(s)) => Some(RefStr::Static(s)),
-                Some(Cow::Owned(s)) => Some(RefStr::Borrowed(s)),
-                None => None,
-            },
-            file: match &self.file {
-                Some(Cow::Borrowed(s)) => Some(RefStr::Static(s)),
-                Some(Cow::Owned(s)) => Some(RefStr::Borrowed(s)),
-                None => None,
-            },
+            module_path: self.module_path.as_ref().map(RefStr::from),
+            file: self.file.as_ref().map(RefStr::from),
             line: self.line,
             column: self.column,
             payload: format_args!("{}", self.payload),

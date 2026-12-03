@@ -31,11 +31,11 @@ use logforth::LoggerBuilder;
 use logforth::append::Async;
 use logforth::append::asynchronous::AsyncBuilder;
 use logforth::diagnostic::ThreadLocalDiagnostic;
-use logforth::kv::Visitor;
 use logforth::layout::JsonLayout;
 use logforth::record::Record;
 use logforth::record::RecordBuilder;
 use tests_integration::FailingAppender;
+use tests_integration::FailingDiagnostic;
 use tests_integration::RecordingAppender;
 use tests_integration::RecordingErrorSink;
 
@@ -229,15 +229,6 @@ impl ErrorSink for PanickingOnceErrorSink {
     }
 }
 
-#[derive(Debug)]
-struct FailingCallsiteDiag;
-
-impl Diagnostic for FailingCallsiteDiag {
-    fn visit(&self, _: &mut dyn Visitor) -> Result<(), Error> {
-        Err(Error::new("callsite diagnostic failure"))
-    }
-}
-
 #[test]
 fn async_appender_isolates_worker_errors_and_panics_and_surfaces_callsite_diag_errors() {
     let worker_errors = RecordingErrorSink::default();
@@ -260,7 +251,7 @@ fn async_appender_isolates_worker_errors_and_panics_and_surfaces_callsite_diag_e
     let callsite_err = async_append
         .append(
             &RecordBuilder::new().payload(format_args!("skip")).build(),
-            &FailingCallsiteDiag,
+            &FailingDiagnostic::new("callsite diagnostic failure"),
         )
         .unwrap_err();
     assert_eq!(callsite_err.message(), "callsite diagnostic failure");

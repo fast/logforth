@@ -36,6 +36,15 @@ impl fmt::Display for RefStr<'_> {
     }
 }
 
+impl<'a> From<&'a Cow<'static, str>> for RefStr<'a> {
+    fn from(cow: &'a Cow<'static, str>) -> Self {
+        match cow {
+            Cow::Borrowed(s) => RefStr::Static(s),
+            Cow::Owned(s) => RefStr::Borrowed(s),
+        }
+    }
+}
+
 impl<'a> RefStr<'a> {
     pub const fn get(&self) -> &'a str {
         match self {

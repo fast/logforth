@@ -270,17 +270,11 @@ impl Layout for GoogleCloudLoggingLayout {
 
         let mut labels = BTreeMap::new();
         let mut payload_fields = BTreeMap::new();
-        let mut route = |key: KeyView, value: Option<ValueView>| {
+        let mut route = |key: KeyView, value: ValueView| {
             if self.label_keys.contains(key.as_str()) {
-                if let Some(value) = value {
-                    labels.insert(key.to_owned(), value_to_cow_str(value));
-                } else {
-                    labels.remove(key.as_str());
-                }
-            } else if let Some(value) = value {
-                payload_fields.insert(key.to_owned(), value.to_owned());
+                labels.insert(key.to_owned(), value_to_cow_str(value));
             } else {
-                payload_fields.remove(key.as_str());
+                payload_fields.insert(key.to_owned(), value.to_owned());
             }
         };
 
@@ -319,15 +313,13 @@ impl Layout for GoogleCloudLoggingLayout {
                     _ => false,
                 };
             if !consumed {
-                route(key, Some(value));
-            } else {
-                route(key, None);
+                route(key, value);
             }
             Ok(())
         })?;
 
         for (key, value) in record.key_values() {
-            route(key, Some(value));
+            route(key, value);
         }
 
         let source_location = match (record.file(), record.line(), record.module_path()) {

@@ -25,12 +25,12 @@ use logforth_core::builder;
 use logforth_core::diagnostic::StaticDiagnostic;
 use logforth_core::kv::Key;
 use logforth_core::kv::Value;
-use logforth_core::kv::Visitor;
 use logforth_core::layout::PlainTextLayout;
 use logforth_core::record::Level;
 use logforth_core::record::LevelFilter;
 use logforth_core::record::Record;
 use logforth_core::record::RecordBuilder;
+use tests_integration::FailingDiagnostic;
 use tests_integration::RecordingAppender;
 use tests_integration::RecordingErrorSink;
 
@@ -212,15 +212,6 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
     );
 }
 
-#[derive(Debug)]
-struct FailingDiag;
-
-impl Diagnostic for FailingDiag {
-    fn visit(&self, _: &mut dyn Visitor) -> Result<(), Error> {
-        Err(Error::new("diagnostic unavailable"))
-    }
-}
-
 #[test]
 fn plain_text_layout_omits_separator_for_empty_payloads() {
     let layout = PlainTextLayout::default();
@@ -322,7 +313,11 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
     // Diagnostic visit errors propagate out of `PlainTextLayout::format`.
     let mut buf = b"prefix|".to_vec();
     let err = layout
-        .format(&pre_epoch, &FailingDiag, &mut buf)
+        .format(
+            &pre_epoch,
+            &FailingDiagnostic::new("diagnostic unavailable"),
+            &mut buf,
+        )
         .unwrap_err();
     assert_eq!(err.message(), "diagnostic unavailable");
     assert_eq!(buf, b"prefix|");

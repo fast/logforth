@@ -17,29 +17,21 @@ use std::fmt;
 use std::time::Duration;
 use std::time::SystemTime;
 
-use logforth::Diagnostic;
-use logforth::Error;
 use logforth::Layout;
 use logforth::LoggerBuilder;
 use logforth::diagnostic::StaticDiagnostic;
 use logforth::kv::Key;
 use logforth::kv::Value;
-use logforth::kv::Visitor;
 use logforth::layout::TextLayout;
 use logforth::layout::text::anstyle::AnsiColor;
 use logforth::layout::text::jiff::tz;
 use logforth::layout::text::jiff::tz::TimeZone;
 use logforth::record::Level;
-use logforth::record::Record;
 use logforth::record::RecordBuilder;
+use tests_integration::FailingDiagnostic;
 use tests_integration::RecordingAppender;
 use tests_integration::RecordingErrorSink;
-
-fn render<L: Layout>(layout: &L, record: &Record<'_>, diags: &dyn Diagnostic) -> String {
-    let mut buf = Vec::new();
-    layout.format(record, diags, &mut buf).unwrap();
-    String::from_utf8(buf).unwrap()
-}
+use tests_integration::render_layout;
 
 #[test]
 fn text_layout_omits_separator_for_empty_payloads() {
@@ -51,7 +43,7 @@ fn text_layout_omits_separator_for_empty_payloads() {
     let empty = "";
     let payload = format_args!("{empty}");
     for record in [base.to_builder().payload(payload).build(), base] {
-        assert_eq!(render(&no_ts, &record, &()), "  INFO");
+        assert_eq!(render_layout(&no_ts, &record, &()), "  INFO");
         let located = record
             .to_builder()
             .module_path_static("app::http")
@@ -59,12 +51,12 @@ fn text_layout_omits_separator_for_empty_payloads() {
             .line(Some(42))
             .build();
         assert_eq!(
-            render(&no_ts, &located, &()),
+            render_layout(&no_ts, &located, &()),
             "  INFO app::http: http.rs:42:0"
         );
         let fields = located.to_builder().key_values(kvs.as_slice()).build();
         assert_eq!(
-            render(&no_ts, &fields, &diags),
+            render_layout(&no_ts, &fields, &diags),
             "  INFO app::http: http.rs:42:0 port=8080 env=prod"
         );
     }
@@ -98,13 +90,13 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
     // `timezone(TimeZone::UTC)` emits `+00:00`, whereas `utc()` emits `Z`, and the last call wins.
     let base_offset_utc = TextLayout::new().timezone(TimeZone::UTC).no_color();
     assert_eq!(
-        render(&base_offset_utc, &full, &diags),
+        render_layout(&base_offset_utc, &full, &diags),
         "2023-11-14T22:13:20.123456+00:00   INFO app::http: http.rs:42:7 server started port=8080 env=prod",
     );
 
     let zulu = base_offset_utc.clone().utc();
     assert_eq!(
-        render(&zulu, &full, &diags),
+        render_layout(&zulu, &full, &diags),
         "2023-11-14T22:13:20.123456Z   INFO app::http: http.rs:42:7 server started port=8080 env=prod",
     );
 
@@ -136,7 +128,7 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
             .no_module_path()
             .no_file();
         assert_eq!(
-            render(&layout, &full, &()),
+            render_layout(&layout, &full, &()),
             format!("{expected_ts}   INFO server started port=8080"),
         );
     }
@@ -148,25 +140,25 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
         .no_module_path()
         .no_file();
     assert_eq!(
-        render(&no_ts, &full, &()),
+        render_layout(&no_ts, &full, &()),
         "  INFO server started port=8080"
     );
     assert_eq!(
-        render(&no_ts, &full.to_builder().level(Level::Fatal2).build(), &()),
+        render_layout(&no_ts, &full.to_builder().level(Level::Fatal2).build(), &()),
         "FATAL2 server started port=8080",
     );
 
     // Source location toggles and unset `Record` metadata.
     assert_eq!(
-        render(&base_offset_utc.clone().no_file(), &full, &()),
+        render_layout(&base_offset_utc.clone().no_file(), &full, &()),
         "2023-11-14T22:13:20.123456+00:00   INFO app::http: server started port=8080",
     );
     assert_eq!(
-        render(&base_offset_utc.clone().no_module_path(), &full, &()),
+        render_layout(&base_offset_utc.clone().no_module_path(), &full, &()),
         "2023-11-14T22:13:20.123456+00:00   INFO http.rs:42:7 server started port=8080",
     );
     assert_eq!(
-        render(
+        render_layout(
             &base_offset_utc.clone().no_module_path().no_file(),
             &full,
             &()
@@ -180,13 +172,13 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
         .payload(format_args!("server started"))
         .build();
     assert_eq!(
-        render(&base_offset_utc, &unset_location, &()),
+        render_layout(&base_offset_utc, &unset_location, &()),
         "2023-11-14T22:13:20.123456+00:00   INFO server started",
     );
 
     let file_without_coordinates = full.to_builder().line(None).column(None).build();
     assert_eq!(
-        render(&base_offset_utc, &file_without_coordinates, &()),
+        render_layout(&base_offset_utc, &file_without_coordinates, &()),
         "2023-11-14T22:13:20.123456+00:00   INFO app::http: http.rs:0:0 server started port=8080",
     );
 }
@@ -215,18 +207,12 @@ fn text_layout_colors_levels_by_severity_band() {
     ] {
         let record = message.to_builder().level(level).build();
         let style = color.on_default();
-        let colored = render(layout, &record, &());
+        let colored = render_layout(layout, &record, &());
         assert_eq!(colored, format!("{style}{level:>6}{style:#} msg"));
-        assert_eq!(render(&plain, &record, &()), format!("{level:>6} msg"));
-    }
-}
-
-#[derive(Debug)]
-struct FailingDiag;
-
-impl Diagnostic for FailingDiag {
-    fn visit(&self, _: &mut dyn Visitor) -> Result<(), Error> {
-        Err(Error::new("diagnostic failure"))
+        assert_eq!(
+            render_layout(&plain, &record, &()),
+            format!("{level:>6} msg")
+        );
     }
 }
 
@@ -252,7 +238,7 @@ fn text_layout_surfaces_out_of_range_timestamp_and_diagnostic_errors_without_pan
     assert_eq!(buf, b"untouched");
 
     assert_eq!(
-        render(
+        render_layout(
             &layout.clone().no_timestamp().no_module_path().no_file(),
             &bad_ts_record,
             &()
@@ -265,7 +251,11 @@ fn text_layout_surfaces_out_of_range_timestamp_and_diagnostic_errors_without_pan
         .payload(format_args!("ok"))
         .build();
     let diag_err = layout
-        .format(&valid_record, &FailingDiag, &mut buf)
+        .format(
+            &valid_record,
+            &FailingDiagnostic::new("diagnostic failure"),
+            &mut buf,
+        )
         .unwrap_err();
     assert_eq!(diag_err.message(), "diagnostic failure");
     assert_eq!(buf, b"untouched");
