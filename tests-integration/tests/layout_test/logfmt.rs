@@ -208,7 +208,6 @@ fn logfmt_layout_rejects_empty_keys_and_surfaces_timestamp_and_diag_errors() {
 
     logger.log(&bad_ts_record);
     logger.log(&valid_record);
-    logger.flush();
 
     assert!(sink.lines().is_empty());
     assert_eq!(errors.errors().len(), 2);

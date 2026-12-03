@@ -54,7 +54,7 @@ use tests_integration::RecordingAppender;
 #[test]
 fn native_macros_async_promotion_and_layout_module_reexports() {
     let sink = RecordingAppender::default();
-    let appender = AsyncBuilder::new("logforth")
+    let (appender, guard) = AsyncBuilder::new("logforth")
         .append(sink.clone())
         .build()
         .unwrap();
@@ -91,7 +91,7 @@ fn native_macros_async_promotion_and_layout_module_reexports() {
         );
     }
     logforth::log!(logger, Level::Info2, "outside");
-    logger.flush();
+    guard.flush().unwrap();
 
     let events = sink.events();
     let expected = [
@@ -217,7 +217,7 @@ fn multi_dispatch_pipeline_isolates_filters_diagnostics_and_sinks() {
         .layout(JsonLayout::new().utc())
         .build()
         .unwrap();
-    let audit: logforth::append::Async = AsyncBuilder::new("logforth-audit")
+    let (audit, guard) = AsyncBuilder::new("logforth-audit")
         .append(file)
         .build()
         .unwrap();
@@ -267,7 +267,7 @@ fn multi_dispatch_pipeline_isolates_filters_diagnostics_and_sinks() {
             "settlement delayed"
         );
     }
-    logger.flush();
+    guard.flush().unwrap();
 
     assert!(fatals.events().is_empty());
     let lines = warnings.lines();

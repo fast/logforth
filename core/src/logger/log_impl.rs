@@ -118,19 +118,6 @@ impl Logger {
             dispatch.log(record, &*state.error_sink);
         }
     }
-
-    /// Flushes all appenders across all configured branches in registration order.
-    ///
-    /// Any flush failure is reported to the active [`ErrorSink`] while continuing to flush
-    /// remaining appenders.
-    pub fn flush(&self) {
-        let Some(state) = self.state.as_deref() else {
-            return;
-        };
-        for dispatch in &state.dispatches {
-            dispatch.flush(&*state.error_sink);
-        }
-    }
 }
 
 /// A grouped set of filters, diagnostics, and appenders.
@@ -185,15 +172,6 @@ impl Dispatch {
         for append in &self.appends {
             if let Err(err) = append.append(record, diagnostics) {
                 let err = Error::new("failed to append record").with_source(err);
-                error_sink.sink(&err);
-            }
-        }
-    }
-
-    fn flush(&self, error_sink: &dyn ErrorSink) {
-        for append in &self.appends {
-            if let Err(err) = append.flush() {
-                let err = Error::new("failed to flush appender").with_source(err);
                 error_sink.sink(&err);
             }
         }

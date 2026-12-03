@@ -46,6 +46,7 @@
 //!
 //! - **Filtering**. `Log::enabled` performs a conservative [`Logger::enabled`] level check. Each
 //!   dispatch branch handles module/target prefix and diagnostic filtering.
+//! - **Flushing**. [`log::Log::flush`] does nothing. Use the configured sink or its guard to flush.
 //! - **Target overrides**. When `record.target()` differs from `record.module_path()`,
 //!   [`LogBridge`] prepends the `"logforth.log_target"` field so `logforth-filter-rustlog` matches
 //!   explicit `target: "..."` overrides while preserving `Record::module_path()`.
@@ -222,9 +223,7 @@ impl log::Log for LogBridge {
         self.forward_log(record);
     }
 
-    fn flush(&self) {
-        self.logger.flush();
-    }
+    fn flush(&self) {}
 }
 
 fn level_to_level(level: log::Level) -> Level {

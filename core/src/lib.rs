@@ -46,7 +46,6 @@
 //!
 //! let _scope = ThreadLocalDiagnostic::scope([("request_id", "req-42")]);
 //! logforth_core::info!(logger, ["port" = 8080, "tls" = true], "server started");
-//! logger.flush();
 //!
 //! // Libraries can default to a zero-allocation no-op logger when none is supplied:
 //! const NOOP: Logger = Logger::noop();

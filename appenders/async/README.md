@@ -1,8 +1,8 @@
 # Logforth Async Appender
 
-`logforth-append-async` provides [`Async`](https://docs.rs/logforth-append-async/0.5.0/logforth_append_async/struct.Async.html) and [`AsyncBuilder`](https://docs.rs/logforth-append-async/0.5.0/logforth_append_async/struct.AsyncBuilder.html), a composable background-thread `logforth_core::Append` decorator that decouples caller threads from downstream I/O.
+`logforth-append-async` provides [`Async`](https://docs.rs/logforth-append-async/0.5.0/logforth_append_async/struct.Async.html), [`AsyncGuard`](https://docs.rs/logforth-append-async/0.5.0/logforth_append_async/struct.AsyncGuard.html), and [`AsyncBuilder`](https://docs.rs/logforth-append-async/0.5.0/logforth_append_async/struct.AsyncBuilder.html), a composable background-thread `logforth_core::Append` decorator that decouples caller threads from downstream I/O.
 
-Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-async` feature (exposed as `logforth::append::Async` and `logforth::append::asynchronous::AsyncBuilder`). Depend on `logforth-append-async` directly when composing split `logforth-*` crates onto `logforth-core`.
+Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-async` feature (exposed as `logforth::append::{Async, AsyncGuard}` and `logforth::append::asynchronous::AsyncBuilder`). Depend on `logforth-append-async` directly when composing split `logforth-*` crates onto `logforth-core`.
 
 ## Quick start
 
@@ -18,7 +18,7 @@ use logforth_core::LoggerBuilder;
 use logforth_core::append::Stderr;
 
 fn main() -> Result<(), logforth_core::Error> {
-    let async_append = AsyncBuilder::new("logforth-async")
+    let (async_append, _guard) = AsyncBuilder::new("logforth-async")
         .max_buffered_records(NonZeroUsize::new(1024).unwrap())
         .overflow_drop_incoming()
         .append(Stderr::new())
@@ -29,7 +29,6 @@ fn main() -> Result<(), logforth_core::Error> {
         .build();
 
     logforth_core::info!(logger, ["port" = 8080], "server listening");
-    logger.flush();
     Ok(())
 }
 ```
@@ -48,8 +47,9 @@ On each `Append::append` call, `Async` snapshots the record payload, structured 
 
 ## Flushing and shutdown
 
-- `Append::flush` enqueues a barrier onto the worker queue (blocking even under `overflow_drop_incoming`) and waits until all preceding records have been processed and every inner appender has completed `Append::flush`.
-- Dropping `Async` closes the queue, drains all pending records, flushes every inner appender, and joins the worker thread (unless dropped on the worker thread itself). Because Rust does not run `Drop` on `static` items at process exit, call `logger.flush()` explicitly before shutdown when storing a logger in a `static`.
+- `Async` is cheaply `Clone`able so multiple dispatch branches or channel loggers can share one worker queue without wrapping `Async` in an `Arc`.
+- `AsyncGuard::flush` (and `Append::flush` on `Async`) enqueues a barrier onto the worker queue (blocking even under `overflow_drop_incoming`) and waits until all preceding records have been processed and every inner appender has completed `Append::flush`.
+- Dropping `AsyncGuard` signals shutdown, drains all pending records, flushes every inner appender, and joins the worker thread (unless dropped on the worker thread itself), even when `Logger` handles remain alive in `static` items at process exit.
 
 The single-worker queue design is adapted from [`spdlog-rs`'s `AsyncPoolSink`](https://docs.rs/spdlog-rs/0.5.3/spdlog/sink/struct.AsyncPoolSink.html), simplified to a single ordered drain thread with synchronous `flush` barriers.
 

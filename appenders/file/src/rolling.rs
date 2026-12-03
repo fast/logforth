@@ -136,13 +136,6 @@ impl RollingFileWriter {
         Ok(())
     }
 
-    pub fn flush(&mut self) -> Result<(), Error> {
-        self.active
-            .file
-            .flush()
-            .map_err(|err| file_error("flush log file", &self.active.path, err))
-    }
-
     fn prune_if_needed(&self) -> Result<(), Error> {
         let Some(max_files) = self.max_files else {
             return Ok(());
