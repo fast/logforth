@@ -334,7 +334,6 @@ fn tls_flushes_octet_counted_records_and_reconnects_after_failure() {
     second.set_read_timeout(TIMEOUT).unwrap();
     second.read_exact(&mut frame).unwrap();
     assert_eq!(frame, expected.as_bytes());
-    appender.flush().unwrap();
 }
 
 #[cfg(unix)]

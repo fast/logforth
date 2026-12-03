@@ -83,10 +83,6 @@ impl<A: Append> Append for ScopedDecorator<A> {
         let chained: [&dyn Diagnostic; 2] = [diags, &extra];
         self.inner.append(record, &chained)
     }
-
-    fn flush(&self) -> Result<(), Error> {
-        self.inner.flush()
-    }
 }
 
 #[test]

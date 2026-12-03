@@ -465,15 +465,11 @@ fn arc_and_static_forwarding_share_all_five_traits_across_dispatches() {
             "arc:drop-static tenant=acme",
         ]
     );
-    Append::flush(&arc_append).unwrap();
-    assert_eq!(arc_append.flush_count(), 1);
 
     assert_eq!(
         STATIC_APPEND.lines(),
         ["static:keep origin=static", "static:drop-arc origin=static"]
     );
-    Append::flush(&&*STATIC_APPEND).unwrap();
-    assert_eq!(STATIC_APPEND.flush_count(), 1);
     let static_errors = STATIC_ERROR_SINK.errors();
     assert_eq!(static_errors.len(), 2);
     assert!(

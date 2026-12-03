@@ -348,14 +348,6 @@ impl Append for SocketSyslog {
             .send(&wire_buf)
             .map_err(|err| Error::new("failed to send syslog message").with_source(err))
     }
-
-    fn flush(&self) -> Result<(), Error> {
-        self.sender
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .flush()
-            .map_err(|err| Error::new("failed to flush syslog sender").with_source(err))
-    }
 }
 
 impl Drop for SocketSyslog {

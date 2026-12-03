@@ -93,7 +93,7 @@ impl LoggerBuilder {
         self
     }
 
-    /// Sets the logger's [`ErrorSink`] for append and flush failures.
+    /// Sets the logger's [`ErrorSink`] for append failures.
     ///
     /// Defaults to [`StderrErrorSink`].
     ///

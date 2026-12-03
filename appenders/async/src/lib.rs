@@ -28,9 +28,9 @@
 //! - **Fault isolation**: operational errors and panics inside worker-side appenders are caught and
 //!   routed to [`AsyncBuilder::error_sink`] (default: [`StderrErrorSink`]) without terminating the
 //!   worker thread.
-//! - **Ordered flushing and shutdown**: [`Append::flush`] waits for all queued records ahead of it
-//!   to be written and flushed; dropping [`AsyncGuard`] drains pending records, flushes the inner
-//!   appenders, and joins the worker when dropped outside the worker thread.
+//! - **Queue draining and shutdown**: [`AsyncGuard::flush`] waits for the worker to process all
+//!   previously queued records. Dropping [`AsyncGuard`] drains pending records and joins the worker
+//!   when dropped outside the worker thread.
 //!
 //! # Examples
 //!
@@ -84,10 +84,10 @@ use logforth_core::record::RecordOwned;
 ///
 /// # Flushing and Shutdown
 ///
-/// [`Append::flush`] enqueues a barrier and blocks until all previously queued records have been
-/// appended and every inner appender has been flushed. Keep the associated [`AsyncGuard`] in `main`
-/// to drain pending records at shutdown, including when the logger lives in a `static`. After the
-/// guard is dropped, appending through any clone returns an error.
+/// [`AsyncGuard::flush`] waits for the worker to process all previously queued records.
+/// Keep the associated [`AsyncGuard`] in `main` to drain pending records at shutdown, including
+/// when the logger lives in a `static`. After the guard is dropped, appending through any clone
+/// returns an error.
 ///
 /// # Examples
 ///
@@ -128,18 +128,11 @@ impl Append for Async {
         }));
         sender.send_log(task)
     }
-
-    fn flush(&self) -> Result<(), Error> {
-        if self.shutdown.load(Ordering::Acquire) {
-            return Ok(());
-        }
-        flush_worker(self.sender.as_ref())
-    }
 }
 
-/// Owns the async worker's lifetime. Dropping the guard drains pending records and flushes
-/// downstream appenders. The caller waits for the worker to exit unless it is the worker itself.
-#[must_use = "dropping the guard flushes pending records and joins the async worker thread; bind it in main (for example, `let _guard = ...`)"]
+/// Owns the async worker's lifetime. Dropping the guard drains pending records and joins the
+/// worker thread unless the guard is dropped on the worker itself.
+#[must_use = "dropping the guard drains pending records and joins the async worker thread; bind it in main (for example, `let _guard = ...`)"]
 #[derive(Debug)]
 pub struct AsyncGuard {
     sender: Option<TaskSender>,
@@ -148,7 +141,7 @@ pub struct AsyncGuard {
 }
 
 impl AsyncGuard {
-    /// Waits until all previously queued records are processed and inner appenders are flushed.
+    /// Waits until all previously queued records have been processed by the worker.
     ///
     /// # Errors
     ///
@@ -245,8 +238,8 @@ impl AsyncBuilder {
     /// Configures [`Append::append`] to drop incoming records without error when the record buffer
     /// is full.
     ///
-    /// [`Append::flush`] still blocks until space is available and all previously buffered records
-    /// have been processed. Has no effect when [`AsyncBuilder::max_buffered_records`] is not set.
+    /// [`AsyncGuard::flush`] still waits for the worker to process all previously queued records.
+    /// This policy has no effect when [`AsyncBuilder::max_buffered_records`] is not set.
     pub fn overflow_drop_incoming(mut self) -> Self {
         self.overflow = Overflow::DropIncoming;
         self
@@ -404,15 +397,6 @@ fn sink_error(error_sink: &dyn ErrorSink, err: &Error) {
     let _ = catch_unwind(AssertUnwindSafe(|| error_sink.sink(err)));
 }
 
-fn flush_appends(appends: &[Box<dyn Append>], error_sink: &dyn ErrorSink) {
-    for append in appends {
-        if let Err(err) = catch_panic(|| append.flush()) {
-            let err = Error::new("failed to flush appender").with_source(err);
-            sink_error(error_sink, &err);
-        }
-    }
-}
-
 fn run_worker(
     receiver: mpsc::Receiver<Task>,
     appends: Vec<Box<dyn Append>>,
@@ -432,7 +416,6 @@ fn run_worker(
             });
         }
         Task::Flush { done } => {
-            flush_appends(&appends, &*error_sink);
             let _ = done.send(());
         }
         Task::Shutdown => {}
@@ -445,7 +428,6 @@ fn run_worker(
             break;
         }
     }
-    flush_appends(&appends, &*error_sink);
 }
 
 fn catch_panic(f: impl FnOnce() -> Result<(), Error>) -> Result<(), Error> {

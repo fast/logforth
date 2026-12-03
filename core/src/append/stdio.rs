@@ -79,13 +79,6 @@ impl Append for Stdout {
             .map_err(|err| Error::new("failed to write to stdout").with_source(err))?;
         Ok(())
     }
-
-    fn flush(&self) -> Result<(), Error> {
-        std::io::stdout()
-            .flush()
-            .map_err(|err| Error::new("failed to flush stdout").with_source(err))?;
-        Ok(())
-    }
 }
 
 /// An appender that writes formatted log records followed by `\n` to standard error.
