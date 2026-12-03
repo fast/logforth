@@ -243,8 +243,6 @@ mod kv {
     use logforth_core::kv::Key;
     use logforth_core::kv::Value;
     use logforth_core::kv::ValueOwned;
-    #[cfg(feature = "serde")]
-    use logforth_core::kv::ValueSerde;
 
     use crate::KEY_LOG_TARGET;
 
@@ -311,7 +309,7 @@ mod kv {
         impl<'a> log::kv::VisitValue<'a> for ValueVisitor<'a> {
             fn visit_any(&mut self, value: log::kv::Value) -> Result<(), log::kv::Error> {
                 #[cfg(feature = "serde")]
-                let owned = ValueSerde::new(&value).into_owned();
+                let owned = ValueOwned::from_serde(&value);
                 #[cfg(not(feature = "serde"))]
                 let owned = {
                     let mut buf = String::new();

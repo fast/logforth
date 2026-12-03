@@ -24,12 +24,42 @@ use crate::kv::Value;
 use crate::kv::ValueOwned;
 use crate::kv::ValueOwnedState;
 
+impl ValueOwned {
+    /// Immediately serializes the borrowed value into an owned snapshot.
+    ///
+    /// A serialization failure returns the string `"<serde error: {message}>"` instead of
+    /// panicking.
+    pub fn from_serde(value: &(impl serde::Serialize + ?Sized)) -> Self {
+        Self::try_from_serde(value)
+            .unwrap_or_else(|err| Self::str(format!("<serde error: {}>", err.message())))
+    }
+
+    /// Immediately serializes the borrowed value into a [`ValueOwned`] snapshot.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the value fails to serialize.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use logforth_core::kv::ValueOwned;
+    ///
+    /// let snapshot = ValueOwned::try_from_serde("ready").unwrap();
+    /// assert_eq!(snapshot.view().to_str(), Some("ready"));
+    /// ```
+    pub fn try_from_serde(value: &(impl serde::Serialize + ?Sized)) -> Result<Self, Error> {
+        value.serialize(ValueSerializer).map_err(|err| err.0)
+    }
+}
+
 /// A borrowed [`serde::Serialize`] value for lazy structured logging.
 ///
 /// The first dereference serializes the value and caches the [`ValueOwned`] snapshot.
 /// If serialization fails, the snapshot contains the string `"<serde error: {message}>"`.
 /// When `T: Sync`, [`LogValue`] lets dispatches share this snapshot and defers
-/// serialization until a dispatch inspects the field.
+/// serialization until a dispatch inspects the field. For an eager snapshot, use
+/// [`ValueOwned::from_serde`] or [`ValueOwned::try_from_serde`].
 ///
 /// # Examples
 ///
@@ -40,7 +70,7 @@ use crate::kv::ValueOwnedState;
 /// let field = ValueSerde::new(&[2, 3]);
 /// let list = field.log_value().view().to_list().unwrap();
 /// assert_eq!(list.iter().next().unwrap().to_i64(), Some(2));
-/// assert_eq!(field.into_owned().view().to_list().unwrap().len(), 2);
+/// assert_eq!(field.view().to_list().unwrap().len(), 2);
 /// ```
 pub struct ValueSerde<'a, T: serde::Serialize + ?Sized> {
     value: &'a T,
@@ -55,45 +85,14 @@ impl<'a, T: serde::Serialize + ?Sized> ValueSerde<'a, T> {
             cache: OnceLock::new(),
         }
     }
-
-    /// Consumes the adapter and moves out the cached snapshot, serializing the value if needed.
-    ///
-    /// A serialization failure yields the string `"<serde error: {message}>"`.
-    pub fn into_owned(self) -> ValueOwned {
-        self.cache
-            .into_inner()
-            .unwrap_or_else(|| Self::serialize(self.value))
-    }
-
-    /// Immediately serializes the borrowed value into a [`ValueOwned`] snapshot.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the value fails to serialize.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use logforth_core::kv::ValueSerde;
-    ///
-    /// let snapshot = ValueSerde::try_serialize("ready").unwrap();
-    /// assert_eq!(snapshot.view().to_str(), Some("ready"));
-    /// ```
-    pub fn try_serialize(value: &'a T) -> Result<ValueOwned, Error> {
-        value.serialize(ValueSerializer).map_err(|err| err.0)
-    }
-
-    fn serialize(value: &'a T) -> ValueOwned {
-        Self::try_serialize(value)
-            .unwrap_or_else(|err| ValueOwned::str(format!("<serde error: {}>", err.message())))
-    }
 }
 
 impl<T: serde::Serialize + ?Sized> Deref for ValueSerde<'_, T> {
     type Target = ValueOwned;
 
     fn deref(&self) -> &Self::Target {
-        self.cache.get_or_init(|| Self::serialize(self.value))
+        self.cache
+            .get_or_init(|| ValueOwned::from_serde(self.value))
     }
 }
 
@@ -102,12 +101,6 @@ impl<T: serde::Serialize + ?Sized> fmt::Debug for ValueSerde<'_, T> {
         f.debug_struct("ValueSerde")
             .field("value", &"<serialized>")
             .finish()
-    }
-}
-
-impl<T: serde::Serialize + ?Sized> From<ValueSerde<'_, T>> for ValueOwned {
-    fn from(value: ValueSerde<'_, T>) -> Self {
-        value.into_owned()
     }
 }
 
