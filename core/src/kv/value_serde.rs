@@ -29,7 +29,7 @@ impl ValueOwned {
     ///
     /// A serialization failure returns the string `"<serde error: {message}>"` instead of
     /// panicking.
-    pub fn from_serde(value: &(impl serde::Serialize + ?Sized)) -> Self {
+    pub fn from_serde(value: &(impl ::serde::Serialize + ?Sized)) -> Self {
         Self::try_from_serde(value)
             .unwrap_or_else(|err| Self::str(format!("<serde error: {}>", err.message())))
     }
@@ -48,12 +48,26 @@ impl ValueOwned {
     /// let snapshot = ValueOwned::try_from_serde("ready").unwrap();
     /// assert_eq!(snapshot.view().to_str(), Some("ready"));
     /// ```
-    pub fn try_from_serde(value: &(impl serde::Serialize + ?Sized)) -> Result<Self, Error> {
+    pub fn try_from_serde(value: &(impl ::serde::Serialize + ?Sized)) -> Result<Self, Error> {
         value.serialize(ValueSerializer).map_err(|err| err.0)
     }
 }
 
-/// A borrowed [`serde::Serialize`] value for lazy structured logging.
+/// Borrows a serializable value and caches its owned snapshot on first inspection.
+///
+/// # Examples
+///
+/// ```
+/// use logforth_core::kv;
+///
+/// let field = kv::serde(&[2, 3]);
+/// assert_eq!(field.view().to_string(), "[2, 3]");
+/// ```
+pub const fn serde<T: ::serde::Serialize + ?Sized>(value: &T) -> ValueSerde<'_, T> {
+    ValueSerde::new(value)
+}
+
+/// A borrowed [`serde::Serialize`](::serde::Serialize) value for lazy structured logging.
 ///
 /// The first dereference serializes the value and caches the [`ValueOwned`] snapshot.
 /// If serialization fails, the snapshot contains the string `"<serde error: {message}>"`.
@@ -72,12 +86,12 @@ impl ValueOwned {
 /// assert_eq!(list.iter().next().unwrap().to_i64(), Some(2));
 /// assert_eq!(field.view().to_list().unwrap().len(), 2);
 /// ```
-pub struct ValueSerde<'a, T: serde::Serialize + ?Sized> {
+pub struct ValueSerde<'a, T: ::serde::Serialize + ?Sized> {
     value: &'a T,
     cache: OnceLock<ValueOwned>,
 }
 
-impl<'a, T: serde::Serialize + ?Sized> ValueSerde<'a, T> {
+impl<'a, T: ::serde::Serialize + ?Sized> ValueSerde<'a, T> {
     /// Creates an adapter that borrows the value without serializing it.
     pub const fn new(value: &'a T) -> Self {
         Self {
@@ -87,7 +101,7 @@ impl<'a, T: serde::Serialize + ?Sized> ValueSerde<'a, T> {
     }
 }
 
-impl<T: serde::Serialize + ?Sized> Deref for ValueSerde<'_, T> {
+impl<T: ::serde::Serialize + ?Sized> Deref for ValueSerde<'_, T> {
     type Target = ValueOwned;
 
     fn deref(&self) -> &Self::Target {
@@ -96,7 +110,7 @@ impl<T: serde::Serialize + ?Sized> Deref for ValueSerde<'_, T> {
     }
 }
 
-impl<T: serde::Serialize + ?Sized> fmt::Debug for ValueSerde<'_, T> {
+impl<T: ::serde::Serialize + ?Sized> fmt::Debug for ValueSerde<'_, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ValueSerde")
             .field("value", &"<serialized>")
@@ -104,7 +118,7 @@ impl<T: serde::Serialize + ?Sized> fmt::Debug for ValueSerde<'_, T> {
     }
 }
 
-impl<T: serde::Serialize + Sync + ?Sized> LogValue for ValueSerde<'_, T> {
+impl<T: ::serde::Serialize + Sync + ?Sized> LogValue for ValueSerde<'_, T> {
     fn log_value(&self) -> Value<'_> {
         Value::lazy_owned(self)
     }
@@ -121,7 +135,7 @@ impl fmt::Display for ValueError {
 
 impl std::error::Error for ValueError {}
 
-impl serde::ser::Error for ValueError {
+impl ::serde::ser::Error for ValueError {
     fn custom<T: fmt::Display>(msg: T) -> Self {
         Self(Error::new(msg.to_string()))
     }
@@ -152,7 +166,7 @@ struct ValueSerializeStructVariant {
     entries: Vec<(KeyOwned, ValueOwned)>,
 }
 
-impl serde::Serializer for ValueSerializer {
+impl ::serde::Serializer for ValueSerializer {
     type Ok = ValueOwned;
     type Error = ValueError;
     type SerializeSeq = ValueSerializeSeq;
@@ -231,7 +245,7 @@ impl serde::Serializer for ValueSerializer {
         Ok(ValueOwned::none())
     }
 
-    fn serialize_some<T: serde::Serialize + ?Sized>(
+    fn serialize_some<T: ::serde::Serialize + ?Sized>(
         self,
         value: &T,
     ) -> Result<Self::Ok, Self::Error> {
@@ -255,7 +269,7 @@ impl serde::Serializer for ValueSerializer {
         Ok(ValueOwned::str(variant))
     }
 
-    fn serialize_newtype_struct<T: serde::Serialize + ?Sized>(
+    fn serialize_newtype_struct<T: ::serde::Serialize + ?Sized>(
         self,
         _: &'static str,
         value: &T,
@@ -263,7 +277,7 @@ impl serde::Serializer for ValueSerializer {
         value.serialize(self)
     }
 
-    fn serialize_newtype_variant<T: serde::Serialize + ?Sized>(
+    fn serialize_newtype_variant<T: ::serde::Serialize + ?Sized>(
         self,
         _: &'static str,
         _: u32,
@@ -343,16 +357,16 @@ impl serde::Serializer for ValueSerializer {
 
     fn collect_str<T: ?Sized + fmt::Display>(self, value: &T) -> Result<Self::Ok, Self::Error> {
         let mut buf = String::new();
-        write!(&mut buf, "{value}").map_err(serde::ser::Error::custom)?;
+        write!(&mut buf, "{value}").map_err(::serde::ser::Error::custom)?;
         Ok(ValueOwned::str(buf))
     }
 }
 
-impl serde::ser::SerializeSeq for ValueSerializeSeq {
+impl ::serde::ser::SerializeSeq for ValueSerializeSeq {
     type Ok = ValueOwned;
     type Error = ValueError;
 
-    fn serialize_element<T: serde::Serialize + ?Sized>(
+    fn serialize_element<T: ::serde::Serialize + ?Sized>(
         &mut self,
         value: &T,
     ) -> Result<(), Self::Error> {
@@ -365,11 +379,11 @@ impl serde::ser::SerializeSeq for ValueSerializeSeq {
     }
 }
 
-impl serde::ser::SerializeTuple for ValueSerializeSeq {
+impl ::serde::ser::SerializeTuple for ValueSerializeSeq {
     type Ok = ValueOwned;
     type Error = ValueError;
 
-    fn serialize_element<T: serde::Serialize + ?Sized>(
+    fn serialize_element<T: ::serde::Serialize + ?Sized>(
         &mut self,
         value: &T,
     ) -> Result<(), Self::Error> {
@@ -382,11 +396,11 @@ impl serde::ser::SerializeTuple for ValueSerializeSeq {
     }
 }
 
-impl serde::ser::SerializeTupleStruct for ValueSerializeSeq {
+impl ::serde::ser::SerializeTupleStruct for ValueSerializeSeq {
     type Ok = ValueOwned;
     type Error = ValueError;
 
-    fn serialize_field<T: serde::Serialize + ?Sized>(
+    fn serialize_field<T: ::serde::Serialize + ?Sized>(
         &mut self,
         value: &T,
     ) -> Result<(), Self::Error> {
@@ -399,11 +413,11 @@ impl serde::ser::SerializeTupleStruct for ValueSerializeSeq {
     }
 }
 
-impl serde::ser::SerializeTupleVariant for ValueSerializeTupleVariant {
+impl ::serde::ser::SerializeTupleVariant for ValueSerializeTupleVariant {
     type Ok = ValueOwned;
     type Error = ValueError;
 
-    fn serialize_field<T: serde::Serialize + ?Sized>(
+    fn serialize_field<T: ::serde::Serialize + ?Sized>(
         &mut self,
         value: &T,
     ) -> Result<(), Self::Error> {
@@ -419,11 +433,14 @@ impl serde::ser::SerializeTupleVariant for ValueSerializeTupleVariant {
     }
 }
 
-impl serde::ser::SerializeMap for ValueSerializeMap {
+impl ::serde::ser::SerializeMap for ValueSerializeMap {
     type Ok = ValueOwned;
     type Error = ValueError;
 
-    fn serialize_key<T: serde::Serialize + ?Sized>(&mut self, key: &T) -> Result<(), Self::Error> {
+    fn serialize_key<T: ::serde::Serialize + ?Sized>(
+        &mut self,
+        key: &T,
+    ) -> Result<(), Self::Error> {
         let key = match key.serialize(ValueSerializer)?.0 {
             ValueOwnedState::Str(s) => KeyOwned(s),
             other => KeyOwned::new(ValueOwned(other).view().to_string()),
@@ -432,14 +449,14 @@ impl serde::ser::SerializeMap for ValueSerializeMap {
         Ok(())
     }
 
-    fn serialize_value<T: serde::Serialize + ?Sized>(
+    fn serialize_value<T: ::serde::Serialize + ?Sized>(
         &mut self,
         value: &T,
     ) -> Result<(), Self::Error> {
         let key = self
             .key
             .take()
-            .ok_or_else(|| serde::ser::Error::custom("missing map key"))?;
+            .ok_or_else(|| ::serde::ser::Error::custom("missing map key"))?;
         self.entries.push((key, value.serialize(ValueSerializer)?));
         Ok(())
     }
@@ -449,11 +466,11 @@ impl serde::ser::SerializeMap for ValueSerializeMap {
     }
 }
 
-impl serde::ser::SerializeStruct for ValueSerializeStruct {
+impl ::serde::ser::SerializeStruct for ValueSerializeStruct {
     type Ok = ValueOwned;
     type Error = ValueError;
 
-    fn serialize_field<T: serde::Serialize + ?Sized>(
+    fn serialize_field<T: ::serde::Serialize + ?Sized>(
         &mut self,
         key: &'static str,
         value: &T,
@@ -468,11 +485,11 @@ impl serde::ser::SerializeStruct for ValueSerializeStruct {
     }
 }
 
-impl serde::ser::SerializeStructVariant for ValueSerializeStructVariant {
+impl ::serde::ser::SerializeStructVariant for ValueSerializeStructVariant {
     type Ok = ValueOwned;
     type Error = ValueError;
 
-    fn serialize_field<T: serde::Serialize + ?Sized>(
+    fn serialize_field<T: ::serde::Serialize + ?Sized>(
         &mut self,
         key: &'static str,
         value: &T,

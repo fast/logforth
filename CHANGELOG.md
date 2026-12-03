@@ -4,6 +4,10 @@ All significant changes to this project will be documented in this file.
 
 ## Unreleased
 
+### New features
+
+* Add `kv::lazy` (`kv::ValueLazy`) and `kv::serde` (behind the `serde` feature) in `logforth-core` and `logforth` to defer computing and memoize structured fields and formatted payload values on first inspection.
+
 ## v0.31.0
 
 | Crate                                  | Version  |
