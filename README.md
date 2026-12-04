@@ -42,7 +42,7 @@ use logforth::layout::TextLayout;
 
 fn main() {
     let logger = logforth::builder()
-        .dispatch(|d| d.append(Stderr::new().with_layout(TextLayout::new())))
+        .dispatch(|d| d.append(Stderr::new().with_layout(TextLayout::new().color_for(&std::io::stderr()))))
         .build();
 
     logforth::info!(logger, ["port" = 8080, "tls" = false], "server listening");
@@ -79,7 +79,7 @@ fn main() -> Result<(), logforth::Error> {
         .rollover_daily()
         .build()?;
 
-    let stderr = Stderr::new().with_layout(TextLayout::new());
+    let stderr = Stderr::new().with_layout(TextLayout::new().color_for(&std::io::stderr()));
 
     let logger = logforth::builder()
         .dispatch(|d| d.append(json_file))
@@ -158,7 +158,7 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 |             | [`OpentelemetryLog`]                       | `append-opentelemetry`           | Export structured OpenTelemetry log batches with trace correlation.              |
 |             | [`FastraceEvent`]                          | `append-fastrace`                | Attach log records as events on active [`fastrace`] spans.                       |
 | Layouts     | [`PlainTextLayout`]                        | *built-in*                       | Minimal uncolored single-line text output.                                       |
-|             | [`TextLayout`]                             | `layout-text`                    | Human-readable single-line text with timestamps and ANSI colors.                 |
+|             | [`TextLayout`]                             | `layout-text`                    | Human-readable single-line text with timestamps and optional ANSI colors.        |
 |             | [`LogfmtLayout`]                           | `layout-logfmt`                  | Single-line `key=value` [`logfmt`] output.                                       |
 |             | [`JsonLayout`]                             | `layout-json`                    | Single-line JSON output.                                                         |
 |             | [`GoogleCloudLoggingLayout`]               | `layout-google-cloud-logging`    | Structured JSON output for Google Cloud Logging.                                 |

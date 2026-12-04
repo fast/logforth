@@ -33,6 +33,7 @@ use crate::append;
 use crate::builder;
 use crate::error::StderrErrorSink;
 use crate::filter::rustlog::RustLogFilterBuilder;
+use crate::layout::TextLayout;
 
 mod sealed {
     pub trait Sealed {}
@@ -161,13 +162,14 @@ pub fn testing() -> LogStarter {
 /// A single-sink preset builder for installing Logforth into the [`log`] facade.
 ///
 /// Uses [`RustLogFilterBuilder::from_default_env`] to read `RUST_LOG`, defaulting to `Error` when
-/// unset. Formats records with [`TextLayout::default`](crate::layout::TextLayout::default) and
-/// reports logging errors through [`StderrErrorSink`].
+/// unset. The default [`TextLayout`] resolves severity coloring at build time with
+/// [`TextLayout::color_for`] using stdout for [`stdout`] and stderr for [`stderr`] and [`testing`].
+/// Reports logging errors through [`StderrErrorSink`].
 #[derive(Debug)]
 pub struct LogStarter {
     sink: StarterSink,
     filter: Option<Box<dyn Filter>>,
-    layout: Box<dyn Layout>,
+    layout: Option<Box<dyn Layout>>,
     error_sink: Box<dyn ErrorSink>,
 }
 
@@ -176,7 +178,7 @@ impl LogStarter {
         Self {
             sink,
             filter: None,
-            layout: Box::new(crate::layout::TextLayout::default()),
+            layout: None,
             error_sink: Box::new(StderrErrorSink::default()),
         }
     }
@@ -193,7 +195,7 @@ impl LogStarter {
     /// log::error!("This error will be logged to stderr.");
     /// ```
     pub fn layout(mut self, layout: impl Into<Box<dyn Layout>>) -> Self {
-        self.layout = layout.into();
+        self.layout = Some(layout.into());
         self
     }
 
@@ -287,6 +289,12 @@ impl LogStarter {
                 Box::new(builder.build())
             }
         };
+        let layout = layout.unwrap_or_else(|| match sink {
+            StarterSink::Stdout(_) => Box::new(TextLayout::new().color_for(&std::io::stdout())),
+            StarterSink::Stderr(_) | StarterSink::Testing(_) => {
+                Box::new(TextLayout::new().color_for(&std::io::stderr()))
+            }
+        });
         let append = sink.into_append(layout);
         Ok(builder()
             .error_sink(error_sink)

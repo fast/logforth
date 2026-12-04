@@ -4,6 +4,14 @@ All significant changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Breaking changes
+
+* Replace `TextLayout::no_color` with `TextLayout::{color, color_for}` in `logforth-layout-text`, and change `TextLayout::new` (and `Default`) to omit ANSI colors by default; pass `.color(true)` for unconditional ANSI coloring or `.color_for(&stream)` to resolve coloring against a target stream, `NO_COLOR`, and `CLICOLOR_FORCE`.
+
+### Improvements
+
+* Resolve default `TextLayout` coloring in `logforth::starter_log::{stdout, stderr, testing}` against the target standard stream, `NO_COLOR`, and `CLICOLOR_FORCE` instead of emitting ANSI escape sequences unconditionally when redirected.
+
 ## v0.31.0
 
 | Crate                                  | Version  |

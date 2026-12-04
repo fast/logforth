@@ -72,7 +72,7 @@ fn main() {
             d.filter(DebugRequestFilter)
                 .filter(LevelFilter::MoreSevereEqual(Level::Info))
                 .diagnostic(ThreadLocalDiagnostic::new())
-                .append(Stdout::new().with_layout(TextLayout::new().no_color().utc()))
+                .append(Stdout::new().with_layout(TextLayout::new().utc()))
         })
         .build();
 

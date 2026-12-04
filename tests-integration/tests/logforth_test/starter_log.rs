@@ -71,6 +71,51 @@ fn in_child(test: &str, rust_log: &str, check: impl FnOnce()) {
 }
 
 #[test]
+fn starter_log_colors_piped_streams() {
+    const TEST: &str = "starter_log::starter_log_colors_piped_streams";
+    const MESSAGE: &str = "preset color probe";
+
+    if std::env::var("LOGFORTH_TEST_CHILD").as_deref() == Ok(TEST) {
+        for preset in [starter_log::stdout(), starter_log::stderr()] {
+            let logger = preset.build();
+            logforth::error!(logger, "{MESSAGE}");
+            logger.flush();
+        }
+        return;
+    }
+
+    for (no_color, force, expected) in [
+        (None, None, false),
+        (None, Some("1"), true),
+        (None, Some("0"), false),
+        (Some("1"), Some("1"), false),
+    ] {
+        let mut cmd = Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", TEST, "--nocapture"])
+            .env("LOGFORTH_TEST_CHILD", TEST)
+            .env("RUST_LOG", "error")
+            .env_remove("NO_COLOR")
+            .env_remove("CLICOLOR_FORCE");
+        if let Some(value) = no_color {
+            cmd.env("NO_COLOR", value);
+        }
+        if let Some(value) = force {
+            cmd.env("CLICOLOR_FORCE", value);
+        }
+        let output = cmd.output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        for stream in [&output.stdout, &output.stderr] {
+            let text = std::str::from_utf8(stream).unwrap();
+            let line = text
+                .lines()
+                .find(|line| line.ends_with(MESSAGE))
+                .expect(text);
+            assert_eq!(line.contains("\x1b["), expected, "{line:?}");
+        }
+    }
+}
+
+#[test]
 fn child_starter_log_valid_rust_log_sets_max_level_and_rejects_second_install() {
     in_child(
         "starter_log::child_starter_log_valid_rust_log_sets_max_level_and_rejects_second_install",

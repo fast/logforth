@@ -69,7 +69,7 @@ fn main() {
         .dispatch(|d| {
             d.filter(LevelFilter::MoreSevereEqual(Level::Info))
                 .diagnostic(StaticDiagnostic::new([("client", "api")]))
-                .append(Stdout::new().with_layout(TextLayout::new().no_color().utc()))
+                .append(Stdout::new().with_layout(TextLayout::new().utc()))
         })
         .build();
     http_client::Client::new()
@@ -80,7 +80,7 @@ fn main() {
         .dispatch(|d| {
             d.filter(LevelFilter::MoreSevereEqual(Level::Debug))
                 .diagnostic(StaticDiagnostic::new([("client", "debug")]))
-                .append(Stdout::new().with_layout(TextLayout::new().no_color().utc()))
+                .append(Stdout::new().with_layout(TextLayout::new().utc()))
         })
         .build();
     http_client::Client::new()

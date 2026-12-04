@@ -17,8 +17,8 @@
 //! [`TextLayout`] implements [`Layout`] by rendering:
 //! - an RFC 3339 timestamp with configurable fractional-second [`TextLayout::precision`] and
 //!   timezone offset or UTC `Z` suffix (unless hidden with [`TextLayout::no_timestamp`]);
-//! - the right-aligned 6-character severity name, colored per severity band via [`anstyle`] unless
-//!   [`TextLayout::no_color`] is set;
+//! - the right-aligned 6-character severity name, uncolored by default, with optional per-band ANSI
+//!   colors enabled by [`TextLayout::color`] or resolved by [`TextLayout::color_for`];
 //! - the module path (unless unset or hidden with [`TextLayout::no_module_path`]);
 //! - the source location as `filename:line:column`, defaulting an unset line or column to `0`
 //!   (omitted when the filename is unset or [`TextLayout::no_file`] is set);
@@ -35,7 +35,7 @@
 //! use logforth_core::append::Testing;
 //! use logforth_layout_text::TextLayout;
 //!
-//! let layout = TextLayout::new().utc().no_color();
+//! let layout = TextLayout::new().utc().color_for(&std::io::stderr());
 //! let logger = LoggerBuilder::new()
 //!     .dispatch(|d| d.append(Testing::new().with_layout(layout)))
 //!     .build();
@@ -49,8 +49,10 @@
 pub extern crate anstyle;
 pub extern crate jiff;
 
+use std::ffi::OsStr;
 use std::fmt;
 use std::fmt::Write;
+use std::io;
 
 use anstyle::AnsiColor;
 use anstyle::Color;
@@ -81,13 +83,12 @@ use logforth_core::record::Record;
 ///
 /// # Coloring
 ///
-/// Customize per-band foreground colors with [`TextLayout::fatal_color`],
-/// [`TextLayout::error_color`], [`TextLayout::warn_color`], [`TextLayout::info_color`],
-/// [`TextLayout::debug_color`], and [`TextLayout::trace_color`].
+/// Severity labels are uncolored by default. Use [`TextLayout::color`] to set coloring explicitly
+/// or [`TextLayout::color_for`] to resolve it for an output stream. The last call wins.
 ///
-/// By default, severity labels are colored with [`anstyle`]. Call [`TextLayout::no_color`] when
-/// attaching `TextLayout` to file sinks or non-terminal streams so ANSI escape sequences are not
-/// emitted.
+/// Customize the palette independently of whether coloring is enabled with
+/// [`TextLayout::fatal_color`], [`TextLayout::error_color`], [`TextLayout::warn_color`],
+/// [`TextLayout::info_color`], [`TextLayout::debug_color`], and [`TextLayout::trace_color`].
 ///
 /// # Source Location and Timestamps
 ///
@@ -111,12 +112,15 @@ use logforth_core::record::Record;
 /// use logforth_layout_text::TextLayout;
 /// use logforth_layout_text::anstyle::AnsiColor;
 ///
-/// let layout = TextLayout::new().utc().info_color(AnsiColor::Cyan);
+/// let layout = TextLayout::new()
+///     .utc()
+///     .color(true)
+///     .info_color(AnsiColor::Cyan);
 /// ```
 #[derive(Debug, Clone)]
 pub struct TextLayout {
     colors: LevelColor,
-    no_color: bool,
+    color: bool,
     no_module_path: bool,
     no_file: bool,
     no_timestamp: bool,
@@ -131,12 +135,12 @@ impl Default for TextLayout {
 }
 
 impl TextLayout {
-    /// Creates a new [`TextLayout`] using default severity colors, microsecond timestamp precision,
-    /// and the system timezone.
+    /// Creates a new [`TextLayout`] with uncolored severity labels, microsecond timestamp
+    /// precision, and the system timezone.
     pub fn new() -> Self {
         Self {
             colors: LevelColor::default(),
-            no_color: false,
+            color: false,
             no_module_path: false,
             no_file: false,
             no_timestamp: false,
@@ -147,8 +151,6 @@ impl TextLayout {
 
     /// Sets the foreground color for fatal levels (`Fatal`..=`Fatal4`). Defaults to
     /// [`AnsiColor::BrightRed`].
-    ///
-    /// Has no effect if [`TextLayout::no_color`] is set.
     pub fn fatal_color(mut self, color: impl Into<Color>) -> Self {
         self.colors.fatal = color.into();
         self
@@ -156,8 +158,6 @@ impl TextLayout {
 
     /// Sets the foreground color for error levels (`Error`..=`Error4`). Defaults to
     /// [`AnsiColor::Red`].
-    ///
-    /// Has no effect if [`TextLayout::no_color`] is set.
     pub fn error_color(mut self, color: impl Into<Color>) -> Self {
         self.colors.error = color.into();
         self
@@ -165,8 +165,6 @@ impl TextLayout {
 
     /// Sets the foreground color for warn levels (`Warn`..=`Warn4`). Defaults to
     /// [`AnsiColor::Yellow`].
-    ///
-    /// Has no effect if [`TextLayout::no_color`] is set.
     pub fn warn_color(mut self, color: impl Into<Color>) -> Self {
         self.colors.warn = color.into();
         self
@@ -174,8 +172,6 @@ impl TextLayout {
 
     /// Sets the foreground color for info levels (`Info`..=`Info4`). Defaults to
     /// [`AnsiColor::Green`].
-    ///
-    /// Has no effect if [`TextLayout::no_color`] is set.
     pub fn info_color(mut self, color: impl Into<Color>) -> Self {
         self.colors.info = color.into();
         self
@@ -183,8 +179,6 @@ impl TextLayout {
 
     /// Sets the foreground color for debug levels (`Debug`..=`Debug4`). Defaults to
     /// [`AnsiColor::Blue`].
-    ///
-    /// Has no effect if [`TextLayout::no_color`] is set.
     pub fn debug_color(mut self, color: impl Into<Color>) -> Self {
         self.colors.debug = color.into();
         self
@@ -192,16 +186,27 @@ impl TextLayout {
 
     /// Sets the foreground color for trace levels (`Trace`..=`Trace4`). Defaults to
     /// [`AnsiColor::Magenta`].
-    ///
-    /// Has no effect if [`TextLayout::no_color`] is set.
     pub fn trace_color(mut self, color: impl Into<Color>) -> Self {
         self.colors.trace = color.into();
         self
     }
 
-    /// Disables ANSI coloring of the log level.
-    pub fn no_color(mut self) -> Self {
-        self.no_color = true;
+    /// Enables or disables ANSI coloring of severity labels regardless of stream or environment.
+    pub fn color(mut self, enabled: bool) -> Self {
+        self.color = enabled;
+        self
+    }
+
+    /// Resolves ANSI coloring of severity labels for `stream` at the time of this call.
+    ///
+    /// A non-empty `NO_COLOR` disables color. Otherwise, a non-empty `CLICOLOR_FORCE` other than
+    /// `0` enables color. In all other cases, coloring follows [`io::IsTerminal::is_terminal`].
+    pub fn color_for(mut self, stream: &impl io::IsTerminal) -> Self {
+        self.color = resolve_color(
+            stream.is_terminal(),
+            std::env::var_os("NO_COLOR").as_deref(),
+            std::env::var_os("CLICOLOR_FORCE").as_deref(),
+        );
         self
     }
 
@@ -313,10 +318,10 @@ impl TextLayout {
 
         let mut writer = FmtBuf(buf);
         let level = record.level().name();
-        let style = if self.no_color {
-            Style::new()
-        } else {
+        let style = if self.color {
             self.colors.color_for(record.level()).on_default()
+        } else {
+            Style::new()
         };
         write!(writer, "{style}{level:>6}{style:#}").map_err(make_error)?;
 
@@ -362,6 +367,20 @@ impl Layout for TextLayout {
     }
 }
 
+fn resolve_color(
+    is_terminal: bool,
+    no_color: Option<&OsStr>,
+    clicolor_force: Option<&OsStr>,
+) -> bool {
+    if no_color.is_some_and(|v| !v.is_empty()) {
+        return false;
+    }
+    if clicolor_force.is_some_and(|v| !v.is_empty() && v != "0") {
+        return true;
+    }
+    is_terminal
+}
+
 /// Colors for different log levels.
 #[derive(Debug, Clone, Copy)]
 struct LevelColor {
@@ -395,6 +414,35 @@ impl LevelColor {
             Level::Info | Level::Info2 | Level::Info3 | Level::Info4 => self.info,
             Level::Debug | Level::Debug2 | Level::Debug3 | Level::Debug4 => self.debug,
             Level::Trace | Level::Trace2 | Level::Trace3 | Level::Trace4 => self.trace,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_color_for_terminal_and_environment() {
+        for is_terminal in [false, true] {
+            for no_color in [None, Some(""), Some("0"), Some("1")] {
+                for clicolor_force in [None, Some(""), Some("0"), Some("1")] {
+                    let expected = match (no_color, clicolor_force) {
+                        (Some("0" | "1"), _) => false,
+                        (_, Some("1")) => true,
+                        _ => is_terminal,
+                    };
+                    assert_eq!(
+                        resolve_color(
+                            is_terminal,
+                            no_color.map(OsStr::new),
+                            clicolor_force.map(OsStr::new)
+                        ),
+                        expected,
+                        "terminal={is_terminal}, NO_COLOR={no_color:?}, CLICOLOR_FORCE={clicolor_force:?}"
+                    );
+                }
+            }
         }
     }
 }

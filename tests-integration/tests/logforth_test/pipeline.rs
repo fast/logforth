@@ -127,9 +127,7 @@ fn native_macros_async_promotion_and_layout_module_reexports() {
         let layouts: [&dyn Layout; 3] = [
             &JsonLayout::new().timezone(logforth::layout::json::jiff::tz::TimeZone::UTC),
             &LogfmtLayout::new().timezone(logforth::layout::logfmt::jiff::tz::TimeZone::UTC),
-            &TextLayout::new()
-                .no_color()
-                .timezone(logforth::layout::text::jiff::tz::TimeZone::UTC),
+            &TextLayout::new().timezone(logforth::layout::text::jiff::tz::TimeZone::UTC),
         ];
         for layout in layouts {
             let mut buf = Vec::new();

@@ -81,8 +81,8 @@ impl PosixSyslogBuilder {
     /// The default body contains only [`Record::payload`].
     ///
     /// Use `JsonLayout::new()` or `LogfmtLayout::new()` for structured fields and source locations.
-    /// Use `TextLayout::new().no_timestamp().no_color()` to include those fields in text without
-    /// repeating the header timestamp or emitting ANSI color escapes.
+    /// Use `TextLayout::new().no_timestamp()` to include those fields in uncolored text without
+    /// repeating the header timestamp.
     pub fn layout(mut self, layout: impl Into<Box<dyn Layout>>) -> Self {
         self.appender.layout = Some(layout.into());
         self

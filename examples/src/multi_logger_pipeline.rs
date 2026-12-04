@@ -102,7 +102,9 @@ mod logging {
                 .append(Stdout::new().with_layout(JsonLayout::new().utc()))
                 .build()?,
         );
-        let alert_sink = Arc::new(Stderr::new().with_layout(TextLayout::new().no_color().utc()));
+        let alert_sink = Arc::new(
+            Stderr::new().with_layout(TextLayout::new().color_for(&std::io::stderr()).utc()),
+        );
         let general_filter = RustLogFilterBuilder::from_default_env_or("info")?.build();
         let _ = LOGGERS.set(Loggers {
             general: channel_logger("general", general_filter, &json_sink, &alert_sink),
