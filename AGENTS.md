@@ -28,8 +28,10 @@ Use `cargo x` as the single entrypoint for repository checks and automation (rea
 cargo x build              # Compile all workspace packages and targets with all features
 cargo x check              # Check workspace packages across feature configurations
 cargo x test               # Run workspace tests with all features enabled (--no-capture supported)
-cargo x lint               # Run nightly clippy, rustfmt, taplo, typos, hawkeye, and docsrs rustdoc checks
-cargo x lint --fix         # Automatically apply clippy, rustfmt, taplo, and hawkeye fixes
+cargo x lint               # Run nightly clippy, rustfmt, changelog check, taplo, typos, hawkeye, and rustdoc
+cargo x lint --fix         # Automatically apply clippy, rustfmt, changelog, taplo, and hawkeye fixes
+cargo x changelog          # Preview unreleased and released changelogs (--check, --write, --crate supported)
+cargo x release prepare    # Inspect release candidates or apply explicit CRATE=VERSION bumps (--apply)
 ```
 
 `cargo x lint` requires a `nightly` toolchain with `rustfmt` and `clippy`. CI also verifies both `stable` and the workspace MSRV (`rust-version` in `Cargo.toml`) across Linux, macOS, and Windows.
@@ -61,13 +63,12 @@ Use the shared [release skill](.agents/skills/release/SKILL.md) to prepare, veri
 
 ## Changelog
 
-- Update `CHANGELOG.md` in the same pull request for significant user-visible changes by comparing the final behavior with the affected crate's latest release tag rather than recording the sequence of commits that produced it.
-- Before adding a breaking-change or bug-fix entry, verify from the latest release tag that the previous or faulty behavior was shipped. If the affected API or behavior in an existing crate is itself unreleased, or if a new crate has not yet been released, describe only its final contract in the relevant feature or migration entry and omit development-only corrections.
+- Record significant user-visible changes in the same pull request by adding or updating a topic fragment under `changes/unreleased/<topic>.toml` (`<topic>` uses lowercase ASCII letters, digits, and hyphens), comparing the final behavior with each affected crate's latest `<crate>-v<version>` release tag rather than recording the sequence of commits that produced it. Do not hand-edit `CHANGELOG.md` or commit rendered unreleased sections in feature pull requests; preview locally with `cargo x changelog`.
+- Before adding a breaking-change or bug-fix entry, verify from the latest release tag that the previous or faulty behavior was shipped. Check existing files in `changes/unreleased/` before creating a new fragment: if a subsequent pull request refines or reverts an unreleased change, update or remove the existing `<topic>.toml` file in place so only the final shipped contract is described.
 - Include public API migrations, new capabilities, correctness or compatibility changes, and meaningful performance improvements. Exclude tests, internal refactors, documentation, CI, tooling, and dependency maintenance unless they change user-observable behavior relative to the latest release or resolve security advisories.
-- Keep the permanent `## Unreleased` section at the top. Group entries under `### Breaking changes`, `### Notable changes`, `### New features`, `### Improvements`, `### Performance improvements`, and `### Bug fixes` in that order, adding only categories that contain entries.
-- Within each category, order entries from workspace-wide changes down through `logforth-core`, `logforth`, layouts, appenders, filters, diagnostics, bridges, and standalone libraries, keeping one coherent user-observable outcome per bullet instead of chaining unrelated crates or APIs together.
-- Write concise, single-line bullets using consistent phrasing (`Remove ...`, `Replace ...`, `Rename ...`, `Upgrade ...`, or `<API> now ...` for breaking changes, `Add ...` for new features, imperative verbs for improvements, `Speed up ...`, `Reduce ...`, or `Avoid ...` for performance improvements, and `<API> now ...` or `<API> no longer ...` for bug fixes). Name the affected crate and public API, give required migration steps for breaking changes, and omit pull request numbers, issue numbers, repository file links, discarded intermediate designs, and internal implementation mechanics.
-- During release preparation, insert `## vX.Y.Z` without a date immediately below `## Unreleased` and move the accumulated entries into it. Add the actual UTC release date in `YYYY-MM-DD` format after publication; do not guess it in advance or remove `## Unreleased`.
+- Each fragment file contains one or more `[[change]]` tables with `category` (`"breaking"`, `"notable"`, `"feature"`, `"improvement"`, `"performance"`, or `"fix"`), `crates` (complete publishable package names whose own public contract changed, such as `["logforth-core"]`; list `"logforth"` only for `starter_log`, facade re-export, or feature-flag changes, and use `workspace = true` without `crates` for workspace-wide changes such as MSRV updates), and a single-line `text` string.
+- Keep one coherent user-observable outcome per `[[change]]` entry instead of chaining unrelated APIs together. Write concise, single-line `text` values without a leading bullet or repeated crate names (`cargo x changelog` renders bold component labels and canonical ordering automatically), using consistent phrasing (`Remove ...`, `Replace ...`, `Rename ...`, `Upgrade ...`, or `<API> now ...` for breaking changes, `Add ...` for new features, imperative verbs for improvements, `Speed up ...`, `Reduce ...`, or `Avoid ...` for performance improvements, and `<API> now ...` or `<API> no longer ...` for bug fixes), giving required migration steps for breaking changes, and omitting pull request numbers, issue numbers, repository file links, discarded intermediate designs, and internal implementation mechanics.
+- During release preparation, run `cargo x release prepare <crate>=<version> ... --apply` to move matching unreleased fragments into `changes/releases.toml` without a `date` and regenerate `CHANGELOG.md` (releases up to `v0.31.0` remain archived in `CHANGELOG-OLD.md`). After publication, record the actual UTC release date (`date = "YYYY-MM-DD"`) on the `[[release]]` entry in `changes/releases.toml` and run `cargo x changelog --write`.
 
 ## Pull Requests
 
