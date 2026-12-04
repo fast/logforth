@@ -76,7 +76,7 @@
 //! | `layout-*`         | Additional output formats.                                                                 |
 //! | `diagnostic-*`     | Diagnostic context from traces or task-local values.                                       |
 //! | `filter-rustlog`   | Filtering with `RUST_LOG` directives.                                                      |
-//! | `serde`            | `ValueOwned::from_serde`, `kv::ValueSerde`, and `serde::Serialize` for [`kv`] types.       |
+//! | `serde`            | `ValueOwned::from_serde`, `kv::serde`, `kv::ValueSerde`, and `serde::Serialize` for [`kv`]. |
 //! | `starter-log`      | Starter pack: `starter_log`, `bridge-log`, `filter-rustlog`, text/JSON, and `append-file`. |
 //! | `bridge-log`       | `log` facade adapter (`LogBridge`).                                                        |
 //! | `bridge-log-serde` | Structured `log/kv_serde` value bridging in `bridge-log`.                                  |

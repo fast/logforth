@@ -79,7 +79,7 @@ fn build_json_logger() -> Result<Logger, logforth_core::Error> {
 
 `logforth-core` enables no features by default:
 
-- `serde`: adds `ValueOwned::from_serde`, `ValueOwned::try_from_serde`, and `kv::ValueSerde` to capture `serde::Serialize` values as `ValueOwned` snapshots or lazy structured fields, and implements `serde::Serialize` across `kv` types.
+- `serde`: adds `ValueOwned::from_serde`, `ValueOwned::try_from_serde`, `kv::serde`, and `kv::ValueSerde` to capture `serde::Serialize` values as `ValueOwned` snapshots or lazy structured fields, and implements `serde::Serialize` across `kv` types.
 
 ## Documentation
 
