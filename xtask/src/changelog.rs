@@ -196,6 +196,14 @@ fn load_fragments(
     Ok(fragments)
 }
 
+fn parse_date(raw: &str) -> Result<Date, String> {
+    if raw.len() != 10 || raw.as_bytes()[4] != b'-' || raw.as_bytes()[7] != b'-' {
+        return Err(format!("expected YYYY-MM-DD, found {raw}"));
+    }
+    raw.parse::<Date>()
+        .map_err(|e| format!("invalid date {raw}: {e}"))
+}
+
 fn validate_archive(
     archive: &ArchiveMap,
     crates: &BTreeMap<String, Version>,
@@ -221,12 +229,7 @@ fn validate_archive(
                 }
                 continue;
             };
-            if raw.len() != 10 || raw.as_bytes()[4] != b'-' || raw.as_bytes()[7] != b'-' {
-                return Err(format!("{name} v{ver}: expected YYYY-MM-DD, found {raw}"));
-            }
-            let date: Date = raw
-                .parse()
-                .map_err(|e| format!("{name} v{ver}: invalid date {raw}: {e}"))?;
+            let date = parse_date(raw).map_err(|e| format!("{name} v{ver}: {e}"))?;
             if prev_date.is_some_and(|prev| prev > date) {
                 return Err(format!("{name} v{ver}: release dates are out of order"));
             }
@@ -553,38 +556,89 @@ impl CommandChangelog {
     }
 
     fn execute(self, root: &Path) -> Result<String, String> {
-        let workspace_crates = publishable_crates(root)?;
-        let sub = self.sub.unwrap_or(ChangelogSubcommand::Unreleased);
-        let archive_path = root.join("changes/archive.toml");
-        let strict = matches!(
-            sub,
-            ChangelogSubcommand::Check | ChangelogSubcommand::Archive { .. }
-        );
-        let fragments = load_fragments(root, &workspace_crates, strict)?;
-        let archive = read_toml(&archive_path)?;
-        validate_archive(&archive, &workspace_crates)
-            .map_err(|e| format!("{}: {e}", archive_path.display()))?;
-        match sub {
-            ChangelogSubcommand::Unreleased => Ok(unreleased(&fragments, &workspace_crates)),
-            ChangelogSubcommand::Crate { name, from, to } => crate_history(
-                &workspace_crates,
-                &fragments,
-                &archive,
-                &name,
-                from.as_ref(),
-                to.as_ref(),
-            ),
-            ChangelogSubcommand::Check => Ok(String::new()),
-            ChangelogSubcommand::Archive { crates } => {
-                archive_release(
-                    &archive_path,
-                    archive,
-                    fragments,
-                    &workspace_crates,
-                    &crates,
-                )?;
-                Ok(String::new())
+        match self.sub.unwrap_or(ChangelogSubcommand::Unreleased) {
+            ChangelogSubcommand::Check => check(root)?,
+            ChangelogSubcommand::Archive { crates } => archive_crates(root, &crates)?,
+            sub => {
+                let crates = publishable_crates(root)?;
+                let fragments = load_fragments(root, &crates, false)?;
+                let archive = load_archive(&root.join("changes/archive.toml"), &crates)?;
+                if let ChangelogSubcommand::Crate { name, from, to } = sub {
+                    return crate_history(
+                        &crates,
+                        &fragments,
+                        &archive,
+                        &name,
+                        from.as_ref(),
+                        to.as_ref(),
+                    );
+                }
+                return Ok(unreleased(&fragments, &crates));
+            }
+        }
+        Ok(String::new())
+    }
+}
+
+fn load_archive(path: &Path, crates: &BTreeMap<String, Version>) -> Result<ArchiveMap, String> {
+    let archive = read_toml(path)?;
+    validate_archive(&archive, crates).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(archive)
+}
+
+pub fn check(root: &Path) -> Result<(), String> {
+    let crates = publishable_crates(root)?;
+    load_fragments(root, &crates, true)?;
+    load_archive(&root.join("changes/archive.toml"), &crates)?;
+    Ok(())
+}
+
+pub fn unreleased_fragment_count(root: &Path) -> Result<usize, String> {
+    let crates = publishable_crates(root)?;
+    Ok(load_fragments(root, &crates, false)?.len())
+}
+
+pub fn undated_releases(root: &Path) -> Result<BTreeMap<String, Version>, String> {
+    let crates = publishable_crates(root)?;
+    let archive = load_archive(&root.join("changes/archive.toml"), &crates)?;
+    let mut undated = BTreeMap::new();
+    for (name, versions) in archive {
+        if let Some((version, block)) = versions.into_iter().next_back()
+            && block.date.is_none()
+        {
+            undated.insert(name, version);
+        }
+    }
+    Ok(undated)
+}
+
+pub fn archive_crates(root: &Path, crates: &[String]) -> Result<(), String> {
+    let workspace = publishable_crates(root)?;
+    let fragments = load_fragments(root, &workspace, true)?;
+    let path = root.join("changes/archive.toml");
+    let archive = load_archive(&path, &workspace)?;
+    archive_release(&path, archive, fragments, &workspace, crates)
+}
+
+pub fn set_release_date(root: &Path, raw_date: &str) -> Result<Vec<(String, Version)>, String> {
+    parse_date(raw_date)?;
+    let crates = publishable_crates(root)?;
+    let path = root.join("changes/archive.toml");
+    let mut archive = load_archive(&path, &crates)?;
+    let mut updated = Vec::new();
+    for (name, versions) in &mut archive {
+        for (version, block) in versions {
+            if block.date.is_none() {
+                block.date = Some(raw_date.to_owned());
+                updated.push((name.clone(), version.clone()));
             }
         }
     }
+    if updated.is_empty() {
+        return Err("no undated releases in changes/archive.toml".into());
+    }
+    validate_archive(&archive, &crates)?;
+    fs::write(&path, format_archive_toml(&archive))
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(updated)
 }

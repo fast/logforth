@@ -22,12 +22,14 @@ use crate::build::CommandBuild;
 use crate::changelog::CommandChangelog;
 use crate::check::CommandCheck;
 use crate::lint::CommandLint;
+use crate::release::CommandRelease;
 use crate::test::CommandTest;
 
 mod build;
 mod changelog;
 mod check;
 mod lint;
+mod release;
 mod test;
 
 fn main() {
@@ -47,6 +49,7 @@ impl Command {
             SubCommand::Changelog(cmd) => cmd.run(),
             SubCommand::Check(cmd) => cmd.run(),
             SubCommand::Lint(cmd) => cmd.run(),
+            SubCommand::Release(cmd) => cmd.run(),
             SubCommand::Test(cmd) => cmd.run(),
         }
     }
@@ -62,6 +65,8 @@ enum SubCommand {
     Check(CommandCheck),
     #[command(about = "Run workspace quality checks.")]
     Lint(CommandLint),
+    #[command(about = "Inspect, prepare, publish, or tag workspace releases.")]
+    Release(CommandRelease),
     #[command(about = "Run workspace tests.")]
     Test(CommandTest),
 }
