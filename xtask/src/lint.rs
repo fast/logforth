@@ -17,7 +17,6 @@ use std::process;
 use clap::Parser;
 
 use crate::cargo;
-use crate::changelog::verify_or_fix_workspace;
 use crate::ensure_installed;
 use crate::find_command;
 use crate::run_command;
@@ -32,7 +31,6 @@ impl CommandLint {
     pub fn run(self) {
         run_command(make_clippy_cmd(self.fix));
         run_command(make_format_cmd(self.fix));
-        verify_or_fix_workspace(self.fix);
         run_command(make_taplo_cmd(self.fix));
         run_command(make_typos_cmd());
         run_command(make_hawkeye_cmd(self.fix));

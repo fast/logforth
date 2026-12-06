@@ -1,0 +1,2 @@
+# Structured changelog archive for Logforth (`v0.32.0` and later).
+# Browse with `cargo x changelog`; archive releases with `cargo x changelog archive`.

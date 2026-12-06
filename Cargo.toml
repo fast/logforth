@@ -74,7 +74,6 @@ serde_json = { version = "1.0" }
 tempfile = { version = "3.16" }
 tokio = { version = "1.53.1", default-features = false }
 toml = { version = "1.0" }
-toml_edit = { version = "0.25" }
 which = { version = "8.0.0" }
 
 [workspace.lints.rust]

@@ -1,2 +1,0 @@
-# Structured release ledger for Logforth (`v0.32.0` and later).
-# Updated via `cargo x release prepare --apply`; rendered to `CHANGELOG.md` via `cargo x changelog --write`.
