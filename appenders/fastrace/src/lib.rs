@@ -34,8 +34,8 @@
 //!   [`Dispatch`](logforth_core::LoggerBuilder::dispatch) rather than inside
 //!   `logforth-append-async`: [`LocalSpan::add_event`] reads the calling thread's local span stack,
 //!   which is not present on a background worker thread.
-//! - Call [`Logger::flush`](logforth_core::Logger::flush) (or [`fastrace::flush`]) before process
-//!   exit so buffered span records reach the configured [`fastrace::collector::Reporter`].
+//! - Call [`fastrace::flush`] before process exit so buffered span records reach the configured
+//!   [`fastrace::collector::Reporter`].
 //!
 //! # Examples
 //!
@@ -59,7 +59,7 @@
 //!     logforth_core::info!(logger, ["user_id" = 42u64], "authenticated request");
 //! }
 //!
-//! logger.flush();
+//! fastrace::flush();
 //! ```
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
@@ -125,11 +125,6 @@ impl Append for FastraceEvent {
         diags.visit(&mut collect)?;
 
         LocalSpan::add_event(Event::new(message).with_properties(|| properties));
-        Ok(())
-    }
-
-    fn flush(&self) -> Result<(), Error> {
-        fastrace::flush();
         Ok(())
     }
 }
