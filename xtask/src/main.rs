@@ -29,7 +29,6 @@ mod changelog;
 mod check;
 mod lint;
 mod test;
-mod workspace;
 
 fn main() {
     Command::parse().run();

@@ -49,9 +49,9 @@ Create a single release-preparation branch and pull request (`chore: prepare for
    - Root `README.md` (`logforth` links when `logforth` bumps, plus component reference links at the bottom of `README.md` for bumped crates).
    - `bridges/log/src/lib.rs` (`https://docs.rs/logforth/<version>/...` rustdoc links when `logforth` bumps).
    - `<crate>/README.md` files (each bumped crate's own `docs.rs` links, plus cross-crate `docs.rs` links pointing at bumped crates).
-3. **Structured changelog archive**: Settle matching unreleased fragments into `[<crate>."<version>"]` blocks in `changes/archive.toml` without a release date (ensure every bumped crate has at least one user-facing or dependency-upgrade entry, preserving unshipped crates on cross-crate fragments for future releases) and review each crate's section per `AGENTS.md`:
+3. **Structured changelog archive**: After updating `Cargo.toml` versions, settle matching unreleased fragments into `[<crate>."<version>"]` blocks in `changes/archive.toml` without a release date (reading `<version>` from each crate's `Cargo.toml`, ensuring every bumped crate has at least one user-facing or dependency-upgrade entry, and preserving unshipped crates on cross-crate fragments for future releases) and review each crate's section per `AGENTS.md` (if the release branch is later rebased onto new `main` commits before merging, re-check `cargo x changelog unreleased` and fold any newly landed fragments for bumped crates into their undated `[<crate>."<version>"]` blocks):
    ```shell
-   cargo x changelog archive <crate>=<version> ...
+   cargo x changelog archive <crate> ...
    cargo x changelog crate <crate>
    ```
 

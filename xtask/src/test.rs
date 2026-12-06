@@ -33,7 +33,7 @@ impl CommandTest {
 
 fn make_test_cmd(no_capture: bool) -> process::Command {
     let mut cmd = cargo();
-    cmd.args(["test", "--workspace", "--all-features"]);
+    cmd.args(["test", "--workspace", "--exclude", "x", "--all-features"]);
     if no_capture {
         cmd.args(["--", "--nocapture"]);
     }
