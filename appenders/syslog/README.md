@@ -37,7 +37,6 @@ fn main() -> Result<(), logforth_core::Error> {
         .build();
 
     logforth_core::info!(logger, "service started");
-    logger.flush();
     Ok(())
 }
 ```
