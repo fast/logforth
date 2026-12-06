@@ -20,7 +20,7 @@ use crate::Error;
 /// A terminal sink that processes internal runtime errors produced by the logging pipeline.
 ///
 /// Logging operations are designed not to crash the host application at runtime. When an appender
-/// fails to emit or flush records, execution roots such as [`Logger`](crate::Logger) or asynchronous
+/// fails to emit records, execution roots such as [`Logger`](crate::Logger) or asynchronous
 /// workers forward the resulting [`Error`] to their configured [`ErrorSink`].
 ///
 /// Because [`ErrorSink`] is the final stage of error handling, implementations operate on a
