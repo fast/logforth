@@ -22,12 +22,12 @@ use std::process;
 use std::process::Command;
 use std::process::Stdio;
 
-use cargo_metadata::DependencyKind;
 use cargo_metadata::MetadataCommand;
 use clap::Parser;
 use clap::Subcommand;
 use semver::Version;
 use semver::VersionReq;
+use serde::Deserialize;
 
 use crate::changelog;
 
@@ -41,27 +41,17 @@ pub struct CommandRelease {
 enum ReleaseSubcommand {
     /// Show publish order and current release state.
     Status,
-    /// Bump versions, update docs.rs links, archive changelogs, and refresh Cargo.lock.
+    /// Apply a release plan TOML: settle changelogs, bump versions and docs.rs links, and update
+    /// Cargo.lock.
     Prepare {
-        #[arg(required = true, value_name = "CRATE=VERSION")]
-        specs: Vec<String>,
+        #[arg(value_name = "PLAN_TOML")]
+        plan: PathBuf,
     },
-    /// Publish pending release crates to crates.io in dependency order.
+    /// Publish untagged workspace crates to crates.io in dependency order, sign git tags, and push
+    /// tags.
     Publish {
         #[arg(long)]
         dry_run: bool,
-    },
-    /// Create and verify GPG-signed release tags on HEAD.
-    Tag {
-        #[arg(long)]
-        dry_run: bool,
-        #[arg(long)]
-        push: bool,
-    },
-    /// Record the UTC release date (YYYY-MM-DD) in changes/archive.toml.
-    Date {
-        #[arg(value_name = "YYYY-MM-DD")]
-        date: String,
     },
 }
 
@@ -80,43 +70,17 @@ impl CommandRelease {
         let sub = self.sub.unwrap_or(ReleaseSubcommand::Status);
         let (ordered, dirs) = workspace(root)?;
         let tags = git_tags(root)?;
-        let undated = changelog::undated_releases(root)?;
-        validate_release_state(&ordered, &tags, &undated)?;
-        let batch: Vec<_> = ordered
+        if tags.is_empty() {
+            return Err("no git tags found; run `git fetch --tags`".into());
+        }
+        let pending: Vec<_> = ordered
             .iter()
-            .filter(|p| undated.contains_key(&p.name))
+            .filter(|p| !tags.contains(&p.tag()))
             .collect();
         match sub {
-            ReleaseSubcommand::Status => status(root, &ordered, &tags, &batch),
-            ReleaseSubcommand::Prepare { specs } => {
-                if !batch.is_empty() {
-                    return Err("an active release batch already has undated entries in changes/archive.toml; finish it before preparing another release".into());
-                }
-                changelog::check(root)?;
-                prepare(root, &ordered, &dirs, &tags, &specs)
-            }
-            ReleaseSubcommand::Publish { dry_run } => publish(root, &batch, dry_run),
-            ReleaseSubcommand::Tag { dry_run, push } => tag(root, &batch, &tags, dry_run, push),
-            ReleaseSubcommand::Date { date } => {
-                if batch.is_empty() {
-                    return Err("no active release batch to record a date for".into());
-                }
-                for pkg in batch {
-                    let tag = pkg.tag();
-                    if !tags.contains(&tag) {
-                        return Err(format!(
-                            "{}@{} is not yet tagged ({tag}); publish and tag the release before recording the release date",
-                            pkg.name, pkg.version
-                        ));
-                    }
-                }
-                let updated = changelog::set_release_date(root, &date)?;
-                let names = updated
-                    .iter()
-                    .map(|(n, v)| format!("{n} v{v}"))
-                    .collect::<Vec<_>>();
-                Ok(format!("Recorded {date} for {}.\n", names.join(", ")))
-            }
+            ReleaseSubcommand::Status => status(root, &ordered, &tags, &pending),
+            ReleaseSubcommand::Prepare { plan } => prepare(root, &ordered, &dirs, &tags, &plan),
+            ReleaseSubcommand::Publish { dry_run } => publish(root, &pending, dry_run),
         }
     }
 }
@@ -125,7 +89,6 @@ struct PackageInfo {
     name: String,
     version: Version,
     manifest_path: PathBuf,
-    normal_deps: BTreeSet<String>,
     publish_deps: BTreeSet<String>,
 }
 
@@ -165,11 +128,6 @@ fn workspace(root: &Path) -> Result<(Vec<PackageInfo>, Vec<PathBuf>), String> {
             name: name.clone(),
             version: p.version.clone(),
             manifest_path: p.manifest_path.clone().into_std_path_buf(),
-            normal_deps: deps
-                .clone()
-                .filter(|d| d.kind == DependencyKind::Normal)
-                .map(|d| d.name.clone())
-                .collect(),
             publish_deps: deps
                 .filter(|d| d.req != VersionReq::STAR)
                 .map(|d| d.name.clone())
@@ -258,61 +216,20 @@ fn is_published_on_crates_io(name: &str, version: &Version) -> Result<bool, Stri
     }
 }
 
-fn validate_release_state(
-    ordered: &[PackageInfo],
-    tags: &BTreeSet<String>,
-    undated: &BTreeMap<String, Version>,
-) -> Result<(), String> {
-    if tags.is_empty() {
-        return Err("no git tags found; run `git fetch --tags`".into());
-    }
-    for (name, ver) in undated {
-        let pkg = ordered.iter().find(|p| &p.name == name).ok_or_else(|| {
-            format!(
-                "{name} v{ver} in changes/archive.toml has no publishable package in Cargo.toml"
-            )
-        })?;
-        if pkg.version != *ver {
-            return Err(format!(
-                "{name} v{ver} in changes/archive.toml differs from v{} in Cargo.toml",
-                pkg.version
-            ));
-        }
-    }
-    for pkg in ordered {
-        if !tags.contains(&pkg.tag())
-            && !undated.contains_key(&pkg.name)
-            && latest_crate_tag(tags, &pkg.name).is_some()
-        {
-            let PackageInfo { name, version, .. } = pkg;
-            return Err(format!(
-                "{name} v{version} has no git tag {name}-v{version} and no undated entry in changes/archive.toml (run `git fetch --tags` or archive the release)"
-            ));
-        }
-    }
-    Ok(())
-}
-
 fn status(
     root: &Path,
     ordered: &[PackageInfo],
     tags: &BTreeSet<String>,
-    batch: &[&PackageInfo],
+    pending: &[&PackageInfo],
 ) -> Result<String, String> {
     let rows: Vec<_> = ordered
         .iter()
         .map(|p| {
             let latest = latest_crate_tag(tags, &p.name);
-            let state = if !batch.iter().any(|b| b.name == p.name) {
-                if latest.is_none() {
-                    "unreleased"
-                } else {
-                    "released"
-                }
-            } else if tags.contains(&p.tag()) {
-                "tagged (pending release date)"
+            let state = if tags.contains(&p.tag()) {
+                "released"
             } else {
-                "staged (pending publish & tag)"
+                "pending publish & tag"
             };
             let latest = latest.map_or_else(|| "none".to_owned(), |v| format!("v{v}"));
             (&p.name, p.version.to_string(), latest, state)
@@ -333,21 +250,21 @@ fn status(
         )
         .unwrap();
     }
-    if batch.is_empty() {
+    if pending.is_empty() {
         writeln!(
             out,
-            "\nNo active release batch. Unreleased fragments: {}.",
-            changelog::unreleased_fragment_count(root)?
+            "\nNo pending crate releases. Unreleased fragments: {}.",
+            changelog::unreleased_count(root)?
         )
         .unwrap();
     } else {
-        let names: Vec<_> = batch
+        let names: Vec<_> = pending
             .iter()
             .map(|p| format!("{}@{}", p.name, p.version))
             .collect();
         writeln!(
             out,
-            "\nActive release batch ({} crates): {}",
+            "\nPending release ({} crates): {}",
             names.len(),
             names.join(", ")
         )
@@ -358,64 +275,11 @@ fn status(
 
 type Bumps = BTreeMap<String, (Version, Version)>;
 
-fn parse_bumps(
-    ordered: &[PackageInfo],
-    tags: &BTreeSet<String>,
-    specs: &[String],
-) -> Result<Bumps, String> {
-    let mut bumps = BTreeMap::new();
-    for spec in specs {
-        let (name, raw) = spec
-            .split_once('=')
-            .ok_or_else(|| format!("expected CRATE=VERSION, found {spec}"))?;
-        let pkg = ordered
-            .iter()
-            .find(|p| p.name == name)
-            .ok_or_else(|| format!("unknown publishable crate {name}"))?;
-        let version = Version::parse(raw).map_err(|e| format!("{spec}: {e}"))?;
-        let released = latest_crate_tag(tags, name).is_some();
-        if !version.pre.is_empty()
-            || !version.build.is_empty()
-            || version < pkg.version
-            || (released && version == pkg.version)
-        {
-            let minimum = if released { "greater than" } else { "at least" };
-            return Err(format!(
-                "{name}: expected a stable version {minimum} {}, found {version}",
-                pkg.version
-            ));
-        }
-        let tag = format!("{name}-v{version}");
-        if tags.contains(&tag) {
-            return Err(format!("git tag {tag} already exists"));
-        }
-        if bumps
-            .insert(name.to_owned(), (pkg.version.clone(), version))
-            .is_some()
-        {
-            return Err(format!("duplicate crate {name}"));
-        }
-    }
-    for (name, (old, new)) in &bumps {
-        if VersionReq::parse(&format!("^{old}")).unwrap().matches(new) {
-            continue;
-        }
-        for pkg in ordered {
-            if pkg.normal_deps.contains(name) && !bumps.contains_key(&pkg.name) {
-                return Err(format!(
-                    "breaking bump {name} {old} -> {new} requires bumping dependent crate {}",
-                    pkg.name
-                ));
-            }
-        }
-    }
-    Ok(bumps)
-}
-
-struct FileEdit {
-    path: PathBuf,
-    original: String,
-    updated: String,
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReleasePlan {
+    date: Option<String>,
+    crates: BTreeMap<String, Version>,
 }
 
 fn read_text(path: &Path) -> Result<String, String> {
@@ -426,7 +290,7 @@ fn manifest_edit(
     path: &Path,
     package: Option<&str>,
     bumps: &Bumps,
-) -> Result<Option<FileEdit>, String> {
+) -> Result<Option<(PathBuf, String)>, String> {
     let original = read_text(path)?;
     let parse = |text: &str| {
         toml::from_str::<toml::Value>(text).map_err(|e| format!("{}: {e}", path.display()))
@@ -501,11 +365,7 @@ fn manifest_edit(
             ));
         }
     }
-    Ok((updated != original).then(|| FileEdit {
-        path: path.to_owned(),
-        original,
-        updated,
-    }))
+    Ok((updated != original).then(|| (path.to_owned(), updated)))
 }
 
 fn collect_sources(dir: &Path, files: &mut BTreeSet<PathBuf>) -> Result<(), String> {
@@ -529,17 +389,51 @@ fn prepare(
     ordered: &[PackageInfo],
     dirs: &[PathBuf],
     tags: &BTreeSet<String>,
-    specs: &[String],
+    path: &Path,
 ) -> Result<String, String> {
-    let bumps = parse_bumps(ordered, tags, specs)?;
+    let plan: ReleasePlan =
+        toml::from_str(&read_text(path)?).map_err(|e| format!("{}: {e}", path.display()))?;
+    let date = match plan.date {
+        Some(raw) => changelog::parse_date(&raw)?,
+        None => jiff::Timestamp::now()
+            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+            .date(),
+    };
+    if plan.crates.is_empty() {
+        return Err("release plan specifies no crates".into());
+    }
+    let mut bumps = BTreeMap::new();
+    let mut summary = format!("Prepared release ({date}):\n");
+    for (name, ver) in &plan.crates {
+        let pkg = ordered
+            .iter()
+            .find(|p| &p.name == name)
+            .ok_or_else(|| format!("unknown publishable crate {name}"))?;
+        let tag = format!("{name}-v{ver}");
+        if tags.contains(&tag) {
+            return Err(format!("git tag {tag} already exists"));
+        }
+        let released = latest_crate_tag(tags, name).is_some();
+        if !ver.pre.is_empty()
+            || !ver.build.is_empty()
+            || ver < &pkg.version
+            || (released && ver == &pkg.version)
+        {
+            let minimum = if released { "greater than" } else { "at least" };
+            return Err(format!(
+                "{name}: expected a stable version {minimum} {}, found {ver}",
+                pkg.version
+            ));
+        }
+        if ver != &pkg.version {
+            bumps.insert(name.clone(), (pkg.version.clone(), ver.clone()));
+        }
+        writeln!(summary, "  {name}: {} -> {ver}", pkg.version).unwrap();
+    }
     let mut edits = Vec::new();
-    let mut names = Vec::new();
-    let mut summary = String::from("Prepared releases:\n");
     for pkg in ordered {
-        if let Some((old, new)) = bumps.get(&pkg.name) {
+        if bumps.contains_key(&pkg.name) {
             edits.extend(manifest_edit(&pkg.manifest_path, Some(&pkg.name), &bumps)?);
-            names.push(pkg.name.clone());
-            writeln!(summary, "  {}: {old} -> {new}", pkg.name).unwrap();
         }
     }
     edits.extend(manifest_edit(&root.join("Cargo.toml"), None, &bumps)?);
@@ -572,42 +466,19 @@ fn prepare(
             }
         }
         if updated != original {
-            edits.push(FileEdit {
-                path,
-                original,
-                updated,
-            });
+            edits.push((path, updated));
         }
     }
 
-    let mut written = 0;
-    let result = edits
-        .iter()
-        .try_for_each(|edit| {
-            written += 1;
-            fs::write(&edit.path, &edit.updated)
-                .map_err(|e| format!("{}: {e}", edit.path.display()))
-        })
-        .and_then(|()| changelog::archive_crates(root, &names));
-    if let Err(mut err) = result {
-        for edit in &edits[..written] {
-            if let Err(e) = fs::write(&edit.path, &edit.original) {
-                write!(err, "\nfailed to restore {}: {e}", edit.path.display()).unwrap();
-            }
-        }
-        return Err(err);
+    changelog::settle_release(root, &plan.crates, date)?;
+    for (path, updated) in edits {
+        fs::write(&path, updated).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     run_checked(
         Command::new("cargo")
             .current_dir(root)
             .args(["update", "--workspace"]),
     )?;
-    writeln!(
-        summary,
-        "Updated {} manifest and documentation/source files.",
-        edits.len()
-    )
-    .unwrap();
     Ok(summary)
 }
 
@@ -619,25 +490,26 @@ fn run_checked(cmd: &mut Command) -> Result<(), String> {
     Ok(())
 }
 
-fn publish(root: &Path, batch: &[&PackageInfo], dry_run: bool) -> Result<String, String> {
-    if batch.is_empty() {
-        return Err("no active release batch to publish".into());
+fn publish(root: &Path, pending: &[&PackageInfo], dry_run: bool) -> Result<String, String> {
+    if pending.is_empty() {
+        return Ok("Nothing to release: all publishable crates match existing git tags.\n".into());
     }
     if !dry_run {
         ensure_clean_worktree(root)?;
     }
+    let head = git_output(root, &["rev-parse", "HEAD"])?;
+    let mut created_tags = Vec::new();
     let mut unpublished_in_batch = BTreeSet::new();
-    for pkg in batch {
+    for pkg in pending {
         let PackageInfo { name, version, .. } = pkg;
-        if is_published_on_crates_io(name, version)? {
-            println!("Skipping {name}@{version} (already published on crates.io)");
-            continue;
-        }
+        let tag = pkg.tag();
+        let msg = format!("chore: Release {name} version {version}");
         let mut cmd = Command::new("cargo");
         cmd.current_dir(root)
-            .arg("publish")
-            .args(["--registry", "crates-io"]);
-        if dry_run {
+            .args(["publish", "--registry", "crates-io"]);
+        if is_published_on_crates_io(name, version)? {
+            println!("Skipping publish for {name}@{version} (already on crates.io)");
+        } else if dry_run {
             run_checked(
                 Command::new("cargo")
                     .current_dir(root)
@@ -667,7 +539,7 @@ fn publish(root: &Path, batch: &[&PackageInfo], dry_run: bool) -> Result<String,
                     .map(String::as_str)
                     .collect();
                 println!(
-                    "Skipping live-registry publish --dry-run for {name}@{version} until upstream batch dependencies ({}) are published",
+                    "Skipping live-registry publish --dry-run for {name}@{version} until upstream dependencies ({}) are published",
                     deps.join(", ")
                 );
             }
@@ -675,69 +547,26 @@ fn publish(root: &Path, batch: &[&PackageInfo], dry_run: bool) -> Result<String,
         } else {
             run_checked(cmd.args(["--locked", "--package", name]))?;
         }
-    }
-    if dry_run {
-        Ok("Publish dry run complete.\n".into())
-    } else {
-        Ok("All crates in active release batch are published.\n".into())
-    }
-}
-
-fn tag(
-    root: &Path,
-    batch: &[&PackageInfo],
-    tags: &BTreeSet<String>,
-    dry_run: bool,
-    push: bool,
-) -> Result<String, String> {
-    if batch.is_empty() {
-        return Err("no active release batch to tag".into());
-    }
-    if !dry_run {
-        ensure_clean_worktree(root)?;
-    }
-    let head = git_output(root, &["rev-parse", "HEAD"])?;
-    let mut batch_tags = Vec::new();
-    for pkg in batch {
-        let tag = pkg.tag();
-        let msg = format!("chore: Release {} version {}", pkg.name, pkg.version);
-        if !dry_run && !is_published_on_crates_io(&pkg.name, &pkg.version)? {
-            return Err(format!(
-                "{}@{} is not yet published on crates.io; run `cargo x release publish` before tagging",
-                pkg.name, pkg.version
-            ));
-        }
-        if tags.contains(&tag) {
-            let target = git_output(root, &["rev-parse", &format!("{tag}^{{commit}}")])?;
-            if target != head {
-                return Err(format!(
-                    "tag {tag} already points to another commit ({target}); HEAD is {head}"
-                ));
-            }
-            git_output(root, &["verify-tag", &tag])
-                .map_err(|e| format!("existing tag {tag} lacks a valid GPG signature: {e}"))?;
-            println!("Verified existing signed tag {tag} on {head}");
-        } else if dry_run {
+        if dry_run {
             println!("Would create signed tag {tag} on {head} ({msg:?})");
         } else {
             git_output(root, &["tag", "--sign", &tag, "--message", &msg, "HEAD"])?;
             git_output(root, &["verify-tag", &tag])?;
             println!("Created and verified signed tag {tag}");
         }
-        batch_tags.push(tag);
+        created_tags.push(tag);
     }
-    let names = batch_tags.join(" ");
-    if !push {
-        return Ok(format!("Push tags when ready: git push origin {names}\n"));
-    }
+    let names = created_tags.join(" ");
     if dry_run {
-        return Ok(format!("Would run: git push origin {names}\n"));
+        return Ok(format!(
+            "Dry run complete. Would push tags: git push origin {names}\n"
+        ));
     }
     run_checked(
         Command::new("git")
             .current_dir(root)
             .args(["push", "origin"])
-            .args(batch_tags),
+            .args(created_tags),
     )?;
-    Ok(format!("Pushed tags: {names}\n"))
+    Ok(format!("Published and pushed tags: {names}\n"))
 }

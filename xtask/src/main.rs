@@ -59,13 +59,13 @@ impl Command {
 enum SubCommand {
     #[command(about = "Compile workspace packages.")]
     Build(CommandBuild),
-    #[command(about = "Browse, validate, or archive structured changelogs.")]
+    #[command(about = "Browse structured changelogs.")]
     Changelog(CommandChangelog),
     #[command(about = "Check workspace packages under the feature matrix.")]
     Check(CommandCheck),
     #[command(about = "Run workspace quality checks.")]
     Lint(CommandLint),
-    #[command(about = "Inspect, prepare, publish, or tag workspace releases.")]
+    #[command(about = "Inspect, prepare, or publish workspace releases.")]
     Release(CommandRelease),
     #[command(about = "Run workspace tests.")]
     Test(CommandTest),

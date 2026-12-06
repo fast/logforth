@@ -1,32 +1,32 @@
 ---
 name: release
-description: Prepare, verify, publish, and tag a Logforth partial or workspace-wide multi-crate release on crates.io, keeping manifests, documentation links, changelogs, and signed Git tags aligned on a single release commit.
+description: Plan, prepare, publish, and tag a Logforth partial or workspace-wide multi-crate release on crates.io using `cargo x release`.
 ---
 
 # Release
 
-Use this skill when planning, preparing, verifying, or publishing a Logforth release.
+Use this skill when planning, preparing, or publishing a Logforth release.
 
 ## Core Invariants
 
 - **Four-tier publishable DAG**: Logforth publishes 18 crates across four dependency tiers (`libs/*` -> `logforth-core` -> peripheral `0.x` crates -> `logforth` facade; workspace-only `examples`, `tests-integration`, and `xtask` are never published).
 - **Partial releases by default**: Bump and publish only crates with user-observable changes or SemVer-propagated dependency updates rather than bumping the entire workspace in lockstep, unless `logforth-core` itself introduces a breaking change or a workspace-wide MSRV increase applies. Do not bump `logforth` solely to create a changelog anchor when releasing underlying or standalone crates compatibly.
-- **Single frozen `RELEASE_COMMIT`**: Prepare all version bumps, documentation updates, `Cargo.lock` refreshes, and undated structured changelog archive entries in one reviewed pull request merged to `main`; never generate per-crate version-bump commits directly on `main`.
+- **Single frozen `RELEASE_COMMIT`**: Prepare all version bumps, documentation updates, `Cargo.lock` refreshes, and `changes/archive.toml` entries in one reviewed pull request merged to `main`, then publish and push signed Git tags directly from that merged commit. Do not edit `changes/archive.toml` by hand.
 - **Three-component caret bounds without `=`**: Keep `version = "X.Y.Z"` caret requirements in `[workspace.dependencies]` (never exact `=X.Y.Z` pins on stable releases), and raise external library dependency floors in `[workspace.dependencies]` only when Logforth requires a newly added upstream API or bug fix.
-- **Explicit authorization for irreversible steps**: Preparing branches, running checks, and drafting pull requests are safe, whereas `cargo publish` and pushing Git tags are irreversible and require explicit maintainer authorization.
+- **Explicit authorization for irreversible steps**: Drafting a release plan, running `cargo x release prepare`, and opening pull requests are reversible, whereas running `cargo x release publish` (without `--dry-run`) uploads to crates.io and pushes Git tags and requires explicit maintainer authorization.
 
-## 1. Scope the Release and Choose Target Versions
+## 1. Draft the Release Plan
 
-Sync `origin/main` and existing tags before inspecting diffs and pending fragments:
+Sync `origin/main` and tags, then inspect current crate versions and pending unreleased fragments:
 
 ```shell
 git fetch origin main --tags
 git status --short --branch
 cargo x release
-cargo x changelog unreleased
+cargo x changelog
 ```
 
-Compare each publishable crate against its own latest `<crate>-v<version>` tag (`git log <crate>-v<prev>..origin/main -- <crate_dir>`) alongside `changes/unreleased/pr-*.toml`, then propagate versions up the DAG using pre-`1.0` SemVer (`0.x` minor for breaking changes, patch for compatible features or fixes) and Rust [RFC 1105](https://rust-lang.github.io/rfcs/1105-api-evolution.html) public-dependency rules:
+Compare each publishable crate against its latest `<crate>-v<version>` tag (`git log <crate>-v<prev>..origin/main -- <crate_dir>`) alongside `changes/unreleased/pr-*.toml`, then propagate versions up the DAG using pre-`1.0` SemVer (`0.x` minor for breaking changes, patch for compatible features or fixes) and Rust [RFC 1105](https://rust-lang.github.io/rfcs/1105-api-evolution.html) public-dependency rules:
 
 | Tier                     | Crates                                                                | Versioning and Propagation Rule                                                                                                                                                                                                                                                                                                                                                                    |
 | :----------------------- | :-------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -41,22 +41,33 @@ For every crate receiving a patch bump (or left unbumped despite source changes)
 cargo semver-checks check-release --package <crate>
 ```
 
+Ensure every crate included in the release has at least one matching entry in `changes/unreleased/pr-<number>.toml` (adding `"logforth"` or a dependency-upgrade entry when bumping a downstream crate solely for SemVer propagation), then write a release plan file in `/tmp/release-plan.toml` (`date` is optional and defaults to today's UTC `YYYY-MM-DD`):
+
+```toml
+date = "2026-12-06"
+
+[crates]
+logforth = "0.31.1"
+logforth-append-file = "0.5.1"
+logforth-layout-json = "0.5.1"
+```
+
 ## 2. Prepare the Release Pull Request
 
-Ensure every crate scheduled for a bump has at least one user-facing or dependency-upgrade entry under `changes/unreleased/pr-<number>.toml`, then create a single release-preparation branch and pull request (`chore: prepare for releasing <target>`) using `cargo x release prepare`:
+Create a release-preparation branch (`chore: prepare for releasing <target>`) and apply the plan:
 
 ```shell
-cargo x release prepare <crate>=<version> ...
+cargo x release prepare /tmp/release-plan.toml
+rm -f /tmp/release-plan.toml
 cargo x changelog crate <crate>
 ```
 
-`cargo x release prepare` validates SemVer normal-dependency propagation (requiring normal dependents to bump alongside breaking `0.x` bumps), updates `[package]` versions in each `<crate>/Cargo.toml` and `[workspace.dependencies]` in root `Cargo.toml`, rewrites hardcoded `https://docs.rs/<crate>/<version>/...` URLs across `README.md`, `<crate>/README.md`, and crate `src/**/*.rs` files, settles matching unreleased fragments into undated `[<crate>."<version>"]` blocks in `changes/archive.toml` (rolling back file edits if changelog validation fails), and refreshes `Cargo.lock` via `cargo update --workspace`. If the workspace MSRV (`rust-version`) changed, also update the MSRV badge in root `README.md`. If the release branch is later rebased onto new `main` commits before merging, re-check `cargo x changelog unreleased` and fold any newly landed fragments for bumped crates into their undated `[<crate>."<version>"]` blocks.
+`cargo x release prepare` validates `changes/unreleased/pr-<number>.toml` and `changes/archive.toml`, settles matching unreleased fragments into `[<crate>."<version>"]` blocks in `changes/archive.toml` with `date = "<YYYY-MM-DD>"` (preserving unshipped crates on cross-crate fragments), updates `[package]` versions in each `<crate>/Cargo.toml` and `[workspace.dependencies]` in root `Cargo.toml`, rewrites hardcoded `https://docs.rs/<crate>/<version>/...` URLs across `README.md`, `<crate>/README.md`, and crate `src/**/*.rs` files, and refreshes `Cargo.lock` via `cargo update --workspace`. If the workspace MSRV (`rust-version`) changed, also update the MSRV badge in root `README.md`.
 
-Run the full repository validation suite locally before opening or updating the pull request:
+Run the validation suite locally before opening or updating the pull request:
 
 ```shell
 cargo x lint
-cargo x changelog check
 cargo x release publish --dry-run
 cargo x check
 cargo x test
@@ -64,66 +75,16 @@ cargo x test
 
 Wait for required CI checks (`stable`, `nightly`, and MSRV across Linux, macOS, and Windows) to pass and merge the pull request into `main` once authorized.
 
-## 3. Verify the Frozen `RELEASE_COMMIT`
+## 3. Publish and Tag `RELEASE_COMMIT`
 
-Record the merged commit SHA on `origin/main` as `RELEASE_COMMIT` and inspect it from a clean detached worktree outside the repository:
+Once authorized to publish, check out the merged `RELEASE_COMMIT` on a clean working tree (or detached worktree) and run `cargo x release publish`:
 
 ```shell
-RELEASE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/logforth-release.XXXXXX")"
 git fetch origin main --tags
-git worktree add --detach "${RELEASE_DIR}/checkout" "${RELEASE_COMMIT}"
-cd "${RELEASE_DIR}/checkout"
-test -z "$(git status --porcelain)"
-```
-
-Verify the frozen snapshot end-to-end (substituting the workspace `rust-version` from root `Cargo.toml` for `<msrv>`):
-
-```shell
-cargo x lint
-cargo x changelog check
-cargo x check
-cargo x test
-RUSTUP_TOOLCHAIN=<msrv> cargo x check
-RUSTUP_TOOLCHAIN=<msrv> cargo x test
-```
-
-Verify the active release batch, packaged manifests, and tag plan from the frozen snapshot:
-
-```shell
+git checkout "${RELEASE_COMMIT}"
 cargo x release
 cargo x release publish --dry-run
-cargo x release tag --dry-run
-```
-
-`cargo x release publish --dry-run` checks `cargo package --list --locked` for every crate in the active release batch and runs `cargo publish --dry-run --locked` for every crate whose bumped workspace dependencies (including versioned `dev-dependencies`) are already published on crates.io, deferring live-registry `--dry-run` on downstream batch crates until their upstream dependencies are uploaded.
-
-If any check fails, land the fix through a new reviewed pull request on `main` and advance `RELEASE_COMMIT` before publishing or tagging.
-
-## 4. Publish Updated Crates in Topological Order
-
-Once authorized to publish, upload the active release batch from the detached `RELEASE_COMMIT` checkout:
-
-```shell
 cargo x release publish
 ```
 
-`cargo x release publish` verifies a clean working tree, resolves the active release batch by cross-checking undated `[<crate>."<version>"]` blocks in `changes/archive.toml` against `Cargo.toml` and local `<crate>-v<version>` Git tags, orders crates wave-by-wave across all versioned workspace dependencies (`logforth-core`, `logforth-logfmt`, and `logforth-syslog` -> peripheral extensions including `logforth-layout-json` -> `logforth-append-file` and `logforth-append-opentelemetry` -> `logforth`), skips crates already live on crates.io (`cargo info <crate>@<version> --registry crates-io`) so retries after rate limits or transient network failures remain idempotent, and runs `cargo publish --locked --package <crate>`.
-
-## 5. Tag Published Crates and Record the Release Date
-
-Create, verify, and push GPG-signed annotated Git tags on `RELEASE_COMMIT` **strictly for the crates in the active release batch**:
-
-```shell
-test "$(git rev-parse HEAD)" = "${RELEASE_COMMIT}"
-cargo x release tag --push
-```
-
-`cargo x release tag` verifies a clean working tree and crates.io availability for each crate in the active batch, creates `<crate>-v<version>` with message `"chore: Release <crate> version <version>"` (`git tag --sign`), verifies every signature (`git verify-tag`), and leaves unchanged crates' tags untouched (omit `--push` to create and verify tags locally before pushing).
-
-Confirm docs.rs builds for the published crates, remove the temporary detached worktree (`git worktree remove "${RELEASE_DIR}/checkout" && rm -rf "${RELEASE_DIR}"`), and open a follow-up pull request recording the actual UTC publication date on all undated blocks in `changes/archive.toml`:
-
-```shell
-cargo x release date <YYYY-MM-DD>
-cargo x lint
-cargo x changelog check
-```
+`cargo x release publish` compares each publishable crate's `Cargo.toml` version against existing `<crate>-v<version>` Git tags as its single source of truth, orders untagged crates wave-by-wave across all versioned workspace dependencies (`logforth-core`, `logforth-logfmt`, and `logforth-syslog` -> peripheral extensions including `logforth-layout-json` -> `logforth-append-file` and `logforth-append-opentelemetry` -> `logforth`), uploads each crate to crates.io (`cargo publish --registry crates-io --locked --package <crate>`, skipping versions already live on crates.io so interrupted runs can be safely retried), creates and verifies GPG-signed annotated Git tags (`git tag --sign "<crate>-v<version>" --message "chore: Release <crate> version <version>" HEAD` and `git verify-tag`), and pushes the new tags to `origin`.
