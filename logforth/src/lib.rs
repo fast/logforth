@@ -54,7 +54,6 @@
 //!
 //! logforth::error!(logger, "Error message.");
 //! logforth::info!(logger, ["port" = 8080, "tls" = true], "Server started.");
-//! logger.flush();
 //! ```
 //!
 //! To also collect records emitted via the [`log`] facade, enable `starter-log` and install a
@@ -109,6 +108,8 @@ pub mod append {
     pub use logforth_append_async as asynchronous; // `async` is a keyword
     #[cfg(feature = "append-async")]
     pub use logforth_append_async::Async;
+    #[cfg(feature = "append-async")]
+    pub use logforth_append_async::AsyncGuard;
     #[cfg(feature = "append-fastrace")]
     pub use logforth_append_fastrace::FastraceEvent;
     #[cfg(feature = "append-file")]
