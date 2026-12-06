@@ -1915,9 +1915,9 @@ version = "0.0.0"
 dependencies = [
  "cargo_metadata",
  "clap",
+ "jiff",
  "semver",
  "serde",
- "tempfile",
  "toml",
  "which",
 ]

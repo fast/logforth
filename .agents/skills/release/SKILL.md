@@ -25,7 +25,7 @@ git status --short --branch
 cargo x changelog unreleased
 ```
 
-Compare each publishable crate against its own latest `<crate>-v<version>` tag (`git log <crate>-v<prev>..origin/main -- <crate_dir>`) alongside `changes/unreleased/*.toml`, then propagate versions up the DAG using pre-`1.0` SemVer (`0.x` minor for breaking changes, patch for compatible features or fixes) and Rust [RFC 1105](https://rust-lang.github.io/rfcs/1105-api-evolution.html) public-dependency rules:
+Compare each publishable crate against its own latest `<crate>-v<version>` tag (`git log <crate>-v<prev>..origin/main -- <crate_dir>`) alongside `changes/unreleased/pr-*.toml`, then propagate versions up the DAG using pre-`1.0` SemVer (`0.x` minor for breaking changes, patch for compatible features or fixes) and Rust [RFC 1105](https://rust-lang.github.io/rfcs/1105-api-evolution.html) public-dependency rules:
 
 | Tier                     | Crates                                                                | Versioning and Propagation Rule                                                                                                                                                                                                                                                                                                                                                                    |
 | :----------------------- | :-------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -49,10 +49,10 @@ Create a single release-preparation branch and pull request (`chore: prepare for
    - Root `README.md` (`logforth` links when `logforth` bumps, plus component reference links at the bottom of `README.md` for bumped crates).
    - `bridges/log/src/lib.rs` (`https://docs.rs/logforth/<version>/...` rustdoc links when `logforth` bumps).
    - `<crate>/README.md` files (each bumped crate's own `docs.rs` links, plus cross-crate `docs.rs` links pointing at bumped crates).
-3. **Structured changelog archive**: Settle matching unreleased fragments into `changes/archive.toml` without a release date (preserving unshipped crates on cross-crate fragments for future releases) and review the resulting diff against each crate's latest release tag per `AGENTS.md`:
+3. **Structured changelog archive**: Settle matching unreleased fragments into `[<crate>."<version>"]` blocks in `changes/archive.toml` without a release date (ensure every bumped crate has at least one user-facing or dependency-upgrade entry, preserving unshipped crates on cross-crate fragments for future releases) and review each crate's section per `AGENTS.md`:
    ```shell
    cargo x changelog archive <crate>=<version> ...
-   cargo x changelog log --limit 1
+   cargo x changelog crate <crate>
    ```
 
 Run the full repository validation suite locally before opening or updating the pull request:
@@ -136,4 +136,4 @@ After verifying every new tag signature and target commit (`test "$(git rev-pars
 git push origin <tag>...
 ```
 
-Confirm crates.io availability (`cargo info <crate>@<version> --registry crates-io`) and docs.rs builds for the published crates, remove the temporary detached worktree (`git worktree remove "${RELEASE_DIR}/checkout" && rm -rf "${RELEASE_DIR}"`), and open a follow-up pull request recording the actual UTC publication date with `cargo x changelog release-date <YYYY-MM-DD>`.
+Confirm crates.io availability (`cargo info <crate>@<version> --registry crates-io`) and docs.rs builds for the published crates, remove the temporary detached worktree (`git worktree remove "${RELEASE_DIR}/checkout" && rm -rf "${RELEASE_DIR}"`), and open a follow-up pull request adding `date = "YYYY-MM-DD"` (actual UTC publication date) to each published `[<crate>."<version>"]` block in `changes/archive.toml` (verifying formatting and validity with `cargo x lint` and `cargo x changelog check`).

@@ -19,7 +19,8 @@ use std::path::Path;
 use cargo_metadata::MetadataCommand;
 
 pub struct Workspace {
-    packages: BTreeMap<String, u8>,
+    order: Vec<String>,
+    ranks: BTreeMap<String, usize>,
 }
 
 impl Workspace {
@@ -29,59 +30,68 @@ impl Workspace {
             .no_deps()
             .exec()
             .map_err(|e| e.to_string())?;
-        let mut packages = BTreeMap::new();
-        for package in metadata
+        let packages: BTreeMap<_, _> = metadata
             .workspace_packages()
             .into_iter()
             .filter(|p| p.publish.as_ref().is_none_or(|r| !r.is_empty()))
-        {
-            let dir = package
-                .manifest_path
-                .parent()
-                .unwrap()
-                .strip_prefix(&metadata.workspace_root)
-                .map_err(|e| e.to_string())?;
-            packages.insert(
-                package.name.to_string(),
-                group(dir.iter().next().unwrap_or("")),
-            );
+            .map(|p| (p.name.as_str(), p))
+            .collect();
+        let mut dependents = BTreeMap::<&str, Vec<&str>>::new();
+        let mut indegrees = BTreeMap::new();
+        let mut ready = BTreeSet::new();
+        for (&name, package) in &packages {
+            let dependencies: BTreeSet<_> = package
+                .dependencies
+                .iter()
+                .filter(|dep| {
+                    dep.path.is_some()
+                        && dep.name != name
+                        && packages.contains_key(dep.name.as_str())
+                })
+                .map(|dep| dep.name.as_str())
+                .collect();
+            indegrees.insert(name, dependencies.len());
+            if dependencies.is_empty() {
+                ready.insert(name.to_owned());
+            }
+            for dependency in dependencies {
+                dependents.entry(dependency).or_default().push(name);
+            }
         }
-        Ok(Self { packages })
-    }
-
-    #[cfg(test)]
-    pub fn from_dirs(entries: impl IntoIterator<Item = (&'static str, &'static str)>) -> Self {
-        Self {
-            packages: entries
-                .into_iter()
-                .map(|(name, dir)| (name.to_owned(), group(dir)))
-                .collect(),
+        let mut order = Vec::new();
+        while let Some(name) = ready.pop_first() {
+            if let Some(children) = dependents.get(name.as_str()) {
+                for &child in children {
+                    let degree = indegrees.get_mut(child).unwrap();
+                    *degree -= 1;
+                    if *degree == 0 {
+                        ready.insert(child.to_owned());
+                    }
+                }
+            }
+            order.push(name);
         }
+        if order.len() != packages.len() {
+            return Err("dependency cycle detected among publishable workspace crates".into());
+        }
+        let ranks = order
+            .iter()
+            .enumerate()
+            .map(|(i, name)| (name.clone(), i))
+            .collect();
+        Ok(Self { order, ranks })
     }
 
     pub fn contains(&self, name: &str) -> bool {
-        self.packages.contains_key(name)
+        self.ranks.contains_key(name)
     }
 
-    pub fn package_names(&self) -> BTreeSet<String> {
-        self.packages.keys().cloned().collect()
+    pub fn packages_in_order(&self) -> &[String] {
+        &self.order
     }
 
-    pub fn sort_key<'a>(&self, name: &'a str) -> (u8, &'a str) {
-        (self.packages.get(name).copied().unwrap_or(7), name)
-    }
-}
-
-fn group(dir: &str) -> u8 {
-    match dir {
-        "core" => 0,
-        "logforth" => 1,
-        "layouts" => 2,
-        "appenders" => 3,
-        "filters" => 4,
-        "diagnostics" => 5,
-        "bridges" => 6,
-        _ => 7,
+    pub fn sort_key<'a>(&self, name: &'a str) -> (usize, &'a str) {
+        (self.ranks.get(name).copied().unwrap_or(usize::MAX), name)
     }
 }
 
