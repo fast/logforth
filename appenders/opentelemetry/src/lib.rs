@@ -112,7 +112,6 @@ const KEY_SAMPLED: &str = "sampled";
 #[derive(Debug)]
 pub struct OpentelemetryLog {
     logger: SdkLogger,
-    provider: SdkLoggerProvider,
     make_body: Option<Box<dyn MakeBody>>,
     allow_duplicate_keys: bool,
 }
@@ -141,7 +140,6 @@ impl OpentelemetryLog {
         let logger = provider.logger_with_scope(scope);
         OpentelemetryLog {
             logger,
-            provider,
             make_body: None,
             allow_duplicate_keys: false,
         }
@@ -289,12 +287,6 @@ impl Append for OpentelemetryLog {
 
         self.logger.emit(log_record);
         Ok(())
-    }
-
-    fn flush(&self) -> Result<(), Error> {
-        self.provider
-            .force_flush()
-            .map_err(|err| Error::new("failed to flush records").with_source(err))
     }
 }
 
