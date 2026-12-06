@@ -1,6 +1,6 @@
 # Changelog
 
-Changes after `v0.31.0` are maintained as structured TOML records under [`changes/`](changes) (`changes/unreleased/pr-<number>.toml` for pending changes and [`changes/archive.toml`](changes/archive.toml) for published crate releases) rather than a single flat Markdown file across independently versioned crates.
+Changes after `v0.31.0` are maintained as structured TOML records under [`changes/`](changes) (`changes/unreleased/<YYYY-MM-DD>-<topic>.toml` for pending changes and [`changes/archive.toml`](changes/archive.toml) for published crate releases) rather than a single flat Markdown file across independently versioned crates.
 
 Browse the changelog locally with `cargo x changelog`:
 
