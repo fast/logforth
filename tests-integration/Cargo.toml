@@ -20,9 +20,6 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
-[package.metadata.release]
-release = false
-
 [dependencies]
 logforth-core = { workspace = true, features = ["serde"] }
 

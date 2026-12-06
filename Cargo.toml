@@ -68,10 +68,12 @@ log = { version = "0.4.31", default-features = false }
 opentelemetry = { version = "0.33.1", default-features = false }
 opentelemetry-otlp = { version = "0.33.1", default-features = false }
 opentelemetry_sdk = { version = "0.33.1", default-features = false }
+semver = { version = "1.0", features = ["serde"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0" }
 tempfile = { version = "3.16" }
 tokio = { version = "1.53.1", default-features = false }
+toml = { version = "1.0" }
 which = { version = "8.0.0" }
 
 [workspace.lints.rust]
@@ -84,10 +86,3 @@ unused_must_use = "deny"
 allow_attributes = "deny"
 dbg_macro = "deny"
 missing_safety_doc = "deny"
-
-[workspace.metadata.release]
-consolidate-commits = false
-pre-release-commit-message = "chore: Release {{crate_name}} version {{version}}"
-sign-commit = true
-sign-tag = true
-tag-message = "chore: Release {{crate_name}} version {{version}}"

@@ -20,9 +20,6 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
-[package.metadata.release]
-release = false
-
 [dependencies]
 fastrace = { workspace = true, features = ["enable"] }
 log = { workspace = true, features = ["kv_serde", "std"] }

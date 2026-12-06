@@ -19,11 +19,13 @@ use clap::Parser;
 use clap::Subcommand;
 
 use crate::build::CommandBuild;
+use crate::changelog::CommandChangelog;
 use crate::check::CommandCheck;
 use crate::lint::CommandLint;
 use crate::test::CommandTest;
 
 mod build;
+mod changelog;
 mod check;
 mod lint;
 mod test;
@@ -42,6 +44,7 @@ impl Command {
     fn run(self) {
         match self.sub {
             SubCommand::Build(cmd) => cmd.run(),
+            SubCommand::Changelog(cmd) => cmd.run(),
             SubCommand::Check(cmd) => cmd.run(),
             SubCommand::Lint(cmd) => cmd.run(),
             SubCommand::Test(cmd) => cmd.run(),
@@ -53,6 +56,8 @@ impl Command {
 enum SubCommand {
     #[command(about = "Compile workspace packages.")]
     Build(CommandBuild),
+    #[command(about = "Browse, validate, or archive structured changelogs.")]
+    Changelog(CommandChangelog),
     #[command(about = "Check workspace packages under the feature matrix.")]
     Check(CommandCheck),
     #[command(about = "Run workspace quality checks.")]

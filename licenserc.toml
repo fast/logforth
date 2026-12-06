@@ -16,6 +16,7 @@
 builtin = "Apache-2.0"
 
 [files]
+excludes = ["changes/**"]
 includes = ["**/*.proto", "**/*.rs", "**/*.toml", "**/*.yaml", "**/*.yml"]
 
 [props]
