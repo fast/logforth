@@ -101,7 +101,7 @@ fn fastrace_event_records_payloads_structured_fields_and_nested_spans_on_flush()
         }
     }
 
-    logger.flush();
+    fastrace::flush();
 
     let spans = spans_for_trace(trace_id);
     assert_eq!(spans.len(), 2);
@@ -176,7 +176,7 @@ fn fastrace_event_skips_untraced_and_unsampled_logs_and_propagates_sampled_visit
         let _guard = unsampled.set_local_parent();
         logforth::info!(logger, "inside-unsampled");
     }
-    logger.flush();
+    fastrace::flush();
     assert!(error_sink.errors().is_empty());
     assert!(spans_for_trace(unsampled_trace).is_empty());
 
@@ -193,7 +193,7 @@ fn fastrace_event_skips_untraced_and_unsampled_logs_and_propagates_sampled_visit
         probe.fail.store(false, Ordering::SeqCst);
         logforth::info!(logger, "recovered-event");
     }
-    logger.flush();
+    fastrace::flush();
 
     assert_eq!(error_sink.errors().len(), 1);
 

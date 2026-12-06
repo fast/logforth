@@ -73,7 +73,7 @@ fn main() {
         })
         .build();
     http_client::Client::new()
-        .with_logger(api_logger.clone())
+        .with_logger(api_logger)
         .get("/v1/orders");
 
     let debug_logger = logforth::builder()
@@ -84,9 +84,6 @@ fn main() {
         })
         .build();
     http_client::Client::new()
-        .with_logger(debug_logger.clone())
+        .with_logger(debug_logger)
         .get("/v1/orders");
-
-    api_logger.flush();
-    debug_logger.flush();
 }

@@ -98,7 +98,6 @@ fn validates_filename_and_suffix_before_creating_directory_and_supports_dots() {
             .build()
             .unwrap();
         append_str(&appender, "record").unwrap();
-        appender.flush().unwrap();
         assert_eq!(fs::read(path.join(expected_name)).unwrap(), b"record\n");
     }
 
@@ -339,7 +338,6 @@ fn reentrant_display_and_oversized_spike_records_preserve_formatting_integrity()
         }
     );
     logforth::info!(logger, "after-reentrant");
-    logger.flush();
 
     let content = fs::read_to_string(dir.path().join("reentrant.log")).unwrap();
     let lines: Vec<&str> = content.lines().collect();
@@ -362,7 +360,7 @@ fn async_wrapped_file_flushes_concurrent_structured_records_on_drop() {
         .layout(JsonLayout::new().utc())
         .build()
         .unwrap();
-    let async_file = AsyncBuilder::new("it-async-file")
+    let (async_file, guard) = AsyncBuilder::new("it-async-file")
         .max_buffered_records(NonZeroUsize::new(1024).unwrap())
         .append(file)
         .build()
@@ -386,7 +384,7 @@ fn async_wrapped_file_flushes_concurrent_structured_records_on_drop() {
             });
         }
     });
-    drop(logger);
+    drop(guard);
 
     let raw = fs::read_to_string(dir.path().join("service.jsonl")).unwrap();
     let lines: Vec<&str> = raw.lines().collect();
