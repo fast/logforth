@@ -1,0 +1,16 @@
+changes = [
+  { category = "breaking", text = "Remove `Logger::flush` and `Append::flush`; retain sink-specific lifecycle handles such as `AsyncGuard` or `SdkLoggerProvider` to drain or shut down buffered pipelines before process exit." },
+  { category = "breaking", text = "`AsyncBuilder::build` now returns `Result<(Async, AsyncGuard), Error>` (re-exported at `logforth::append::AsyncGuard`) and `Async` now implements `Clone`; bind the returned `AsyncGuard` in `main` so pending records drain and the worker thread joins on exit." },
+  { category = "breaking", text = "`LogBridge`'s `log::Log::flush` implementation is now a no-op, and `FastraceEvent` and `OpentelemetryLog` no longer trigger `fastrace::flush()` or `SdkLoggerProvider::force_flush()` through `Append`; flush or shut down external telemetry SDKs directly." },
+]
+crates = [
+  "logforth",
+  "logforth-append-async",
+  "logforth-append-fastrace",
+  "logforth-append-file",
+  "logforth-append-journald",
+  "logforth-append-opentelemetry",
+  "logforth-append-syslog",
+  "logforth-bridge-log",
+  "logforth-core",
+]
