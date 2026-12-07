@@ -30,8 +30,8 @@ use logforth_bridge_log::LogBridge;
 use logforth_bridge_log::log;
 use logforth_core::LoggerBuilder;
 use logforth_core::append::Stderr;
+use logforth_core::filter::LevelFilter;
 use logforth_core::record::Level;
-use logforth_core::record::LevelFilter;
 
 fn main() -> Result<(), logforth_core::Error> {
     let logger = LoggerBuilder::new()

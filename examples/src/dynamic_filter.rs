@@ -26,11 +26,11 @@ use logforth::append::Stdout;
 use logforth::diagnostic::ThreadLocalDiagnostic;
 use logforth::filter::Filter;
 use logforth::filter::FilterResult;
+use logforth::filter::LevelFilter;
 use logforth::kv::KeyView;
 use logforth::kv::ValueView;
 use logforth::layout::TextLayout;
 use logforth::record::Level;
-use logforth::record::LevelFilter;
 use logforth::record::Record;
 
 #[derive(Debug)]

@@ -38,8 +38,8 @@
 //!
 //! ```
 //! use logforth::append;
+//! use logforth::filter::LevelFilter;
 //! use logforth::record::Level;
-//! use logforth::record::LevelFilter;
 //!
 //! let logger = logforth::builder()
 //!     .dispatch(|d| {

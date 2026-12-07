@@ -21,9 +21,9 @@
 
 use logforth::append::Stdout;
 use logforth::diagnostic::StaticDiagnostic;
+use logforth::filter::LevelFilter;
 use logforth::layout::TextLayout;
 use logforth::record::Level;
-use logforth::record::LevelFilter;
 
 mod http_client {
     use logforth::Logger;

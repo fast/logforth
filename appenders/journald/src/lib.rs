@@ -32,8 +32,8 @@
 //! ```no_run
 //! use logforth_append_journald::Journald;
 //! use logforth_core::LoggerBuilder;
+//! use logforth_core::filter::LevelFilter;
 //! use logforth_core::record::Level;
-//! use logforth_core::record::LevelFilter;
 //!
 //! let journald = Journald::new()?
 //!     .with_syslog_identifier("my-service")

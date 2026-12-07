@@ -33,8 +33,8 @@
 //! use logforth_core::Logger;
 //! use logforth_core::append;
 //! use logforth_core::diagnostic::ThreadLocalDiagnostic;
+//! use logforth_core::filter::LevelFilter;
 //! use logforth_core::record::Level;
-//! use logforth_core::record::LevelFilter;
 //!
 //! let logger = logforth_core::builder()
 //!     .dispatch(|d| {
@@ -60,7 +60,7 @@
 //! | Macros      | [`log!`], [`trace!`], [`debug!`], [`info!`], [`warn!`], [`error!`], [`fatal!`]                        | Emit structured `"key" = value` fields and formatted payloads to a [`Logger`].          |
 //! | Records     | [`record::Record`], [`record::RecordBuilder`], [`record::RecordOwned`], [`record::Level`]             | Represent borrowed log events, owned cross-thread snapshots, and 24 severities.         |
 //! | Key-values  | [`kv::Key`], [`kv::Value`], [`kv::LogValue`], [`kv::ValueView`], [`kv::ValueOwned`], [`kv::Visitor`]  | Capture borrowed or owned structured scalars, byte slices, lists, and maps.             |
-//! | Filtering   | [`Filter`], [`filter::FilterResult`], [`record::LevelFilter`]                                         | Skip disabled levels before building a record and evaluate per-record filter chains.    |
+//! | Filtering   | [`Filter`], [`filter::FilterResult`], [`filter::LevelFilter`]                                         | Skip disabled levels before building a record and evaluate per-record filter chains.    |
 //! | Diagnostics | [`Diagnostic`], [`diagnostic::StaticDiagnostic`], [`diagnostic::ThreadLocalDiagnostic`]               | Enrich records with static, scoped thread-local, or composite contextual key-values.    |
 //! | Formatting  | [`Layout`], [`layout::PlainTextLayout`]                                                               | Append formatted record bytes into reusable caller buffers without framing newlines.    |
 //! | Appending   | [`Append`], [`append::Stdout`], [`append::Stderr`], [`append::Testing`]                               | Deliver structured records or formatted byte streams to output destinations.            |

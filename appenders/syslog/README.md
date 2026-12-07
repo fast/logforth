@@ -16,8 +16,8 @@ use logforth_append_syslog::SocketSyslogBuilder;
 use logforth_append_syslog::SyslogContext;
 use logforth_append_syslog::SyslogFormat;
 use logforth_core::LoggerBuilder;
+use logforth_core::filter::LevelFilter;
 use logforth_core::record::Level;
-use logforth_core::record::LevelFilter;
 
 fn main() -> Result<(), logforth_core::Error> {
     let context = SyslogContext::from_system()

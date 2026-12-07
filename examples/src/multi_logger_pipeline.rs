@@ -30,11 +30,11 @@ mod logging {
     use logforth::append::Stdout;
     use logforth::append::asynchronous::AsyncBuilder;
     use logforth::diagnostic::StaticDiagnostic;
+    use logforth::filter::LevelFilter;
     use logforth::filter::rustlog::RustLogFilterBuilder;
     use logforth::layout::JsonLayout;
     use logforth::layout::TextLayout;
     use logforth::record::Level;
-    use logforth::record::LevelFilter;
 
     struct Loggers {
         general: Logger,

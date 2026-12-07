@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Structured log records, severity levels, and level predicates.
+//! Structured log records and severity levels.
 //!
 //! Synchronous logging paths construct a borrowed [`Record`] via [`RecordBuilder::new`] or
 //! the native logging macros. Asynchronous boundaries promote a [`Record`] into a
@@ -446,63 +446,6 @@ impl fmt::Debug for Level {
 impl fmt::Display for Level {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.pad(self.name())
-    }
-}
-
-/// A severity predicate over [`Level`] values.
-///
-/// Implements [`Filter`](crate::Filter) by returning [`FilterResult::Neutral`](crate::filter::FilterResult::Neutral)
-/// when [`LevelFilter::test`] succeeds and [`FilterResult::Reject`](crate::filter::FilterResult::Reject)
-/// otherwise.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-#[non_exhaustive]
-pub enum LevelFilter {
-    /// Disables all levels.
-    Off,
-    /// Enables only the specified level.
-    Equal(Level),
-    /// Enables every level except the specified level.
-    NotEqual(Level),
-    /// Enables levels strictly more severe than the specified level.
-    MoreSevere(Level),
-    /// Enables levels more severe than or equal to the specified level.
-    MoreSevereEqual(Level),
-    /// Enables levels strictly more verbose than the specified level.
-    MoreVerbose(Level),
-    /// Enables levels more verbose than or equal to the specified level.
-    MoreVerboseEqual(Level),
-    /// Enables all levels.
-    All,
-}
-
-impl LevelFilter {
-    /// Returns `true` if `level` satisfies this filter condition.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use logforth_core::record::Level;
-    /// use logforth_core::record::LevelFilter;
-    ///
-    /// let level_filter = LevelFilter::MoreSevere(Level::Info);
-    ///
-    /// assert!(!level_filter.test(Level::Trace));
-    /// assert!(!level_filter.test(Level::Info));
-    /// assert!(level_filter.test(Level::Warn));
-    /// assert!(level_filter.test(Level::Error));
-    /// ```
-    pub const fn test(&self, level: Level) -> bool {
-        let level = level as u8;
-        match self {
-            LevelFilter::Off => false,
-            LevelFilter::Equal(l) => level == (*l as u8),
-            LevelFilter::NotEqual(l) => level != (*l as u8),
-            LevelFilter::MoreSevere(l) => level > (*l as u8),
-            LevelFilter::MoreSevereEqual(l) => level >= (*l as u8),
-            LevelFilter::MoreVerbose(l) => level < (*l as u8),
-            LevelFilter::MoreVerboseEqual(l) => level <= (*l as u8),
-            LevelFilter::All => true,
-        }
     }
 }
 

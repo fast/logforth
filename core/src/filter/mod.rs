@@ -30,7 +30,6 @@ use std::sync::Arc;
 
 use crate::Diagnostic;
 use crate::record::Level;
-use crate::record::LevelFilter;
 use crate::record::Record;
 
 /// The decision produced by evaluating a [`Filter`].
@@ -59,6 +58,62 @@ pub trait Filter: fmt::Debug + Send + Sync + 'static {
     /// Evaluates whether `record` should be accepted, rejected, or passed to subsequent filters
     /// in the dispatch.
     fn filter(&self, record: &Record, diags: &dyn Diagnostic) -> FilterResult;
+}
+
+/// A severity predicate over [`Level`] values.
+///
+/// Implements [`Filter`] by returning [`FilterResult::Neutral`] when [`LevelFilter::test`]
+/// succeeds and [`FilterResult::Reject`] otherwise.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+#[non_exhaustive]
+pub enum LevelFilter {
+    /// Disables all levels.
+    Off,
+    /// Enables only the specified level.
+    Equal(Level),
+    /// Enables every level except the specified level.
+    NotEqual(Level),
+    /// Enables levels strictly more severe than the specified level.
+    MoreSevere(Level),
+    /// Enables levels more severe than or equal to the specified level.
+    MoreSevereEqual(Level),
+    /// Enables levels strictly more verbose than the specified level.
+    MoreVerbose(Level),
+    /// Enables levels more verbose than or equal to the specified level.
+    MoreVerboseEqual(Level),
+    /// Enables all levels.
+    All,
+}
+
+impl LevelFilter {
+    /// Returns `true` if `level` satisfies this filter condition.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use logforth_core::filter::LevelFilter;
+    /// use logforth_core::record::Level;
+    ///
+    /// let level_filter = LevelFilter::MoreSevere(Level::Info);
+    ///
+    /// assert!(!level_filter.test(Level::Trace));
+    /// assert!(!level_filter.test(Level::Info));
+    /// assert!(level_filter.test(Level::Warn));
+    /// assert!(level_filter.test(Level::Error));
+    /// ```
+    pub const fn test(&self, level: Level) -> bool {
+        let level = level as u8;
+        match self {
+            LevelFilter::Off => false,
+            LevelFilter::Equal(l) => level == (*l as u8),
+            LevelFilter::NotEqual(l) => level != (*l as u8),
+            LevelFilter::MoreSevere(l) => level > (*l as u8),
+            LevelFilter::MoreSevereEqual(l) => level >= (*l as u8),
+            LevelFilter::MoreVerbose(l) => level < (*l as u8),
+            LevelFilter::MoreVerboseEqual(l) => level <= (*l as u8),
+            LevelFilter::All => true,
+        }
+    }
 }
 
 impl Filter for LevelFilter {
