@@ -28,13 +28,13 @@ use std::task::Waker;
 
 use logforth_core::Logger;
 use logforth_core::builder;
+use logforth_core::filter::LevelFilter;
 use logforth_core::kv;
 use logforth_core::kv::LogValue;
 use logforth_core::kv::Value;
 use logforth_core::kv::ValueOwned;
 use logforth_core::kv::ValueView;
 use logforth_core::record::Level;
-use logforth_core::record::LevelFilter;
 use tests_integration::RecordingAppender;
 
 #[no_implicit_prelude]

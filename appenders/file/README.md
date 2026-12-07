@@ -17,7 +17,7 @@ use std::num::NonZeroUsize;
 use logforth_append_file::FileBuilder;
 use logforth_append_file::jiff::tz::TimeZone;
 use logforth_core::LoggerBuilder;
-use logforth_core::record::LevelFilter;
+use logforth_core::filter::LevelFilter;
 use logforth_layout_json::JsonLayout;
 
 fn main() -> Result<(), logforth_core::Error> {

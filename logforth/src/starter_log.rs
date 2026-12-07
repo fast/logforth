@@ -219,7 +219,7 @@ impl LogStarter {
     /// # Examples
     ///
     /// ```
-    /// # use logforth::record::LevelFilter;
+    /// # use logforth::filter::LevelFilter;
     /// # use logforth::record::Level;
     /// logforth::starter_log::stdout()
     ///     .filter(LevelFilter::MoreSevereEqual(Level::Warn))

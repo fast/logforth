@@ -30,9 +30,9 @@ use fastrace::local::LocalSpan;
 use logforth::append::FastraceEvent;
 use logforth::append::Stdout;
 use logforth::diagnostic::FastraceDiagnostic;
+use logforth::filter::LevelFilter;
 use logforth::layout::JsonLayout;
 use logforth::record::Level;
-use logforth::record::LevelFilter;
 
 struct StdoutSpanReporter;
 

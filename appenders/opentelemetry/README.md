@@ -19,8 +19,8 @@ use logforth_append_opentelemetry::opentelemetry::InstrumentationScope;
 use logforth_append_opentelemetry::opentelemetry_sdk::Resource;
 use logforth_append_opentelemetry::opentelemetry_sdk::logs::SdkLoggerProvider;
 use logforth_core::LoggerBuilder;
+use logforth_core::filter::LevelFilter;
 use logforth_core::record::Level;
-use logforth_core::record::LevelFilter;
 use opentelemetry_otlp::LogExporter;
 use opentelemetry_otlp::WithExportConfig;
 

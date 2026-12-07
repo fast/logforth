@@ -66,10 +66,10 @@ cargo add logforth --features append-file,layout-json,layout-text
 ```rust
 use logforth::append::Stderr;
 use logforth::append::file::FileBuilder;
+use logforth::filter::LevelFilter;
 use logforth::layout::JsonLayout;
 use logforth::layout::TextLayout;
 use logforth::record::Level;
-use logforth::record::LevelFilter;
 
 fn main() -> Result<(), logforth::Error> {
     let json_file = FileBuilder::new("logs", "checkout")
@@ -187,7 +187,7 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 [`LogfmtLayout`]: https://docs.rs/logforth/0.31.0/logforth/layout/struct.LogfmtLayout.html
 [`JsonLayout`]: https://docs.rs/logforth/0.31.0/logforth/layout/struct.JsonLayout.html
 [`GoogleCloudLoggingLayout`]: https://docs.rs/logforth/0.31.0/logforth/layout/struct.GoogleCloudLoggingLayout.html
-[`LevelFilter`]: https://docs.rs/logforth/0.31.0/logforth/record/enum.LevelFilter.html
+[`LevelFilter`]: https://docs.rs/logforth/0.31.0/logforth/filter/enum.LevelFilter.html
 [`RustLogFilter`]: https://docs.rs/logforth/0.31.0/logforth/filter/struct.RustLogFilter.html
 [`StaticDiagnostic`]: https://docs.rs/logforth/0.31.0/logforth/diagnostic/struct.StaticDiagnostic.html
 [`ThreadLocalDiagnostic`]: https://docs.rs/logforth/0.31.0/logforth/diagnostic/struct.ThreadLocalDiagnostic.html

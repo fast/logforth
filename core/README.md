@@ -27,8 +27,8 @@ cargo add logforth-core
 ```rust
 use logforth_core::Logger;
 use logforth_core::append;
+use logforth_core::filter::LevelFilter;
 use logforth_core::record::Level;
-use logforth_core::record::LevelFilter;
 
 fn build_logger() -> Logger {
     logforth_core::builder()

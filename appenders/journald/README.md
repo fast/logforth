@@ -13,8 +13,8 @@ cargo add logforth-core logforth-append-journald
 ```rust,no_run
 use logforth_append_journald::Journald;
 use logforth_core::LoggerBuilder;
+use logforth_core::filter::LevelFilter;
 use logforth_core::record::Level;
-use logforth_core::record::LevelFilter;
 
 fn main() -> Result<(), logforth_core::Error> {
     let journald = Journald::new()?

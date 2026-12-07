@@ -70,7 +70,7 @@
 //!
 //! use logforth_append_file::FileBuilder;
 //! use logforth_append_file::jiff::tz::TimeZone;
-//! use logforth_core::record::LevelFilter;
+//! use logforth_core::filter::LevelFilter;
 //! use logforth_layout_json::JsonLayout;
 //!
 //! # let temp_dir = tempfile::tempdir()?;

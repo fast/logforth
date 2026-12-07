@@ -21,10 +21,10 @@
 
 use logforth::append::Stdout;
 use logforth::bridge::log::LogBridge;
+use logforth::filter::LevelFilter;
 use logforth::filter::rustlog::RustLogFilterBuilder;
 use logforth::layout::LogfmtLayout;
 use logforth::record::Level;
-use logforth::record::LevelFilter;
 
 mod http_pool {
     pub fn connect() {

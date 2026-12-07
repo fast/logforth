@@ -13,8 +13,8 @@ cargo add logforth-core logforth-filter-rustlog
 ```rust
 use logforth_core::LoggerBuilder;
 use logforth_core::append::Stderr;
+use logforth_core::filter::LevelFilter;
 use logforth_core::record::Level;
-use logforth_core::record::LevelFilter;
 use logforth_filter_rustlog::RustLogFilterBuilder;
 
 fn build_logger() -> Result<logforth_core::Logger, logforth_core::Error> {

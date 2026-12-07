@@ -145,8 +145,8 @@ impl LoggerBuilder {
 ///
 /// ```
 /// use logforth_core::append;
+/// use logforth_core::filter::LevelFilter;
 /// use logforth_core::record::Level;
-/// use logforth_core::record::LevelFilter;
 ///
 /// let logger = logforth_core::builder()
 ///     .dispatch(|d| {
@@ -177,8 +177,8 @@ impl DispatchBuilder {
     ///
     /// ```
     /// use logforth_core::append;
+    /// use logforth_core::filter::LevelFilter;
     /// use logforth_core::record::Level;
-    /// use logforth_core::record::LevelFilter;
     ///
     /// let logger = logforth_core::builder()
     ///     .dispatch(|d| {
@@ -199,8 +199,8 @@ impl DispatchBuilder {
     /// ```
     /// use logforth_core::append;
     /// use logforth_core::diagnostic;
+    /// use logforth_core::filter::LevelFilter;
     /// use logforth_core::record::Level;
-    /// use logforth_core::record::LevelFilter;
     ///
     /// let logger = logforth_core::builder()
     ///     .dispatch(|d| {

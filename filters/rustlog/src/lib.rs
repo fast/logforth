@@ -88,8 +88,8 @@ use logforth_core::Diagnostic;
 use logforth_core::Error;
 use logforth_core::Filter;
 use logforth_core::filter::FilterResult;
+use logforth_core::filter::LevelFilter;
 use logforth_core::record::Level;
-use logforth_core::record::LevelFilter;
 use logforth_core::record::Record;
 
 /// Default environment variable name (`"RUST_LOG"`) read by
@@ -245,8 +245,8 @@ impl RustLogFilterBuilder {
     /// # Examples
     ///
     /// ```
+    /// use logforth_core::filter::LevelFilter;
     /// use logforth_core::record::Level;
-    /// use logforth_core::record::LevelFilter;
     /// use logforth_filter_rustlog::RustLogFilterBuilder;
     ///
     /// let filter = RustLogFilterBuilder::new()
@@ -417,8 +417,8 @@ impl RustLogFilterBuilder {
     /// # Examples
     ///
     /// ```
+    /// use logforth_core::filter::LevelFilter;
     /// use logforth_core::record::Level;
-    /// use logforth_core::record::LevelFilter;
     /// use logforth_filter_rustlog::RustLogFilterBuilder;
     ///
     /// let filter = RustLogFilterBuilder::new()
@@ -440,8 +440,8 @@ impl RustLogFilterBuilder {
     /// # Examples
     ///
     /// ```
+    /// use logforth_core::filter::LevelFilter;
     /// use logforth_core::record::Level;
-    /// use logforth_core::record::LevelFilter;
     /// use logforth_filter_rustlog::RustLogFilterBuilder;
     ///
     /// let filter = RustLogFilterBuilder::new()
