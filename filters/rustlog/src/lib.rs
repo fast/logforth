@@ -43,9 +43,10 @@
 //! | `=level`       | Equivalent to `level` (sets the unmatched fallback threshold).                 |
 //! | `prefix=`      | Equivalent to `prefix` ([`LevelFilter::All`] for targets with `prefix`).       |
 //!
-//! Level names are ASCII case-insensitive and accept all 24 [`Level`] variants (`trace`,
+//! Level names are ASCII case-insensitive. All 24 [`Level`] variants are accepted: `trace`,
 //! `trace2`..`trace4`, `debug`..`debug4`, `info`..`info4`, `warn`..`warn4`, `error`..`error4`,
-//! `fatal`..`fatal4`) as well as `off` ([`LevelFilter::Off`]) and `all` ([`LevelFilter::All`]).
+//! and `fatal`..`fatal4`. The pseudo-level `off` selects [`LevelFilter::Off`], and `all` selects
+//! [`LevelFilter::All`].
 //! Malformed directives fail fast by returning [`Error`].
 //!
 //! # Target matching and dispatch semantics
@@ -106,7 +107,8 @@ const fn level_bit(level: Level) -> u32 {
 ///
 /// Each directive specifies a [`LevelFilter`] for a string prefix or as the unmatched fallback.
 /// When evaluating a [`Record`], `RustLogFilter` matches prefixes against an explicit
-/// `"logforth.log_target"` key-value entry when present and falls back to [`Record::module_path`].
+/// `"logforth.log_target"` string key-value entry when present and falls back to
+/// [`Record::module_path`].
 ///
 /// Read more from the [crate documentation](self) about the directive syntax and use cases.
 #[derive(Clone, Debug)]
@@ -428,8 +430,9 @@ impl RustLogFilterBuilder {
         self
     }
 
-    /// Sets the [`LevelFilter`] for records whose `"logforth.log_target"` (when present) or
-    /// [`Record::module_path`] starts with `prefix` (longest prefix match wins).
+    /// Sets the [`LevelFilter`] for records whose target starts with `prefix`.
+    /// The target is the `"logforth.log_target"` string key-value entry when present, or
+    /// [`Record::module_path`] otherwise. The longest matching prefix wins.
     ///
     /// Passing an empty `prefix` (`""`) sets the unmatched fallback [`LevelFilter`], equivalent to
     /// [`Self::fallback`].

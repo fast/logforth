@@ -83,14 +83,14 @@ use serde::Serialize;
 ///
 /// # Timestamps
 ///
-/// Timestamps can be configured with [`JsonLayout::precision`] (default: `6` for microseconds),
-/// [`JsonLayout::timezone`] (default: [`TimeZone::system`]), and [`JsonLayout::utc`].
+/// [`JsonLayout::precision`] defaults to `6` for microseconds, and [`JsonLayout::timezone`]
+/// defaults to [`TimeZone::system`]. Use [`JsonLayout::utc`] for UTC timestamps.
 ///
 /// # Errors
 ///
 /// [`Layout::format`] returns an [`Error`] without modifying `buf` if [`Record::time`] falls
-/// outside [`Timestamp`]'s representable range, if visiting [`Record::key_values`] or
-/// [`Diagnostic`] fails, or if JSON serialization fails.
+/// outside [`Timestamp`]'s representable range, if visiting [`Diagnostic`] fails, or if JSON
+/// serialization fails.
 ///
 /// # Examples
 ///
@@ -122,8 +122,8 @@ impl JsonLayout {
 
     /// Sets the number of fractional-second digits for formatted timestamps.
     ///
-    /// Defaults to `6` (microseconds). `0` omits the fractional component (`3` for milliseconds,
-    /// `9` for nanoseconds); values greater than `9` are clamped to `9`.
+    /// Defaults to `6` for microseconds. Use `0` to omit the fractional component, `3` for
+    /// milliseconds, or `9` for nanoseconds. Values greater than `9` are clamped to `9`.
     ///
     /// # Examples
     ///

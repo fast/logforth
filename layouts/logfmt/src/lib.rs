@@ -15,12 +15,6 @@
 //! Single-line [`logfmt`](https://brandur.org/logfmt) (`key=value`) layout for formatting log
 //! records.
 //!
-//! `logfmt` originated in Heroku's router and operational log conventions (documented and named by
-//! Brandur Leach in [*logfmt*](https://brandur.org/logfmt) and early Go tooling in
-//! [`kr/logfmt`](https://github.com/kr/logfmt)), with symmetric encoding and decoding conventions
-//! established by [`go-logfmt/logfmt`](https://github.com/go-logfmt/logfmt). Field encoding is
-//! backed by [`logforth_logfmt`].
-//!
 //! [`LogfmtLayout`] implements [`Layout`] by rendering each [`Record`] as space-separated
 //! `key=value` pairs on a single line:
 //! - `timestamp`: an RFC 3339 timestamp with configurable fractional-second
@@ -83,21 +77,21 @@ use logforth_logfmt::Encoder;
 ///
 /// # Encoding
 ///
-/// Key and value encoding delegates to [`logforth_logfmt::Encoder`], following
-/// [`go-logfmt/logfmt`](https://github.com/go-logfmt/logfmt) conventions:
+/// Keys and values are encoded following [`go-logfmt/logfmt`](https://github.com/go-logfmt/logfmt)
+/// conventions:
 /// - Keys strip whitespace, `'='`, `'"'`, and control characters. Keys that are empty after
 ///   stripping return an [`Error`].
 /// - [`ValueView::None`] renders as `null`, while the literal string `"null"` is quoted as
 ///   `"null"`.
 /// - Formatted values containing whitespace, `'='`, `'"'`, or control characters are enclosed in
-///   double quotes with `\"`, `\\`, `\n`, `\r`, `\t`, and `\u00XX` escapes; other values are
-///   emitted unquoted.
+///   double quotes with `\"`, `\\`, `\n`, `\r`, `\t`, and `\u00XX` escapes. Other values are
+///   emitted unquoted except for the literal string `"null"`.
 /// - `module` and `position` are omitted automatically when unset on [`Record`].
 ///
 /// # Timestamps
 ///
-/// Timestamps can be configured with [`LogfmtLayout::precision`] (default: `6` for microseconds),
-/// [`LogfmtLayout::timezone`] (default: [`TimeZone::system`]), and [`LogfmtLayout::utc`].
+/// [`LogfmtLayout::precision`] defaults to `6` for microseconds, and [`LogfmtLayout::timezone`]
+/// defaults to [`TimeZone::system`]. Use [`LogfmtLayout::utc`] for UTC timestamps.
 ///
 /// # Errors
 ///
@@ -137,8 +131,8 @@ impl LogfmtLayout {
 
     /// Sets the number of fractional-second digits for formatted timestamps.
     ///
-    /// Defaults to `6` (microseconds). `0` omits the fractional component (`3` for milliseconds,
-    /// `9` for nanoseconds); values greater than `9` are clamped to `9`.
+    /// Defaults to `6` for microseconds. Use `0` to omit the fractional component, `3` for
+    /// milliseconds, or `9` for nanoseconds. Values greater than `9` are clamped to `9`.
     ///
     /// # Examples
     ///

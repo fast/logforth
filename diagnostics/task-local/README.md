@@ -36,9 +36,8 @@ async fn run() {
 
 ## Behavior and guarantees
 
-- **Runtime-agnostic scoping**: `FutureExt::with_task_local_context` wraps any `core::future::Future` in a [`TaskLocalFuture`](https://docs.rs/logforth-diagnostic-task-local/0.5.0/logforth_diagnostic_task_local/struct.TaskLocalFuture.html) that pushes its entries while being polled and pops them whenever `poll` yields or finishes, isolating interleaved tasks across `tokio`, `smol`, `futures`, or custom executors.
-- **Typed values and shadowing**: Entries are stored as `(KeyOwned, ValueOwned)` without stringifying scalars. Nested `with_task_local_context` scopes shadow outer entries for the same key and restore them when the inner future finishes; duplicate keys within a single scope resolve with last-entry-wins precedence.
-- **Teardown safety**: Thread-local storage is accessed via `LocalKey::try_with`, so polling or logging during thread-local destruction degrades to an empty context instead of panicking.
+- **Runtime-agnostic scoping**: `FutureExt::with_task_local_context` wraps any `core::future::Future` in a [`TaskLocalFuture`](https://docs.rs/logforth-diagnostic-task-local/0.5.0/logforth_diagnostic_task_local/struct.TaskLocalFuture.html) whose entries are visible while the wrapped future runs and do not leak into other tasks on the same thread, on any executor.
+- **Typed values and shadowing**: Values keep their types. Nested `with_task_local_context` scopes shadow outer entries for the same key and restore them when the inner future finishes; duplicate keys within a single scope resolve with last-entry-wins precedence.
 
 ## Documentation
 
