@@ -28,7 +28,7 @@ Loggers are ordinary values rather than a mandatory global singleton. Applicatio
 
 Logforth is self-contained for structured logging with no mandatory external dependencies.
 
-Add it to your `Cargo.toml` with `layout-text` for human-readable timestamps and colored levels:
+Add it to your `Cargo.toml` with `layout-text` for human-readable timestamps and optional ANSI colors:
 
 ```shell
 cargo add logforth --features layout-text
@@ -49,7 +49,7 @@ fn main() {
 }
 ```
 
-The line written to standard error will look like this:
+The line written to standard error will look like this (pass `.color(true)` or `.color(logforth::layout::text::color::stderr())` on `TextLayout` to enable ANSI severity colors):
 
 ```text
 2024-08-11T22:44:57.172105+08:00   INFO server: main.rs:9:5 server listening port=8080 tls=false
@@ -154,7 +154,7 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 |             | [`OpentelemetryLog`]                       | `append-opentelemetry`           | Export structured OpenTelemetry log batches with trace correlation.              |
 |             | [`FastraceEvent`]                          | `append-fastrace`                | Attach log records as events on active [`fastrace`] spans.                       |
 | Layouts     | [`PlainTextLayout`]                        | *built-in*                       | Minimal uncolored text output.                                                   |
-|             | [`TextLayout`]                             | `layout-text`                    | Human-readable text with timestamps and ANSI colors.                             |
+|             | [`TextLayout`]                             | `layout-text`                    | Human-readable text with timestamps and optional ANSI colors.                    |
 |             | [`LogfmtLayout`]                           | `layout-logfmt`                  | Single-line `key=value` [`logfmt`] output.                                       |
 |             | [`JsonLayout`]                             | `layout-json`                    | Single-line JSON output.                                                         |
 |             | [`GoogleCloudLoggingLayout`]               | `layout-google-cloud-logging`    | Structured JSON output for Google Cloud Logging.                                 |

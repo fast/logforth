@@ -1,0 +1,4 @@
+changes = [
+  { category = "fix", text = "`starter_log::{stdout, stderr, testing}` now resolve default `TextLayout` ANSI coloring from `NO_COLOR`, `CLICOLOR_FORCE`, and whether the target stream is a terminal instead of emitting ANSI escapes unconditionally." },
+]
+crates = ["logforth"]
