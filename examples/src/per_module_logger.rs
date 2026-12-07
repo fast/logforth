@@ -23,7 +23,6 @@ mod logging {
     use std::sync::Arc;
     use std::sync::LazyLock;
 
-    use logforth::Append;
     use logforth::Logger;
     use logforth::append::Stdout;
     use logforth::filter::rustlog::RustLogFilterBuilder;
@@ -50,12 +49,6 @@ mod logging {
         logforth::builder()
             .dispatch(|d| d.filter(filter).append(Arc::clone(&SINK)))
             .build()
-    }
-
-    pub fn flush() {
-        if let Err(err) = SINK.flush() {
-            eprintln!("failed to flush stdout sink: {err}");
-        }
     }
 }
 
@@ -112,5 +105,4 @@ fn main() {
     consensus::elect_leader();
     storage::checkpoint();
     heartbeat::probe_peer();
-    logging::flush();
 }

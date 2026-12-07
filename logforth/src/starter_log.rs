@@ -214,7 +214,7 @@ impl LogStarter {
         self
     }
 
-    /// Configures the [`ErrorSink`] used when the preset appender fails to format, write, or flush.
+    /// Configures the [`ErrorSink`] used when the preset appender fails to format or write.
     ///
     /// Defaults to [`StderrErrorSink`].
     pub fn error_sink(mut self, error_sink: impl Into<Box<dyn ErrorSink>>) -> Self {
@@ -269,7 +269,6 @@ impl LogStarter {
     ///
     /// ```
     /// let logger = logforth::starter_log::stdout().try_build()?;
-    /// logger.flush();
     /// # Ok::<(), logforth::Error>(())
     /// ```
     pub fn try_build(self) -> Result<Logger, Error> {
@@ -306,9 +305,7 @@ impl LogStarter {
     /// use logforth::starter_log::LogStarterExt;
     ///
     /// let logger = logforth::starter_log::stdout().build();
-    /// logger.clone().install();
-    ///
-    /// logger.flush();
+    /// logger.install();
     /// ```
     pub fn build(self) -> Logger {
         self.try_build()

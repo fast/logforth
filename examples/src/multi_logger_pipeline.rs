@@ -12,18 +12,20 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! How to coordinate multiple channel `Logger`s over shared sinks and flush each sink once?
+//! How to coordinate multiple channel `Logger`s over shared sinks with a shutdown guard?
 //!
-//! Build the sinks once, give each channel an `Arc` clone, and keep one handle per sink in
-//! a guard. Dropping the guard in `main` flushes the sinks after all subsystems finish.
+//! Build the sinks once, share `Clone` or `Arc` handles across channels, and return the
+//! `AsyncGuard` to `main`. Dropping the guard when `main` exits drains pending records and joins
+//! the worker thread after all subsystems finish.
 
 mod logging {
     use std::sync::Arc;
     use std::sync::OnceLock;
 
-    use logforth::Append;
     use logforth::Filter;
     use logforth::Logger;
+    use logforth::append::Async;
+    use logforth::append::AsyncGuard;
     use logforth::append::Stderr;
     use logforth::append::Stdout;
     use logforth::append::asynchronous::AsyncBuilder;
@@ -34,52 +36,37 @@ mod logging {
     use logforth::record::Level;
     use logforth::record::LevelFilter;
 
-    pub struct Loggers {
-        pub general: Logger,
-        pub query: Logger,
-        pub compaction: Logger,
+    struct Loggers {
+        general: Logger,
+        query: Logger,
+        compaction: Logger,
     }
 
     static LOGGERS: OnceLock<Loggers> = OnceLock::new();
-    // Fallback used before `init()` so early subsystem calls drop records silently.
-    static NOOP_LOGGERS: Loggers = Loggers {
-        general: Logger::noop(),
-        query: Logger::noop(),
-        compaction: Logger::noop(),
-    };
+    static NOOP_LOGGER: Logger = Logger::noop();
 
-    pub fn loggers() -> &'static Loggers {
-        LOGGERS.get().unwrap_or(&NOOP_LOGGERS)
+    pub fn general_logger() -> &'static Logger {
+        LOGGERS
+            .get()
+            .map_or(&NOOP_LOGGER, |loggers| &loggers.general)
     }
 
-    // Holds one handle per unique sink so shutdown flushes each sink once instead of per channel.
-    pub struct FlushGuard {
-        sinks: Vec<Arc<dyn Append>>,
+    pub fn query_logger() -> &'static Logger {
+        LOGGERS.get().map_or(&NOOP_LOGGER, |loggers| &loggers.query)
     }
 
-    impl FlushGuard {
-        pub fn flush(&self) {
-            for sink in &self.sinks {
-                if let Err(error) = sink.flush() {
-                    eprintln!("failed to flush log sink: {error}");
-                }
-            }
-        }
+    pub fn compaction_logger() -> &'static Logger {
+        LOGGERS
+            .get()
+            .map_or(&NOOP_LOGGER, |loggers| &loggers.compaction)
     }
 
-    impl Drop for FlushGuard {
-        fn drop(&mut self) {
-            self.flush();
-        }
-    }
-
-    pub fn init() -> Result<FlushGuard, logforth::Error> {
-        // Tag records with the channel name and route them to shared `Arc` clones of the sinks.
+    pub fn init() -> Result<AsyncGuard, logforth::Error> {
         fn channel_logger(
             channel: &'static str,
             json_filter: impl Into<Box<dyn Filter>>,
-            json_sink: &Arc<impl Append>,
-            alert_sink: &Arc<impl Append>,
+            json_sink: &Async,
+            alert_sink: &Arc<Stderr>,
         ) -> Logger {
             let context = StaticDiagnostic::new([("service", "warehouse"), ("channel", channel)]);
             logforth::builder()
@@ -97,11 +84,9 @@ mod logging {
         }
 
         // Construct each physical sink once: async JSON on stdout, warn+ alerts on stderr.
-        let json_sink = Arc::new(
-            AsyncBuilder::new("example-json")
-                .append(Stdout::new().with_layout(JsonLayout::new().utc()))
-                .build()?,
-        );
+        let (json_sink, guard) = AsyncBuilder::new("example-json")
+            .append(Stdout::new().with_layout(JsonLayout::new().utc()))
+            .build()?;
         let alert_sink = Arc::new(Stderr::new().with_layout(TextLayout::new().no_color().utc()));
         let general_filter = RustLogFilterBuilder::from_default_env_or("info")?.build();
         let _ = LOGGERS.set(Loggers {
@@ -119,28 +104,26 @@ mod logging {
                 &alert_sink,
             ),
         });
-        Ok(FlushGuard {
-            sinks: vec![json_sink, alert_sink],
-        })
+        Ok(guard)
     }
 }
 
 mod query_engine {
-    use crate::logging::loggers;
+    use crate::logging::query_logger;
 
     pub fn execute(sql: &str) {
-        let logger = &loggers().query;
+        let logger = query_logger();
         logforth::debug!(logger, ["sql" = sql], "planning query");
         logforth::warn!(logger, ["sql" = sql, "elapsed_ms" = 1250], "slow query");
     }
 }
 
 mod compactor {
-    use crate::logging::loggers;
+    use crate::logging::compaction_logger;
 
     pub fn run_cycle(table: &str) {
         logforth::info!(
-            loggers().compaction,
+            compaction_logger(),
             ["table" = table],
             "starting compaction"
         );
@@ -148,12 +131,11 @@ mod compactor {
 }
 
 fn main() -> Result<(), logforth::Error> {
-    // Safe before `init()`: hits `NOOP_LOGGERS` and is silently discarded.
+    // Safe before `init()`: hits `NOOP_LOGGER` and is silently discarded.
     query_engine::execute("SELECT 1");
 
-    // Dropping `_guard` on exit flushes `json_sink` and `alert_sink` once each.
     let _guard = logging::init()?;
-    logforth::info!(logging::loggers().general, "warehouse started");
+    logforth::info!(logging::general_logger(), "warehouse started");
     query_engine::execute("SELECT count(*) FROM orders");
     compactor::run_cycle("orders");
     Ok(())

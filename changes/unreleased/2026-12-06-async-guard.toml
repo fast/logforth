@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "`AsyncBuilder::build` now returns `Result<(Async, AsyncGuard), Error>`, `Async` now implements `Clone`, and `Async::flush` is replaced by `AsyncGuard::flush` and `Drop`; bind the returned `AsyncGuard` in `main` so pending records drain and the worker thread joins on exit." },
+]
+crates = ["logforth-append-async"]

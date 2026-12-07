@@ -17,6 +17,7 @@ use std::panic::panic_any;
 use std::sync::Arc;
 use std::sync::Barrier;
 use std::sync::Mutex;
+use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
@@ -27,8 +28,9 @@ use logforth::Append;
 use logforth::Diagnostic;
 use logforth::Error;
 use logforth::ErrorSink;
+use logforth::Logger;
 use logforth::LoggerBuilder;
-use logforth::append::Async;
+use logforth::append::AsyncGuard;
 use logforth::append::asynchronous::AsyncBuilder;
 use logforth::diagnostic::ThreadLocalDiagnostic;
 use logforth::layout::JsonLayout;
@@ -44,18 +46,21 @@ fn async_appender_preserves_callsite_context_fans_out_in_order_and_flushes_on_dr
     let first_sink = RecordingAppender::with_layout(JsonLayout::new().utc());
     let second_sink = RecordingAppender::default();
 
-    let async_append = AsyncBuilder::new("it-async-fanout")
+    let (async_append, guard) = AsyncBuilder::new("it-async-fanout")
         .append(first_sink.clone())
         .append(second_sink.clone())
         .build()
         .unwrap();
 
-    let logger = LoggerBuilder::new()
-        .dispatch(|d| {
-            d.diagnostic(ThreadLocalDiagnostic::new())
-                .append(async_append)
-        })
-        .build();
+    static LOGGER: OnceLock<Logger> = OnceLock::new();
+    let logger = LOGGER.get_or_init(|| {
+        LoggerBuilder::new()
+            .dispatch(|d| {
+                d.diagnostic(ThreadLocalDiagnostic::new())
+                    .append(async_append)
+            })
+            .build()
+    });
 
     {
         let _outer = ThreadLocalDiagnostic::scope([("req_id", "req-1"), ("stage", "ingress")]);
@@ -66,9 +71,7 @@ fn async_appender_preserves_callsite_context_fans_out_in_order_and_flushes_on_dr
         }
     }
 
-    logger.flush();
-    assert_eq!(first_sink.flush_count(), 1);
-    assert_eq!(second_sink.flush_count(), 1);
+    guard.flush().unwrap();
 
     let events = first_sink.events();
     assert_eq!(events.len(), 2);
@@ -91,9 +94,8 @@ fn async_appender_preserves_callsite_context_fans_out_in_order_and_flushes_on_dr
         vec!["accepted connection", "completed request"],
     );
 
-    // Dropping `logger` drops `Async`, which must drain queued records and flush inner appenders.
     logforth::info!(logger, ["seq" = 3u64], "closing listener");
-    drop(logger);
+    drop(guard);
 
     assert_eq!(
         second_sink.payloads(),
@@ -103,8 +105,6 @@ fn async_appender_preserves_callsite_context_fans_out_in_order_and_flushes_on_dr
             "closing listener"
         ],
     );
-    assert_eq!(first_sink.flush_count(), 2);
-    assert_eq!(second_sink.flush_count(), 2);
 }
 
 #[derive(Debug)]
@@ -112,9 +112,6 @@ struct GatedAppender {
     entered_append_tx: mpsc::Sender<()>,
     append_gate: Arc<Barrier>,
     block_first_append: AtomicBool,
-    entered_flush_tx: mpsc::Sender<()>,
-    flush_gate: Arc<Barrier>,
-    block_flush: AtomicBool,
     seen: Arc<Mutex<Vec<String>>>,
 }
 
@@ -127,40 +124,25 @@ impl Append for GatedAppender {
         self.seen.lock().unwrap().push(record.payload().to_string());
         Ok(())
     }
-
-    fn flush(&self) -> Result<(), Error> {
-        if self.block_flush.swap(false, Ordering::AcqRel) {
-            self.entered_flush_tx.send(()).unwrap();
-            self.flush_gate.wait();
-        }
-        Ok(())
-    }
 }
 
 #[test]
 fn async_appender_blocks_flush_and_sheds_load_under_drop_incoming() {
     let (entered_append_tx, entered_append_rx) = mpsc::channel();
-    let (entered_flush_tx, entered_flush_rx) = mpsc::channel();
     let append_gate = Arc::new(Barrier::new(2));
-    let flush_gate = Arc::new(Barrier::new(2));
     let seen = Arc::new(Mutex::new(Vec::new()));
 
-    let async_append = Arc::new(
-        AsyncBuilder::new("it-async-backpressure")
-            .max_buffered_records(NonZeroUsize::new(1).unwrap())
-            .overflow_drop_incoming()
-            .append(GatedAppender {
-                entered_append_tx,
-                append_gate: append_gate.clone(),
-                block_first_append: AtomicBool::new(true),
-                entered_flush_tx,
-                flush_gate: flush_gate.clone(),
-                block_flush: AtomicBool::new(true),
-                seen: seen.clone(),
-            })
-            .build()
-            .unwrap(),
-    );
+    let (async_append, guard) = AsyncBuilder::new("it-async-backpressure")
+        .max_buffered_records(NonZeroUsize::new(1).unwrap())
+        .overflow_drop_incoming()
+        .append(GatedAppender {
+            entered_append_tx,
+            append_gate: append_gate.clone(),
+            block_first_append: AtomicBool::new(true),
+            seen: seen.clone(),
+        })
+        .build()
+        .unwrap();
 
     let emit = |msg: &'static str| {
         async_append
@@ -179,17 +161,17 @@ fn async_appender_blocks_flush_and_sheds_load_under_drop_incoming() {
     emit("second");
     emit("dropped");
 
-    let flush_target = async_append.clone();
-    let flush_thread = thread::spawn(move || flush_target.flush());
-
-    // Release record 1 so record 2 drains and the worker reaches the flush barrier.
-    append_gate.wait();
-    entered_flush_rx.recv().unwrap();
-    let finished_before_gate = flush_thread.is_finished();
-
-    flush_gate.wait();
-    assert!(!finished_before_gate);
-    flush_thread.join().unwrap().unwrap();
+    let started = Barrier::new(2);
+    thread::scope(|scope| {
+        let flush_thread = scope.spawn(|| {
+            started.wait();
+            guard.flush().unwrap();
+        });
+        started.wait();
+        assert!(!flush_thread.is_finished());
+        append_gate.wait();
+        flush_thread.join().unwrap();
+    });
 
     assert_eq!(*seen.lock().unwrap(), vec!["first", "second"]);
 }
@@ -207,10 +189,6 @@ impl Append for PanickingAppender {
             2 => panic_any(404u32),
             _ => Ok(()),
         }
-    }
-
-    fn flush(&self) -> Result<(), Error> {
-        panic!("flush panic");
     }
 }
 
@@ -234,7 +212,7 @@ fn async_appender_isolates_worker_errors_and_panics_and_surfaces_callsite_diag_e
     let worker_errors = RecordingErrorSink::default();
     let healthy_sink = RecordingAppender::default();
 
-    let async_append = AsyncBuilder::new("it-async-isolation")
+    let (async_append, guard) = AsyncBuilder::new("it-async-isolation")
         .error_sink(PanickingOnceErrorSink {
             panicked_once: AtomicBool::new(false),
             inner: worker_errors.clone(),
@@ -264,33 +242,36 @@ fn async_appender_isolates_worker_errors_and_panics_and_surfaces_callsite_diag_e
     logforth::info!(logger, "m2");
     logforth::info!(logger, "m3");
     logforth::info!(logger, "m4");
-    logger.flush();
+    guard.flush().unwrap();
 
-    // All four records still reached the healthy sibling appender and flushed cleanly.
+    // All four records still reached the healthy sibling appender.
     assert_eq!(healthy_sink.payloads(), vec!["m1", "m2", "m3", "m4"]);
-    assert_eq!(healthy_sink.flush_count(), 1);
 
     // First error (`m1` static panic) triggered the one-shot `ErrorSink` panic without killing
-    // the worker; all subsequent append and flush failures were recorded.
-    assert_eq!(worker_errors.errors().len(), 8);
+    // the worker; all subsequent append failures were recorded.
+    assert_eq!(worker_errors.errors().len(), 6);
 }
 
 #[derive(Debug)]
 struct SelfDroppingAppender {
-    holder: Arc<Mutex<Option<Arc<Async>>>>,
-    flushed_tx: mpsc::Sender<()>,
+    holder: Arc<Mutex<Option<AsyncGuard>>>,
+    done_tx: mpsc::Sender<()>,
 }
 
 impl Append for SelfDroppingAppender {
     fn append(&self, _: &Record, _: &dyn Diagnostic) -> Result<(), Error> {
-        // Drop the final `Arc<Async>` directly on the worker thread.
-        drop(self.holder.lock().unwrap().take());
+        let mut holder = self.holder.lock().unwrap();
+        if let Some(guard) = holder.as_ref() {
+            assert!(guard.flush().is_err());
+        }
+        drop(holder.take());
         Ok(())
     }
+}
 
-    fn flush(&self) -> Result<(), Error> {
-        let _ = self.flushed_tx.send(());
-        Ok(())
+impl Drop for SelfDroppingAppender {
+    fn drop(&mut self) {
+        let _ = self.done_tx.send(());
     }
 }
 
@@ -299,7 +280,7 @@ fn async_appender_validates_thread_name_skips_empty_worker_and_handles_reentrant
     assert!(AsyncBuilder::new("bad\0worker").build().is_err());
 
     // Appender-less `Async` acts as a no-op without spawning a thread.
-    let inert = AsyncBuilder::new("inert-async")
+    let (inert, inert_guard) = AsyncBuilder::new("inert-async")
         .overflow_block()
         .build()
         .unwrap();
@@ -311,32 +292,38 @@ fn async_appender_validates_thread_name_skips_empty_worker_and_handles_reentrant
             &(),
         )
         .unwrap();
-    inert.flush().unwrap();
+    inert_guard.flush().unwrap();
 
-    // Dropping the sole `Arc<Async>` on the worker thread itself must not self-join/deadlock
-    // and must still run the final shutdown `flush`. Holding `holder`'s lock across `append`
-    // guarantees the worker cannot take the sole `Arc` until the caller releases the guard.
-    let holder: Arc<Mutex<Option<Arc<Async>>>> = Arc::new(Mutex::new(None));
-    let (flushed_tx, flushed_rx) = mpsc::channel();
+    let holder = Arc::new(Mutex::new(None));
+    let (done_tx, done_rx) = mpsc::channel();
+    let sink = RecordingAppender::default();
+    let (reentrant, guard) = AsyncBuilder::new("it-async-reentrant-drop")
+        .max_buffered_records(NonZeroUsize::new(1).unwrap())
+        .append(sink.clone())
+        .append(SelfDroppingAppender {
+            holder: holder.clone(),
+            done_tx,
+        })
+        .build()
+        .unwrap();
+    // Hold the guard in place until the worker takes the first record and the queue is full.
     {
-        let mut guard = holder.lock().unwrap();
-        let reentrant = Arc::new(
-            AsyncBuilder::new("it-async-reentrant-drop")
-                .append(SelfDroppingAppender {
-                    holder: holder.clone(),
-                    flushed_tx,
-                })
-                .build()
-                .unwrap(),
-        );
-        reentrant
-            .append(
-                &RecordBuilder::new().payload(format_args!("boom")).build(),
-                &(),
-            )
-            .unwrap();
-        *guard = Some(reentrant);
+        let mut slot = holder.lock().unwrap();
+        *slot = Some(guard);
+        for msg in ["first", "queued"] {
+            reentrant
+                .append(
+                    &RecordBuilder::new().payload(format_args!("{msg}")).build(),
+                    &(),
+                )
+                .unwrap();
+        }
     }
-
-    flushed_rx.recv().unwrap();
+    done_rx.recv().unwrap();
+    assert_eq!(sink.payloads(), ["first", "queued"]);
+    assert!(
+        reentrant
+            .append(&RecordBuilder::new().build(), &())
+            .is_err()
+    );
 }

@@ -25,8 +25,12 @@
 //! # Transports, framing, and TLS
 //!
 //! Datagrams carry one message per packet. Plain TCP and Unix streams default to line-feed framing.
+//! These transports write each framed message directly to the OS socket without user-space
+//! `BufWriter` buffering.
+//!
 //! [`SocketSyslogBuilder::tcp_tls`] resolves the address once and connects over TCP. Its closure
 //! wraps each connected [`TcpStream`](std::net::TcpStream) in a TLS session and can set socket options first.
+//! The appender calls [`Write::flush`](std::io::Write::flush) on the TLS stream after every record.
 //! After a write or flush error, the next record opens a new TCP connection and runs the closure
 //! again. TLS defaults to RFC 5424 messages with RFC 5425 octet-counting framing.
 //!

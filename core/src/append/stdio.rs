@@ -74,16 +74,11 @@ impl Append for Stdout {
         let mut bytes = Vec::new();
         self.layout.format(record, diags, &mut bytes)?;
         bytes.push(b'\n');
-        std::io::stdout()
+        let mut stdout = std::io::stdout().lock();
+        stdout
             .write_all(&bytes)
+            .and_then(|()| stdout.flush())
             .map_err(|err| Error::new("failed to write to stdout").with_source(err))?;
-        Ok(())
-    }
-
-    fn flush(&self) -> Result<(), Error> {
-        std::io::stdout()
-            .flush()
-            .map_err(|err| Error::new("failed to flush stdout").with_source(err))?;
         Ok(())
     }
 }
@@ -144,13 +139,6 @@ impl Append for Stderr {
         std::io::stderr()
             .write_all(&bytes)
             .map_err(|err| Error::new("failed to write to stderr").with_source(err))?;
-        Ok(())
-    }
-
-    fn flush(&self) -> Result<(), Error> {
-        std::io::stderr()
-            .flush()
-            .map_err(|err| Error::new("failed to flush stderr").with_source(err))?;
         Ok(())
     }
 }

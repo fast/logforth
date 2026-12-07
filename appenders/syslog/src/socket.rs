@@ -122,6 +122,10 @@ impl SocketSyslogBuilder {
     /// options first. After a write or flush error, the next record reconnects to the resolved
     /// addresses and calls the closure with the new stream.
     ///
+    /// Datagram, plain TCP, and Unix stream transports write each framed record directly to the
+    /// OS socket without user-space buffering. This transport calls [`Write::flush`](std::io::Write::flush)
+    /// on the wrapped TLS stream after every record, so callers do not need to flush it.
+    ///
     /// # Errors
     ///
     /// Returns an error if address resolution, TCP connection, or the TLS handshake fails.
@@ -291,6 +295,11 @@ fn make_sender_error(err: io::Error) -> Error {
 }
 
 /// An appender that sends formatted records to a syslog server.
+///
+/// Datagram, plain TCP, and Unix stream transports write each framed record directly to the OS
+/// socket without user-space buffering. [`SocketSyslogBuilder::tcp_tls`] calls
+/// [`Write::flush`](std::io::Write::flush) on the wrapped TLS stream after every record, so callers
+/// do not need to flush it.
 #[derive(Debug)]
 pub struct SocketSyslog {
     sender: Mutex<Sender>,
@@ -347,21 +356,6 @@ impl Append for SocketSyslog {
             .unwrap_or_else(|e| e.into_inner())
             .send(&wire_buf)
             .map_err(|err| Error::new("failed to send syslog message").with_source(err))
-    }
-
-    fn flush(&self) -> Result<(), Error> {
-        self.sender
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .flush()
-            .map_err(|err| Error::new("failed to flush syslog sender").with_source(err))
-    }
-}
-
-impl Drop for SocketSyslog {
-    fn drop(&mut self) {
-        let sender = self.sender.get_mut().unwrap_or_else(|e| e.into_inner());
-        let _ = sender.flush();
     }
 }
 

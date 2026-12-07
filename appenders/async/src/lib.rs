@@ -28,11 +28,9 @@
 //! - **Fault isolation**: operational errors and panics inside worker-side appenders are caught and
 //!   routed to [`AsyncBuilder::error_sink`] (default: [`StderrErrorSink`]) without terminating the
 //!   worker thread.
-//! - **Ordered flushing and shutdown**: [`Append::flush`] waits for all queued records ahead of it
-//!   to be written and flushed; dropping [`Async`] drains remaining queued records, flushes all
-//!   inner appenders, and joins the worker thread. Because Rust does not run destructors on
-//!   `static` items at process exit, call `flush()` explicitly before shutdown when [`Async`] lives
-//!   in a `static` logger.
+//! - **Queue draining and shutdown**: [`AsyncGuard::flush`] waits for the worker to process all
+//!   previously queued records. Dropping [`AsyncGuard`] drains pending records and joins the worker
+//!   when dropped outside the worker thread.
 //!
 //! # Examples
 //!
@@ -43,7 +41,7 @@
 //! use logforth_core::LoggerBuilder;
 //! use logforth_core::append::Testing;
 //!
-//! let async_append = AsyncBuilder::new("logforth-async")
+//! let (async_append, _guard) = AsyncBuilder::new("logforth-async")
 //!     .max_buffered_records(NonZeroUsize::new(1024).unwrap())
 //!     .overflow_drop_incoming()
 //!     .append(Testing::new())
@@ -54,7 +52,6 @@
 //!     .build();
 //!
 //! logforth_core::info!(logger, ["port" = 8080], "server started");
-//! logger.flush();
 //! # Ok::<(), logforth_core::Error>(())
 //! ```
 
@@ -65,6 +62,8 @@ use std::any::Any;
 use std::num::NonZeroUsize;
 use std::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
+use std::sync::Arc;
+use std::sync::atomic;
 use std::sync::mpsc;
 use std::thread;
 use std::thread::JoinHandle;
@@ -84,14 +83,10 @@ use logforth_core::record::RecordOwned;
 ///
 /// # Flushing and Shutdown
 ///
-/// [`Append::flush`] enqueues a barrier and blocks until all previously queued records have been
-/// appended and every inner appender has been flushed. Dropping [`Async`] closes the queue, drains
-/// all pending records, flushes every inner appender, and joins the worker thread (unless dropped
-/// on the worker thread itself).
-///
-/// Because Rust does not run [`Drop`] on `static` items at process exit, applications storing a
-/// [`Logger`][logforth_core::Logger] in a `static` should call `flush()` before exiting so buffered
-/// records are not lost.
+/// [`AsyncGuard::flush`] waits for the worker to process all previously queued records.
+/// Keep the associated [`AsyncGuard`] in `main` to drain pending records at shutdown, including
+/// when the logger lives in a `static`. After the guard is dropped, appending through any clone
+/// returns an error.
 ///
 /// # Examples
 ///
@@ -99,20 +94,23 @@ use logforth_core::record::RecordOwned;
 /// use logforth_append_async::AsyncBuilder;
 /// use logforth_core::append::Stderr;
 ///
-/// let async_append = AsyncBuilder::new("logforth-async-append")
+/// let (async_append, _guard) = AsyncBuilder::new("logforth-async-append")
 ///     .overflow_drop_incoming()
 ///     .append(Stderr::new())
 ///     .build()?;
 /// # Ok::<(), logforth_core::Error>(())
 /// ```
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Async {
     sender: Option<TaskSender>,
-    handle: Option<JoinHandle<()>>,
+    shutdown: Arc<atomic::AtomicBool>,
 }
 
 impl Append for Async {
     fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
+        if self.shutdown.load(atomic::Ordering::Acquire) {
+            return Err(Error::new("failed to send log task to async appender"));
+        }
         let Some(sender) = &self.sender else {
             return Ok(());
         };
@@ -129,30 +127,73 @@ impl Append for Async {
         }));
         sender.send_log(task)
     }
+}
 
-    fn flush(&self) -> Result<(), Error> {
+/// Owns the async worker's lifetime. Dropping the guard drains pending records and joins the
+/// worker thread unless the guard is dropped on the worker itself.
+#[must_use = "dropping the guard immediately shuts down the async worker"]
+#[derive(Debug)]
+pub struct AsyncGuard {
+    sender: Option<TaskSender>,
+    shutdown: Arc<atomic::AtomicBool>,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl AsyncGuard {
+    /// Waits until all previously queued records have been processed by the worker.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if called from the worker thread, if shutdown has started, or if the
+    /// worker exits before acknowledging the flush.
+    pub fn flush(&self) -> Result<(), Error> {
+        if self
+            .handle
+            .as_ref()
+            .is_some_and(|h| h.thread().id() == thread::current().id())
+        {
+            return Err(Error::new(
+                "cannot flush async appender from its own worker thread",
+            ));
+        }
+        if self.shutdown.load(atomic::Ordering::Acquire) {
+            return Err(Error::new("failed to send flush task to async appender"));
+        }
         let Some(sender) = &self.sender else {
             return Ok(());
         };
-
-        let (done_tx, done_rx) = mpsc::sync_channel(1);
-
+        let (done, done_rx) = mpsc::sync_channel(1);
         sender
-            .send_blocking(Task::Flush { done: done_tx })
+            .send_blocking(Task::Flush { done })
             .map_err(|_| Error::new("failed to send flush task to async appender"))?;
-
         done_rx
             .recv()
             .map_err(|err| Error::new("worker exited before completing flush").with_source(err))
     }
 }
 
-impl Drop for Async {
+impl Drop for AsyncGuard {
     fn drop(&mut self) {
-        drop(self.sender.take());
-        if let Some(handle) = self.handle.take()
-            && handle.thread().id() != thread::current().id()
-        {
+        self.shutdown.store(true, atomic::Ordering::Release);
+        let on_worker = self
+            .handle
+            .as_ref()
+            .is_some_and(|h| h.thread().id() == thread::current().id());
+        if let Some(sender) = self.sender.take() {
+            if on_worker {
+                match sender {
+                    TaskSender::Unbounded(tx) => {
+                        let _ = tx.send(Task::Shutdown);
+                    }
+                    TaskSender::BoundedBlock(tx) | TaskSender::BoundedDrop(tx) => {
+                        let _ = tx.try_send(Task::Shutdown);
+                    }
+                }
+                return;
+            }
+            let _ = sender.send_blocking(Task::Shutdown);
+        }
+        if let Some(handle) = self.handle.take() {
             let _ = handle.join();
         }
     }
@@ -205,8 +246,8 @@ impl AsyncBuilder {
     /// Configures [`Append::append`] to drop incoming records without error when the record buffer
     /// is full.
     ///
-    /// [`Append::flush`] still blocks until space is available and all previously buffered records
-    /// have been processed. Has no effect when [`AsyncBuilder::max_buffered_records`] is not set.
+    /// [`AsyncGuard::flush`] still waits for the worker to process all previously queued records.
+    /// This policy has no effect when [`AsyncBuilder::max_buffered_records`] is not set.
     pub fn overflow_drop_incoming(mut self) -> Self {
         self.overflow = Overflow::DropIncoming;
         self
@@ -227,7 +268,7 @@ impl AsyncBuilder {
         self
     }
 
-    /// Validates configuration and spawns the background worker thread.
+    /// Builds a cloneable appender and the guard that shuts down its worker.
     ///
     /// If no inner appenders were registered via [`AsyncBuilder::append`], returns an inert
     /// [`Async`] instance without spawning a thread.
@@ -236,7 +277,7 @@ impl AsyncBuilder {
     ///
     /// Returns an [`Error`] if `thread_name` contains a NUL (`\0`) byte or if spawning the OS
     /// worker thread fails.
-    pub fn build(self) -> Result<Async, Error> {
+    pub fn build(self) -> Result<(Async, AsyncGuard), Error> {
         let Self {
             thread_name,
             appends,
@@ -251,11 +292,19 @@ impl AsyncBuilder {
             ));
         }
 
+        let shutdown = Arc::new(atomic::AtomicBool::new(false));
         if appends.is_empty() {
-            return Ok(Async {
-                sender: None,
-                handle: None,
-            });
+            return Ok((
+                Async {
+                    sender: None,
+                    shutdown: shutdown.clone(),
+                },
+                AsyncGuard {
+                    sender: None,
+                    shutdown,
+                    handle: None,
+                },
+            ));
         }
 
         let (sender, receiver) = match (max_buffered_records, overflow) {
@@ -273,15 +322,23 @@ impl AsyncBuilder {
             }
         };
 
+        let worker_shutdown = shutdown.clone();
         let handle = thread::Builder::new()
             .name(thread_name)
-            .spawn(move || run_worker(receiver, appends, error_sink))
+            .spawn(move || run_worker(receiver, appends, error_sink, worker_shutdown))
             .map_err(|err| Error::new("failed to spawn async worker thread").with_source(err))?;
 
-        Ok(Async {
-            sender: Some(sender),
-            handle: Some(handle),
-        })
+        Ok((
+            Async {
+                sender: Some(sender.clone()),
+                shutdown: shutdown.clone(),
+            },
+            AsyncGuard {
+                sender: Some(sender),
+                shutdown,
+                handle: Some(handle),
+            },
+        ))
     }
 }
 
@@ -291,7 +348,7 @@ enum Overflow {
     DropIncoming,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum TaskSender {
     Unbounded(mpsc::Sender<Task>),
     BoundedBlock(mpsc::SyncSender<Task>),
@@ -329,6 +386,7 @@ struct LogTask {
 enum Task {
     Log(Box<LogTask>),
     Flush { done: mpsc::SyncSender<()> },
+    Shutdown,
 }
 
 #[derive(Debug)]
@@ -347,40 +405,40 @@ fn sink_error(error_sink: &dyn ErrorSink, err: &Error) {
     let _ = catch_unwind(AssertUnwindSafe(|| error_sink.sink(err)));
 }
 
-fn flush_appends(appends: &[Box<dyn Append>], error_sink: &dyn ErrorSink) {
-    for append in appends {
-        if let Err(err) = catch_panic(|| append.flush()) {
-            let err = Error::new("failed to flush appender").with_source(err);
-            sink_error(error_sink, &err);
-        }
-    }
-}
-
 fn run_worker(
     receiver: mpsc::Receiver<Task>,
     appends: Vec<Box<dyn Append>>,
     error_sink: Box<dyn ErrorSink>,
+    shutdown: Arc<atomic::AtomicBool>,
 ) {
-    while let Ok(task) = receiver.recv() {
-        match task {
-            Task::Log(log_task) => {
-                let LogTask { record, diags } = *log_task;
-                record.with(|record| {
-                    for append in &appends {
-                        if let Err(err) = catch_panic(|| append.append(&record, &diags)) {
-                            let err = Error::new("failed to append record").with_source(err);
-                            sink_error(&*error_sink, &err);
-                        }
+    let process = |task| match task {
+        Task::Log(log_task) => {
+            let LogTask { record, diags } = *log_task;
+            record.with(|record| {
+                for append in &appends {
+                    if let Err(err) = catch_panic(|| append.append(&record, &diags)) {
+                        let err = Error::new("failed to append record").with_source(err);
+                        sink_error(&*error_sink, &err);
                     }
-                });
+                }
+            });
+        }
+        Task::Flush { done } => {
+            let _ = done.send(());
+        }
+        Task::Shutdown => {}
+    };
+    while let Ok(task) = receiver.recv() {
+        let stop = matches!(task, Task::Shutdown);
+        process(task);
+        if stop || shutdown.load(atomic::Ordering::Acquire) {
+            for task in receiver.try_iter() {
+                process(task);
             }
-            Task::Flush { done } => {
-                flush_appends(&appends, &*error_sink);
-                let _ = done.send(());
-            }
+            break;
         }
     }
-    flush_appends(&appends, &*error_sink);
+    drop(receiver);
 }
 
 fn catch_panic(f: impl FnOnce() -> Result<(), Error>) -> Result<(), Error> {

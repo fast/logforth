@@ -96,9 +96,6 @@ fn all_macro_levels_and_argument_forms_capture_callsite_location_and_fields() {
     logforth_core::fatal!(logger, ["fatal" = true], "fatal event");
     logforth_core::log!(logger, Level::Info3, ["custom" = 3], "custom level");
 
-    // `fatal!` records severity metadata only and never triggers `flush`.
-    assert_eq!(sink.flush_count(), 0);
-
     let events = sink.events();
     assert_eq!(events.len(), 7);
 

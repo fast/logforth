@@ -1,0 +1,8 @@
+changes = [
+  { category = "breaking", text = "Remove `Append::flush` implementations following the removal of `Append::flush` from `logforth-core`." },
+]
+crates = [
+  "logforth-append-file",
+  "logforth-append-journald",
+  "logforth-append-syslog",
+]

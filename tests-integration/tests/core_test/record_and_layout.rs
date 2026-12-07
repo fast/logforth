@@ -339,7 +339,6 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
         assert_eq!(buf, b"prefix|");
         logger.log(&record);
     }
-    logger.flush();
     assert_eq!(errors.errors().len(), 2);
 }
 
@@ -377,7 +376,6 @@ fn testing_appender_handles_lossy_utf8_and_propagates_layout_errors() {
             .payload(format_args!("triggers-layout-error"))
             .build(),
     );
-    logger.flush();
 
     let reports = errors.errors();
     assert_eq!(reports.len(), 1);
