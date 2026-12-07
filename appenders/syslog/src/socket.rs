@@ -119,12 +119,8 @@ impl SocketSyslogBuilder {
     /// Connects over TCP using RFC 5424 messages and RFC 5425 octet-counting framing.
     ///
     /// The closure wraps each connected [`TcpStream`] in a TLS session and can configure socket
-    /// options first. After a write or flush error, the next record reconnects to the resolved
+    /// options first. After a send error, the next record reconnects to the resolved
     /// addresses and calls the closure with the new stream.
-    ///
-    /// Datagram, plain TCP, and Unix stream transports write each framed record directly to the
-    /// OS socket without user-space buffering. This transport calls [`Write::flush`](std::io::Write::flush)
-    /// on the wrapped TLS stream after every record, so callers do not need to flush it.
     ///
     /// # Errors
     ///
@@ -295,11 +291,6 @@ fn make_sender_error(err: io::Error) -> Error {
 }
 
 /// An appender that sends formatted records to a syslog server.
-///
-/// Datagram, plain TCP, and Unix stream transports write each framed record directly to the OS
-/// socket without user-space buffering. [`SocketSyslogBuilder::tcp_tls`] calls
-/// [`Write::flush`](std::io::Write::flush) on the wrapped TLS stream after every record, so callers
-/// do not need to flush it.
 #[derive(Debug)]
 pub struct SocketSyslog {
     sender: Mutex<Sender>,

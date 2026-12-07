@@ -39,9 +39,10 @@
 //! * Segment files keep their initial name for their entire lifetime and are never renamed on
 //!   rollover.
 //! * [`FileBuilder::rollover_size`] numbers segments in ascending order starting from `1` (oldest)
-//!   within each period. On startup or when entering a rotation period, [`File`] resumes the
-//!   highest-numbered existing segment in that period if adding incoming data stays within the size
-//!   limit, or opens the next sequence number.
+//!   within each period. On startup, [`File`] resumes the highest-numbered existing segment in the
+//!   current period if it is empty or below the size limit, and when entering another period, it
+//!   resumes the highest-numbered existing segment there if empty or if the incoming record fits
+//!   within the size limit; otherwise it opens the next sequence number.
 //! * Relative `basedir` paths passed to [`FileBuilder::new`] are resolved against the current
 //!   working directory during [`FileBuilder::build`] so later working-directory changes do not
 //!   redirect segment creation or cleanup.
@@ -50,17 +51,16 @@
 //!
 //! * [`FileBuilder::max_log_files`] limits the total number of matching regular files across all
 //!   periods, including the active segment. Non-matching files, directories, symlinks, and the
-//!   active segment itself are never removed. If removing a historical file fails, cleanup skips it
-//!   to remove remaining excess segments and reports the first removal error.
+//!   active segment itself are never removed. If removing a historical file fails during rollover,
+//!   cleanup skips it to remove remaining excess segments and returns the first removal error;
+//!   cleanup during [`FileBuilder::build`] is best-effort.
 //! * Each matching segment set assumes single-writer ownership. Share a single
 //!   [`Logger`](logforth_core::Logger) or `Arc<File>` within a process, and configure separate
 //!   directories (or non-overlapping filename patterns) across distinct writer instances or
 //!   processes.
-//! * If determining the rotation period or opening the next segment fails at runtime, [`File`]
-//!   records a `1`-second retry cooldown, appends the current record to the active segment, and
-//!   returns the rollover [`Error`](logforth_core::Error). If post-rollover retention cleanup fails
-//!   after switching segments, the record is written to the new segment and the cleanup
-//!   [`Error`](logforth_core::Error) is returned without throttling rotation on the new segment.
+//! * If rotation fails at runtime, [`File`] keeps writing to the current segment, returns the
+//!   error, and retries after one second. If removing old segments fails, the record is still
+//!   written and the error is returned.
 //!
 //! # Examples
 //!

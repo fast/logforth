@@ -212,9 +212,7 @@ impl OpentelemetryLog {
     /// Emits every occurrence of each top-level attribute key in source location, diagnostic,
     /// then record order instead of keeping only the last occurrence.
     ///
-    /// OpenTelemetry requires unique attribute keys by default, and many receivers handle
-    /// duplicate keys unpredictably; callers enabling this option are responsible for ensuring
-    /// exported keys are unique unless targeting a processor designed for repeated keys.
+    /// Enable this option only when your processor or backend accepts repeated keys.
     ///
     /// # Examples
     ///

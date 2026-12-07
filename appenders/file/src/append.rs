@@ -119,7 +119,7 @@ impl FileBuilder {
         self
     }
 
-    /// Validates the builder configuration, creates and anchors `basedir`, and opens the initial
+    /// Validates the builder configuration, creates `basedir`, and opens the initial
     /// log file.
     ///
     /// Relative `basedir` paths are resolved against [`std::env::current_dir`] during `build` so
@@ -129,8 +129,8 @@ impl FileBuilder {
     ///
     /// Returns an [`Error`] if:
     /// * `filename` is empty, `.`, `..`, or contains `/`, `\`, or `\0`.
-    /// * `filename_suffix` (after stripping at most one leading `.`) is `.`, `..`, or contains `/`,
-    ///   `\`, or `\0`.
+    /// * `filename_suffix` is `.`, or after stripping at most one leading `.` is `.`, `..`, or
+    ///   contains `/`, `\`, or `\0`.
     /// * Time-based rotation is enabled and the system clock or initial rotation period cannot be
     ///   represented in `jiff`.
     /// * Creating or resolving `basedir`, scanning existing segments, or opening the initial
