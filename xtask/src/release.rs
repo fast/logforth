@@ -24,6 +24,9 @@ use std::process::Command;
 use clap::Parser;
 use clap::Subcommand;
 use semver::Version;
+use toml_edit::DocumentMut;
+use toml_edit::Formatted;
+use toml_edit::Item;
 
 use crate::changelog;
 use crate::changelog::ChangeImpact;
@@ -425,80 +428,60 @@ fn manifest_edit(
     bumps: &Bumps,
 ) -> Result<Option<(PathBuf, String)>, String> {
     let original = read_text(path)?;
-    let parse = |text: &str| {
-        toml::from_str::<toml::Value>(text).map_err(|e| format!("{}: {e}", path.display()))
-    };
-    let manifest = parse(&original)?;
-    let deps = manifest
-        .get("workspace")
-        .and_then(|w| w.get("dependencies"));
-    let section = if package.is_some() {
-        "[package]"
-    } else {
-        "[workspace.dependencies]"
-    };
-    let mut pending: BTreeSet<_> = bumps
-        .keys()
-        .filter(|name| match package {
-            Some(pkg) => name.as_str() == pkg,
-            None => deps.is_some_and(|d| d.get(name.as_str()).is_some()),
-        })
-        .map(String::as_str)
-        .collect();
-    let mut updated = String::with_capacity(original.len());
-    let mut in_section = false;
-    for line in original.split_inclusive('\n') {
-        let code = line.split('#').next().unwrap().trim();
-        if code.starts_with('[') {
-            in_section = code == section;
-        }
-        if in_section && let Some((key, _)) = code.split_once('=') {
-            let name = match package {
-                Some(pkg) if key.trim() == "version" => Some(pkg),
-                Some(_) => None,
-                None => Some(key.trim()),
-            };
-            if let Some(name) = name
-                && pending.remove(name)
-            {
-                let (old, new) = &bumps[name];
-                let expected = format!("version = \"{old}\"");
-                if !code.contains(&expected) {
-                    return Err(format!(
-                        "{}: expected {expected} for {name}",
-                        path.display()
-                    ));
+    Ok(edit_manifest(&original, path, package, bumps)?.map(|updated| (path.to_owned(), updated)))
+}
+
+fn edit_manifest(
+    original: &str,
+    path: &Path,
+    package: Option<&str>,
+    bumps: &Bumps,
+) -> Result<Option<String>, String> {
+    let mut manifest = original
+        .parse::<DocumentMut>()
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut changed = false;
+    for (name, (old, new)) in bumps {
+        let version = match package {
+            Some(pkg) if pkg != name => continue,
+            Some(_) => manifest
+                .get_mut("package")
+                .and_then(|pkg| pkg.get_mut("version")),
+            None => {
+                let Some(dep) = manifest
+                    .get_mut("workspace")
+                    .and_then(|workspace| workspace.get_mut("dependencies"))
+                    .and_then(Item::as_table_like_mut)
+                    .and_then(|deps| deps.get_mut(name))
+                else {
+                    continue;
+                };
+                if dep.is_str() {
+                    Some(dep)
+                } else {
+                    dep.get_mut("version")
                 }
-                updated.push_str(&line.replacen(&expected, &format!("version = \"{new}\""), 1));
-                continue;
             }
-        }
-        updated.push_str(line);
-    }
-    if !pending.is_empty() {
-        return Err(format!(
-            "{}: missing version entries for {}",
-            path.display(),
-            pending.into_iter().collect::<Vec<_>>().join(", ")
-        ));
-    }
-    let result = parse(&updated)?;
-    for (name, (_, new)) in bumps {
-        let value = match package {
-            Some(pkg) if pkg == name => result.get("package").and_then(|p| p.get("version")),
-            None if deps.is_some_and(|d| d.get(name.as_str()).is_some()) => {
-                result["workspace"]["dependencies"][name.as_str()].get("version")
-            }
-            _ => continue,
         };
-        if value.and_then(toml::Value::as_str) != Some(new.to_string().as_str()) {
-            return Err(format!(
-                "{}: failed to update version for {name}",
-                path.display()
-            ));
+        let expected = || format!("{}: expected version \"{old}\" for {name}", path.display());
+        let Some(toml_edit::Value::String(value)) = version.and_then(Item::as_value_mut) else {
+            return Err(expected());
+        };
+        if *value.value() != old.to_string() {
+            return Err(expected());
+        }
+        if old != new {
+            let mut replacement = Formatted::new(new.to_string());
+            *replacement.decor_mut() = value.decor().clone();
+            *value = replacement;
+            changed = true;
         }
     }
-    Ok((updated != original).then(|| (path.to_owned(), updated)))
+    if !changed {
+        return Ok(None);
+    }
+    let updated = manifest.to_string();
+    Ok((updated != original).then_some(updated))
 }
 
 fn collect_sources(dir: &Path, files: &mut BTreeSet<PathBuf>) -> Result<(), String> {
@@ -772,6 +755,39 @@ fn tag(root: &Path, targets: &[&PackageInfo], dry_run: bool) -> Result<String, S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn manifest_edits_preserve_formatting_and_check_versions() {
+        let path = Path::new("Cargo.toml");
+        let bumps = ["foo", "bar", "baz", "absent"]
+            .into_iter()
+            .map(|name| (name.into(), (Version::new(1, 0, 0), Version::new(2, 0, 0))))
+            .collect();
+        let package =
+            "[package]\nversion  =  \"1.0.0\" # release\n[dependencies]\nfoo = \"1.0.0\"\n";
+        assert_eq!(
+            edit_manifest(package, path, Some("foo"), &bumps).unwrap(),
+            Some(package.replacen("1.0.0", "2.0.0", 1))
+        );
+
+        let workspace = |version: &str| {
+            format!(
+                r#"[workspace.dependencies]
+foo = {{ path = "foo",  version = "{version}"  }} # inline
+bar = "{version}"  # plain
+other = {{ version = "1.0.0" }}
+
+[workspace.dependencies.baz]
+version  = "{version}" # subtable
+"#
+            )
+        };
+        assert_eq!(
+            edit_manifest(&workspace("1.0.0"), path, None, &bumps).unwrap(),
+            Some(workspace("2.0.0"))
+        );
+        assert!(edit_manifest(&workspace("1.1.0"), path, None, &bumps).is_err());
+    }
 
     #[test]
     fn release_plan_propagates_breaks_across_public_normal_dependencies() {
