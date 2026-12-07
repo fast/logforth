@@ -43,8 +43,7 @@ pub struct CommandRelease {
 enum ReleaseSubcommand {
     /// Show publish order and current release state.
     Status,
-    /// Generate an editable release plan TOML from unreleased fragments, git history, and DAG
-    /// rules.
+    /// Generate an editable release plan TOML.
     Plan {
         #[arg(long, short = 'o', value_name = "PLAN_TOML")]
         output: Option<PathBuf>,
@@ -55,14 +54,17 @@ enum ReleaseSubcommand {
         #[arg(value_name = "PLAN_TOML")]
         plan: PathBuf,
     },
-    /// Reconcile crates.io releases, signed local tags, and origin tags in dependency order.
+    /// Publish staged crates to crates.io in dependency order.
     Publish {
         #[arg(long)]
         dry_run: bool,
-        #[arg(long, value_name = "PLAN_TOML")]
-        plan: Option<PathBuf>,
     },
-    /// Record the UTC release date in changes/archive.toml for staged releases.
+    /// Sign, verify, and push Git tags for staged crates on HEAD.
+    Tag {
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Record the UTC release date once all staged crates have been tagged.
     Date {
         #[arg(value_name = "YYYY-MM-DD")]
         date: Option<String>,
@@ -83,24 +85,35 @@ impl CommandRelease {
     fn execute(self, root: &Path) -> Result<String, String> {
         let sub = self.sub.unwrap_or(ReleaseSubcommand::Status);
         let (ordered, dirs) = workspace(root)?;
-        let tags = git_tags(root)?;
-        if tags.is_empty() {
-            return Err("no git tags found; run `git fetch --tags`".into());
-        }
-        let pending: Vec<_> = ordered
-            .iter()
-            .filter(|p| !tags.contains(&p.tag()))
-            .collect();
         match sub {
-            ReleaseSubcommand::Status => status(root, &ordered, &tags, &pending),
-            ReleaseSubcommand::Prepare { plan } => prepare(root, &ordered, &dirs, &tags, &plan),
-            ReleaseSubcommand::Plan { output } => plan(root, &ordered, &tags, output.as_deref()),
-            ReleaseSubcommand::Publish { dry_run, plan } => {
-                publish(root, &ordered, dry_run, plan.as_deref())
+            ReleaseSubcommand::Status => status(
+                root,
+                &ordered,
+                &git_tags(root)?,
+                &changelog::staged_releases(root)?,
+            ),
+            ReleaseSubcommand::Prepare { plan } => {
+                prepare(root, &ordered, &dirs, &git_tags(root)?, &plan)
+            }
+            ReleaseSubcommand::Plan { output } => {
+                plan(root, &ordered, &git_tags(root)?, output.as_deref())
+            }
+            ReleaseSubcommand::Publish { dry_run } => {
+                let targets = staged_targets(&ordered, &changelog::staged_releases(root)?)?;
+                publish(root, &targets, dry_run)
+            }
+            ReleaseSubcommand::Tag { dry_run } => {
+                let targets = staged_targets(&ordered, &changelog::staged_releases(root)?)?;
+                tag(root, &targets, &git_tags(root)?, dry_run)
             }
             ReleaseSubcommand::Date { date } => {
-                if !pending.is_empty() {
-                    return Err("pending crates have not been published and tagged yet; run `cargo x release publish` first".into());
+                let targets = staged_targets(&ordered, &changelog::staged_releases(root)?)?;
+                let tags = git_tags(root)?;
+                if targets.iter().any(|pkg| !tags.contains(&pkg.tag())) {
+                    return Err(
+                        "staged crates have not been tagged yet; run `cargo x release tag` first"
+                            .into(),
+                    );
                 }
                 let date = match date {
                     Some(raw) => changelog::parse_date(&raw)?,
@@ -223,10 +236,14 @@ fn git_output(root: &Path, args: &[&str]) -> Result<String, String> {
 }
 
 fn git_tags(root: &Path) -> Result<BTreeSet<String>, String> {
-    Ok(git_output(root, &["tag", "--list"])?
+    let tags: BTreeSet<String> = git_output(root, &["tag", "--list"])?
         .lines()
         .map(str::to_owned)
-        .collect())
+        .collect();
+    if tags.is_empty() {
+        return Err("no git tags found; run `git fetch --tags`".into());
+    }
+    Ok(tags)
 }
 
 fn latest_crate_tag(tags: &BTreeSet<String>, name: &str) -> Option<Version> {
@@ -268,20 +285,45 @@ fn is_published_on_crates_io(name: &str, version: &Version) -> Result<bool, Stri
     }
 }
 
+fn staged_targets<'a>(
+    ordered: &'a [PackageInfo],
+    staged: &BTreeMap<String, Version>,
+) -> Result<Vec<&'a PackageInfo>, String> {
+    for (name, version) in staged {
+        let pkg = ordered
+            .iter()
+            .find(|pkg| &pkg.name == name)
+            .ok_or_else(|| format!("unknown staged crate {name} in changes/archive.toml"))?;
+        if &pkg.version != version {
+            return Err(format!(
+                "{name}: Cargo.toml has version {}, changes/archive.toml has staged version {version}",
+                pkg.version
+            ));
+        }
+    }
+    Ok(ordered
+        .iter()
+        .filter(|pkg| staged.contains_key(&pkg.name))
+        .collect())
+}
+
 fn status(
     root: &Path,
     ordered: &[PackageInfo],
     tags: &BTreeSet<String>,
-    pending: &[&PackageInfo],
+    staged: &BTreeMap<String, Version>,
 ) -> Result<String, String> {
     let rows: Vec<_> = ordered
         .iter()
         .map(|p| {
             let latest = latest_crate_tag(tags, &p.name);
-            let state = if tags.contains(&p.tag()) {
-                "released"
-            } else {
-                "pending publish & tag"
+            let tagged = tags.contains(&p.tag());
+            let state = match staged.get(&p.name) {
+                Some(version) if version != &p.version => "staged (version mismatch)",
+                Some(_) if tagged => "staged (tagged)",
+                Some(_) => "staged",
+                None if tagged => "released",
+                None => "untagged",
             };
             let latest = latest.map_or_else(|| "none".to_owned(), |v| format!("v{v}"));
             (&p.name, p.version.to_string(), latest, state)
@@ -302,26 +344,20 @@ fn status(
         )
         .unwrap();
     }
-    if pending.is_empty() {
-        writeln!(
-            out,
-            "\nNo pending crate releases. Unreleased fragments: {}.",
-            changelog::unreleased_count(root)?
-        )
-        .unwrap();
-    } else {
-        let names: Vec<_> = pending
+    out.push('\n');
+    if !staged.is_empty() {
+        let names: Vec<_> = staged
             .iter()
-            .map(|p| format!("{}@{}", p.name, p.version))
+            .map(|(name, version)| format!("{name}@{version}"))
             .collect();
-        writeln!(
-            out,
-            "\nPending release ({} crates): {}",
-            names.len(),
-            names.join(", ")
-        )
-        .unwrap();
+        writeln!(out, "Staged crates ({}): {}", names.len(), names.join(", ")).unwrap();
     }
+    writeln!(
+        out,
+        "Unreleased fragments: {}.",
+        changelog::unreleased_count(root)?
+    )
+    .unwrap();
     Ok(out)
 }
 
@@ -427,64 +463,6 @@ fn compute_release_plan(
     planned
 }
 
-fn normalize_docs_links(line: &str) -> String {
-    let mut normalized = String::new();
-    let mut start = 0;
-    for (at, prefix) in line.match_indices("https://docs.rs/") {
-        let path = &line[at + prefix.len()..];
-        if let Some((name, rest)) = path.split_once('/')
-            && !name.is_empty()
-            && name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-            && let Some((version, _)) = rest.split_once('/')
-            && Version::parse(version).is_ok()
-        {
-            let offset = at + prefix.len() + name.len() + 1;
-            normalized.push_str(&line[start..offset]);
-            normalized.push_str("<VER>");
-            start = offset + version.len();
-        }
-    }
-    normalized.push_str(&line[start..]);
-    normalized
-}
-
-fn is_docs_rs_only_diff(diff: &str) -> bool {
-    let mut in_hunk = false;
-    let mut changed = false;
-    let mut removed = Vec::new();
-    let mut added = Vec::new();
-    let mut lines = diff.lines().peekable();
-    while let Some(line) = lines.next() {
-        if line.starts_with("@@ ") || line.starts_with("diff --git ") {
-            if removed != added {
-                return false;
-            }
-            removed.clear();
-            added.clear();
-            in_hunk = line.starts_with("@@ ");
-        } else if in_hunk && line.starts_with(['-', '+']) {
-            let mut text = normalize_docs_links(&line[1..]);
-            if lines.next_if_eq(&"\\ No newline at end of file").is_none() {
-                text.push('\n');
-            }
-            if line.starts_with('-') {
-                removed.push(text);
-            } else {
-                added.push(text);
-            }
-            changed = true;
-        } else if !(line.starts_with("index ")
-            || line.starts_with("--- ")
-            || line.starts_with("+++ "))
-        {
-            return false;
-        }
-    }
-    changed && removed == added
-}
-
 fn plan(
     root: &Path,
     ordered: &[PackageInfo],
@@ -518,20 +496,11 @@ fn plan(
         let prev = latest_crate_tag(tags, &pkg.name).expect("unreleased crates are planned");
         let range = format!("{}-v{prev}..HEAD", pkg.name);
         let dir = pkg.dir.to_str().expect("Cargo metadata paths are UTF-8");
-        let paths = git_output(root, &["diff", "--name-only", &range, "--", dir])?;
-        if !paths.is_empty() {
-            let reason = if paths
-                .lines()
-                .all(|p| p == "README.md" || p.ends_with("/README.md"))
-            {
-                format!("README-only changes since v{prev}")
-            } else if is_docs_rs_only_diff(&git_output(root, &["diff", "-U0", &range, "--", dir])?)
-            {
-                format!("docs.rs link updates only since v{prev}")
-            } else {
-                format!("git changes since v{prev} without changelog fragment")
-            };
-            notes.push(reason);
+        let count = git_output(root, &["rev-list", "--count", &range, "--", dir])?;
+        if count != "0" {
+            notes.push(format!(
+                "{count} commit(s) since v{prev} without changelog fragment"
+            ));
         }
         if !notes.is_empty() {
             writeln!(
@@ -760,250 +729,27 @@ fn run_checked(cmd: &mut Command) -> Result<(), String> {
     Ok(())
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
-struct RemoteTag {
-    object: String,
-    commit: String,
-    is_annotated: bool,
-}
-
-fn parse_remote_tags(stdout: &str) -> BTreeMap<String, RemoteTag> {
-    let mut tags = BTreeMap::<String, RemoteTag>::new();
-    for line in stdout.lines() {
-        let mut fields = line.split_whitespace();
-        let (Some(sha), Some(reference)) = (fields.next(), fields.next()) else {
-            continue;
-        };
-        if let Some(tag) = reference.strip_prefix("refs/tags/") {
-            if let Some(name) = tag.strip_suffix("^{}") {
-                let remote = tags.entry(name.to_owned()).or_default();
-                remote.commit = sha.to_owned();
-                remote.is_annotated = true;
-            } else {
-                let remote = tags.entry(tag.to_owned()).or_default();
-                remote.object = sha.to_owned();
-                if !remote.is_annotated {
-                    remote.commit = sha.to_owned();
-                }
-            }
-        }
+fn publish(root: &Path, targets: &[&PackageInfo], dry_run: bool) -> Result<String, String> {
+    if targets.is_empty() {
+        return Ok(
+            "Nothing to publish: no staged crate releases in changes/archive.toml.\n".into(),
+        );
     }
-    tags
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum PublishAction {
-    Publish,
-    Skip,
-}
-#[derive(Debug, PartialEq, Eq)]
-enum LocalTagAction {
-    Create,
-    Fetch,
-    Verified,
-}
-#[derive(Debug, PartialEq, Eq)]
-enum RemoteTagAction {
-    Push,
-    Synced,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-struct ReconcileActions {
-    registry: PublishAction,
-    local: LocalTagAction,
-    remote: RemoteTagAction,
-}
-
-fn reconcile_actions(
-    tag: &str,
-    head: &str,
-    published: bool,
-    local_tag: Option<(&str, &str)>,
-    remote_tag: Option<&RemoteTag>,
-    verify_local: impl FnOnce() -> Result<(), String>,
-) -> Result<ReconcileActions, String> {
-    let remote = if let Some(tag_info) = remote_tag {
-        if tag_info.commit != head {
-            return Err(format!(
-                "remote tag {tag} on origin points to {}, expected {head}",
-                tag_info.commit
-            ));
-        }
-        if !tag_info.is_annotated {
-            return Err(format!("remote tag {tag} on origin is lightweight"));
-        }
-        RemoteTagAction::Synced
-    } else {
-        RemoteTagAction::Push
-    };
-    let local = if let Some((object, actual)) = local_tag {
-        if actual != head {
-            return Err(format!(
-                "local tag {tag} points to {actual}, expected {head}"
-            ));
-        }
-        verify_local()?;
-        if remote_tag.is_some_and(|r| r.object != object) {
-            return Err(format!(
-                "local tag {tag} and origin have different tag objects"
-            ));
-        }
-        LocalTagAction::Verified
-    } else if remote_tag.is_some() {
-        LocalTagAction::Fetch
-    } else {
-        LocalTagAction::Create
-    };
-    Ok(ReconcileActions {
-        registry: if published {
-            PublishAction::Skip
-        } else {
-            PublishAction::Publish
-        },
-        local,
-        remote,
-    })
-}
-
-fn publish(
-    root: &Path,
-    ordered: &[PackageInfo],
-    dry_run: bool,
-    plan: Option<&Path>,
-) -> Result<String, String> {
     if !dry_run {
         ensure_clean_worktree(root)?;
     }
-    let plan = plan.map(ReleasePlan::read).transpose()?;
-    if let Some(plan) = &plan {
-        if plan.crates.is_empty() {
-            return Err("release plan specifies no crates".into());
+    let mut unpublished_in_batch = BTreeSet::new();
+    let mut published = Vec::new();
+    for &pkg in targets {
+        let PackageInfo { name, version, .. } = pkg;
+        if is_published_on_crates_io(name, version)? {
+            println!("Skipping {name}@{version} (already on crates.io)");
+            continue;
         }
-        for (name, version) in &plan.crates {
-            let pkg = ordered
-                .iter()
-                .find(|p| &p.name == name)
-                .ok_or_else(|| format!("unknown publishable crate {name}"))?;
-            if &pkg.version != version {
-                return Err(format!(
-                    "{name}: planned {version}, working tree has {}",
-                    pkg.version
-                ));
-            }
-        }
-    }
-    let remote = parse_remote_tags(&git_output(root, &["ls-remote", "--tags", "origin"])?);
-    let local_tag_oids: BTreeMap<String, String> = git_output(
-        root,
-        &[
-            "for-each-ref",
-            "--format=%(refname:short) %(objectname)",
-            "refs/tags",
-        ],
-    )?
-    .lines()
-    .filter_map(|line| line.split_once(' '))
-    .map(|(tag, object)| (tag.to_owned(), object.to_owned()))
-    .collect();
-    let targets: Vec<_> = if let Some(plan) = plan {
-        ordered
-            .iter()
-            .filter(|p| plan.crates.contains_key(&p.name))
-            .collect()
-    } else {
-        ordered
-            .iter()
-            .filter(|p| {
-                let tag = p.tag();
-                remote
-                    .get(&tag)
-                    .is_none_or(|r| local_tag_oids.get(&tag) != Some(&r.object))
-            })
-            .collect()
-    };
-    if targets.is_empty() {
-        return Ok(
-            "Nothing to reconcile: all publishable crates are tagged locally and on origin.\n"
-                .into(),
-        );
-    }
-    let head = git_output(root, &["rev-parse", "HEAD"])?;
-    let mut items = Vec::new();
-    for pkg in targets {
-        let tag = pkg.tag();
-        let published = is_published_on_crates_io(&pkg.name, &pkg.version)?;
-        let local_tag = if let Some(object) = local_tag_oids.get(&tag) {
-            let commit = git_output(root, &["rev-list", "-n", "1", &format!("refs/tags/{tag}")])?;
-            Some((object.as_str(), commit))
-        } else {
-            None
-        };
-        let actions = reconcile_actions(
-            &tag,
-            &head,
-            published,
-            local_tag
-                .as_ref()
-                .map(|(object, commit)| (*object, commit.as_str())),
-            remote.get(&tag),
-            || git_output(root, &["verify-tag", &format!("refs/tags/{tag}")]).map(|_| ()),
-        )?;
-        items.push((pkg, actions));
-    }
-    let nw = items
-        .iter()
-        .map(|(p, _)| p.name.len())
-        .max()
-        .unwrap()
-        .max(5);
-    let vw = items
-        .iter()
-        .map(|(p, _)| p.version.to_string().len())
-        .max()
-        .unwrap()
-        .max(7);
-    println!("Reconcile plan for HEAD {}", &head[..12.min(head.len())]);
-    println!(
-        "{:>3}  {:nw$}  {:vw$}  {:9}  {:9}  Remote tag",
-        "#", "Crate", "Version", "crates.io", "Local tag"
-    );
-    for (i, (pkg, actions)) in items.iter().enumerate() {
-        let registry = match actions.registry {
-            PublishAction::Publish => "publish",
-            PublishAction::Skip => "skip",
-        };
-        let local = match actions.local {
-            LocalTagAction::Create => "create",
-            LocalTagAction::Fetch => "fetch",
-            LocalTagAction::Verified => "verified",
-        };
-        let remote = match actions.remote {
-            RemoteTagAction::Push => "push",
-            RemoteTagAction::Synced => "synced",
-        };
-        println!(
-            "{:>3}  {:nw$}  {:vw$}  {registry:9}  {local:9}  {remote}",
-            i + 1,
-            pkg.name,
-            pkg.version.to_string()
-        );
-    }
-    let push_tags: Vec<_> = items
-        .iter()
-        .filter(|(_, a)| a.remote == RemoteTagAction::Push)
-        .map(|(p, _)| p.tag())
-        .collect();
-    if dry_run {
-        let mut unpublished_in_batch = BTreeSet::new();
-        for (pkg, actions) in items {
-            if actions.registry == PublishAction::Skip {
-                continue;
-            }
-            let PackageInfo { name, version, .. } = pkg;
-            let mut cmd = Command::new("cargo");
-            cmd.current_dir(root)
-                .args(["publish", "--registry", "crates-io"]);
+        let mut cmd = Command::new("cargo");
+        cmd.current_dir(root)
+            .args(["publish", "--registry", "crates-io"]);
+        if dry_run {
             run_checked(
                 Command::new("cargo")
                     .current_dir(root)
@@ -1038,54 +784,67 @@ fn publish(
                 );
             }
             unpublished_in_batch.insert(name.clone());
+        } else {
+            run_checked(cmd.args(["--locked", "--package", name]))?;
+            published.push(format!("{name}@{version}"));
         }
-        if push_tags.is_empty() {
-            return Ok("Dry run complete. No tags to push.\n".into());
+    }
+    if dry_run {
+        return Ok(format!(
+            "Dry run complete for {} staged crate(s).\n",
+            targets.len()
+        ));
+    }
+    if published.is_empty() {
+        return Ok("Published staged crates: none (all already on crates.io).\n".into());
+    }
+    Ok(format!(
+        "Published staged crates: {}\n",
+        published.join(", ")
+    ))
+}
+
+fn tag(
+    root: &Path,
+    targets: &[&PackageInfo],
+    local_tags: &BTreeSet<String>,
+    dry_run: bool,
+) -> Result<String, String> {
+    if targets.is_empty() {
+        return Ok("Nothing to tag: no staged crate releases in changes/archive.toml.\n".into());
+    }
+    if !dry_run {
+        ensure_clean_worktree(root)?;
+    }
+    let head = git_output(root, &["rev-parse", "HEAD"])?;
+    let short = &head[..12.min(head.len())];
+    let mut push_tags = Vec::new();
+    for pkg in targets {
+        let tag = pkg.tag();
+        let reference = format!("refs/tags/{tag}");
+        if local_tags.contains(&tag) {
+            let actual = git_output(root, &["rev-list", "-n", "1", &reference])?;
+            if actual != head {
+                return Err(format!(
+                    "local tag {tag} points to {actual}, expected {head}"
+                ));
+            }
+            git_output(root, &["verify-tag", &reference])?;
+            println!("Verified existing signed tag {tag} on {short}");
+        } else if dry_run {
+            println!("Would create signed tag {tag} on {short}");
+        } else {
+            let msg = format!("chore: Release {} version {}", pkg.name, pkg.version);
+            git_output(root, &["tag", "--sign", &tag, "--message", &msg, "HEAD"])?;
+            git_output(root, &["verify-tag", &reference])?;
+            println!("Created and verified signed tag {tag} on {short}");
         }
+        push_tags.push(tag);
+    }
+    if dry_run {
         return Ok(format!(
             "Dry run complete. Would push tags: {}\n",
             push_tags.join(" ")
-        ));
-    }
-    if push_tags.is_empty()
-        && items
-            .iter()
-            .all(|(_, a)| a.registry == PublishAction::Skip && a.local == LocalTagAction::Verified)
-    {
-        return Ok("Nothing to reconcile: all target crates are published and tagged locally and on origin.\n".into());
-    }
-    let count = items.len();
-    for (pkg, actions) in items {
-        let PackageInfo { name, version, .. } = pkg;
-        let tag = pkg.tag();
-        let reference = format!("refs/tags/{tag}");
-        if actions.local == LocalTagAction::Fetch {
-            let refspec = format!("{reference}:{reference}");
-            git_output(root, &["fetch", "--no-tags", "origin", &refspec])?;
-            git_output(root, &["verify-tag", &reference])?;
-            if git_output(root, &["rev-parse", &reference])? != remote[&tag].object {
-                return Err(format!("remote tag {tag} changed during reconciliation"));
-            }
-        }
-        if actions.registry == PublishAction::Publish {
-            run_checked(Command::new("cargo").current_dir(root).args([
-                "publish",
-                "--registry",
-                "crates-io",
-                "--locked",
-                "--package",
-                name,
-            ]))?;
-        }
-        if actions.local == LocalTagAction::Create {
-            let msg = format!("chore: Release {name} version {version}");
-            git_output(root, &["tag", "--sign", &tag, "--message", &msg, "HEAD"])?;
-            git_output(root, &["verify-tag", &reference])?;
-        }
-    }
-    if push_tags.is_empty() {
-        return Ok(format!(
-            "Reconciled {count} crates. All target tags are already synced.\n"
         ));
     }
     run_checked(
@@ -1098,40 +857,12 @@ fn publish(
                     .map(|tag| format!("refs/tags/{tag}:refs/tags/{tag}")),
             ),
     )?;
-    Ok(format!(
-        "Reconciled {count} crates. Pushed tags: {}\n",
-        push_tags.join(" ")
-    ))
+    Ok(format!("Tagged and pushed: {}\n", push_tags.join(" ")))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn remote_tags_preserve_objects_and_peeled_commits_in_either_order() {
-        let refs = "object refs/tags/a\ncommit refs/tags/a^{}\nother refs/tags/b^{}\nobject refs/tags/b\nlight refs/tags/c\nbranch refs/heads/main";
-        assert_eq!(
-            parse_remote_tags(refs),
-            [
-                ("a", "object", "commit", true),
-                ("b", "object", "other", true),
-                ("c", "light", "light", false),
-            ]
-            .map(|(name, object, commit, is_annotated)| {
-                (
-                    name.into(),
-                    RemoteTag {
-                        object: object.into(),
-                        commit: commit.into(),
-                        is_annotated,
-                    },
-                )
-            })
-            .into_iter()
-            .collect()
-        );
-    }
 
     #[test]
     fn release_plan_propagates_breaks_across_public_normal_dependencies() {
@@ -1259,83 +990,33 @@ mod tests {
     }
 
     #[test]
-    fn docs_rs_rewrites_must_preserve_each_hunk() {
-        let link = "@@ -1 +1 @@\n-/// https://docs.rs/core/0.5.0/ and https://docs.rs/api/1.0.0/\n+/// https://docs.rs/core/0.6.0/ and https://docs.rs/api/1.1.0/";
-        assert!(is_docs_rs_only_diff(link));
-        assert!(!is_docs_rs_only_diff(&format!("{link} new text")));
-        assert!(!is_docs_rs_only_diff(&format!(
-            "{link}\n@@ -8 +8 @@\n-fn old()\n+fn new()"
-        )));
-        assert!(!is_docs_rs_only_diff(
-            "@@ -1 +0,0 @@\n-old\n@@ -8,0 +8 @@\n+old"
-        ));
-        assert!(!is_docs_rs_only_diff("diff --git a/doc b/doc"));
-    }
+    fn staged_targets_preserves_topological_order_and_rejects_version_mismatch() {
+        let version = Version::new(1, 0, 0);
+        let ordered = ["upstream", "unrelated", "dependent"].map(|name| PackageInfo {
+            name: name.into(),
+            version: version.clone(),
+            manifest_path: PathBuf::new(),
+            dir: PathBuf::new(),
+            normal_deps: BTreeSet::new(),
+            publish_deps: BTreeSet::new(),
+        });
+        let mut staged = BTreeMap::from([
+            ("dependent".into(), version.clone()),
+            ("upstream".into(), version.clone()),
+        ]);
+        let targets = staged_targets(&ordered, &staged).unwrap();
+        assert_eq!(
+            targets
+                .iter()
+                .map(|pkg| pkg.name.as_str())
+                .collect::<Vec<_>>(),
+            ["upstream", "dependent"]
+        );
 
-    #[test]
-    fn reconciliation_retries_push_and_rejects_conflicting_tags() {
-        let local = Some(("object", "head"));
-        let remote = RemoteTag {
-            object: "object".into(),
-            commit: "head".into(),
-            is_annotated: true,
-        };
-        let actions = reconcile_actions("v1", "head", true, local, None, || Ok(())).unwrap();
-        assert_eq!(
-            actions,
-            ReconcileActions {
-                registry: PublishAction::Skip,
-                local: LocalTagAction::Verified,
-                remote: RemoteTagAction::Push
-            }
-        );
-        let missing_local = || panic!("missing local tag");
-        let actions =
-            reconcile_actions("v1", "head", true, None, Some(&remote), missing_local).unwrap();
-        assert_eq!(
-            actions,
-            ReconcileActions {
-                registry: PublishAction::Skip,
-                local: LocalTagAction::Fetch,
-                remote: RemoteTagAction::Synced,
-            }
-        );
-        assert!(
-            reconcile_actions(
-                "v1",
-                "head",
-                true,
-                Some(("re-signed", "head")),
-                Some(&remote),
-                || Ok(())
-            )
-            .is_err()
-        );
-        let lightweight = RemoteTag {
-            object: "head".into(),
-            commit: "head".into(),
-            is_annotated: false,
-        };
-        assert!(
-            reconcile_actions("v1", "head", true, None, Some(&lightweight), missing_local).is_err()
-        );
-        let err = reconcile_actions("v1", "head", true, Some(("object", "old")), None, || {
-            panic!("unexpected verification")
-        })
-        .unwrap_err();
-        assert_eq!(err, "local tag v1 points to old, expected head");
-        let stale = RemoteTag {
-            commit: "old".into(),
-            ..remote
-        };
-        let err =
-            reconcile_actions("v1", "head", true, None, Some(&stale), missing_local).unwrap_err();
-        assert_eq!(err, "remote tag v1 on origin points to old, expected head");
-        assert!(
-            reconcile_actions("v1", "head", true, local, None, || Err(
-                "invalid signature".into()
-            ))
-            .is_err()
-        );
+        staged.insert("unknown".into(), version);
+        assert!(staged_targets(&ordered, &staged).is_err());
+        staged.remove("unknown");
+        staged.insert("upstream".into(), Version::new(2, 0, 0));
+        assert!(staged_targets(&ordered, &staged).is_err());
     }
 }

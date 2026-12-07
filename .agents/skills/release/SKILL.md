@@ -13,7 +13,7 @@ Use this skill when planning, preparing, or publishing a Logforth release.
 - **Partial releases by default**: Bump and publish only crates with user-observable changes or SemVer-propagated dependency updates rather than bumping the entire workspace in lockstep, unless `logforth-core` itself introduces a breaking change or a workspace-wide MSRV increase applies. Do not bump `logforth` solely to create a changelog anchor when releasing underlying or standalone crates compatibly.
 - **Single frozen `RELEASE_COMMIT`**: Prepare all version bumps, documentation updates, `Cargo.lock` refreshes, and `changes/archive.toml` entries in one reviewed pull request merged to `main`, then publish and push signed Git tags directly from that merged commit. Do not edit `changes/archive.toml` by hand.
 - **Three-component caret bounds without `=`**: Keep `version = "X.Y.Z"` caret requirements in `[workspace.dependencies]` (never exact `=X.Y.Z` pins on stable releases), and raise external library dependency floors in `[workspace.dependencies]` only when Logforth requires a newly added upstream API or bug fix.
-- **Explicit authorization for irreversible steps**: Drafting a release plan, running `cargo x release prepare`, and opening pull requests are reversible, whereas running `cargo x release publish` (without `--dry-run`) uploads to crates.io and pushes Git tags and requires explicit maintainer authorization.
+- **Explicit authorization for irreversible steps**: Drafting a release plan, running `cargo x release prepare`, and opening pull requests are reversible, whereas running `cargo x release publish` (without `--dry-run`) uploads to crates.io and `cargo x release tag` (without `--dry-run`) pushes signed Git tags; both require explicit maintainer authorization.
 
 ## 1. Draft the Release Plan
 
@@ -27,7 +27,7 @@ cargo x changelog
 cargo x release plan -o /tmp/release-plan.toml
 ```
 
-`cargo x release plan` combines `changes/unreleased/*.toml`, per-crate `git diff <crate>-v<prev>..HEAD` checks (separating `README.md`-only and `docs.rs`-link-only edits from un-fragmented source changes in inline comments), and four-tier DAG propagation using pre-`1.0` SemVer (`0.x` minor for breaking changes, patch for compatible features or fixes) and Rust [RFC 1105](https://rust-lang.github.io/rfcs/1105-api-evolution.html) public-dependency rules:
+`cargo x release plan` combines `changes/unreleased/*.toml`, per-crate commit counts since each crate's latest `<crate>-v<prev>` tag, and four-tier DAG propagation using pre-`1.0` SemVer (`0.x` minor for breaking changes, patch for compatible features or fixes) and Rust [RFC 1105](https://rust-lang.github.io/rfcs/1105-api-evolution.html) public-dependency rules:
 
 | Tier                     | Crates                                                                | Versioning and Propagation Rule                                                                                                                                                                                                                                                                                                                                                                    |
 | :----------------------- | :-------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -68,6 +68,7 @@ Run the validation suite locally before opening or updating the pull request:
 ```shell
 cargo x lint
 cargo x release publish --dry-run
+cargo x release tag --dry-run
 cargo x check
 cargo x test
 ```
@@ -76,7 +77,7 @@ Wait for required CI checks (`stable`, `nightly`, and MSRV across Linux, macOS, 
 
 ## 3. Publish and Tag `RELEASE_COMMIT`
 
-Once authorized to publish, check out the merged `RELEASE_COMMIT` on a clean working tree (or detached worktree) and run `cargo x release publish` (pass `--plan <plan.toml>` to constrain reconciliation to an explicit plan):
+Once authorized to publish, check out the merged `RELEASE_COMMIT` on a clean working tree (or detached worktree) and run `cargo x release publish` followed by `cargo x release tag`:
 
 ```shell
 git fetch origin main --tags
@@ -84,13 +85,14 @@ git checkout "${RELEASE_COMMIT}"
 cargo x release
 cargo x release publish --dry-run
 cargo x release publish
+cargo x release tag --dry-run
+cargo x release tag
 ```
 
-`cargo x release publish` reconciles three states across all target crates in wave-by-wave dependency order (`logforth-core`, `logforth-logfmt`, and `logforth-syslog` -> peripheral extensions including `logforth-layout-json` -> `logforth-append-file` and `logforth-append-opentelemetry` -> `logforth`), so interrupted runs can be safely repeated until converged:
+Both commands use the staged (undated) `[<crate>."<version>"]` entries in `changes/archive.toml` (verified against each crate's `Cargo.toml`) as their single source of truth, so they remain decoupled and safely repeatable in either order (local `publish` -> `tag` today, or tag/workflow-triggered OIDC CI `publish` later):
 
-- **crates.io**: uploads crates not yet live on crates.io (`cargo publish --registry crates-io --locked --package <crate>`) and skips already-published versions.
-- **Local signed tags**: creates and verifies GPG-signed annotated `<crate>-v<version>` tags on `HEAD` (`git tag --sign` + `git verify-tag`); if a local tag already exists, verifies its signature and that it points to `HEAD` (or fetches and verifies the exact remote annotated tag object when present on `origin` and missing locally), failing fast on commit, signature, or tag-object mismatches.
-- **Remote `origin` tags**: pushes every unpushed `<crate>-v<version>` tag via explicit refspecs (`git push --no-follow-tags origin refs/tags/<tag>:refs/tags/<tag>`), including verified local tags left unpushed by an earlier interrupted run, and verifies already-pushed tags point to the exact same annotated tag object and commit.
+- **`cargo x release publish`**: uploads staged crates to crates.io in wave-by-wave dependency order (`logforth-core`, `logforth-logfmt`, and `logforth-syslog` -> peripheral extensions including `logforth-layout-json` -> `logforth-append-file` and `logforth-append-opentelemetry` -> `logforth`) via `cargo publish --registry crates-io --locked --package <crate>`, skipping versions already live on crates.io without touching Git tags.
+- **`cargo x release tag`**: creates and verifies GPG-signed annotated `<crate>-v<version>` tags on `HEAD` (`git tag --sign` + `git verify-tag`, verifying any pre-existing local tag's signature and commit match `HEAD`) and pushes all staged tags via explicit refspecs (`git push --no-follow-tags origin refs/tags/<tag>:refs/tags/<tag>`).
 
 After publication and tag push complete, open a follow-up pull request stamping the actual UTC release date onto the staged entries in `changes/archive.toml`:
 

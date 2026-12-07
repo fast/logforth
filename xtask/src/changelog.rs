@@ -489,6 +489,18 @@ pub fn record_release_date(root: &Path, date: Date) -> Result<Vec<(String, Versi
     Ok(updated)
 }
 
+pub fn staged_releases(root: &Path) -> Result<BTreeMap<String, Version>, String> {
+    let workspace = publishable_crates(root)?;
+    let archive = load_archive(&root.join("changes/archive.toml"), &workspace.versions)?;
+    let mut staged = BTreeMap::new();
+    for (name, versions) in archive {
+        if let Some((version, _)) = versions.into_iter().find(|(_, block)| block.date.is_none()) {
+            staged.insert(name, version);
+        }
+    }
+    Ok(staged)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ChangeImpact {
     Patch,
