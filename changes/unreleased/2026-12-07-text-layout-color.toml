@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "`TextLayout::new` and `TextLayout::default` now omit ANSI severity colors by default, and `TextLayout::no_color` is replaced by `TextLayout::color(bool)`; call `.color(true)` to enable ANSI coloring." },
+]
+crates = ["logforth-layout-text"]

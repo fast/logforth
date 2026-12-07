@@ -20,6 +20,9 @@
 //! [`LogStarterExt`] to call `.install()` / `.try_install()` directly on a [`LoggerBuilder`] or
 //! [`Logger`] constructed via [`builder`].
 
+use std::ffi::OsStr;
+use std::io::IsTerminal as _;
+
 use logforth_bridge_log::LogBridge;
 
 use crate::Append;
@@ -33,6 +36,7 @@ use crate::append;
 use crate::builder;
 use crate::error::StderrErrorSink;
 use crate::filter::rustlog::RustLogFilterBuilder;
+use crate::layout::TextLayout;
 
 mod sealed {
     pub trait Sealed {}
@@ -113,6 +117,14 @@ enum StarterSink {
 }
 
 impl StarterSink {
+    fn is_terminal(&self) -> bool {
+        match self {
+            Self::Stdout(_) => std::io::stdout().is_terminal(),
+            Self::Stderr(_) => std::io::stderr().is_terminal(),
+            Self::Testing(_) => std::io::stdout().is_terminal() && std::io::stderr().is_terminal(),
+        }
+    }
+
     fn into_append(self, layout: Box<dyn Layout>) -> Box<dyn Append> {
         match self {
             Self::Stdout(a) => Box::new(a.with_layout(layout)),
@@ -120,6 +132,20 @@ impl StarterSink {
             Self::Testing(a) => Box::new(a.with_layout(layout)),
         }
     }
+}
+
+fn resolve_color(
+    is_terminal: bool,
+    no_color: Option<&OsStr>,
+    clicolor_force: Option<&OsStr>,
+) -> bool {
+    if no_color.is_some_and(|v| !v.is_empty()) {
+        return false;
+    }
+    if clicolor_force.is_some_and(|v| !v.is_empty() && v != "0") {
+        return true;
+    }
+    is_terminal
 }
 
 /// Creates a starter preset writing to [`append::Stdout`] and respecting `RUST_LOG`.
@@ -161,13 +187,17 @@ pub fn testing() -> LogStarter {
 /// A single-sink preset builder for installing Logforth into the [`log`] facade.
 ///
 /// Uses [`RustLogFilterBuilder::from_default_env`] to read `RUST_LOG`, defaulting to `Error` when
-/// unset. Formats records with [`TextLayout::default`](crate::layout::TextLayout::default) and
-/// reports logging errors through [`StderrErrorSink`].
+/// unset, and reports logging errors through [`StderrErrorSink`].
+///
+/// The default [`TextLayout`] colors severity labels when the target stream is a terminal:
+/// stdout for [`stdout`], stderr for [`stderr`], and both streams for [`testing`].
+/// A non-empty `NO_COLOR` disables coloring. Otherwise, a non-empty `CLICOLOR_FORCE` other
+/// than `"0"` forces coloring. [`LogStarter::layout`] replaces this layout as-is.
 #[derive(Debug)]
 pub struct LogStarter {
     sink: StarterSink,
     filter: Option<Box<dyn Filter>>,
-    layout: Box<dyn Layout>,
+    layout: Option<Box<dyn Layout>>,
     error_sink: Box<dyn ErrorSink>,
 }
 
@@ -176,12 +206,15 @@ impl LogStarter {
         Self {
             sink,
             filter: None,
-            layout: Box::new(crate::layout::TextLayout::default()),
+            layout: None,
             error_sink: Box::new(StderrErrorSink::default()),
         }
     }
 
-    /// Overrides the layout for the preset appender.
+    /// Replaces the default [`TextLayout`] with the supplied layout as-is.
+    ///
+    /// The terminal and environment coloring rules of [`LogStarter`] apply only to its default
+    /// layout.
     ///
     /// # Examples
     ///
@@ -193,7 +226,7 @@ impl LogStarter {
     /// log::error!("This error will be logged to stderr.");
     /// ```
     pub fn layout(mut self, layout: impl Into<Box<dyn Layout>>) -> Self {
-        self.layout = layout.into();
+        self.layout = Some(layout.into());
         self
     }
 
@@ -286,6 +319,14 @@ impl LogStarter {
                 Box::new(builder.build())
             }
         };
+        let layout = layout.unwrap_or_else(|| {
+            let color = resolve_color(
+                sink.is_terminal(),
+                std::env::var_os("NO_COLOR").as_deref(),
+                std::env::var_os("CLICOLOR_FORCE").as_deref(),
+            );
+            Box::new(TextLayout::new().color(color))
+        });
         let append = sink.into_append(layout);
         Ok(builder()
             .error_sink(error_sink)
@@ -309,5 +350,27 @@ impl LogStarter {
     /// ```
     pub fn build(self) -> Logger {
         self.try_build().expect("failed to build starter logger")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn color_precedence() {
+        for is_terminal in [false, true] {
+            for no_color in [None, Some(""), Some("0"), Some("1")] {
+                for force in [None, Some(""), Some("0"), Some("1")] {
+                    let expected =
+                        matches!(no_color, None | Some("")) && (force == Some("1") || is_terminal);
+                    assert_eq!(
+                        resolve_color(is_terminal, no_color.map(OsStr::new), force.map(OsStr::new)),
+                        expected,
+                        "terminal={is_terminal}, NO_COLOR={no_color:?}, CLICOLOR_FORCE={force:?}"
+                    );
+                }
+            }
+        }
     }
 }

@@ -1,6 +1,6 @@
 # Logforth Text Layout
 
-`logforth-layout-text` provides [`TextLayout`](https://docs.rs/logforth-layout-text/0.5.0/logforth_layout_text/struct.TextLayout.html), implementing `logforth_core::Layout` as human-readable text with timezone-aware [`jiff`](https://crates.io/crates/jiff) timestamps and [`anstyle`](https://crates.io/crates/anstyle) ANSI severity coloring.
+`logforth-layout-text` provides [`TextLayout`](https://docs.rs/logforth-layout-text/0.5.0/logforth_layout_text/struct.TextLayout.html), implementing `logforth_core::Layout` as human-readable text with timezone-aware [`jiff`](https://crates.io/crates/jiff) timestamps and optional [`anstyle`](https://crates.io/crates/anstyle) ANSI severity coloring.
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `layout-text` feature (included in `starter-log`). Depend on `logforth-layout-text` directly when composing split `logforth-*` crates onto `logforth-core`.
 
@@ -35,7 +35,7 @@ By default, `TextLayout` renders an RFC 3339 timestamp with microsecond precisio
 | Method                               | Effect                                                                              |
 | :----------------------------------- | :---------------------------------------------------------------------------------- |
 | `fatal_color(c)` .. `trace_color(c)` | Customizes the foreground [`Color`] for all 4 levels in that severity band.         |
-| `no_color()`                         | Disables ANSI coloring (recommended when formatting into files or pipes).           |
+| `color(enabled)`                     | Enables or disables ANSI coloring of the severity label (default: `false`).         |
 | `no_module_path()`                   | Omits the `{module_path}:` segment from formatted records.                          |
 | `no_file()`                          | Omits the `{filename}:{line}:{column}` segment from formatted records.              |
 | `no_timestamp()`                     | Omits the timestamp segment from formatted records.                                 |
@@ -43,7 +43,7 @@ By default, `TextLayout` renders an RFC 3339 timestamp with microsecond precisio
 | `timezone(tz)`                       | Sets the [`TimeZone`] for numeric `+HH:MM` offsets (default: `TimeZone::system()`). |
 | `utc()`                              | Formats timestamps in UTC with the `Z` suffix instead of a numeric offset.          |
 
-`anstyle` and `jiff` are re-exported at `logforth_layout_text::anstyle` and `logforth_layout_text::jiff` so callers do not need direct Cargo dependencies to configure [`Color`] or [`TimeZone`]. By default, `TextLayout` always emits ANSI colors (no terminal detection); call `no_color()` when targeting file sinks or non-terminal streams, such as `if !std::io::stderr().is_terminal() { layout = layout.no_color(); }`.
+`anstyle` and `jiff` are re-exported at `logforth_layout_text::anstyle` and `logforth_layout_text::jiff` so callers do not need direct Cargo dependencies to configure [`Color`] or [`TimeZone`]. By default, `TextLayout` omits ANSI escape sequences so file, pipe, and syslog sinks stay clean; pass `color(true)` to enable ANSI severity coloring explicitly, or `color(std::io::stderr().is_terminal())` to follow a terminal stream.
 
 [`Color`]: https://docs.rs/anstyle/1.0.14/anstyle/enum.Color.html
 [`TimeZone`]: https://docs.rs/jiff/1.0.2/jiff/tz/struct.TimeZone.html

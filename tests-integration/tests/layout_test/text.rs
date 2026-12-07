@@ -35,7 +35,7 @@ use tests_integration::render_layout;
 
 #[test]
 fn text_layout_omits_separator_for_empty_payloads() {
-    let layout = TextLayout::new().utc().no_color();
+    let layout = TextLayout::new().utc();
     let no_ts = layout.clone().no_timestamp();
     let base = RecordBuilder::new().build();
     let kvs = [(Key::new("port"), Value::u64(8080))];
@@ -88,7 +88,7 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
         .build();
 
     // `timezone(TimeZone::UTC)` emits `+00:00`, whereas `utc()` emits `Z`, and the last call wins.
-    let base_offset_utc = TextLayout::new().timezone(TimeZone::UTC).no_color();
+    let base_offset_utc = TextLayout::new().timezone(TimeZone::UTC);
     assert_eq!(
         render_layout(&base_offset_utc, &full, &diags),
         "2023-11-14T22:13:20.123456+00:00   INFO app::http: http.rs:42:7 server started port=8080 env=prod",
@@ -124,7 +124,6 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
         let layout = TextLayout::default()
             .utc()
             .precision(precision)
-            .no_color()
             .no_module_path()
             .no_file();
         assert_eq!(
@@ -134,11 +133,7 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
     }
 
     // `no_timestamp()` omits both the timestamp and its trailing space without affecting alignment.
-    let no_ts = TextLayout::new()
-        .no_timestamp()
-        .no_color()
-        .no_module_path()
-        .no_file();
+    let no_ts = TextLayout::new().no_timestamp().no_module_path().no_file();
     assert_eq!(
         render_layout(&no_ts, &full, &()),
         "  INFO server started port=8080"
@@ -194,10 +189,16 @@ fn text_layout_colors_levels_by_severity_band() {
         .info_color(AnsiColor::Cyan)
         .debug_color(AnsiColor::Magenta)
         .trace_color(AnsiColor::Blue);
-    let plain = custom.clone().no_color();
     let message = RecordBuilder::new().payload(format_args!("msg")).build();
+    for plain in [&layout, &custom, &custom.clone().color(true).color(false)] {
+        assert_eq!(render_layout(plain, &message, &()), "  INFO msg");
+    }
+    let layout = layout.color(true);
+    let custom = custom.color(true);
+    let cyan = layout.clone().info_color(AnsiColor::Cyan);
     for (layout, level, color) in [
         (&layout, Level::Info, AnsiColor::Green),
+        (&cyan, Level::Info, AnsiColor::Cyan),
         (&custom, Level::Fatal2, AnsiColor::Red),
         (&custom, Level::Error2, AnsiColor::Yellow),
         (&custom, Level::Warn2, AnsiColor::Green),
@@ -209,10 +210,6 @@ fn text_layout_colors_levels_by_severity_band() {
         let style = color.on_default();
         let colored = render_layout(layout, &record, &());
         assert_eq!(colored, format!("{style}{level:>6}{style:#} msg"));
-        assert_eq!(
-            render_layout(&plain, &record, &()),
-            format!("{level:>6} msg")
-        );
     }
 }
 
@@ -232,7 +229,7 @@ fn text_layout_surfaces_out_of_range_timestamp_and_diagnostic_errors_without_pan
         .payload(format_args!("overflow"))
         .build();
 
-    let layout = TextLayout::new().timezone(TimeZone::UTC).no_color();
+    let layout = TextLayout::new().timezone(TimeZone::UTC);
     let mut buf = b"untouched".to_vec();
     assert!(layout.format(&bad_ts_record, &(), &mut buf).is_err());
     assert_eq!(buf, b"untouched");

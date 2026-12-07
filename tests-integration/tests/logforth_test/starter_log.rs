@@ -18,6 +18,7 @@ use logforth::Diagnostic;
 use logforth::Error;
 use logforth::Layout;
 use logforth::Logger;
+use logforth::layout::TextLayout;
 use logforth::record::Level;
 use logforth::record::LevelFilter;
 use logforth::record::Record;
@@ -105,4 +106,81 @@ fn child_starter_log_invalid_rust_log_fails_fast_unless_filter_overridden() {
             assert_eq!(log::max_level(), log::LevelFilter::Warn);
         },
     );
+}
+
+#[test]
+fn child_starter_log_colors_piped_streams() {
+    const TEST: &str = "starter_log::child_starter_log_colors_piped_streams";
+    const CHILD: &str = "LOGFORTH_TEST_CHILD";
+    if std::env::var(CHILD).as_deref() == Ok(TEST) {
+        for (name, preset) in [
+            (
+                "stdout",
+                starter_log::stdout as fn() -> starter_log::LogStarter,
+            ),
+            ("stderr", starter_log::stderr),
+            ("testing", starter_log::testing),
+        ] {
+            logforth::error!(preset().build(), "default-{name}");
+            if let Ok(mode) = std::env::var("LOGFORTH_TEST_LAYOUT") {
+                let layout = TextLayout::new().no_timestamp();
+                let layout = if mode == "colored" {
+                    layout.color(true)
+                } else {
+                    layout
+                };
+                logforth::error!(preset().layout(layout).build(), "explicit-{name}");
+            }
+        }
+        return;
+    }
+
+    for (no_color, force, default_colored, explicit) in [
+        (None, None, false, None),
+        (None, Some("1"), true, Some("plain")),
+        (None, Some("0"), false, None),
+        (Some("1"), Some("1"), false, Some("colored")),
+        (Some(""), Some("1"), true, None),
+    ] {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", TEST, "--nocapture"])
+            .env(CHILD, TEST)
+            .env("RUST_LOG", "error")
+            .env_remove("NO_COLOR")
+            .env_remove("CLICOLOR_FORCE")
+            .env_remove("LOGFORTH_TEST_LAYOUT");
+        if let Some(mode) = explicit {
+            command.env("LOGFORTH_TEST_LAYOUT", mode);
+        }
+        if let Some(value) = no_color {
+            command.env("NO_COLOR", value);
+        }
+        if let Some(value) = force {
+            command.env("CLICOLOR_FORCE", value);
+        }
+        let output = command.output().unwrap();
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(output.status.success(), "{stdout}\n{stderr}");
+        for (name, stream) in [
+            ("stdout", &stdout),
+            ("stderr", &stderr),
+            ("testing", &stderr),
+        ] {
+            let check = |layout, colored| {
+                let marker = format!(" {layout}-{name}");
+                let line = stream.lines().find(|line| line.ends_with(&marker)).unwrap();
+                assert_eq!(
+                    line.contains("\x1b["),
+                    colored,
+                    "NO_COLOR={no_color:?}, CLICOLOR_FORCE={force:?}, line={line:?}"
+                );
+            };
+            check("default", default_colored);
+            if let Some(mode) = explicit {
+                check("explicit", mode == "colored");
+            }
+        }
+    }
 }
