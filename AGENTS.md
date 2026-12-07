@@ -36,6 +36,8 @@ cargo x release            # Inspect, prepare, or publish workspace releases (se
 
 `cargo x lint` requires a `nightly` toolchain with `rustfmt` and `clippy`. CI also verifies both `stable` and the workspace MSRV (`rust-version` in `Cargo.toml`) across Linux, macOS, and Windows.
 
+Declare workspace and external crate dependencies in root `Cargo.toml` with three-component caret requirements (`"X.Y.Z"`, never exact `=` pins). Raise external library dependency floors in `[workspace.dependencies]` only when Logforth requires a new upstream API, bug fix, or intentional baseline alignment; routine dependency updates should refresh `Cargo.lock` only (`.github/dependabot.yml` enforces `versioning-strategy: increase-if-necessary`).
+
 Use the shared [deslopify skill](.agents/skills/deslopify/SKILL.md) to survey Logforth for simplifications or implement findings a maintainer has selected. During ordinary feature, refactor, and test work, apply a single self-cleanup pass before committing so defensive glue, premature helpers, restating comments, and literal-mirroring tests never enter commit history.
 
 Use the shared [release skill](.agents/skills/release/SKILL.md) to prepare, verify, publish, and tag partial or workspace-wide crate releases.
