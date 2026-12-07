@@ -52,8 +52,8 @@
 //!     })
 //!     .build();
 //!
-//! logforth::error!(logger, "Error message.");
-//! logforth::info!(logger, ["port" = 8080, "tls" = true], "Server started.");
+//! logforth::error!(logger, "error message");
+//! logforth::info!(logger, ["port" = 8080, "tls" = true], "server started");
 //! ```
 //!
 //! To also collect records emitted via the [`log`] facade, enable `starter-log` and install a
@@ -63,7 +63,7 @@
 //! # #[cfg(feature = "starter-log")]
 //! # {
 //! logforth::starter_log::stderr().install();
-//! log::error!("Request failed.");
+//! log::error!("request failed");
 //! # }
 //! ```
 //!

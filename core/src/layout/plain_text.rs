@@ -24,7 +24,7 @@ use crate::kv::ValueView;
 use crate::kv::Visitor;
 use crate::record::Record;
 
-/// A zero-dependency layout that formats log records as single-line plain text.
+/// A zero-dependency layout that formats log records as plain text.
 ///
 /// Timestamps are rendered as signed nanoseconds relative to [`SystemTime::UNIX_EPOCH`], followed
 /// by the right-aligned 6-character severity name, module path, source location, message payload,

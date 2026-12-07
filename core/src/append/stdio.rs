@@ -23,7 +23,7 @@ use crate::record::Record;
 
 /// An appender that writes formatted log records followed by `\n` to standard output.
 ///
-/// Defaults to [`PlainTextLayout`]. Formatting runs before acquiring the standard output stream.
+/// Defaults to [`PlainTextLayout`].
 ///
 /// # Examples
 ///
@@ -85,7 +85,7 @@ impl Append for Stdout {
 
 /// An appender that writes formatted log records followed by `\n` to standard error.
 ///
-/// Defaults to [`PlainTextLayout`]. Formatting runs before acquiring the standard error stream.
+/// Defaults to [`PlainTextLayout`].
 ///
 /// # Examples
 ///
