@@ -69,24 +69,21 @@ fn main() {
         .dispatch(|d| {
             d.filter(LevelFilter::MoreSevereEqual(Level::Info))
                 .diagnostic(StaticDiagnostic::new([("client", "api")]))
-                .append(Stdout::new().with_layout(TextLayout::new().no_color().utc()))
+                .append(Stdout::new().with_layout(TextLayout::new().utc()))
         })
         .build();
     http_client::Client::new()
-        .with_logger(api_logger.clone())
+        .with_logger(api_logger)
         .get("/v1/orders");
 
     let debug_logger = logforth::builder()
         .dispatch(|d| {
             d.filter(LevelFilter::MoreSevereEqual(Level::Debug))
                 .diagnostic(StaticDiagnostic::new([("client", "debug")]))
-                .append(Stdout::new().with_layout(TextLayout::new().no_color().utc()))
+                .append(Stdout::new().with_layout(TextLayout::new().utc()))
         })
         .build();
     http_client::Client::new()
-        .with_logger(debug_logger.clone())
+        .with_logger(debug_logger)
         .get("/v1/orders");
-
-    api_logger.flush();
-    debug_logger.flush();
 }

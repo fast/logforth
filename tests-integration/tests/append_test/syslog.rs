@@ -209,7 +209,6 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_routes_errors() {
         })
         .build();
     logforth::info!(logger, ["order" = 42u64], "created");
-    logger.flush();
 
     let mut line = String::new();
     reader.read_line(&mut line).unwrap();
@@ -335,7 +334,6 @@ fn tls_flushes_octet_counted_records_and_reconnects_after_failure() {
     second.set_read_timeout(TIMEOUT).unwrap();
     second.read_exact(&mut frame).unwrap();
     assert_eq!(frame, expected.as_bytes());
-    appender.flush().unwrap();
 }
 
 #[cfg(unix)]
@@ -393,7 +391,6 @@ mod unix {
             .dispatch(|d| d.append(appender))
             .build();
         logforth::info!(logger, "stream message");
-        logger.flush();
         let mut line = String::new();
         BufReader::new(stream).read_line(&mut line).unwrap();
         let context = SyslogContext::from_system();
@@ -435,7 +432,6 @@ mod unix {
             Facility::Daemon,
         );
         logforth::info!(logger, "worker ready");
-        logger.flush();
         posix_closelog();
         assert!(sink.errors().is_empty());
     }

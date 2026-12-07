@@ -136,13 +136,6 @@ impl RollingFileWriter {
         Ok(())
     }
 
-    pub fn flush(&mut self) -> Result<(), Error> {
-        self.active
-            .file
-            .flush()
-            .map_err(|err| file_error("flush log file", &self.active.path, err))
-    }
-
     fn prune_if_needed(&self) -> Result<(), Error> {
         let Some(max_files) = self.max_files else {
             return Ok(());
@@ -277,7 +270,7 @@ impl RollingFileWriterBuilder {
 
 fn current_timestamp() -> Result<Timestamp, Error> {
     Timestamp::try_from(SystemTime::now())
-        .map_err(|err| Error::new("failed to read system timestamp").with_source(err))
+        .map_err(|err| Error::new("system time is outside the supported range").with_source(err))
 }
 
 fn retry_window(now: Timestamp) -> Range<Timestamp> {
@@ -286,13 +279,13 @@ fn retry_window(now: Timestamp) -> Range<Timestamp> {
 
 fn validate_component(label: &str, value: &str) -> Result<(), Error> {
     if value.contains(['/', '\\', '\0']) || Path::new(value).file_name() != Some(value.as_ref()) {
-        return Err(Error::new(format!("invalid {label}: {value:?}")));
+        return Err(Error::new(format!("invalid {label} {value:?}")));
     }
     Ok(())
 }
 
 fn file_error(operation: &str, path: &Path, err: io::Error) -> Error {
-    Error::new(format!("failed to {operation}: {}", path.display())).with_source(err)
+    Error::new(format!("failed to {operation} `{}`", path.display())).with_source(err)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

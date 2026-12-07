@@ -28,7 +28,7 @@ use crate::socket::log_level_to_syslog_severity;
 /// [`crate::SocketSyslog`] formats RFC 3164 or RFC 5424 headers in Rust using [`Record::time`].
 /// This appender passes only the priority and message body to libc's `syslog(3)`. The C library
 /// prepends `<PRI>`, the OS timestamp at call time, and the ident and optional `[pid]` configured
-/// through [`crate::posix_openlog`]. With buffered async dispatch, the header therefore records
+/// through [`crate::posix_openlog`]. When wrapped in `Async`, the header therefore records
 /// the time of the `syslog(3)` call.
 ///
 /// Without [`PosixSyslogBuilder::layout`], the body contains only [`Record::payload`]. It omits
@@ -81,8 +81,8 @@ impl PosixSyslogBuilder {
     /// The default body contains only [`Record::payload`].
     ///
     /// Use `JsonLayout::new()` or `LogfmtLayout::new()` for structured fields and source locations.
-    /// Use `TextLayout::new().no_timestamp().no_color()` to include those fields in text without
-    /// repeating the header timestamp or emitting ANSI color escapes.
+    /// Use `TextLayout::new().no_timestamp()` to include those fields in uncolored text without
+    /// repeating the header timestamp.
     pub fn layout(mut self, layout: impl Into<Box<dyn Layout>>) -> Self {
         self.appender.layout = Some(layout.into());
         self
@@ -109,10 +109,6 @@ impl Append for PosixSyslog {
                 .map_err(|err| Error::new("failed to format syslog message").with_source(err))?;
             logforth_syslog::posix::syslog(self.facility, severity, &buf);
         }
-        Ok(())
-    }
-
-    fn flush(&self) -> Result<(), Error> {
         Ok(())
     }
 }

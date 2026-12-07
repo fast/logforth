@@ -33,6 +33,8 @@ use crate::append;
 use crate::builder;
 use crate::error::StderrErrorSink;
 use crate::filter::rustlog::RustLogFilterBuilder;
+use crate::layout::TextLayout;
+use crate::layout::text::color;
 
 mod sealed {
     pub trait Sealed {}
@@ -113,6 +115,14 @@ enum StarterSink {
 }
 
 impl StarterSink {
+    fn default_color(&self) -> bool {
+        match self {
+            Self::Stdout(_) => color::stdout(),
+            Self::Stderr(_) => color::stderr(),
+            Self::Testing(_) => color::stdout() && color::stderr(),
+        }
+    }
+
     fn into_append(self, layout: Box<dyn Layout>) -> Box<dyn Append> {
         match self {
             Self::Stdout(a) => Box::new(a.with_layout(layout)),
@@ -161,13 +171,17 @@ pub fn testing() -> LogStarter {
 /// A single-sink preset builder for installing Logforth into the [`log`] facade.
 ///
 /// Uses [`RustLogFilterBuilder::from_default_env`] to read `RUST_LOG`, defaulting to `Error` when
-/// unset. Formats records with [`TextLayout::default`](crate::layout::TextLayout::default) and
-/// reports logging errors through [`StderrErrorSink`].
+/// unset, and reports logging errors through [`StderrErrorSink`].
+///
+/// The default [`TextLayout`] uses [`color::stdout`] for [`stdout`] and [`color::stderr`] for
+/// [`stderr`]. When neither `NO_COLOR` nor `CLICOLOR_FORCE` decides the outcome, [`testing`]
+/// requires both streams to be terminals for coloring. [`LogStarter::layout`] replaces this
+/// layout as-is.
 #[derive(Debug)]
 pub struct LogStarter {
     sink: StarterSink,
     filter: Option<Box<dyn Filter>>,
-    layout: Box<dyn Layout>,
+    layout: Option<Box<dyn Layout>>,
     error_sink: Box<dyn ErrorSink>,
 }
 
@@ -176,12 +190,15 @@ impl LogStarter {
         Self {
             sink,
             filter: None,
-            layout: Box::new(crate::layout::TextLayout::default()),
+            layout: None,
             error_sink: Box::new(StderrErrorSink::default()),
         }
     }
 
-    /// Overrides the layout for the preset appender.
+    /// Replaces the default [`TextLayout`] with the supplied layout as-is.
+    ///
+    /// The terminal and environment coloring rules of [`LogStarter`] apply only to its default
+    /// layout.
     ///
     /// # Examples
     ///
@@ -193,7 +210,7 @@ impl LogStarter {
     /// log::error!("This error will be logged to stderr.");
     /// ```
     pub fn layout(mut self, layout: impl Into<Box<dyn Layout>>) -> Self {
-        self.layout = layout.into();
+        self.layout = Some(layout.into());
         self
     }
 
@@ -214,7 +231,7 @@ impl LogStarter {
         self
     }
 
-    /// Configures the [`ErrorSink`] used when the preset appender fails to format, write, or flush.
+    /// Configures the [`ErrorSink`] used when the preset appender fails to format or write.
     ///
     /// Defaults to [`StderrErrorSink`].
     pub fn error_sink(mut self, error_sink: impl Into<Box<dyn ErrorSink>>) -> Self {
@@ -256,7 +273,7 @@ impl LogStarter {
     /// ```
     pub fn install(self) {
         self.try_install()
-            .expect("LogStarter::install failed to initialize logger");
+            .expect("failed to install starter logger");
     }
 
     /// Builds the configured [`Logger`] without installing it globally.
@@ -269,7 +286,6 @@ impl LogStarter {
     ///
     /// ```
     /// let logger = logforth::starter_log::stdout().try_build()?;
-    /// logger.flush();
     /// # Ok::<(), logforth::Error>(())
     /// ```
     pub fn try_build(self) -> Result<Logger, Error> {
@@ -287,6 +303,8 @@ impl LogStarter {
                 Box::new(builder.build())
             }
         };
+        let layout =
+            layout.unwrap_or_else(|| Box::new(TextLayout::new().color(sink.default_color())));
         let append = sink.into_append(layout);
         Ok(builder()
             .error_sink(error_sink)
@@ -306,12 +324,9 @@ impl LogStarter {
     /// use logforth::starter_log::LogStarterExt;
     ///
     /// let logger = logforth::starter_log::stdout().build();
-    /// logger.clone().install();
-    ///
-    /// logger.flush();
+    /// logger.install();
     /// ```
     pub fn build(self) -> Logger {
-        self.try_build()
-            .expect("LogStarter::build failed to initialize filter")
+        self.try_build().expect("failed to build starter logger")
     }
 }

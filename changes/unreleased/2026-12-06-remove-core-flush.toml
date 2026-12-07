@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "Remove `Logger::flush` and `Append::flush`; retain sink-specific lifecycle handles such as `AsyncGuard` or `SdkLoggerProvider` to drain or shut down buffered pipelines before process exit." },
+]
+crates = ["logforth-core"]

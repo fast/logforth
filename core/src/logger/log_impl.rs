@@ -40,7 +40,7 @@ fn dispatch_accepts_level(filters: &[Box<dyn Filter>], level: Level) -> bool {
 
 /// A lightweight handle to a shared logging pipeline.
 ///
-/// Cloning a `Logger` increments an internal reference count without duplicating dispatches or
+/// Cloning a `Logger` shares the underlying pipeline without duplicating dispatches or
 /// appenders. Use [`Logger::noop`] (or [`Logger::default`]) for a zero-allocation logger that
 /// discards all records.
 #[derive(Debug, Clone, Default)]
@@ -94,9 +94,6 @@ impl Logger {
     }
 
     /// Returns `true` if at least one dispatch branch may accept records at `level`.
-    ///
-    /// Evaluated as a single bitwise test against the union of all branches' precomputed level
-    /// masks before a callsite constructs a [`Record`].
     pub fn enabled(&self, level: Level) -> bool {
         self.state
             .as_deref()
@@ -105,8 +102,8 @@ impl Logger {
 
     /// Dispatches `record` across all configured branches in registration order.
     ///
-    /// If an appender returns an [`Error`], the error is forwarded to the logger's [`ErrorSink`]
-    /// and remaining appenders still run.
+    /// If an appender returns an [`Error`], the failure is wrapped with context and forwarded to
+    /// the logger's [`ErrorSink`] and remaining appenders still run.
     pub fn log(&self, record: &Record) {
         let Some(state) = self.state.as_deref() else {
             return;
@@ -116,19 +113,6 @@ impl Logger {
         }
         for dispatch in &state.dispatches {
             dispatch.log(record, &*state.error_sink);
-        }
-    }
-
-    /// Flushes all appenders across all configured branches in registration order.
-    ///
-    /// Any flush failure is reported to the active [`ErrorSink`] while continuing to flush
-    /// remaining appenders.
-    pub fn flush(&self) {
-        let Some(state) = self.state.as_deref() else {
-            return;
-        };
-        for dispatch in &state.dispatches {
-            dispatch.flush(&*state.error_sink);
         }
     }
 }
@@ -185,15 +169,6 @@ impl Dispatch {
         for append in &self.appends {
             if let Err(err) = append.append(record, diagnostics) {
                 let err = Error::new("failed to append record").with_source(err);
-                error_sink.sink(&err);
-            }
-        }
-    }
-
-    fn flush(&self, error_sink: &dyn ErrorSink) {
-        for append in &self.appends {
-            if let Err(err) = append.flush() {
-                let err = Error::new("failed to flush appender").with_source(err);
                 error_sink.sink(&err);
             }
         }

@@ -76,6 +76,8 @@ jobs:
         run: cargo update -w --locked --verbose
       - name: Run linters
         run: cargo x lint
+      - name: Check changelog
+        run: cargo x changelog check
       - name: Check feature matrix
         run: cargo x check
 

@@ -25,9 +25,10 @@
 //! # Transports, framing, and TLS
 //!
 //! Datagrams carry one message per packet. Plain TCP and Unix streams default to line-feed framing.
+//!
 //! [`SocketSyslogBuilder::tcp_tls`] resolves the address once and connects over TCP. Its closure
 //! wraps each connected [`TcpStream`](std::net::TcpStream) in a TLS session and can set socket options first.
-//! After a write or flush error, the next record opens a new TCP connection and runs the closure
+//! After a send error, the next record opens a new TCP connection and runs the closure
 //! again. TLS defaults to RFC 5424 messages with RFC 5425 octet-counting framing.
 //!
 //! With an application-configured rustls client:
@@ -74,7 +75,7 @@
 //! With [`SyslogFormat::Rfc5424`], both `MSGID` and `STRUCTURED-DATA` are emitted as `-`.
 //! On Unix, `PosixSyslog` passes only the priority and message body to libc's `syslog(3)`.
 //! The C library prepends `<PRI>`, a timestamp from the OS clock, and the ident and optional
-//! `[pid]` configured through `posix_openlog`. With buffered async dispatch, this timestamp
+//! `[pid]` configured through `posix_openlog`. When wrapped in `Async`, this timestamp
 //! reflects the time of the `syslog(3)` call rather than the record time.
 //!
 //! Without [`SocketSyslogBuilder::layout`] or `PosixSyslogBuilder::layout`, both appenders emit
@@ -82,8 +83,8 @@
 //! They omit [`Record::key_values`](logforth_core::record::Record::key_values),
 //! [`Diagnostic`](logforth_core::Diagnostic) entries, and source location. Configure `.layout(...)`
 //! with `JsonLayout::new()` or `LogfmtLayout::new()` for structured output. To include those
-//! fields in text without repeating the header timestamp or emitting ANSI color escapes, use
-//! `TextLayout::new().no_timestamp().no_color()`.
+//! fields in uncolored text without repeating the header timestamp, use
+//! `TextLayout::new().no_timestamp()`.
 //!
 //! Each [`Level`](logforth_core::record::Level) maps to a [`Severity`] and numeric code.
 //!

@@ -54,7 +54,7 @@ use tests_integration::RecordingAppender;
 #[test]
 fn native_macros_async_promotion_and_layout_module_reexports() {
     let sink = RecordingAppender::default();
-    let appender = AsyncBuilder::new("logforth")
+    let (async_append, guard) = AsyncBuilder::new("logforth")
         .append(sink.clone())
         .build()
         .unwrap();
@@ -62,7 +62,7 @@ fn native_macros_async_promotion_and_layout_module_reexports() {
         .dispatch(|d| {
             d.diagnostic(ThreadLocalDiagnostic::new())
                 .diagnostic(TaskLocalDiagnostic::new())
-                .append(appender)
+                .append(async_append)
         })
         .build();
     {
@@ -91,7 +91,7 @@ fn native_macros_async_promotion_and_layout_module_reexports() {
         );
     }
     logforth::log!(logger, Level::Info2, "outside");
-    logger.flush();
+    guard.flush().unwrap();
 
     let events = sink.events();
     let expected = [
@@ -127,9 +127,7 @@ fn native_macros_async_promotion_and_layout_module_reexports() {
         let layouts: [&dyn Layout; 3] = [
             &JsonLayout::new().timezone(logforth::layout::json::jiff::tz::TimeZone::UTC),
             &LogfmtLayout::new().timezone(logforth::layout::logfmt::jiff::tz::TimeZone::UTC),
-            &TextLayout::new()
-                .no_color()
-                .timezone(logforth::layout::text::jiff::tz::TimeZone::UTC),
+            &TextLayout::new().timezone(logforth::layout::text::jiff::tz::TimeZone::UTC),
         ];
         for layout in layouts {
             let mut buf = Vec::new();
@@ -217,7 +215,7 @@ fn multi_dispatch_pipeline_isolates_filters_diagnostics_and_sinks() {
         .layout(JsonLayout::new().utc())
         .build()
         .unwrap();
-    let audit: logforth::append::Async = AsyncBuilder::new("logforth-audit")
+    let (audit, guard) = AsyncBuilder::new("logforth-audit")
         .append(file)
         .build()
         .unwrap();
@@ -267,7 +265,7 @@ fn multi_dispatch_pipeline_isolates_filters_diagnostics_and_sinks() {
             "settlement delayed"
         );
     }
-    logger.flush();
+    guard.flush().unwrap();
 
     assert!(fatals.events().is_empty());
     let lines = warnings.lines();

@@ -14,9 +14,9 @@
 
 //! Runtime-agnostic task-local diagnostic context for [`Future`]s.
 //!
-//! [`FutureExt::with_task_local_context`] wraps a [`Future`] in a [`TaskLocalFuture`] that pushes
-//! structured `(KeyOwned, ValueOwned)` entries onto a thread-local stack for the duration of each
-//! [`Future::poll`] call and pops them whenever the future yields or completes. Register
+//! [`FutureExt::with_task_local_context`] wraps a [`Future`] in a [`TaskLocalFuture`]. Its
+//! structured key-value entries are visible while the wrapped future runs and do not leak into
+//! other tasks on the same thread. Register
 //! [`TaskLocalDiagnostic`] on a dispatch branch to expose the active task's scoped key-values to
 //! filters, layouts, and appenders across `.await` points on any async executor.
 //!
@@ -74,9 +74,7 @@ thread_local! {
 /// [`TaskLocalFuture`].
 ///
 /// Active entries are scoped through [`FutureExt::with_task_local_context`]. Nested scopes shadow
-/// outer values for the same key and restore them when the inner future completes. If thread-local
-/// storage is already destroyed on the current thread during teardown, visiting degrades to an
-/// empty context instead of panicking.
+/// outer values for the same key and restore them when the inner future completes.
 ///
 /// # Examples
 ///

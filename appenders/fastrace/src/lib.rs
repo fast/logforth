@@ -24,18 +24,16 @@
 //!
 //! [`FastraceEvent::append`] only records events when the current thread has a sampled local parent
 //! span (`sampled == true`) and the `fastrace/enable` Cargo feature is active in the final binary.
-//! Otherwise (including inside parentless [`LocalCollector`](fastrace::local::LocalCollector)
-//! scopes), it returns immediately without formatting the payload or visiting key-values and
-//! diagnostics.
+//! Otherwise, the record is skipped.
 //!
 //! # Pipeline composition
 //!
 //! - Register [`FastraceEvent`] directly on a synchronous
-//!   [`Dispatch`](logforth_core::LoggerBuilder::dispatch) rather than inside
+//!   [`LoggerBuilder::dispatch`](logforth_core::LoggerBuilder::dispatch) rather than inside
 //!   `logforth-append-async`: [`LocalSpan::add_event`] reads the calling thread's local span stack,
 //!   which is not present on a background worker thread.
-//! - Call [`Logger::flush`](logforth_core::Logger::flush) (or [`fastrace::flush`]) before process
-//!   exit so buffered span records reach the configured [`fastrace::collector::Reporter`].
+//! - Call [`fastrace::flush`] before process exit so buffered span records reach the configured
+//!   [`fastrace::collector::Reporter`].
 //!
 //! # Examples
 //!
@@ -59,7 +57,7 @@
 //!     logforth_core::info!(logger, ["user_id" = 42u64], "authenticated request");
 //! }
 //!
-//! logger.flush();
+//! fastrace::flush();
 //! ```
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
@@ -125,11 +123,6 @@ impl Append for FastraceEvent {
         diags.visit(&mut collect)?;
 
         LocalSpan::add_event(Event::new(message).with_properties(|| properties));
-        Ok(())
-    }
-
-    fn flush(&self) -> Result<(), Error> {
-        fastrace::flush();
         Ok(())
     }
 }

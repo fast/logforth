@@ -14,9 +14,8 @@
 
 //! Error types and sinks for internal runtime errors produced by the logging pipeline.
 //!
-//! [`Error`] boxes its internal state so `Result<(), Error>` occupies a single pointer word on hot
-//! formatting, visiting, and appending paths. Operational failures inside a [`Logger`](crate::Logger)
-//! are wrapped with stage context and delivered to the configured [`ErrorSink`].
+//! Operational failures inside a [`Logger`](crate::Logger) are wrapped with stage context and
+//! delivered to the configured [`ErrorSink`].
 
 use std::borrow::Cow;
 use std::error::Error as _;
@@ -31,7 +30,7 @@ pub use self::sink::ErrorSink;
 mod stderr;
 pub use self::stderr::StderrErrorSink;
 
-/// A single-word error returned or reported by Logforth components.
+/// An error returned or reported by Logforth components.
 ///
 /// Formatting with `{}` writes [`Error::message`] alone; alternate formatting `{:#}` appends the
 /// causal chain separated by `: `.

@@ -63,6 +63,5 @@ fn main() -> Result<(), logforth::Error> {
     };
     log::debug!(target: "sql.query", stats:serde = stats; "query completed");
 
-    logger.flush();
     Ok(())
 }

@@ -1,6 +1,6 @@
 # Logforth File Appender
 
-`logforth-append-file` provides [`File`](https://docs.rs/logforth-append-file/0.5.0/logforth_append_file/struct.File.html) and [`FileBuilder`](https://docs.rs/logforth-append-file/0.5.0/logforth_append_file/struct.FileBuilder.html), a `logforth_core::Append` implementation for writing log records to a single append-mode file or direct-write time- and size-rotated segment files.
+`logforth-append-file` provides [`File`](https://docs.rs/logforth-append-file/0.5.0/logforth_append_file/struct.File.html) and [`FileBuilder`](https://docs.rs/logforth-append-file/0.5.0/logforth_append_file/struct.FileBuilder.html), a `logforth_core::Append` implementation for writing log records to a single append-mode file or time- and size-rotated segment files.
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-file` feature (exposed as `logforth::append::File`, `logforth::append::file::FileBuilder`, and the re-exported `logforth::append::file::jiff`). Depend on `logforth-append-file` directly when composing split `logforth-*` crates onto `logforth-core`.
 
@@ -35,7 +35,6 @@ fn main() -> Result<(), logforth_core::Error> {
         .build();
 
     logforth_core::info!(logger, ["port" = 8080], "server listening");
-    logger.flush();
     Ok(())
 }
 ```
@@ -55,7 +54,7 @@ fn main() -> Result<(), logforth_core::Error> {
         .rollover_daily()
         .build()?;
 
-    let async_file = AsyncBuilder::new("logforth-file")
+    let (async_file, _guard) = AsyncBuilder::new("logforth-file")
         .max_buffered_records(NonZeroUsize::new(4096).unwrap())
         .append(file)
         .build()?;
@@ -63,7 +62,7 @@ fn main() -> Result<(), logforth_core::Error> {
     let logger = LoggerBuilder::new()
         .dispatch(|d| d.append(async_file))
         .build();
-    logger.flush();
+    logforth_core::info!(logger, "queued on background worker");
     Ok(())
 }
 ```
@@ -81,17 +80,17 @@ Given `FileBuilder::new(dir, "my_app").filename_suffix("log")`, segment filename
 | Size            | `my_app.1.log`                |
 | Hourly and size | `my_app.2026-11-29-17.1.log`  |
 
-| `FileBuilder` method     | Effect                                                                                                                                      |
-| :----------------------- | :------------------------------------------------------------------------------------------------------------------------------------------ |
-| `new(basedir, filename)` | Sets the target directory (created and anchored to an absolute path on `build`) and literal filename stem; rotation is disabled by default. |
-| `filename_suffix(ext)`   | Appends `.ext` after any period and sequence fields (stripping at most one leading `.`); passing `""` clears a previously set suffix.       |
-| `layout(layout)`         | Sets the `Layout` used to format each record before appending `\n` (default: `PlainTextLayout`).                                            |
-| `rollover_minutely()`    | Rotates at the start of every minute (`YYYY-MM-DD-HH-MM`) in the configured `timezone`.                                                     |
-| `rollover_hourly()`      | Rotates at the start of every hour (`YYYY-MM-DD-HH`) in the configured `timezone`.                                                          |
-| `rollover_daily()`       | Rotates at calendar midnight (`YYYY-MM-DD`, `00:00`) in the configured `timezone`.                                                          |
-| `timezone(tz)`           | Sets the `jiff::tz::TimeZone` used for period boundaries and filenames (default: `TimeZone::system()`).                                     |
-| `rollover_size(bytes)`   | Rotates before a record (including `\n`) would exceed `bytes` (`NonZeroU64`), numbering segments `.1`, `.2`, ... within each period.        |
-| `max_log_files(count)`   | Retains at most `count` (`NonZeroUsize`) matching regular files across all periods, including the active segment.                           |
+| `FileBuilder` method     | Effect                                                                                                                                                  |
+| :----------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `new(basedir, filename)` | Sets the target directory (relative paths resolve against the working directory at `build`) and literal filename stem; rotation is disabled by default. |
+| `filename_suffix(ext)`   | Appends `.ext` after any period and sequence fields (stripping at most one leading `.`); passing `""` clears a previously set suffix.                   |
+| `layout(layout)`         | Sets the `Layout` used to format each record before appending `\n` (default: `PlainTextLayout`).                                                        |
+| `rollover_minutely()`    | Rotates at the start of every minute (`YYYY-MM-DD-HH-MM`) in the configured `timezone`.                                                                 |
+| `rollover_hourly()`      | Rotates at the start of every hour (`YYYY-MM-DD-HH`) in the configured `timezone`.                                                                      |
+| `rollover_daily()`       | Rotates at calendar midnight (`YYYY-MM-DD`, `00:00`) in the configured `timezone`.                                                                      |
+| `timezone(tz)`           | Sets the `jiff::tz::TimeZone` used for period boundaries and filenames (default: `TimeZone::system()`).                                                 |
+| `rollover_size(bytes)`   | Rotates before a record (including `\n`) would exceed `bytes` (`NonZeroU64`), numbering segments `.1`, `.2`, ... within each period.                    |
+| `max_log_files(count)`   | Retains at most `count` (`NonZeroUsize`) matching regular files across all periods, including the active segment.                                       |
 
 ## Migrating from other file appenders
 
@@ -109,16 +108,16 @@ Given `FileBuilder::new(dir, "my_app").filename_suffix("log")`, segment filename
 Practical tips when adopting `logforth-append-file`:
 
 - **Point log shippers and tail commands at globs**: When time or size rotation is enabled, there is no constant `my_app.log` base file being renamed at rollover. Configure Vector, Fluent Bit, Filebeat, or Grafana Alloy to watch `my_app.*.log`. Because `.1` is the oldest segment in a period and higher sequence numbers are newer, inspect the latest segment via `ls -t logs/my_app.*.log | head -n 1` rather than assuming `.1` is newest.
-- **Pass extensions through `filename_suffix`**: `filename` is treated as a literal stem. Calling `FileBuilder::new("logs", "my_app.log")` produces `my_app.log.2026-11-29`, whereas `FileBuilder::new("logs", "my_app").filename_suffix("log")` places period and sequence fields before `.log` (`my_app.2026-11-29.log`).
+- **Pass extensions through `filename_suffix`**: `filename` is treated as a literal stem. Calling `FileBuilder::new("logs", "my_app.log").rollover_daily()` produces `my_app.log.2026-11-29`, whereas `FileBuilder::new("logs", "my_app").filename_suffix("log").rollover_daily()` places period and sequence fields before `.log` (`my_app.2026-11-29.log`).
 - **Include the active segment in `max_log_files`**: `max_log_files(NonZeroUsize::new(7).unwrap())` retains 1 active file plus up to 6 historical segments (equivalent to `backupCount=6` in Python or `MaxBackups: 6` in `lumberjack`). Only regular files matching the exact configured grammar are counted or pruned; unrelated files, directories, and symlinks in `basedir` are untouched.
 
 ## Limitations and when to choose another appender
 
 In-process file rotation is convenient for standalone binaries, CLI tools, desktop apps, and bare-metal services without a log collector, but carries inherent operational tradeoffs:
 
-- **Synchronous disk syscalls on caller threads**: `File::append` formats each record outside its writer lock, then acquires a `Mutex` and performs an unbuffered `O_APPEND` write syscall (plus `read_dir` and `unlink` on rollover). Unbuffered writes ensure committed records survive an application crash or `abort()` without losing a user-space `BufWriter` tail, though `Append::flush` does not call `fsync` against OS power loss. For latency-sensitive servers or async runtimes (such as Tokio), wrap `File` in [`logforth-append-async`](https://crates.io/crates/logforth-append-async) so disk I/O and rollover cleanup run on a background worker thread.
-- **Single-writer ownership per file pattern**: `File` tracks active segment byte counts in memory and enforces `max_log_files` without cross-process file locks (`flock`). Share a single `Logger` (or `Arc<File>`) across threads within a process, and assign separate directories (or non-overlapping segment patterns) to distinct writer instances or processes; overlapping `File` writers will miscount segment sizes and can prune one another's active segment.
-- **No built-in compression or `SIGHUP` reopen**: `File` does not run gzip/zstd compression in-process. Once a rotation period has elapsed (assuming the system clock does not step backward into that period), external jobs can compress completed segments, though renaming `*.log` to `*.log.gz` excludes them from `max_log_files` tracking. In unrotated single-file mode, `File` keeps its open file descriptor indefinitely; if you rely on external `logrotate`, either use `copytruncate` or switch to `FileBuilder`'s built-in rotation.
+- **Disk I/O on the calling thread**: Each record is written to the file before `append` returns. For latency-sensitive services or async runtimes, wrap `File` in [`logforth-append-async`](https://crates.io/crates/logforth-append-async).
+- **Single-writer ownership per file pattern**: Use one `File` per directory and filename pattern; share it through one `Logger` or `Arc<File>`. Separate writers on the same pattern miscount sizes and can delete each other's active segment.
+- **No built-in compression or `SIGHUP` reopen**: `File` does not run gzip/zstd compression in-process. Once a rotation period has elapsed, external jobs can compress completed segments, though renaming `*.log` to `*.log.gz` excludes them from `max_log_files` tracking. In unrotated single-file mode, `File` keeps its open file descriptor indefinitely; if you rely on external `logrotate`, either use `copytruncate` or switch to `FileBuilder`'s built-in rotation.
 - **Containers, serverless, and managed hosts**: Writing rotating files inside Docker, Kubernetes, Cloud Run, or serverless sandboxes stores logs on ephemeral overlay disks where crashes or pod evictions discard unshipped segments and risk local disk pressure. Prefer platform-native Logforth appenders in those environments:
   - **Container runtimes and cloud platforms (Docker, Kubernetes, Cloud Run, ECS)**: Write to [`Stdout`](https://docs.rs/logforth-core/0.5.0/logforth_core/append/struct.Stdout.html) or [`Stderr`](https://docs.rs/logforth-core/0.5.0/logforth_core/append/struct.Stderr.html) with [`logforth-layout-json`](https://crates.io/crates/logforth-layout-json) or [`logforth-layout-google-cloud-logging`](https://crates.io/crates/logforth-layout-google-cloud-logging) so the platform runtime handles log capture, rotation, and shipping.
   - **Linux `systemd` services**: Use [`logforth-append-journald`](https://crates.io/crates/logforth-append-journald) (or `Stderr` under a unit) to preserve structured fields, severity levels, and journald retention policies.

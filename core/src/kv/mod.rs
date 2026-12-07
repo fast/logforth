@@ -14,8 +14,7 @@
 
 //! Structured key-value pairs for log records and diagnostic contexts.
 //!
-//! Logforth models structured data across three layers so synchronous paths stay allocation-free
-//! while asynchronous workers preserve full fidelity:
+//! Logforth models structured data across three layers:
 //! - **Borrowed carriers** ([`Key`], [`Value`], [`KeyValues`]) live on the caller stack; native
 //!   logging macros project values into [`Value`] via [`LogValue`].
 //! - **Read-only views** ([`KeyView`], [`ValueView`], [`ListValue`], [`MapValue`], [`Visitor`])
@@ -36,8 +35,7 @@ Key-value carriers and views implement `serde::Serialize`."
 //! Iteration over [`KeyValues`] and [`MapValue`] preserves insertion order, while point lookups via
 //! [`KeyValues::get`] and [`MapValue::get`] resolve duplicate keys using last-entry-wins order.
 //!
-//! Keys prefixed with `logforth.` are reserved by Logforth; avoid using `logforth.*` for
-//! application-defined fields unless intentionally invoking a documented behavior.
+//! Do not use the `logforth.` prefix for application fields.
 
 use std::borrow::Borrow;
 use std::borrow::Cow;

@@ -47,13 +47,6 @@ pub trait Append: fmt::Debug + Send + Sync + 'static {
     ///
     /// Returns an [`Error`] if formatting, encoding, or writing the record fails.
     fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error>;
-
-    /// Flushes any buffered records to the underlying destination.
-    ///
-    /// # Errors
-    ///
-    /// Returns an [`Error`] if flushing buffered output fails.
-    fn flush(&self) -> Result<(), Error>;
 }
 
 impl<T: Append> From<T> for Box<dyn Append> {
@@ -66,18 +59,10 @@ impl<T: Append + ?Sized> Append for Arc<T> {
     fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
         (**self).append(record, diags)
     }
-
-    fn flush(&self) -> Result<(), Error> {
-        (**self).flush()
-    }
 }
 
 impl<T: Append + ?Sized> Append for &'static T {
     fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
         (**self).append(record, diags)
-    }
-
-    fn flush(&self) -> Result<(), Error> {
-        (**self).flush()
     }
 }

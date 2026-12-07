@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "Remove `OpentelemetryLog`'s `Append::flush` implementation; call `SdkLoggerProvider::force_flush` or `SdkLoggerProvider::shutdown` on a retained provider clone instead." },
+]
+crates = ["logforth-append-opentelemetry"]

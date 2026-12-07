@@ -39,12 +39,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let logger = LoggerBuilder::new()
         .dispatch(|d| {
             d.filter(LevelFilter::MoreSevereEqual(Level::Info))
-                .append(OpentelemetryLog::new(scope, provider))
+                .append(OpentelemetryLog::new(scope, provider.clone()))
         })
         .build();
 
     logforth_core::info!(logger, ["port" = 8080], "server listening");
-    logger.flush();
+    provider.shutdown()?;
     Ok(())
 }
 ```
@@ -68,17 +68,17 @@ Each `Record` is projected onto an `opentelemetry_sdk::logs::SdkLogRecord`:
 | `with_make_body(make_body)` | Overrides how `SdkLogRecord` bodies (`AnyValue`) are constructed via a custom `MakeBody` implementation. |
 | `allow_duplicate_keys()`    | Forwards attributes in source location, diagnostic, then record order without deduplicating keys.        |
 
-By default, `OpentelemetryLog` enforces unique top-level attribute keys per the [OpenTelemetry attribute collection specification](https://opentelemetry.io/docs/specs/otel/common/#attribute-collections): explicit `Record::key_values()` override colliding `Diagnostic` entries, `Diagnostic` entries override `code.*` source location attributes, and the last entry wins within each source while preserving relative order. Because many receivers handle duplicate attribute keys unpredictably, callers enabling `allow_duplicate_keys()` are responsible for ensuring exported keys are unique unless targeting a custom processor designed for repeated keys.
+By default, `OpentelemetryLog` enforces unique top-level attribute keys per the [OpenTelemetry attribute collection specification](https://opentelemetry.io/docs/specs/otel/common/#attribute-collections): explicit `Record::key_values()` override colliding `Diagnostic` entries, `Diagnostic` entries override `code.*` source location attributes, and the last entry wins within each source while preserving relative order. Enable `allow_duplicate_keys()` only when your processor or backend accepts repeated keys.
 
 `opentelemetry` and `opentelemetry_sdk` are re-exported at `logforth_append_opentelemetry::{opentelemetry, opentelemetry_sdk}` so callers do not need direct Cargo dependencies solely to name SDK traits or types.
 
 ## Usage notes
 
 - **Sharing a provider and custom processors**: Configure `Resource`, `SimpleLogProcessor`, or `BatchLogProcessor` (`BatchConfigBuilder`) on `SdkLoggerProvider::builder()`, then clone `provider` into each `OpentelemetryLog::new(scope, provider.clone())` channel.
-- **Provider lifecycle and `static` loggers**: `Append::flush` calls `SdkLoggerProvider::force_flush`. `SdkLoggerProvider` is internally reference-counted and shuts down automatically when its last reference drops; when storing a `Logger` in a `static`, keep a `provider` clone and call `provider.shutdown()` before process exit.
+- **Provider lifecycle and `static` loggers**: Retain a `provider` clone to call `provider.force_flush()` on demand or `provider.shutdown()` before process exit. While `SdkLoggerProvider` shuts down automatically when its last reference drops, `static` loggers never drop at exit and therefore require an explicit `provider.shutdown()`.
 - **Trace-log correlation**: Pair `OpentelemetryLog` with [`logforth-diagnostic-fastrace`](https://crates.io/crates/logforth-diagnostic-fastrace) (`FastraceDiagnostic`) or any `Diagnostic` emitting `"trace_id"` (32-digit non-zero hex) and `"span_id"` (16-digit non-zero hex), plus optional boolean `"sampled"`, to populate `LogRecord::set_trace_context`.
-- **Filter exporter transport targets at `DEBUG` / `TRACE`**: When bridging global `log` output at `DEBUG` or `TRACE`, raise thresholds for your exporter's transport crates (such as `reqwest`, `h2`, `hyper`, `tonic`, and `tower`) to `WARN` to avoid log amplification outside the SDK batch worker thread.
-- **Custom body construction (`MakeBody` vs. `MakeBodyLayout`)**: `MakeBody` can construct any `AnyValue` (`String`, `Map`, `ListAny`, `Bytes`, or scalar). Because `Layout::format` outputs `Vec<u8>`, `MakeBodyLayout` emits `AnyValue::Bytes` (OTLP `bytes_value`, rendered as Base64 in backends like Grafana Loki); implement `MakeBody` directly to emit UTF-8 `AnyValue::String` or structured `AnyValue` bodies.
+- **Filter exporter transport targets at `DEBUG` / `TRACE`**: When bridging global `log` output at `DEBUG` or `TRACE`, raise thresholds for the exporter's transport crates (`reqwest`, `hyper`, `h2`, `tonic`, and `tower`) to `WARN` so exporting logs does not produce more logs.
+- **Custom body construction**: `MakeBody` can construct any `AnyValue`, such as `String`, `Map`, `ListAny`, or `Bytes`. `MakeBodyLayout` emits `AnyValue::Bytes`, which backends like Grafana Loki often render as Base64; implement `MakeBody` directly to emit UTF-8 `AnyValue::String` or structured `AnyValue` bodies.
 
 ## Documentation
 

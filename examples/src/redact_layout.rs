@@ -149,5 +149,4 @@ fn main() {
         ],
         "Webhook delivery attempted"
     );
-    logger.flush();
 }

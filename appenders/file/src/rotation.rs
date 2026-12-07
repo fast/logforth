@@ -48,7 +48,7 @@ impl Rotation {
             ),
         };
         if key.year() < 0 {
-            return Err(Error::new("log file periods require a four-digit year"));
+            return Err(Error::new("log rotation period falls before year 0"));
         }
         let bounds = key
             .checked_add(span)

@@ -119,7 +119,7 @@ impl SocketSyslogBuilder {
     /// Connects over TCP using RFC 5424 messages and RFC 5425 octet-counting framing.
     ///
     /// The closure wraps each connected [`TcpStream`] in a TLS session and can configure socket
-    /// options first. After a write or flush error, the next record reconnects to the resolved
+    /// options first. After a send error, the next record reconnects to the resolved
     /// addresses and calls the closure with the new stream.
     ///
     /// # Errors
@@ -171,7 +171,7 @@ impl SocketSyslogBuilder {
     {
         TcpTlsSender::connect(addr, handshake)
             .map(|sender| Self::new(sender).format(SyslogFormat::Rfc5424))
-            .map_err(make_sender_error)
+            .map_err(|err| Error::new("failed to establish TLS syslog connection").with_source(err))
     }
 
     /// Sets the wire format.
@@ -287,7 +287,7 @@ fn is_unix_sender(_sender: &Sender) -> bool {
 }
 
 fn make_sender_error(err: io::Error) -> Error {
-    Error::new("failed to create syslog sender").with_source(err)
+    Error::new("failed to open syslog socket").with_source(err)
 }
 
 /// An appender that sends formatted records to a syslog server.
@@ -347,21 +347,6 @@ impl Append for SocketSyslog {
             .unwrap_or_else(|e| e.into_inner())
             .send(&wire_buf)
             .map_err(|err| Error::new("failed to send syslog message").with_source(err))
-    }
-
-    fn flush(&self) -> Result<(), Error> {
-        self.sender
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .flush()
-            .map_err(|err| Error::new("failed to flush syslog sender").with_source(err))
-    }
-}
-
-impl Drop for SocketSyslog {
-    fn drop(&mut self) {
-        let sender = self.sender.get_mut().unwrap_or_else(|e| e.into_inner());
-        let _ = sender.flush();
     }
 }
 

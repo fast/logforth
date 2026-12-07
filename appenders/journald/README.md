@@ -42,7 +42,7 @@ Inspect structured fields with `journalctl -t my-service -o verbose` or `journal
 | Journal field             | Source and behavior                                                                                                                        |
 | :------------------------ | :----------------------------------------------------------------------------------------------------------------------------------------- |
 | `PRIORITY`                | Decimal syslog priority `"0"`..=`"7"` mapped from `Record::level()` (see table below).                                                     |
-| `MESSAGE`                 | Formatted `Record::payload()`, length-prefixed so multiline messages are preserved intact.                                                 |
+| `MESSAGE`                 | Formatted `Record::payload()`; multiline messages are preserved.                                                                           |
 | `SYSLOG_PID`              | Current process ID (`std::process::id()`).                                                                                                 |
 | `SYSLOG_IDENTIFIER`       | Defaults to the current executable file name; override via `with_syslog_identifier(...)` or pass `""` to omit.                             |
 | `CODE_FILE` / `CODE_LINE` | `Record::file()` and `Record::line()`, emitted when present.                                                                               |
@@ -51,8 +51,8 @@ Inspect structured fields with `journalctl -t my-service -o verbose` or `journal
 
 | `Journald` method            | Effect                                                                                 |
 | :--------------------------- | :------------------------------------------------------------------------------------- |
-| `new()`                      | Opens and probes `/run/systemd/journal/socket`.                                        |
-| `from_socket_path(path)`     | Opens and probes a custom Unix datagram socket path.                                   |
+| `new()`                      | Opens `/run/systemd/journal/socket` and checks that it is reachable.                   |
+| `from_socket_path(path)`     | Opens a custom Unix datagram socket path and checks that it is reachable.              |
 | `with_syslog_identifier(id)` | Sets `SYSLOG_IDENTIFIER` (`""` omits it; default is the current executable file name). |
 | `with_extra_field(k, v)`     | Appends a static custom journal field (`AsRef<str>`, `AsRef<[u8]>`) to every entry.    |
 | `with_extra_fields(iter)`    | Appends multiple static custom journal fields to every entry.                          |
@@ -75,8 +75,8 @@ Logforth's 24 `Level` variants map to syslog/journal priority numbers following 
 ## Operational notes
 
 - **Platform support**: `logforth-append-journald` exposes `Journald` on `cfg(unix)` targets and compiles as an empty crate on non-Unix targets (such as Windows) for cross-platform workspace builds.
-- **Fast-fail probe and daemon restarts**: `Journald::new()` probes `/run/systemd/journal/socket` (and `Journald::from_socket_path` probes a custom socket path) with an empty datagram at construction so missing container mounts fail immediately. Subsequent writes use unconnected `send_to` calls, surviving `systemd-journald` restarts transparently.
-- **Oversized entries (`memfd` fallback)**: On Linux, entries exceeding the Unix datagram size limit (`EMSGSIZE`) are written to a fully sealed `memfd` and sent via `SCM_RIGHTS`. On non-Linux Unix targets, oversized datagrams return a `logforth_core::Error` routed to the configured `ErrorSink`.
+- **Socket reachability and daemon restarts**: `Journald::new()` fails immediately if the socket is missing (for example, a container without the host journal socket). Logging continues across `systemd-journald` restarts.
+- **Oversized entries**: On Linux, large entries are delivered automatically. On other Unix targets, entries over the datagram limit return an error.
 
 ## Documentation
 

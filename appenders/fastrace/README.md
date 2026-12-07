@@ -6,7 +6,7 @@ Most applications can enable this crate through the [`logforth`](https://crates.
 
 ## Quick start
 
-Enable `fastrace`'s `enable` feature in the final application binary so spans and events are collected at runtime (following `fastrace`'s library convention, `logforth-append-fastrace` leaves `fastrace/enable` off so tracing can be statically disabled by the binary):
+Enable `fastrace`'s `enable` feature in the final application binary so spans and events are collected at runtime. `logforth-append-fastrace` does not enable `fastrace/enable` itself so tracing can be statically disabled by the binary:
 
 ```shell
 cargo add logforth-core logforth-append-fastrace
@@ -33,7 +33,7 @@ let logger = LoggerBuilder::new()
     logforth_core::info!(logger, ["user_id" = 42u64], "request completed");
 }
 
-logger.flush();
+fastrace::flush();
 ```
 
 ## Event mapping and composition
@@ -42,17 +42,17 @@ When `SpanContext::current_local_parent()` returns a sampled span context (`samp
 
 | `EventRecord` field | Value                                                                                                  |
 | :------------------ | :----------------------------------------------------------------------------------------------------- |
-| `name`              | Formatted `Record::payload` (borrowing `'static` message literals without allocation when possible).   |
+| `name`              | Formatted `Record::payload`.                                                                           |
 | `timestamp_unix_ns` | Recorded natively by `fastrace` when the event is added to the span.                                   |
 | `properties`        | `("level", record.level().name())`, followed by `Record::key_values()` and active `Diagnostic` fields. |
 
-Otherwise, `FastraceEvent::append` returns immediately without formatting the payload or visiting key-values and diagnostics. This includes threads without an active local parent span (such as parentless `LocalCollector::start()` scopes), unsampled spans (`sampled == false`), and builds where `fastrace/enable` is disabled.
+Otherwise (no sampled local parent span, or `fastrace/enable` off), the record is skipped.
 
 Operational notes:
 
 - **Pair with `FastraceDiagnostic` on separate dispatches**: Use `FastraceEvent` on a dedicated `Dispatch` to record logs as span events inside traces, and attach [`logforth-diagnostic-fastrace`](https://crates.io/crates/logforth-diagnostic-fastrace) (`FastraceDiagnostic`) on stream/file dispatches (such as `Stderr` or `File`) so log lines carry `trace_id` and `span_id` without duplicating those IDs onto the span events themselves.
 - **Keep `FastraceEvent` on the caller thread**: Do not wrap `FastraceEvent` inside [`logforth-append-async`](https://crates.io/crates/logforth-append-async); `LocalSpan::add_event` inspects the calling thread's local span stack, which is unavailable on a background worker thread.
-- **Flush before exit**: `FastraceEvent::flush` delegates to `fastrace::flush()`. Call `logger.flush()` before shutdown so completed span records are delivered to the active `fastrace` reporter.
+- **Flush traces before exit**: Call `fastrace::flush()` at process shutdown so completed span records are delivered to the active `fastrace` reporter.
 
 ## Documentation
 

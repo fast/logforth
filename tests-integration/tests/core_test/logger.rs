@@ -84,7 +84,6 @@ fn noop_default_and_empty_builders_disable_all_levels_and_skip_sinks() {
             );
         }
         cloned.log(&record);
-        cloned.flush();
     }
 
     assert!(errors.errors().is_empty());
@@ -114,12 +113,10 @@ fn cloned_handles_share_pipeline_across_threads() {
     for handle in handles {
         handle.join().unwrap();
     }
-    logger.clone().flush();
 
     let mut payloads = sink.payloads();
     payloads.sort();
     assert_eq!(payloads, ["worker-0", "worker-1"]);
-    assert_eq!(sink.flush_count(), 1);
 }
 
 #[test]
@@ -340,37 +337,21 @@ fn error_routing_isolates_failing_appenders_across_branches() {
         .payload(format_args!("event-1"))
         .build();
     logger.log(&record);
-    logger.flush();
 
     assert_eq!(healthy_sibling.payloads(), ["event-1"]);
-    assert_eq!(healthy_sibling.flush_count(), 1);
     assert_eq!(healthy_trailing.payloads(), ["event-1"]);
-    assert_eq!(healthy_trailing.flush_count(), 1);
 
     assert!(replaced_errors.errors().is_empty());
     let reports = errors.errors();
-    assert_eq!(reports.len(), 4);
-    assert_eq!(
-        reports
-            .iter()
-            .filter(|m| m.contains("primary disk full"))
-            .count(),
-        2
-    );
-    assert_eq!(
-        reports
-            .iter()
-            .filter(|m| m.contains("network error"))
-            .count(),
-        2
-    );
+    assert_eq!(reports.len(), 2);
+    assert!(reports[0].contains("primary disk full"));
+    assert!(reports[1].contains("network error"));
 
     let silent_logger = builder()
         .error_sink(BlackHoleErrorSink::new())
         .dispatch(|d| d.append(FailingAppender::new("silenced failure")))
         .build();
     silent_logger.log(&record);
-    silent_logger.flush();
 }
 
 #[derive(Debug)]
@@ -445,7 +426,7 @@ fn arc_and_static_forwarding_share_all_five_traits_across_dispatches() {
         .error_sink(arc_error_sink)
         .dispatch(|d| d.append(FailingAppender::new("arc sink error")))
         .build();
-    arc_logger.flush();
+    arc_logger.log(&RecordBuilder::new().build());
     assert_eq!(errors.errors().len(), 1);
     assert!(errors.errors()[0].contains("arc sink error"));
 
@@ -474,7 +455,6 @@ fn arc_and_static_forwarding_share_all_five_traits_across_dispatches() {
     for msg in ["keep", "drop-arc", "drop-static"] {
         logger.log(&RecordBuilder::new().payload(format_args!("{msg}")).build());
     }
-    logger.flush();
 
     assert_eq!(
         arc_append.lines(),
@@ -485,16 +465,13 @@ fn arc_and_static_forwarding_share_all_five_traits_across_dispatches() {
             "arc:drop-static tenant=acme",
         ]
     );
-    assert_eq!(arc_append.flush_count(), 2);
 
     assert_eq!(
         STATIC_APPEND.lines(),
         ["static:keep origin=static", "static:drop-arc origin=static"]
     );
-    assert_eq!(STATIC_APPEND.flush_count(), 1);
-    // 2 accepted records + 1 flush routed to STATIC_ERROR_SINK on branch 3.
     let static_errors = STATIC_ERROR_SINK.errors();
-    assert_eq!(static_errors.len(), 3);
+    assert_eq!(static_errors.len(), 2);
     assert!(
         static_errors
             .iter()

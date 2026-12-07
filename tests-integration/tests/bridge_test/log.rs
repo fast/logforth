@@ -98,7 +98,6 @@ fn max_level_accessors_enabled_and_flush() {
     assert_eq!(appender.payloads(), ["bridge"]);
 
     bridge.flush();
-    assert_eq!(appender.flush_count(), 2);
     bridge.logger().log(
         &RecordBuilder::new()
             .level(Level::Info)
