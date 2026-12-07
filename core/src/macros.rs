@@ -125,16 +125,10 @@ macro_rules! __log_impl {
 ///   formatted message;
 /// - `log!(logger, level, ["key" = value, ...])` for structured fields with an empty message body.
 ///
-/// `$logger` (which may be a [`Logger`](crate::Logger) or any reference/smart pointer dereferencing
-/// to [`Logger`](crate::Logger)) and `$level` are evaluated once up front, dropping any temporary
-/// guards in `$level` before checking [`Logger::enabled`](crate::Logger::enabled). Structured
-/// key-values and format arguments are evaluated at most once and only when `enabled` returns
-/// `true`.
-///
-/// Structured field keys must be string literals (`'static` provenance), and field values borrow in
-/// place through [`LogValue`](crate::kv::LogValue) without moving non-`Copy` locals. Because
-/// [`Value`](crate::kv::Value) is `Send + Sync`, enclosing `async` futures remain `Send` across
-/// `.await` points in macro arguments as long as temporaries held across `.await` are `Send`.
+/// `$logger` (any [`Logger`](crate::Logger) or reference/smart pointer dereferencing to one) and
+/// `$level` are evaluated once; structured fields and format arguments are evaluated at most once
+/// and only when enabled. Structured field keys must be string literals, and field values borrow
+/// in place without moving non-`Copy` locals.
 ///
 /// # Examples
 ///

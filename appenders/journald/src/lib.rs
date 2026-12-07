@@ -19,9 +19,8 @@
 //! Native `systemd-journald` appender for Logforth on Unix systems.
 //!
 //! [`Journald`] encodes each [`Record`] directly in the
-//! [native journal protocol](https://systemd.io/JOURNAL_NATIVE_PROTOCOL/) and sends it over an
-//! unconnected Unix datagram socket without spawning background threads or formatting through a
-//! text [`Layout`](logforth_core::Layout).
+//! [native journal protocol](https://systemd.io/JOURNAL_NATIVE_PROTOCOL/) without formatting
+//! through a text [`Layout`](logforth_core::Layout).
 //!
 //! This crate is available on Unix targets (`cfg(unix)`). On non-Unix targets it compiles as an
 //! empty crate so multi-platform workspaces can keep `logforth-append-journald` enabled.
@@ -103,15 +102,13 @@ fn validate_socket_path(path: &Path) -> Result<(), Error> {
 ///
 /// ## Transport and journal access
 ///
-/// [`Journald::new`] targets `/run/systemd/journal/socket` (and [`Journald::from_socket_path`]
-/// targets a custom Unix datagram socket). Construction sends an empty probe datagram, which
-/// `systemd-journald` discards, so missing or unlistened sockets fail immediately (for example,
-/// inside containers where the host journal socket is not mounted).
+/// [`Journald::new`] targets `/run/systemd/journal/socket`, and [`Journald::from_socket_path`]
+/// targets a custom Unix datagram socket. Construction fails immediately if the socket is
+/// missing or unlistened (for example, inside containers where the host journal socket is not
+/// mounted). Logging continues across `systemd-journald` restarts.
 ///
-/// Each record is sent via `send_to` on an unconnected [`UnixDatagram`], allowing the appender to
-/// survive `systemd-journald` restarts transparently. On Linux, entries that exceed the Unix
-/// datagram size limit (`EMSGSIZE`) fall back to writing a sealed `memfd` and passing its file
-/// descriptor via `SCM_RIGHTS`. On non-Linux Unix targets, oversized entries return an [`Error`].
+/// On Linux, large entries are delivered automatically. On other Unix targets, entries over the
+/// datagram size limit return an [`Error`].
 ///
 /// ## Standard fields
 ///
@@ -179,8 +176,7 @@ impl Journald {
     ///
     /// # Errors
     ///
-    /// Returns an error if the Unix datagram socket cannot be opened or if sending an initial empty
-    /// probe datagram to `/run/systemd/journal/socket` fails.
+    /// Returns an error if `/run/systemd/journal/socket` cannot be opened or reached.
     pub fn new() -> Result<Self, Error> {
         Self::open(Cow::Borrowed(Path::new(DEFAULT_JOURNALD_PATH)))
     }
@@ -189,8 +185,8 @@ impl Journald {
     ///
     /// # Errors
     ///
-    /// Returns an error if `socket_path` is empty, contains NUL bytes, cannot be opened, or rejects
-    /// the initial empty probe datagram.
+    /// Returns an error if `socket_path` is empty, contains NUL bytes, or cannot be opened or
+    /// reached.
     ///
     /// # Examples
     ///
@@ -242,8 +238,7 @@ impl Journald {
     /// values per field, tools such as `journalctl` typically display only the first `MESSAGE` or
     /// turn repeated keys into JSON arrays.
     ///
-    /// `value` may contain arbitrary bytes (newlines automatically switch to length-prefixed
-    /// binary encoding).
+    /// `value` may contain arbitrary bytes, including newlines.
     pub fn with_extra_field<K: AsRef<str>, V: AsRef<[u8]>>(mut self, name: K, value: V) -> Self {
         put_field_bytes(
             &mut self.extra_fields,
@@ -295,21 +290,21 @@ impl Journald {
                 if Some(libc::EMSGSIZE) == err.raw_os_error() {
                     self.send_large_payload(payload)
                 } else {
-                    Err(Error::new("failed to send payload to journald").with_source(err))
+                    Err(Error::new("failed to send entry to journald").with_source(err))
                 }
             })
     }
 
     #[cfg(all(unix, not(target_os = "linux")))]
     fn send_large_payload(&self, _payload: &[u8]) -> Result<usize, Error> {
-        Err(Error::new("large payloads not supported on non-Linux OS"))
+        Err(Error::new("entry exceeds the journald datagram size limit"))
     }
 
     /// Send large payloads to journald via a sealed `memfd`.
     #[cfg(target_os = "linux")]
     fn send_large_payload(&self, payload: &[u8]) -> Result<usize, Error> {
         memfd::send_large_payload(&self.socket, &self.socket_path, payload)
-            .map_err(|err| Error::new("failed to send payload via memfd").with_source(err))
+            .map_err(|err| Error::new("failed to send large entry to journald").with_source(err))
     }
 }
 

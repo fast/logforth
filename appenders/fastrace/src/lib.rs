@@ -24,14 +24,12 @@
 //!
 //! [`FastraceEvent::append`] only records events when the current thread has a sampled local parent
 //! span (`sampled == true`) and the `fastrace/enable` Cargo feature is active in the final binary.
-//! Otherwise (including inside parentless [`LocalCollector`](fastrace::local::LocalCollector)
-//! scopes), it returns immediately without formatting the payload or visiting key-values and
-//! diagnostics.
+//! Otherwise, the record is skipped.
 //!
 //! # Pipeline composition
 //!
 //! - Register [`FastraceEvent`] directly on a synchronous
-//!   [`Dispatch`](logforth_core::LoggerBuilder::dispatch) rather than inside
+//!   [`LoggerBuilder::dispatch`](logforth_core::LoggerBuilder::dispatch) rather than inside
 //!   `logforth-append-async`: [`LocalSpan::add_event`] reads the calling thread's local span stack,
 //!   which is not present on a background worker thread.
 //! - Call [`fastrace::flush`] before process exit so buffered span records reach the configured

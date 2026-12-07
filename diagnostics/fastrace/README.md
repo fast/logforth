@@ -6,7 +6,7 @@ Most applications can enable this crate through the [`logforth`](https://crates.
 
 ## Quick start
 
-Enable `fastrace`'s `enable` feature in the final application crate so span contexts are collected at runtime (following `fastrace`'s library convention, `logforth-diagnostic-fastrace` itself leaves `fastrace/enable` off so tracing can still be statically disabled by the binary):
+Enable `fastrace`'s `enable` feature in the final application crate so span contexts are collected at runtime. `logforth-diagnostic-fastrace` does not enable `fastrace/enable` itself, so binaries can still disable tracing statically:
 
 ```shell
 cargo add logforth-core logforth-diagnostic-fastrace
@@ -34,7 +34,7 @@ logforth_core::info!(logger, "processing request");
 
 ## Emitted keys
 
-When a local parent span is active on the current thread (`SpanContext::current_local_parent()` returns `Some`), `FastraceDiagnostic` visits three well-known entries without heap allocation:
+When a local parent span is active on the current thread, `FastraceDiagnostic` visits three well-known entries:
 
 | Key          | Value Type | Format / Semantics                                                 |
 | :----------- | :--------- | :----------------------------------------------------------------- |

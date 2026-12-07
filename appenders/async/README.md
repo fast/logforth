@@ -43,13 +43,13 @@ On each `Append::append` call, `Async` snapshots the record payload, structured 
 | `overflow_block()`         | Blocks the calling thread when the record buffer is full until space frees up (default).                                                                  |
 | `overflow_drop_incoming()` | Drops incoming log records without error when the record buffer is full; `AsyncGuard::flush` still blocks until all previously buffered records complete. |
 | `error_sink(sink)`         | Routes worker-side `Append` errors and caught panics to `sink` (default: `StderrErrorSink`) without terminating the worker thread.                        |
-| `append(append)`           | Registers a downstream `Append` driven sequentially on the worker thread (skipping thread creation when no appenders are registered).                     |
+| `append(append)`           | Registers a downstream `Append` driven sequentially on the worker thread.                                                                                 |
 
 ## Flushing and shutdown
 
 - `Async` is cheaply `Clone`able so multiple dispatch branches or channel loggers can share one worker queue without wrapping `Async` in an `Arc`.
-- `AsyncGuard::flush` enqueues a barrier onto the worker queue (blocking even under `overflow_drop_incoming`) and waits until all preceding records have been processed.
-- Dropping `AsyncGuard` signals shutdown, drains all pending records, and joins the worker thread (unless dropped on the worker thread itself), even when `Logger` handles remain alive in `static` items at process exit.
+- `AsyncGuard::flush` blocks until every previously queued record has been processed, even under `overflow_drop_incoming`.
+- Bind the guard to a named variable such as `_guard` in `main`. Dropping it drains pending records and joins the worker, even when `Logger` handles live in `static` items.
 
 The single-worker queue design is adapted from [`spdlog-rs`'s `AsyncPoolSink`](https://docs.rs/spdlog-rs/0.5.3/spdlog/sink/struct.AsyncPoolSink.html), simplified to a single ordered drain thread with synchronous `flush` barriers.
 

@@ -14,9 +14,8 @@
 
 //! Diagnostic context integration with [`fastrace`].
 //!
-//! [`FastraceDiagnostic`] queries [`SpanContext::current_local_parent`] on the current thread and,
-//! when a local parent span is active, visits three well-known structured fields without heap
-//! allocation:
+//! [`FastraceDiagnostic`] checks for an active local [`fastrace`] span on the current thread.
+//! When a span is present, it visits three well-known structured fields:
 //! - `"trace_id"`: 32-character lowercase hexadecimal `TraceId`;
 //! - `"span_id"`: 16-character lowercase hexadecimal `SpanId`;
 //! - `"sampled"`: boolean sampling flag (`SpanContext::sampled`).

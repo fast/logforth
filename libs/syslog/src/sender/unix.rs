@@ -24,7 +24,7 @@ use crate::sender::Sender;
 use crate::sender::check_datagram;
 use crate::sender::encode_frame;
 
-/// A Unix datagram sender that resolves the receiver path on each send.
+/// A Unix datagram sender that can deliver to the same path after the receiver restarts.
 #[derive(Debug)]
 pub struct UnixDatagramSender {
     socket: UnixDatagram,

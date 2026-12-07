@@ -256,7 +256,7 @@ impl LogStarter {
     /// ```
     pub fn install(self) {
         self.try_install()
-            .expect("LogStarter::install failed to initialize logger");
+            .expect("failed to install starter logger");
     }
 
     /// Builds the configured [`Logger`] without installing it globally.
@@ -308,7 +308,6 @@ impl LogStarter {
     /// logger.install();
     /// ```
     pub fn build(self) -> Logger {
-        self.try_build()
-            .expect("LogStarter::build failed to initialize filter")
+        self.try_build().expect("failed to build starter logger")
     }
 }

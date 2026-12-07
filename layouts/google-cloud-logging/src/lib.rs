@@ -17,8 +17,8 @@
 //! [`GoogleCloudLoggingLayout`] implements [`Layout`] by serializing each [`Record`] and its
 //! [`Diagnostic`] context as a single-line JSON object whose top-level keys match Google Cloud
 //! Logging's special payload fields:
-//! - `severity`: canonical Google Cloud `LogSeverity` (`DEBUG`, `INFO`, `NOTICE`, `WARNING`,
-//!   `ERROR`, `CRITICAL`, `ALERT`, or `EMERGENCY`) mapped from [`Record::level`];
+//! - `severity`: [`Record::level`] maps to one of eight Google Cloud `LogSeverity` values: `DEBUG`,
+//!   `INFO`, `NOTICE`, `WARNING`, `ERROR`, `CRITICAL`, `ALERT`, or `EMERGENCY`;
 //! - `timestamp`: UTC RFC 3339 timestamp derived from [`Record::time`];
 //! - `message`: [`Record::payload`];
 //! - `logging.googleapis.com/labels`: indexed string labels selected via
@@ -112,8 +112,8 @@ const KEY_SAMPLED: &str = "sampled";
 /// # Errors
 ///
 /// [`Layout::format`] returns an [`Error`] without modifying `buf` if [`Record::time`] falls
-/// outside `jiff::Timestamp`'s representable range, if visiting [`Diagnostic`] or
-/// [`Record::key_values`] fails, or if JSON serialization fails.
+/// outside `jiff::Timestamp`'s representable range, if visiting [`Diagnostic`] fails, or if JSON
+/// serialization fails.
 ///
 /// [Google Cloud Structured Logging]: https://cloud.google.com/logging/docs/structured-logging
 ///

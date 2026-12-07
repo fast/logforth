@@ -14,10 +14,10 @@
 
 //! Structured log records, severity levels, and level predicates.
 //!
-//! Synchronous logging paths construct a stack-borrowed [`Record`] via [`RecordBuilder::new`] (or
-//! the native logging macros) without heap allocation. Asynchronous boundaries promote a [`Record`]
-//! into a `'static + Send + Sync` [`RecordOwned`] via [`Record::to_owned`] and re-project a
-//! borrowed view on the worker side through [`RecordOwned::with`].
+//! Synchronous logging paths construct a borrowed [`Record`] via [`RecordBuilder::new`] or
+//! the native logging macros. Asynchronous boundaries promote a [`Record`] into a
+//! `'static + Send + Sync` [`RecordOwned`] via [`Record::to_owned`] and borrow it back
+//! through [`RecordOwned::with`].
 
 use std::borrow::Cow;
 use std::fmt;
@@ -542,6 +542,6 @@ impl FromStr for Level {
             }
         }
 
-        Err(Error::new(format!("malformed level: {s:?}")))
+        Err(Error::new(format!("unknown log level {s:?}")))
     }
 }

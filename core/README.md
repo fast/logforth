@@ -1,6 +1,6 @@
 # Logforth Core
 
-`logforth-core` provides the core logging pipeline ([`Logger`], [`LoggerBuilder`], [`DispatchBuilder`]), structured [`Record`] and [`kv`] model, native logging macros, operational [`Error`] handling, and extension traits ([`Append`], [`Layout`], [`Filter`], [`Diagnostic`], [`ErrorSink`]).
+`logforth-core` provides the core logging pipeline, structured [`Record`] and [`kv`] model, native logging macros, operational [`Error`] handling, and extension traits. Build pipelines with [`Logger`], [`LoggerBuilder`], and [`DispatchBuilder`], and extend them through [`Append`], [`Layout`], [`Filter`], [`Diagnostic`], and [`ErrorSink`].
 
 [`Logger`]: https://docs.rs/logforth-core/0.5.0/logforth_core/struct.Logger.html
 [`LoggerBuilder`]: https://docs.rs/logforth-core/0.5.0/logforth_core/struct.LoggerBuilder.html
@@ -14,7 +14,7 @@
 [`Diagnostic`]: https://docs.rs/logforth-core/0.5.0/logforth_core/diagnostic/trait.Diagnostic.html
 [`ErrorSink`]: https://docs.rs/logforth-core/0.5.0/logforth_core/error/trait.ErrorSink.html
 
-Most applications should depend on the [`logforth`](https://crates.io/crates/logforth) facade crate, which re-exports `logforth-core` and wires optional appender, layout, filter, diagnostic, and ecosystem bridge crates behind feature flags. Depend on `logforth-core` directly when implementing a custom `Append`, `Layout`, `Filter`, `Diagnostic`, or `ErrorSink`, accepting an injected `Logger` in a library (defaulting to `Logger::noop()`), or composing split `logforth-*` crates without the facade.
+Most applications should depend on the [`logforth`](https://crates.io/crates/logforth) facade crate, which re-exports `logforth-core` and wires optional appender, layout, filter, diagnostic, and ecosystem bridge crates behind feature flags. Depend on `logforth-core` directly when implementing a custom `Append`, `Layout`, `Filter`, `Diagnostic`, or `ErrorSink`, accepting an injected `Logger` in a library, or composing split `logforth-*` crates without the facade.
 
 ## Quick start
 

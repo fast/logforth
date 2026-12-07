@@ -21,9 +21,9 @@
 //! - [`FilterResult::Neutral`] passes control to the next filter; the dispatch accepts the record
 //!   if every filter finishes [`FilterResult::Neutral`].
 //!
-//! When a [`Logger`](crate::Logger) is built, each dispatch evaluates [`Filter::filter_level`]
-//! across [`Level::ALL`](crate::record::Level::ALL) to precompute a fast-path bitmask tested by
-//! [`Logger::enabled`](crate::Logger::enabled) and [`Logger::log`](crate::Logger::log).
+//! When a dispatch is added, it evaluates [`Filter::filter_level`] across
+//! [`Level::ALL`](crate::record::Level::ALL) so [`Logger`](crate::Logger) skips levels no dispatch
+//! can accept before a record is built.
 
 use std::fmt;
 use std::sync::Arc;
@@ -49,10 +49,10 @@ pub trait Filter: fmt::Debug + Send + Sync + 'static {
     /// Returns the most permissive result (`Accept > Neutral > Reject`) that [`Self::filter`] may
     /// return for any record at `level`.
     ///
-    /// Evaluated once per severity level when building a [`Logger`](crate::Logger) to precompute
-    /// fast-path level pruning. Narrowing filters that never promote records return
-    /// [`FilterResult::Neutral`] (or [`FilterResult::Reject`] for disabled levels); filters that
-    /// may dynamically promote records ahead of downstream thresholds return
+    /// Evaluated per severity level when adding a dispatch so [`Logger`](crate::Logger) skips
+    /// disabled levels before a record is built. Narrowing filters that never promote records
+    /// return [`FilterResult::Neutral`] (or [`FilterResult::Reject`] for disabled levels); filters
+    /// that may dynamically promote records ahead of downstream thresholds return
     /// [`FilterResult::Accept`] for levels they may promote.
     fn filter_level(&self, level: Level) -> FilterResult;
 

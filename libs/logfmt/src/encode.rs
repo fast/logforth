@@ -238,7 +238,7 @@ impl fmt::Display for EncodeErrorKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::InvalidKey => "logfmt key is empty after stripping invalid characters",
-            Self::Format => "failed to format logfmt value",
+            Self::Format => "value's `Display` implementation returned an error",
         })
     }
 }
