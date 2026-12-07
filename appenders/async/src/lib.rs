@@ -41,14 +41,14 @@
 //! use logforth_core::LoggerBuilder;
 //! use logforth_core::append::Testing;
 //!
-//! let (async_appender, _guard) = AsyncBuilder::new("logforth-async")
+//! let (async_append, _guard) = AsyncBuilder::new("logforth-async")
 //!     .max_buffered_records(NonZeroUsize::new(1024).unwrap())
 //!     .overflow_drop_incoming()
 //!     .append(Testing::new())
 //!     .build()?;
 //!
 //! let logger = LoggerBuilder::new()
-//!     .dispatch(|d| d.append(async_appender))
+//!     .dispatch(|d| d.append(async_append))
 //!     .build();
 //!
 //! logforth_core::info!(logger, ["port" = 8080], "server started");
@@ -94,7 +94,7 @@ use logforth_core::record::RecordOwned;
 /// use logforth_append_async::AsyncBuilder;
 /// use logforth_core::append::Stderr;
 ///
-/// let (async_appender, _guard) = AsyncBuilder::new("logforth-async-append")
+/// let (async_append, _guard) = AsyncBuilder::new("logforth-async-append")
 ///     .overflow_drop_incoming()
 ///     .append(Stderr::new())
 ///     .build()?;

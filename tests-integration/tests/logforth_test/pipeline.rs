@@ -54,7 +54,7 @@ use tests_integration::RecordingAppender;
 #[test]
 fn native_macros_async_promotion_and_layout_module_reexports() {
     let sink = RecordingAppender::default();
-    let (appender, guard) = AsyncBuilder::new("logforth")
+    let (async_append, guard) = AsyncBuilder::new("logforth")
         .append(sink.clone())
         .build()
         .unwrap();
@@ -62,7 +62,7 @@ fn native_macros_async_promotion_and_layout_module_reexports() {
         .dispatch(|d| {
             d.diagnostic(ThreadLocalDiagnostic::new())
                 .diagnostic(TaskLocalDiagnostic::new())
-                .append(appender)
+                .append(async_append)
         })
         .build();
     {
