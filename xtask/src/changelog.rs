@@ -489,6 +489,44 @@ pub fn record_release_date(root: &Path, date: Date) -> Result<Vec<(String, Versi
     Ok(updated)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ChangeImpact {
+    Patch,
+    Minor,
+    Breaking,
+}
+
+pub fn unreleased_impacts(root: &Path) -> Result<BTreeMap<String, ChangeImpact>, String> {
+    let workspace = publishable_crates(root)?;
+    let mut impacts = BTreeMap::new();
+    for fragment in load_fragments(root, &workspace.versions)?.into_values() {
+        let impact = fragment
+            .changes
+            .iter()
+            .map(|change| match change.category {
+                Category::Breaking => ChangeImpact::Breaking,
+                Category::Feature | Category::Notable => ChangeImpact::Minor,
+                Category::Improvement | Category::Performance | Category::Fix => {
+                    ChangeImpact::Patch
+                }
+            })
+            .max()
+            .expect("validated fragments have changes");
+        let mut merge = |name: &String| {
+            let current = impacts.entry(name.clone()).or_insert(impact);
+            *current = impact.max(*current);
+        };
+        if fragment.workspace {
+            workspace.versions.keys().for_each(merge);
+        } else {
+            for name in &fragment.crates {
+                merge(name);
+            }
+        }
+    }
+    Ok(impacts)
+}
+
 fn render_entries(
     out: &mut String,
     mut entries: Vec<(Category, Option<String>, &str)>,

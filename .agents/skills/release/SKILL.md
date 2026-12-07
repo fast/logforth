@@ -17,16 +17,17 @@ Use this skill when planning, preparing, or publishing a Logforth release.
 
 ## 1. Draft the Release Plan
 
-Sync `origin/main` and tags, then inspect current crate versions and pending unreleased fragments:
+Sync `origin/main` and tags, inspect current release state and pending fragments, and generate a heuristic draft plan:
 
 ```shell
 git fetch origin main --tags
 git status --short --branch
 cargo x release
 cargo x changelog
+cargo x release plan -o /tmp/release-plan.toml
 ```
 
-Compare each publishable crate against its own latest `<crate>-v<version>` tag (`git log <crate>-v<prev>..origin/main -- <crate_dir>`) alongside `changes/unreleased/*.toml`, then propagate versions up the DAG using pre-`1.0` SemVer (`0.x` minor for breaking changes, patch for compatible features or fixes) and Rust [RFC 1105](https://rust-lang.github.io/rfcs/1105-api-evolution.html) public-dependency rules:
+`cargo x release plan` combines `changes/unreleased/*.toml`, per-crate `git diff <crate>-v<prev>..HEAD` checks (separating `README.md`-only and `docs.rs`-link-only edits from un-fragmented source changes in inline comments), and four-tier DAG propagation using pre-`1.0` SemVer (`0.x` minor for breaking changes, patch for compatible features or fixes) and Rust [RFC 1105](https://rust-lang.github.io/rfcs/1105-api-evolution.html) public-dependency rules:
 
 | Tier                     | Crates                                                                | Versioning and Propagation Rule                                                                                                                                                                                                                                                                                                                                                                    |
 | :----------------------- | :-------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -41,7 +42,7 @@ For every crate receiving a patch bump (or left unbumped despite source changes)
 cargo semver-checks check-release --package <crate>
 ```
 
-Ensure every crate with direct user-facing changes has a matching entry in `changes/unreleased/<YYYY-MM-DD>-<topic>.toml` (downstream crates bumped solely for SemVer dependency propagation do not need synthetic filler entries, because `cargo x release prepare` records their updated `deps` snapshot and `cargo x changelog crate` composes upstream component changes automatically), then write a release plan file in `/tmp/release-plan.toml` (omit `date` during release preparation so `changes/archive.toml` stages entries without guessing the final publication date):
+Ensure every crate with direct user-facing changes has a matching entry in `changes/unreleased/<YYYY-MM-DD>-<topic>.toml` (downstream crates bumped solely for SemVer dependency propagation do not need synthetic filler entries, because `cargo x release prepare` records their updated `deps` snapshot and `cargo x changelog crate` composes upstream component changes automatically), then review and edit `/tmp/release-plan.toml` directly as needed (add or remove crates, adjust version bumps, and omit `date` during release preparation so `changes/archive.toml` stages entries without guessing the final publication date):
 
 ```toml
 [crates]
@@ -75,7 +76,7 @@ Wait for required CI checks (`stable`, `nightly`, and MSRV across Linux, macOS, 
 
 ## 3. Publish and Tag `RELEASE_COMMIT`
 
-Once authorized to publish, check out the merged `RELEASE_COMMIT` on a clean working tree (or detached worktree) and run `cargo x release publish`:
+Once authorized to publish, check out the merged `RELEASE_COMMIT` on a clean working tree (or detached worktree) and run `cargo x release publish` (pass `--plan <plan.toml>` to constrain reconciliation to an explicit plan):
 
 ```shell
 git fetch origin main --tags
@@ -85,7 +86,11 @@ cargo x release publish --dry-run
 cargo x release publish
 ```
 
-`cargo x release publish` compares each publishable crate's `Cargo.toml` version against existing `<crate>-v<version>` Git tags as its single source of truth, orders untagged crates wave-by-wave across all versioned workspace dependencies (`logforth-core`, `logforth-logfmt`, and `logforth-syslog` -> peripheral extensions including `logforth-layout-json` -> `logforth-append-file` and `logforth-append-opentelemetry` -> `logforth`), uploads each crate to crates.io (`cargo publish --registry crates-io --locked --package <crate>`, skipping versions already live on crates.io so interrupted runs can be safely retried), creates and verifies GPG-signed annotated Git tags (`git tag --sign "<crate>-v<version>" --message "chore: Release <crate> version <version>" HEAD` and `git verify-tag`), and pushes the new tags to `origin`.
+`cargo x release publish` reconciles three states across all target crates in wave-by-wave dependency order (`logforth-core`, `logforth-logfmt`, and `logforth-syslog` -> peripheral extensions including `logforth-layout-json` -> `logforth-append-file` and `logforth-append-opentelemetry` -> `logforth`), so interrupted runs can be safely repeated until converged:
+
+- **crates.io**: uploads crates not yet live on crates.io (`cargo publish --registry crates-io --locked --package <crate>`) and skips already-published versions.
+- **Local signed tags**: creates and verifies GPG-signed annotated `<crate>-v<version>` tags on `HEAD` (`git tag --sign` + `git verify-tag`); if a local tag already exists, verifies its signature and that it points to `HEAD` (or fetches and verifies the exact remote annotated tag object when present on `origin` and missing locally), failing fast on commit, signature, or tag-object mismatches.
+- **Remote `origin` tags**: pushes every unpushed `<crate>-v<version>` tag via explicit refspecs (`git push --no-follow-tags origin refs/tags/<tag>:refs/tags/<tag>`), including verified local tags left unpushed by an earlier interrupted run, and verifies already-pushed tags point to the exact same annotated tag object and commit.
 
 After publication and tag push complete, open a follow-up pull request stamping the actual UTC release date onto the staged entries in `changes/archive.toml`:
 
