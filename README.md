@@ -49,7 +49,7 @@ fn main() {
 }
 ```
 
-The line written to standard error will look like this (pass `.color(true)` on `TextLayout` to enable ANSI severity colors):
+The line written to standard error will look like this (pass `.color(true)` or `.color(logforth::layout::text::color::stderr())` on `TextLayout` to enable ANSI severity colors):
 
 ```text
 2024-08-11T22:44:57.172105+08:00   INFO server: main.rs:9:5 server listening port=8080 tls=false

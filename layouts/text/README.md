@@ -14,9 +14,12 @@ cargo add logforth-core logforth-layout-text
 use logforth_core::LoggerBuilder;
 use logforth_core::append::Stderr;
 use logforth_layout_text::TextLayout;
+use logforth_layout_text::color;
 
 let logger = LoggerBuilder::new()
-    .dispatch(|d| d.append(Stderr::new().with_layout(TextLayout::new().utc())))
+    .dispatch(|d| {
+        d.append(Stderr::new().with_layout(TextLayout::new().color(color::stderr()).utc()))
+    })
     .build();
 
 logforth_core::info!(logger, ["port" = 8080], "server listening");
@@ -43,7 +46,7 @@ By default, `TextLayout` renders an RFC 3339 timestamp with microsecond precisio
 | `timezone(tz)`                       | Sets the [`TimeZone`] for numeric `+HH:MM` offsets (default: `TimeZone::system()`). |
 | `utc()`                              | Formats timestamps in UTC with the `Z` suffix instead of a numeric offset.          |
 
-`anstyle` and `jiff` are re-exported at `logforth_layout_text::anstyle` and `logforth_layout_text::jiff` so callers do not need direct Cargo dependencies to configure [`Color`] or [`TimeZone`]. By default, `TextLayout` omits ANSI escape sequences so file, pipe, and syslog sinks stay clean; pass `color(true)` to enable ANSI severity coloring explicitly, or `color(std::io::stderr().is_terminal())` to follow a terminal stream.
+`anstyle` and `jiff` are re-exported at `logforth_layout_text::anstyle` and `logforth_layout_text::jiff` so callers do not need direct Cargo dependencies to configure [`Color`] or [`TimeZone`]. By default, `TextLayout` omits ANSI escape sequences so file, pipe, and syslog sinks stay clean; pass `color(true)` to enable ANSI severity coloring unconditionally, or pass `color(color::stdout())` / `color(color::stderr())` to resolve coloring from `NO_COLOR`, `CLICOLOR_FORCE`, and terminal detection on the target stream.
 
 [`Color`]: https://docs.rs/anstyle/1.0.14/anstyle/enum.Color.html
 [`TimeZone`]: https://docs.rs/jiff/1.0.2/jiff/tz/struct.TimeZone.html

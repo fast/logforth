@@ -25,6 +25,9 @@
 //! - the message payload, followed by [`Record::key_values`] and [`Diagnostic`] entries as
 //!   `key=value` pairs.
 //!
+//! [`color::stdout`] and [`color::stderr`] compute the color setting from the environment and
+//! the target stream.
+//!
 //! Both [`anstyle`] and [`jiff`] are re-exported at the crate root so callers can configure
 //! [`Color`] and [`TimeZone`] without adding separate dependencies.
 //!
@@ -67,6 +70,8 @@ use logforth_core::layout::Layout;
 use logforth_core::record::Level;
 use logforth_core::record::Record;
 
+pub mod color;
+
 /// A [`Layout`] that formats log records as optionally colored text.
 ///
 /// Output format:
@@ -83,7 +88,7 @@ use logforth_core::record::Record;
 ///
 /// Severity labels are uncolored by default so file, pipe, and syslog sinks do not receive ANSI
 /// escape sequences. Pass `true` to [`TextLayout::color`] to enable coloring, `false` to disable
-/// it, or pass the result of [`std::io::IsTerminal::is_terminal`] on the target stream.
+/// it, or use [`color::stdout`] or [`color::stderr`] to follow the environment and target stream.
 ///
 /// [`TextLayout::fatal_color`], [`TextLayout::error_color`], [`TextLayout::warn_color`],
 /// [`TextLayout::info_color`], [`TextLayout::debug_color`], and [`TextLayout::trace_color`]
@@ -204,7 +209,8 @@ impl TextLayout {
 
     /// Enables or disables ANSI coloring of severity labels.
     ///
-    /// Defaults to `false`.
+    /// Defaults to `false`. Use [`color::stdout`] or [`color::stderr`] to compute `enabled` from
+    /// the environment and target stream.
     pub fn color(mut self, enabled: bool) -> Self {
         self.color = enabled;
         self

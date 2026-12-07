@@ -1,4 +1,5 @@
 changes = [
-  { category = "breaking", text = "`TextLayout::new` and `TextLayout::default` now omit ANSI severity colors by default, and `TextLayout::no_color` is replaced by `TextLayout::color(bool)`; call `.color(true)` to enable ANSI coloring." },
+  { category = "breaking", text = "`TextLayout::new` and `TextLayout::default` now omit ANSI severity colors by default, and `TextLayout::no_color` is replaced by `TextLayout::color(bool)`; call `.color(true)` or `.color(color::stderr())` to enable ANSI coloring." },
+  { category = "feature", text = "Add `color::stdout()` and `color::stderr()` presets to resolve ANSI coloring from `NO_COLOR`, `CLICOLOR_FORCE`, and target stream terminal detection." },
 ]
 crates = ["logforth-layout-text"]
