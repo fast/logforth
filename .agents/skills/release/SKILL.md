@@ -41,7 +41,7 @@ For every crate receiving a patch bump (or left unbumped despite source changes)
 cargo semver-checks check-release --package <crate>
 ```
 
-Ensure every crate included in the release has at least one matching entry in `changes/unreleased/<YYYY-MM-DD>-<topic>.toml` (adding `"logforth"` or a dependency-upgrade entry when bumping a downstream crate solely for SemVer propagation), then write a release plan file in `/tmp/release-plan.toml` (omit `date` during release preparation so `changes/archive.toml` stages entries without guessing the final publication date):
+Ensure every crate with direct user-facing changes has a matching entry in `changes/unreleased/<YYYY-MM-DD>-<topic>.toml` (downstream crates bumped solely for SemVer dependency propagation do not need synthetic filler entries, because `cargo x release prepare` records their updated `deps` snapshot and `cargo x changelog crate` composes upstream component changes automatically), then write a release plan file in `/tmp/release-plan.toml` (omit `date` during release preparation so `changes/archive.toml` stages entries without guessing the final publication date):
 
 ```toml
 [crates]
@@ -60,7 +60,7 @@ rm -f /tmp/release-plan.toml
 cargo x changelog crate <crate>
 ```
 
-`cargo x release prepare` validates `changes/unreleased/*.toml` and `changes/archive.toml`, settles matching unreleased fragments into staged `[<crate>."<version>"]` blocks in `changes/archive.toml` without `date` (rendered as `(staged)` by `cargo x changelog crate <crate>` and preserving unshipped crates on cross-crate fragments), updates `[package]` versions in each `<crate>/Cargo.toml` and `[workspace.dependencies]` in root `Cargo.toml`, rewrites hardcoded `https://docs.rs/<crate>/<version>/...` URLs across `README.md`, `<crate>/README.md`, and crate `src/**/*.rs` files, and refreshes `Cargo.lock` via `cargo update --workspace`. If the workspace MSRV (`rust-version`) changed, also update the MSRV badge in root `README.md`.
+`cargo x release prepare` validates `changes/unreleased/*.toml` and `changes/archive.toml`, settles matching unreleased fragments and transitive normal workspace `deps` into staged `[<crate>."<version>"]` blocks in `changes/archive.toml` without `date` (rendered as `(staged)` by `cargo x changelog crate <crate>` and preserving unshipped crates on cross-crate fragments), updates `[package]` versions in each `<crate>/Cargo.toml` and `[workspace.dependencies]` in root `Cargo.toml`, rewrites hardcoded `https://docs.rs/<crate>/<version>/...` URLs across `README.md`, `<crate>/README.md`, and crate `src/**/*.rs` files, and refreshes `Cargo.lock` via `cargo update --workspace`. If the workspace MSRV (`rust-version`) changed, also update the MSRV badge in root `README.md`.
 
 Run the validation suite locally before opening or updating the pull request:
 
