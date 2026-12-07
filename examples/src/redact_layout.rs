@@ -14,7 +14,7 @@
 
 //! How to log `serde` structs and redact sensitive fields in a custom `Layout`?
 //!
-//! Pass `ValueSerde::new(&attempt)` to borrow a `serde::Serialize` struct as a structured log
+//! Pass `kv::serde(&attempt)` to borrow a `serde::Serialize` struct as a structured log
 //! field, and wrap an inner `Layout` in a custom `Layout` that walks record fields and diagnostics
 //! via `ValueView` to redact sensitive keys across nested maps and lists before formatting.
 
@@ -25,11 +25,11 @@ use logforth::Error;
 use logforth::Layout;
 use logforth::append::Stdout;
 use logforth::diagnostic::StaticDiagnostic;
+use logforth::kv;
 use logforth::kv::KeyOwned;
 use logforth::kv::KeyValues;
 use logforth::kv::KeyView;
 use logforth::kv::ValueOwned;
-use logforth::kv::ValueSerde;
 use logforth::kv::ValueView;
 use logforth::kv::Visitor;
 use logforth::layout::JsonLayout;
@@ -144,7 +144,7 @@ fn main() {
     logforth::info!(
         logger,
         [
-            "attempt" = ValueSerde::new(&attempt),
+            "attempt" = kv::serde(&attempt),
             "password" = "request-password"
         ],
         "Webhook delivery attempted"

@@ -24,6 +24,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
+use logforth::kv;
 use logforth_core::Diagnostic;
 use logforth_core::Error;
 use logforth_core::Filter;
@@ -37,7 +38,6 @@ use logforth_core::kv::KeyView;
 use logforth_core::kv::LogValue;
 use logforth_core::kv::Value;
 use logforth_core::kv::ValueOwned;
-use logforth_core::kv::ValueSerde;
 use logforth_core::kv::ValueView;
 use logforth_core::record::Level;
 use logforth_core::record::LevelFilter;
@@ -366,6 +366,127 @@ impl Serialize for StatusBytes {
 
 struct FallibleSerialize;
 
+#[derive(Debug)]
+struct RejectDrop;
+
+impl Filter for RejectDrop {
+    fn filter_level(&self, _: Level) -> FilterResult {
+        FilterResult::Neutral
+    }
+
+    fn filter(&self, record: &Record, _: &dyn Diagnostic) -> FilterResult {
+        if record.payload().as_str() == Some("drop") {
+            FilterResult::Reject
+        } else {
+            FilterResult::Neutral
+        }
+    }
+}
+
+#[test]
+fn lazy_skips_rejected_records_and_memoizes_fields_and_payloads() {
+    let sink = RecordingAppender::default();
+    let logger = logforth_core::builder()
+        .dispatch(|d| {
+            d.filter(LevelFilter::Equal(Level::Warn))
+                .append(sink.clone())
+        })
+        .dispatch(|d| {
+            d.filter(LevelFilter::MoreSevereEqual(Level::Info))
+                .filter(RejectDrop)
+                .append(sink.clone())
+        })
+        .build();
+
+    let calls = AtomicUsize::new(0);
+    let count = || calls.fetch_add(1, Ordering::Relaxed);
+    assert!(!logger.enabled(Level::Debug));
+    logforth_core::debug!(logger, ["k" = kv::lazy(count)], "{}", kv::lazy(count));
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+
+    assert!(logger.enabled(Level::Info));
+    logforth_core::info!(logger, ["k" = kv::lazy(count)], "drop");
+    assert!(sink.events().is_empty());
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+
+    let payload_calls = AtomicUsize::new(0);
+    logforth_core::warn!(
+        logger,
+        ["k" = kv::lazy(count)],
+        "{}",
+        kv::lazy(|| payload_calls.fetch_add(1, Ordering::Relaxed))
+    );
+    let events = sink.events();
+    assert_eq!(events.len(), 2);
+    for event in events {
+        event.record.with(|record| {
+            assert_eq!(record.key_values().get("k").unwrap().to_u64(), Some(0));
+            assert_eq!(record.payload().to_string(), "0");
+        });
+    }
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
+    assert_eq!(payload_calls.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn lazy_debug_observes_cached_state_with_a_non_send_initializer() {
+    let calls = std::cell::Cell::new(0);
+    let label: Rc<str> = Rc::from("ready");
+    let value = kv::lazy(|| {
+        calls.set(calls.get() + 1);
+        label.to_string()
+    });
+    let _ = format!("{value:?}");
+    assert_eq!(calls.get(), 0);
+    assert_eq!(value.to_string(), "ready");
+    assert_eq!(value.view().to_str(), Some("ready"));
+    assert_eq!(calls.get(), 1);
+}
+
+#[test]
+fn static_lazy_value_formats_and_preserves_field_type() {
+    static VALUE: kv::ValueLazy = kv::ValueLazy::new(|| ValueOwned::from(42_u64));
+
+    let sink = RecordingAppender::default();
+    let logger = logforth_core::builder()
+        .dispatch(|d| d.append(sink.clone()))
+        .build();
+    logforth_core::info!(logger, ["k" = VALUE], "{}", VALUE);
+    sink.events()[0].record.with(|record| {
+        assert_eq!(record.key_values().get("k").unwrap().to_u64(), Some(42));
+        assert_eq!(record.payload().to_string(), "42");
+    });
+}
+
+#[test]
+fn lazy_panic_poisons_subsequent_reads() {
+    let calls = AtomicUsize::new(0);
+    let value = kv::ValueLazy::new(|| {
+        calls.fetch_add(1, Ordering::Relaxed);
+        panic!("initialization failed");
+    });
+    for _ in 0..2 {
+        assert!(std::panic::catch_unwind(|| &*value).is_err());
+    }
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn lazy_concurrent_readers_share_one_snapshot() {
+    let calls = AtomicUsize::new(0);
+    let value = kv::lazy(|| calls.fetch_add(1, Ordering::Relaxed));
+    let start = std::sync::Barrier::new(2);
+    let read = || {
+        start.wait();
+        &*value
+    };
+    std::thread::scope(|scope| {
+        let other = scope.spawn(read);
+        assert!(std::ptr::eq(read(), other.join().unwrap()));
+    });
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
+}
+
 #[test]
 fn lazy_serde_skips_rejected_records_and_memoizes_across_dispatches() {
     struct CountCalls(AtomicUsize);
@@ -374,23 +495,6 @@ fn lazy_serde_skips_rejected_records_and_memoizes_across_dispatches() {
         fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
             self.0.fetch_add(1, Ordering::Relaxed);
             serializer.collect_map([("count", 42u64)])
-        }
-    }
-
-    #[derive(Debug)]
-    struct RejectDrop;
-
-    impl Filter for RejectDrop {
-        fn filter_level(&self, _: Level) -> FilterResult {
-            FilterResult::Neutral
-        }
-
-        fn filter(&self, record: &Record, _: &dyn Diagnostic) -> FilterResult {
-            if record.payload().as_str() == Some("drop") {
-                FilterResult::Reject
-            } else {
-                FilterResult::Neutral
-            }
         }
     }
 
@@ -404,40 +508,33 @@ fn lazy_serde_skips_rejected_records_and_memoizes_across_dispatches() {
         .build();
     let calls = CountCalls(AtomicUsize::new(0));
     assert!(logger.enabled(Level::Info));
-    logforth_core::info!(logger, ["payload" = ValueSerde::new(&calls)], "drop");
+    logforth_core::info!(logger, ["payload" = kv::serde(&calls)], "drop");
     assert!(sink.events().is_empty());
     assert_eq!(calls.0.load(Ordering::Relaxed), 0);
 
-    logforth_core::warn!(logger, ["payload" = ValueSerde::new(&calls)], "keep");
+    let payload_calls = CountCalls(AtomicUsize::new(0));
+    let payload = kv::serde(&payload_calls);
+    assert_eq!(payload_calls.0.load(Ordering::Relaxed), 0);
+    logforth_core::warn!(logger, ["payload" = kv::serde(&calls)], "{}", payload);
     let events = sink.events();
     assert_eq!(events.len(), 2);
     for event in events {
         event.record.with(|r| {
             let map = r.key_values().get("payload").unwrap().to_map().unwrap();
             assert_eq!(map.get("count").unwrap().to_u64(), Some(42));
+            assert_eq!(r.payload().to_string(), r#"{"count": 42}"#);
         });
     }
     assert_eq!(calls.0.load(Ordering::Relaxed), 1);
-
-    let value = ValueSerde::new(&calls);
-    let count = |view: ValueView<'_>| {
-        let map = view.to_map().unwrap();
-        map.get("count").unwrap().to_u64()
-    };
-    assert_eq!(count(value.view()), Some(42));
-    assert_eq!(count(value.view()), Some(42));
-    assert_eq!(calls.0.load(Ordering::Relaxed), 2);
+    assert_eq!(payload_calls.0.load(Ordering::Relaxed), 1);
 
     assert_eq!(
-        ValueSerde::new("unsized str").log_value().view().to_str(),
+        kv::serde("unsized str").log_value().view().to_str(),
         Some("unsized str")
     );
 
     assert_eq!(
-        ValueSerde::new(&FallibleSerialize)
-            .log_value()
-            .view()
-            .to_str(),
+        kv::serde(&FallibleSerialize).log_value().view().to_str(),
         Some("<serde error: cannot serialize secret>")
     );
 }

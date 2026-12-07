@@ -22,9 +22,13 @@
 //! - **Owned snapshots** ([`KeyOwned`], [`ValueOwned`]) carry `'static + Send + Sync` structured
 //!   trees across thread boundaries and diagnostic scopes.
 //!
-//! With the `serde` feature enabled, [`ValueOwned::from_serde`] and [`ValueOwned::try_from_serde`]
-//! eagerly capture [`ValueOwned`] snapshots, while [`ValueSerde`] initializes structured fields
-//! lazily. Key-value carriers and views implement `serde::Serialize`.
+//! In native logging macros, [`debug`] and [`display`] defer formatting of borrowed field values.
+//! [`lazy`] wraps a closure in a [`ValueLazy`] for fields or message arguments that are expensive
+//! to compute.
+//!
+//! With the `serde` feature enabled, `kv::serde` creates a [`ValueLazy`] that serializes on first
+//! access, `ValueOwned::from_serde` and `ValueOwned::try_from_serde` capture snapshots
+//! immediately, and key-value carriers and views implement `serde::Serialize`.
 //!
 //! Iteration over [`KeyValues`] and [`MapValue`] preserves insertion order, while point lookups via
 //! [`KeyValues::get`] and [`MapValue::get`] resolve duplicate keys using last-entry-wins order.
@@ -42,10 +46,46 @@ use std::sync::Arc;
 use crate::Error;
 use crate::str::RefStr;
 
+mod value_lazy;
+pub use self::value_lazy::ValueLazy;
+pub use self::value_lazy::lazy;
+
 #[cfg(feature = "serde")]
 mod value_serde;
 #[cfg(feature = "serde")]
-pub use self::value_serde::ValueSerde;
+pub use self::value_serde::serde;
+
+/// Captures a borrowed value lazily through its [`fmt::Debug`] representation.
+///
+/// Equivalent to [`Value::debug`].
+///
+/// # Examples
+///
+/// ```
+/// use logforth_core::kv;
+///
+/// let err = std::io::Error::other("timeout");
+/// assert!(kv::debug(&err).view().to_debug().is_some());
+/// ```
+pub const fn debug(d: &(dyn fmt::Debug + Sync)) -> Value<'_> {
+    Value::debug(d)
+}
+
+/// Captures a borrowed value lazily through its [`fmt::Display`] representation.
+///
+/// Equivalent to [`Value::display`].
+///
+/// # Examples
+///
+/// ```
+/// use logforth_core::kv;
+///
+/// let err = std::io::Error::other("timeout");
+/// assert_eq!(kv::display(&err).view().to_string(), "timeout");
+/// ```
+pub const fn display(d: &(dyn fmt::Display + Sync)) -> Value<'_> {
+    Value::display(d)
+}
 
 /// A visitor that walks structured key-value pairs.
 ///
@@ -678,7 +718,9 @@ impl<'a> Value<'a> {
     /// Creates a value borrowing a lazily initialized [`ValueOwned`].
     ///
     /// Inspection dereferences the source, which can be any `Deref<Target = ValueOwned> + Sync`
-    /// type such as `std::sync::LazyLock<ValueOwned, F>`.
+    /// type, including the [`ValueLazy`] returned by [`lazy`] with a `Send` initializer.
+    /// For serializable `Sync` values with the `serde` feature enabled, `kv::serde` provides a
+    /// [`ValueLazy`] source.
     ///
     /// # Examples
     ///
@@ -700,10 +742,14 @@ impl<'a> Value<'a> {
 /// A value that can be captured as a borrowed structured [`Value`] for logging.
 ///
 /// Native logging macros use this trait to borrow the value in a field such as `["key" = value]`.
-/// Custom types can expose a scalar with [`Value::str`] or [`Value::u64`], borrow a snapshot with
-/// [`Value::owned`] or [`Value::lazy_owned`], or defer formatting with [`Value::debug`] or
-/// [`Value::display`]. With the `serde` feature, `kv::ValueSerde` provides this trait for a
-/// borrowed `serde::Serialize + Sync` value.
+/// Use [`debug`] or [`display`] to defer formatting a field, or [`lazy`] to create a [`ValueLazy`]
+/// field from a `Send` initializer.
+/// With the `serde` feature enabled, `kv::serde` creates a [`ValueLazy`] field from a borrowed
+/// `serde::Serialize + Sync` value.
+///
+/// Custom implementations can expose a scalar with [`Value::str`] or [`Value::u64`], borrow a
+/// snapshot with [`Value::owned`] or [`Value::lazy_owned`], or defer formatting with
+/// [`Value::debug`] or [`Value::display`].
 ///
 /// Capturing a string through [`LogValue::log_value`] ties its borrow to `&self` and yields
 /// [`ValueView::BorrowedStr`]. Pass [`Value::static_str`] explicitly to preserve a string's

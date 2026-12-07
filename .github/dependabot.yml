@@ -16,7 +16,6 @@ version: 2
 updates:
   - package-ecosystem: cargo
     directory: "/"
-    versioning-strategy: increase-if-necessary
     schedule:
       interval: weekly
     # Give new crate releases a few days to bake before proposing updates.

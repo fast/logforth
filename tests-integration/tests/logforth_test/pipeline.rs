@@ -41,7 +41,7 @@ use logforth::diagnostic::TaskLocalDiagnostic;
 use logforth::diagnostic::ThreadLocalDiagnostic;
 use logforth::diagnostic::task_local::FutureExt;
 use logforth::filter::rustlog::RustLogFilterBuilder;
-use logforth::kv::ValueSerde;
+use logforth::kv;
 use logforth::layout::GoogleCloudLoggingLayout;
 use logforth::layout::JsonLayout;
 use logforth::layout::LogfmtLayout;
@@ -70,7 +70,7 @@ fn native_macros_async_promotion_and_layout_module_reexports() {
         let task = async {
             let count = 3_u64;
             let batch = BTreeMap::from([("count", count)]);
-            let batch_field = ValueSerde::new(&batch);
+            let batch_field = kv::serde(&batch);
             std::future::ready(()).await;
             logforth::trace!(logger, "trace");
             logforth::debug!(logger, "debug");

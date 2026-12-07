@@ -14,13 +14,10 @@
 
 use std::fmt;
 use std::fmt::Write as _;
-use std::ops::Deref;
-use std::sync::OnceLock;
 
 use crate::Error;
 use crate::kv::KeyOwned;
-use crate::kv::LogValue;
-use crate::kv::Value;
+use crate::kv::ValueLazy;
 use crate::kv::ValueOwned;
 use crate::kv::ValueOwnedState;
 
@@ -53,61 +50,25 @@ impl ValueOwned {
     }
 }
 
-/// A borrowed [`serde::Serialize`] value for lazy structured logging.
+/// Borrows a [`serde::Serialize`](::serde::Serialize) value for lazy logging.
 ///
-/// The first dereference serializes the value and caches the [`ValueOwned`] snapshot.
-/// If serialization fails, the snapshot contains the string `"<serde error: {message}>"`.
-/// When `T: Sync`, [`LogValue`] lets dispatches share this snapshot and defers
-/// serialization until a dispatch inspects the field. For an eager snapshot, use
-/// [`ValueOwned::from_serde`] or [`ValueOwned::try_from_serde`].
+/// The first dereference or display serializes the value through [`ValueOwned::from_serde`].
+/// Serialization errors yield the string `"<serde error: {message}>"`. When `T: Sync`, the
+/// result implements [`LogValue`][crate::kv::LogValue] for structured fields. For an eager
+/// snapshot, use [`ValueOwned::from_serde`] or [`ValueOwned::try_from_serde`].
 ///
 /// # Examples
 ///
 /// ```
-/// use logforth_core::kv::LogValue;
-/// use logforth_core::kv::ValueSerde;
+/// use logforth_core::kv;
 ///
-/// let field = ValueSerde::new(&[2, 3]);
-/// let list = field.log_value().view().to_list().unwrap();
-/// assert_eq!(list.iter().next().unwrap().to_i64(), Some(2));
-/// assert_eq!(field.view().to_list().unwrap().len(), 2);
+/// let field = kv::serde(&[2, 3]);
+/// assert_eq!(field.to_string(), "[2, 3]");
 /// ```
-pub struct ValueSerde<'a, T: serde::Serialize + ?Sized> {
-    value: &'a T,
-    cache: OnceLock<ValueOwned>,
-}
-
-impl<'a, T: serde::Serialize + ?Sized> ValueSerde<'a, T> {
-    /// Creates an adapter that borrows the value without serializing it.
-    pub const fn new(value: &'a T) -> Self {
-        Self {
-            value,
-            cache: OnceLock::new(),
-        }
-    }
-}
-
-impl<T: serde::Serialize + ?Sized> Deref for ValueSerde<'_, T> {
-    type Target = ValueOwned;
-
-    fn deref(&self) -> &Self::Target {
-        self.cache
-            .get_or_init(|| ValueOwned::from_serde(self.value))
-    }
-}
-
-impl<T: serde::Serialize + ?Sized> fmt::Debug for ValueSerde<'_, T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ValueSerde")
-            .field("value", &"<serialized>")
-            .finish()
-    }
-}
-
-impl<T: serde::Serialize + Sync + ?Sized> LogValue for ValueSerde<'_, T> {
-    fn log_value(&self) -> Value<'_> {
-        Value::lazy_owned(self)
-    }
+pub const fn serde<T: serde::Serialize + ?Sized>(
+    value: &T,
+) -> ValueLazy<impl FnOnce() -> ValueOwned + '_> {
+    ValueLazy::new(move || ValueOwned::from_serde(value))
 }
 
 #[derive(Debug)]
