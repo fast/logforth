@@ -1,4 +1,4 @@
 changes = [
-  { category = "breaking", text = "Move `LevelFilter` from `record::LevelFilter` to `filter::LevelFilter`; update imports accordingly." },
+  { category = "breaking", text = "Move `LevelFilter` from `record::LevelFilter` to `filter::LevelFilter`." },
 ]
 crates = ["logforth-core"]
