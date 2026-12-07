@@ -86,7 +86,7 @@ struct FragmentFile {
 #[serde(deny_unknown_fields)]
 struct ReleaseBlock {
     changes: Vec<ChangeEntry>,
-    date: String,
+    date: Option<String>,
 }
 
 type Versions = BTreeMap<Version, ReleaseBlock>;
@@ -202,16 +202,22 @@ fn validate_archive(
             return Err(format!("{name} has no archived versions"));
         }
         let mut prev_date = None;
-        for (ver, block) in versions {
+        for (idx, (ver, block)) in versions.iter().enumerate() {
             if !ver.pre.is_empty() || !ver.build.is_empty() {
                 return Err(format!("{name}: expected a stable version, found {ver}"));
             }
             validate_changes(&block.changes).map_err(|e| format!("{name} v{ver}: {e}"))?;
-            let date = parse_date(&block.date).map_err(|e| format!("{name} v{ver}: {e}"))?;
-            if prev_date.is_some_and(|prev| prev > date) {
-                return Err(format!("{name} v{ver}: release dates are out of order"));
+            if let Some(raw) = &block.date {
+                let date = parse_date(raw).map_err(|e| format!("{name} v{ver}: {e}"))?;
+                if prev_date.is_some_and(|prev| prev > date) {
+                    return Err(format!("{name} v{ver}: release dates are out of order"));
+                }
+                prev_date = Some(date);
+            } else if idx + 1 < versions.len() {
+                return Err(format!(
+                    "{name} v{ver} is missing a release date; only the latest version of each crate may omit date"
+                ));
             }
-            prev_date = Some(date);
         }
     }
     Ok(())
@@ -252,7 +258,9 @@ fn format_archive_toml(archive: &ArchiveMap) -> String {
                 "changes",
                 block.changes.iter().map(format_inline_change).collect(),
             );
-            writeln!(out, "date = {}", quoted(&block.date)).unwrap();
+            if let Some(date) = &block.date {
+                writeln!(out, "date = {}", quoted(date)).unwrap();
+            }
         }
     }
     out
@@ -281,7 +289,7 @@ fn read_toml<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
 pub fn settle_release(
     root: &Path,
     plan: &BTreeMap<String, Version>,
-    date: Date,
+    date: Option<Date>,
 ) -> Result<(), String> {
     let workspace_crates = publishable_crates(root)?;
     let fragments = load_fragments(root, &workspace_crates)?;
@@ -292,14 +300,20 @@ pub fn settle_release(
         if !ver.pre.is_empty() || !ver.build.is_empty() {
             return Err(format!("{name}: expected a stable version, found {ver}"));
         }
-        if let Some((latest, _)) = archive
+        if let Some((latest, latest_block)) = archive
             .get(name)
             .and_then(|versions| versions.last_key_value())
-            && ver <= latest
         {
-            return Err(format!(
-                "{name} v{ver} must be newer than archived v{latest}"
-            ));
+            if ver <= latest {
+                return Err(format!(
+                    "{name} v{ver} must be newer than archived v{latest}"
+                ));
+            }
+            if latest_block.date.is_none() {
+                return Err(format!(
+                    "{name} v{latest} is still missing a release date in changes/archive.toml; run `cargo x release date` first"
+                ));
+            }
         }
         releases.insert(name, (ver, Vec::new()));
     }
@@ -336,7 +350,7 @@ pub fn settle_release(
             ver.clone(),
             ReleaseBlock {
                 changes,
-                date: date.to_string(),
+                date: date.map(|d| d.to_string()),
             },
         );
     }
@@ -351,6 +365,28 @@ pub fn settle_release(
         .map_err(|e| format!("{}: {e}", path.display()))?;
     }
     Ok(())
+}
+
+pub fn record_release_date(root: &Path, date: Date) -> Result<Vec<(String, Version)>, String> {
+    let workspace_crates = publishable_crates(root)?;
+    let archive_path = root.join("changes/archive.toml");
+    let mut archive = load_archive(&archive_path, &workspace_crates)?;
+    let mut updated = Vec::new();
+    for (name, versions) in &mut archive {
+        for (ver, block) in versions {
+            if block.date.is_none() {
+                block.date = Some(date.to_string());
+                updated.push((name.clone(), ver.clone()));
+            }
+        }
+    }
+    if updated.is_empty() {
+        return Err("no staged releases without a date in changes/archive.toml".into());
+    }
+    validate_archive(&archive, &workspace_crates)?;
+    fs::write(&archive_path, format_archive_toml(&archive))
+        .map_err(|e| format!("{}: {e}", archive_path.display()))?;
+    Ok(updated)
 }
 
 fn render_entries(out: &mut String, mut entries: Vec<(Category, Option<&str>, &str)>) {
@@ -450,7 +486,12 @@ fn crate_history(
             if from.is_some_and(|f| ver <= f) || to.is_some_and(|t| ver > t) {
                 continue;
             }
-            writeln!(out, "\n## v{ver} ({})", block.date).unwrap();
+            writeln!(
+                out,
+                "\n## v{ver} ({})",
+                block.date.as_deref().unwrap_or("staged")
+            )
+            .unwrap();
             render_entries(
                 &mut out,
                 block

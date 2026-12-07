@@ -41,11 +41,9 @@ For every crate receiving a patch bump (or left unbumped despite source changes)
 cargo semver-checks check-release --package <crate>
 ```
 
-Ensure every crate included in the release has at least one matching entry in `changes/unreleased/<YYYY-MM-DD>-<topic>.toml` (adding `"logforth"` or a dependency-upgrade entry when bumping a downstream crate solely for SemVer propagation), then write a release plan file in `/tmp/release-plan.toml` (`date` is optional and defaults to today's UTC `YYYY-MM-DD`):
+Ensure every crate included in the release has at least one matching entry in `changes/unreleased/<YYYY-MM-DD>-<topic>.toml` (adding `"logforth"` or a dependency-upgrade entry when bumping a downstream crate solely for SemVer propagation), then write a release plan file in `/tmp/release-plan.toml` (omit `date` during release preparation so `changes/archive.toml` stages entries without guessing the final publication date):
 
 ```toml
-date = "2026-12-06"
-
 [crates]
 logforth = "0.31.1"
 logforth-append-file = "0.5.1"
@@ -62,7 +60,7 @@ rm -f /tmp/release-plan.toml
 cargo x changelog crate <crate>
 ```
 
-`cargo x release prepare` validates `changes/unreleased/*.toml` and `changes/archive.toml`, settles matching unreleased fragments into `[<crate>."<version>"]` blocks in `changes/archive.toml` with `date = "<YYYY-MM-DD>"` (preserving unshipped crates on cross-crate fragments), updates `[package]` versions in each `<crate>/Cargo.toml` and `[workspace.dependencies]` in root `Cargo.toml`, rewrites hardcoded `https://docs.rs/<crate>/<version>/...` URLs across `README.md`, `<crate>/README.md`, and crate `src/**/*.rs` files, and refreshes `Cargo.lock` via `cargo update --workspace`. If the workspace MSRV (`rust-version`) changed, also update the MSRV badge in root `README.md`.
+`cargo x release prepare` validates `changes/unreleased/*.toml` and `changes/archive.toml`, settles matching unreleased fragments into staged `[<crate>."<version>"]` blocks in `changes/archive.toml` without `date` (rendered as `(staged)` by `cargo x changelog crate <crate>` and preserving unshipped crates on cross-crate fragments), updates `[package]` versions in each `<crate>/Cargo.toml` and `[workspace.dependencies]` in root `Cargo.toml`, rewrites hardcoded `https://docs.rs/<crate>/<version>/...` URLs across `README.md`, `<crate>/README.md`, and crate `src/**/*.rs` files, and refreshes `Cargo.lock` via `cargo update --workspace`. If the workspace MSRV (`rust-version`) changed, also update the MSRV badge in root `README.md`.
 
 Run the validation suite locally before opening or updating the pull request:
 
@@ -88,3 +86,10 @@ cargo x release publish
 ```
 
 `cargo x release publish` compares each publishable crate's `Cargo.toml` version against existing `<crate>-v<version>` Git tags as its single source of truth, orders untagged crates wave-by-wave across all versioned workspace dependencies (`logforth-core`, `logforth-logfmt`, and `logforth-syslog` -> peripheral extensions including `logforth-layout-json` -> `logforth-append-file` and `logforth-append-opentelemetry` -> `logforth`), uploads each crate to crates.io (`cargo publish --registry crates-io --locked --package <crate>`, skipping versions already live on crates.io so interrupted runs can be safely retried), creates and verifies GPG-signed annotated Git tags (`git tag --sign "<crate>-v<version>" --message "chore: Release <crate> version <version>" HEAD` and `git verify-tag`), and pushes the new tags to `origin`.
+
+After publication and tag push complete, open a follow-up pull request stamping the actual UTC release date onto the staged entries in `changes/archive.toml`:
+
+```shell
+cargo x release date [<YYYY-MM-DD>]
+cargo x lint
+```

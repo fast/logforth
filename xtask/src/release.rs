@@ -53,6 +53,11 @@ enum ReleaseSubcommand {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Record the UTC release date in changes/archive.toml for staged releases.
+    Date {
+        #[arg(value_name = "YYYY-MM-DD")]
+        date: Option<String>,
+    },
 }
 
 impl CommandRelease {
@@ -81,6 +86,24 @@ impl CommandRelease {
             ReleaseSubcommand::Status => status(root, &ordered, &tags, &pending),
             ReleaseSubcommand::Prepare { plan } => prepare(root, &ordered, &dirs, &tags, &plan),
             ReleaseSubcommand::Publish { dry_run } => publish(root, &pending, dry_run),
+            ReleaseSubcommand::Date { date } => {
+                if !pending.is_empty() {
+                    return Err("pending crates have not been published and tagged yet; run `cargo x release publish` first".into());
+                }
+                let date = match date {
+                    Some(raw) => changelog::parse_date(&raw)?,
+                    None => jiff::Timestamp::now()
+                        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+                        .date(),
+                };
+                let updated = changelog::record_release_date(root, date)?;
+                let names = updated
+                    .into_iter()
+                    .map(|(name, ver)| format!("{name} v{ver}"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                Ok(format!("Recorded {date} for {names}.\n"))
+            }
         }
     }
 }
@@ -393,17 +416,19 @@ fn prepare(
 ) -> Result<String, String> {
     let plan: ReleasePlan =
         toml::from_str(&read_text(path)?).map_err(|e| format!("{}: {e}", path.display()))?;
-    let date = match plan.date {
-        Some(raw) => changelog::parse_date(&raw)?,
-        None => jiff::Timestamp::now()
-            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
-            .date(),
-    };
+    let date = plan
+        .date
+        .as_deref()
+        .map(changelog::parse_date)
+        .transpose()?;
     if plan.crates.is_empty() {
         return Err("release plan specifies no crates".into());
     }
     let mut bumps = BTreeMap::new();
-    let mut summary = format!("Prepared release ({date}):\n");
+    let mut summary = match date {
+        Some(d) => format!("Prepared release ({d}):\n"),
+        None => "Prepared staged release:\n".to_owned(),
+    };
     for (name, ver) in &plan.crates {
         let pkg = ordered
             .iter()
