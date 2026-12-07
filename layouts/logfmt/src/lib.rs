@@ -236,10 +236,8 @@ impl LogfmtLayout {
 
 fn encode_error(key: &str, err: EncodeError) -> Error {
     match err.kind() {
-        EncodeErrorKind::InvalidKey => {
-            Error::new(format!("invalid logfmt key {key:?}")).with_source(err)
-        }
-        _ => Error::new("failed to format logfmt value").with_source(err),
+        EncodeErrorKind::InvalidKey => Error::new(format!("invalid key {key:?}")).with_source(err),
+        _ => Error::new(format!("failed to format value of key {key:?}")).with_source(err),
     }
 }
 

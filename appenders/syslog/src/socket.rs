@@ -175,7 +175,7 @@ impl SocketSyslogBuilder {
     {
         TcpTlsSender::connect(addr, handshake)
             .map(|sender| Self::new(sender).format(SyslogFormat::Rfc5424))
-            .map_err(make_sender_error)
+            .map_err(|err| Error::new("failed to establish TLS syslog connection").with_source(err))
     }
 
     /// Sets the wire format.
@@ -291,7 +291,7 @@ fn is_unix_sender(_sender: &Sender) -> bool {
 }
 
 fn make_sender_error(err: io::Error) -> Error {
-    Error::new("failed to create syslog sender").with_source(err)
+    Error::new("failed to open syslog socket").with_source(err)
 }
 
 /// An appender that sends formatted records to a syslog server.

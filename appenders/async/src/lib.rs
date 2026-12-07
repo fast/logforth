@@ -109,7 +109,7 @@ pub struct Async {
 impl Append for Async {
     fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
         if self.shutdown.load(atomic::Ordering::Acquire) {
-            return Err(Error::new("failed to send log task to async appender"));
+            return Err(Error::new("async appender has shut down"));
         }
         let Some(sender) = &self.sender else {
             return Ok(());
@@ -157,7 +157,7 @@ impl AsyncGuard {
             ));
         }
         if self.shutdown.load(atomic::Ordering::Acquire) {
-            return Err(Error::new("failed to send flush task to async appender"));
+            return Err(Error::new("async appender has shut down"));
         }
         let Some(sender) = &self.sender else {
             return Ok(());
@@ -165,10 +165,10 @@ impl AsyncGuard {
         let (done, done_rx) = mpsc::sync_channel(1);
         sender
             .send_blocking(Task::Flush { done })
-            .map_err(|_| Error::new("failed to send flush task to async appender"))?;
+            .map_err(|_| Error::new("async appender has shut down"))?;
         done_rx
             .recv()
-            .map_err(|err| Error::new("worker exited before completing flush").with_source(err))
+            .map_err(|_| Error::new("async worker exited before completing flush"))
     }
 }
 
@@ -357,7 +357,7 @@ enum TaskSender {
 
 impl TaskSender {
     fn send_log(&self, task: Task) -> Result<(), Error> {
-        let disconnected = || Error::new("failed to send log task to async appender");
+        let disconnected = || Error::new("async appender has shut down");
         match self {
             Self::Unbounded(tx) => tx.send(task).map_err(|_| disconnected()),
             Self::BoundedBlock(tx) => tx.send(task).map_err(|_| disconnected()),

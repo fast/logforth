@@ -138,7 +138,7 @@ impl LogBridge {
     pub fn try_install(self) -> Result<(), Error> {
         let max_level = self.max_level();
         log::set_boxed_logger(Box::new(self))
-            .map_err(|err| Error::new("failed to set global log logger").with_source(err))?;
+            .map_err(|err| Error::new("failed to install global log logger").with_source(err))?;
         log::set_max_level(max_level);
         Ok(())
     }

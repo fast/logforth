@@ -295,21 +295,21 @@ impl Journald {
                 if Some(libc::EMSGSIZE) == err.raw_os_error() {
                     self.send_large_payload(payload)
                 } else {
-                    Err(Error::new("failed to send payload to journald").with_source(err))
+                    Err(Error::new("failed to send entry to journald").with_source(err))
                 }
             })
     }
 
     #[cfg(all(unix, not(target_os = "linux")))]
     fn send_large_payload(&self, _payload: &[u8]) -> Result<usize, Error> {
-        Err(Error::new("large payloads not supported on non-Linux OS"))
+        Err(Error::new("entry exceeds the journald datagram size limit"))
     }
 
     /// Send large payloads to journald via a sealed `memfd`.
     #[cfg(target_os = "linux")]
     fn send_large_payload(&self, payload: &[u8]) -> Result<usize, Error> {
         memfd::send_large_payload(&self.socket, &self.socket_path, payload)
-            .map_err(|err| Error::new("failed to send payload via memfd").with_source(err))
+            .map_err(|err| Error::new("failed to send large entry to journald").with_source(err))
     }
 }
 

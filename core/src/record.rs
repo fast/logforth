@@ -542,6 +542,6 @@ impl FromStr for Level {
             }
         }
 
-        Err(Error::new(format!("malformed level: {s:?}")))
+        Err(Error::new(format!("unknown log level {s:?}")))
     }
 }

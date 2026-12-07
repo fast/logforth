@@ -388,13 +388,15 @@ impl RustLogFilterBuilder {
                     let prefix = raw_prefix.trim();
                     let raw_level = raw_level.trim();
                     if raw_level.contains('=') {
-                        return Err(Error::new(format!("malformed logging spec '{item}'")));
+                        return Err(Error::new(format!("malformed filter directive {item:?}")));
                     }
                     let level = if raw_level.is_empty() {
                         LevelFilter::All
                     } else {
                         parse_level_filter(raw_level).ok_or_else(|| {
-                            Error::new(format!("malformed logging spec '{raw_level}'"))
+                            Error::new(format!(
+                                "unknown level {raw_level:?} in filter directive {item:?}"
+                            ))
                         })?
                     };
                     if prefix.is_empty() {
@@ -479,7 +481,7 @@ fn read_env_var(name: &str) -> Result<Option<String>, Error> {
         Ok(spec) => Ok(Some(spec)),
         Err(VarError::NotPresent) => Ok(None),
         Err(err @ VarError::NotUnicode(_)) => Err(Error::new(format!(
-            "environment variable '{name}' is not valid UTF-8"
+            "failed to read environment variable {name:?}"
         ))
         .with_source(err)),
     }
