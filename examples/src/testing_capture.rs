@@ -69,10 +69,6 @@ impl Append for CapturedLogs {
         self.records.lock().unwrap().push(captured);
         Ok(())
     }
-
-    fn flush(&self) -> Result<(), Error> {
-        Ok(())
-    }
 }
 
 fn reconcile_invoice(logger: &Logger, invoice_id: &str, amount_cents: i64, retry_count: u64) {
@@ -106,7 +102,6 @@ fn main() {
         })
         .build();
     reconcile_invoice(&logger, "inv-42", 12500, 2);
-    logger.flush();
 
     let records = captured.records();
     assert_eq!(records.len(), 2);

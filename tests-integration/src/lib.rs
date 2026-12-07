@@ -16,8 +16,6 @@
 
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 
 use logforth_core::Append;
 use logforth_core::Diagnostic;
@@ -48,10 +46,9 @@ pub struct CapturedEvent {
 struct RecordingState {
     layout: Box<dyn Layout>,
     events: Mutex<Vec<CapturedEvent>>,
-    flushes: AtomicUsize,
 }
 
-/// A thread-safe in-memory [`Append`] test double that records events and flush calls.
+/// A thread-safe in-memory [`Append`] test double that records events.
 #[derive(Debug, Clone)]
 pub struct RecordingAppender {
     state: Arc<RecordingState>,
@@ -70,7 +67,6 @@ impl RecordingAppender {
             state: Arc::new(RecordingState {
                 layout: layout.into(),
                 events: Mutex::new(Vec::new()),
-                flushes: AtomicUsize::new(0),
             }),
         }
     }
@@ -105,11 +101,6 @@ impl RecordingAppender {
             })
             .collect()
     }
-
-    /// Returns the number of `flush` calls observed.
-    pub fn flush_count(&self) -> usize {
-        self.state.flushes.load(Ordering::Acquire)
-    }
 }
 
 impl Append for RecordingAppender {
@@ -126,11 +117,6 @@ impl Append for RecordingAppender {
         self.state.events.lock().unwrap().push(event);
         Ok(())
     }
-
-    fn flush(&self) -> Result<(), Error> {
-        self.state.flushes.fetch_add(1, Ordering::Release);
-        Ok(())
-    }
 }
 
 /// An [`Append`] test double that always fails with a fixed message.
@@ -140,8 +126,7 @@ pub struct FailingAppender {
 }
 
 impl FailingAppender {
-    /// Creates a new [`FailingAppender`] that returns `Error::new(message)` on `append` and
-    /// `flush`.
+    /// Creates a new [`FailingAppender`] that returns `Error::new(message)` on `append`.
     pub const fn new(message: &'static str) -> Self {
         Self { message }
     }
@@ -149,10 +134,6 @@ impl FailingAppender {
 
 impl Append for FailingAppender {
     fn append(&self, _: &Record, _: &dyn Diagnostic) -> Result<(), Error> {
-        Err(Error::new(self.message))
-    }
-
-    fn flush(&self) -> Result<(), Error> {
         Err(Error::new(self.message))
     }
 }

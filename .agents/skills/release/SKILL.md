@@ -26,7 +26,7 @@ cargo x release
 cargo x changelog
 ```
 
-Compare each publishable crate against its latest `<crate>-v<version>` tag (`git log <crate>-v<prev>..origin/main -- <crate_dir>`) alongside `changes/unreleased/pr-*.toml`, then propagate versions up the DAG using pre-`1.0` SemVer (`0.x` minor for breaking changes, patch for compatible features or fixes) and Rust [RFC 1105](https://rust-lang.github.io/rfcs/1105-api-evolution.html) public-dependency rules:
+Compare each publishable crate against its own latest `<crate>-v<version>` tag (`git log <crate>-v<prev>..origin/main -- <crate_dir>`) alongside `changes/unreleased/*.toml`, then propagate versions up the DAG using pre-`1.0` SemVer (`0.x` minor for breaking changes, patch for compatible features or fixes) and Rust [RFC 1105](https://rust-lang.github.io/rfcs/1105-api-evolution.html) public-dependency rules:
 
 | Tier                     | Crates                                                                | Versioning and Propagation Rule                                                                                                                                                                                                                                                                                                                                                                    |
 | :----------------------- | :-------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -41,7 +41,7 @@ For every crate receiving a patch bump (or left unbumped despite source changes)
 cargo semver-checks check-release --package <crate>
 ```
 
-Ensure every crate included in the release has at least one matching entry in `changes/unreleased/pr-<number>.toml` (adding `"logforth"` or a dependency-upgrade entry when bumping a downstream crate solely for SemVer propagation), then write a release plan file in `/tmp/release-plan.toml` (`date` is optional and defaults to today's UTC `YYYY-MM-DD`):
+Ensure every crate included in the release has at least one matching entry in `changes/unreleased/<YYYY-MM-DD>-<topic>.toml` (adding `"logforth"` or a dependency-upgrade entry when bumping a downstream crate solely for SemVer propagation), then write a release plan file in `/tmp/release-plan.toml` (`date` is optional and defaults to today's UTC `YYYY-MM-DD`):
 
 ```toml
 date = "2026-12-06"
@@ -62,7 +62,7 @@ rm -f /tmp/release-plan.toml
 cargo x changelog crate <crate>
 ```
 
-`cargo x release prepare` validates `changes/unreleased/pr-<number>.toml` and `changes/archive.toml`, settles matching unreleased fragments into `[<crate>."<version>"]` blocks in `changes/archive.toml` with `date = "<YYYY-MM-DD>"` (preserving unshipped crates on cross-crate fragments), updates `[package]` versions in each `<crate>/Cargo.toml` and `[workspace.dependencies]` in root `Cargo.toml`, rewrites hardcoded `https://docs.rs/<crate>/<version>/...` URLs across `README.md`, `<crate>/README.md`, and crate `src/**/*.rs` files, and refreshes `Cargo.lock` via `cargo update --workspace`. If the workspace MSRV (`rust-version`) changed, also update the MSRV badge in root `README.md`.
+`cargo x release prepare` validates `changes/unreleased/*.toml` and `changes/archive.toml`, settles matching unreleased fragments into `[<crate>."<version>"]` blocks in `changes/archive.toml` with `date = "<YYYY-MM-DD>"` (preserving unshipped crates on cross-crate fragments), updates `[package]` versions in each `<crate>/Cargo.toml` and `[workspace.dependencies]` in root `Cargo.toml`, rewrites hardcoded `https://docs.rs/<crate>/<version>/...` URLs across `README.md`, `<crate>/README.md`, and crate `src/**/*.rs` files, and refreshes `Cargo.lock` via `cargo update --workspace`. If the workspace MSRV (`rust-version`) changed, also update the MSRV badge in root `README.md`.
 
 Run the validation suite locally before opening or updating the pull request:
 

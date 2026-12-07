@@ -281,7 +281,6 @@ fn text_layout_surfaces_out_of_range_timestamp_and_diagnostic_errors_without_pan
         assert_eq!(buf, b"untouched");
         logger.log(&record);
     }
-    logger.flush();
     assert!(sink.lines().is_empty());
     assert_eq!(errors.errors().len(), 3);
 }

@@ -391,9 +391,4 @@ impl Append for Journald {
         self.send_payload(&buffer)?;
         Ok(())
     }
-
-    fn flush(&self) -> Result<(), Error> {
-        // `UnixDatagram` sends each entry synchronously without user-space buffering.
-        Ok(())
-    }
 }

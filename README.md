@@ -46,7 +46,6 @@ fn main() {
         .build();
 
     logforth::info!(logger, ["port" = 8080, "tls" = false], "server listening");
-    logger.flush();
 }
 ```
 
@@ -92,7 +91,6 @@ fn main() -> Result<(), logforth::Error> {
     logforth::info!(logger, ["order_id" = 42], "order accepted");
     logforth::warn!(logger, ["order_id" = 42, "retry" = 1], "payment gateway slow");
 
-    logger.flush();
     Ok(())
 }
 ```
@@ -118,7 +116,6 @@ fn main() {
     logforth::starter_log::stderr().install();
 
     log::info!(port = 8080; "server started");
-    log::logger().flush();
 }
 ```
 
@@ -134,7 +131,6 @@ fn main() {
         .install();
 
     log::info!("routed through a custom Logforth pipeline");
-    log::logger().flush();
 }
 ```
 

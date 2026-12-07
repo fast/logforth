@@ -35,7 +35,6 @@ fn main() -> Result<(), logforth_core::Error> {
         .build();
 
     logforth_core::info!(logger, ["port" = 8080], "server listening");
-    logger.flush();
     Ok(())
 }
 ```
@@ -55,7 +54,7 @@ fn main() -> Result<(), logforth_core::Error> {
         .rollover_daily()
         .build()?;
 
-    let async_file = AsyncBuilder::new("logforth-file")
+    let (async_file, _guard) = AsyncBuilder::new("logforth-file")
         .max_buffered_records(NonZeroUsize::new(4096).unwrap())
         .append(file)
         .build()?;
@@ -63,7 +62,7 @@ fn main() -> Result<(), logforth_core::Error> {
     let logger = LoggerBuilder::new()
         .dispatch(|d| d.append(async_file))
         .build();
-    logger.flush();
+    logforth_core::info!(logger, "queued on background worker");
     Ok(())
 }
 ```
@@ -116,7 +115,7 @@ Practical tips when adopting `logforth-append-file`:
 
 In-process file rotation is convenient for standalone binaries, CLI tools, desktop apps, and bare-metal services without a log collector, but carries inherent operational tradeoffs:
 
-- **Synchronous disk syscalls on caller threads**: `File::append` formats each record outside its writer lock, then acquires a `Mutex` and performs an unbuffered `O_APPEND` write syscall (plus `read_dir` and `unlink` on rollover). Unbuffered writes ensure committed records survive an application crash or `abort()` without losing a user-space `BufWriter` tail, though `Append::flush` does not call `fsync` against OS power loss. For latency-sensitive servers or async runtimes (such as Tokio), wrap `File` in [`logforth-append-async`](https://crates.io/crates/logforth-append-async) so disk I/O and rollover cleanup run on a background worker thread.
+- **Synchronous disk syscalls on caller threads**: `File::append` formats each record outside its writer lock, then acquires a `Mutex` and performs an unbuffered `O_APPEND` write syscall (plus `read_dir` and `unlink` on rollover). Unbuffered writes ensure committed records survive an application crash or `abort()` without losing a user-space `BufWriter` tail, though `File` does not call `fsync` against OS power loss. For latency-sensitive servers or async runtimes (such as Tokio), wrap `File` in [`logforth-append-async`](https://crates.io/crates/logforth-append-async) so disk I/O and rollover cleanup run on a background worker thread.
 - **Single-writer ownership per file pattern**: `File` tracks active segment byte counts in memory and enforces `max_log_files` without cross-process file locks (`flock`). Share a single `Logger` (or `Arc<File>`) across threads within a process, and assign separate directories (or non-overlapping segment patterns) to distinct writer instances or processes; overlapping `File` writers will miscount segment sizes and can prune one another's active segment.
 - **No built-in compression or `SIGHUP` reopen**: `File` does not run gzip/zstd compression in-process. Once a rotation period has elapsed (assuming the system clock does not step backward into that period), external jobs can compress completed segments, though renaming `*.log` to `*.log.gz` excludes them from `max_log_files` tracking. In unrotated single-file mode, `File` keeps its open file descriptor indefinitely; if you rely on external `logrotate`, either use `copytruncate` or switch to `FileBuilder`'s built-in rotation.
 - **Containers, serverless, and managed hosts**: Writing rotating files inside Docker, Kubernetes, Cloud Run, or serverless sandboxes stores logs on ephemeral overlay disks where crashes or pod evictions discard unshipped segments and risk local disk pressure. Prefer platform-native Logforth appenders in those environments:

@@ -131,11 +131,7 @@ fn validate_changes(changes: &[ChangeEntry]) -> Result<(), String> {
     Ok(())
 }
 
-fn load_fragments(
-    root: &Path,
-    crates: &BTreeMap<String, Version>,
-    strict_pr_number: bool,
-) -> Result<Fragments, String> {
+fn load_fragments(root: &Path, crates: &BTreeMap<String, Version>) -> Result<Fragments, String> {
     let dir = root.join("changes/unreleased");
     let mut fragments = BTreeMap::new();
     for item in fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))? {
@@ -152,22 +148,12 @@ fn load_fragments(
         if !is_file {
             return Err(format!("expected a fragment file: {}", path.display()));
         }
-        let Some(stem) = name
+        if !name
             .to_str()
             .and_then(|s| s.strip_suffix(".toml"))
-            .filter(|s| !s.is_empty())
-        else {
-            return Err(format!("invalid fragment name: {}", path.display()));
-        };
-        if strict_pr_number
-            && !stem
-                .strip_prefix("pr-")
-                .is_some_and(|s| !s.starts_with(['0', '+']) && s.parse::<u64>().is_ok())
+            .is_some_and(|s| !s.is_empty())
         {
-            return Err(format!(
-                "{}: name the fragment changes/unreleased/pr-<number>.toml",
-                path.display()
-            ));
+            return Err(format!("invalid fragment name: {}", path.display()));
         }
         let mut fragment: FragmentFile = read_toml(&path)?;
         validate_changes(&fragment.changes).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -298,7 +284,7 @@ pub fn settle_release(
     date: Date,
 ) -> Result<(), String> {
     let workspace_crates = publishable_crates(root)?;
-    let fragments = load_fragments(root, &workspace_crates, true)?;
+    let fragments = load_fragments(root, &workspace_crates)?;
     let archive_path = root.join("changes/archive.toml");
     let mut archive = load_archive(&archive_path, &workspace_crates)?;
     let mut releases = BTreeMap::new();
@@ -517,7 +503,7 @@ impl CommandChangelog {
 
     fn execute(self, root: &Path) -> Result<String, String> {
         let crates = publishable_crates(root)?;
-        let fragments = load_fragments(root, &crates, false)?;
+        let fragments = load_fragments(root, &crates)?;
         match self.sub.unwrap_or(ChangelogSubcommand::Unreleased) {
             ChangelogSubcommand::Unreleased => Ok(unreleased(&fragments, &crates)),
             ChangelogSubcommand::Crate { name, from, to } => {
@@ -543,5 +529,5 @@ fn load_archive(path: &Path, crates: &BTreeMap<String, Version>) -> Result<Archi
 
 pub fn unreleased_count(root: &Path) -> Result<usize, String> {
     let crates = publishable_crates(root)?;
-    Ok(load_fragments(root, &crates, false)?.len())
+    Ok(load_fragments(root, &crates)?.len())
 }

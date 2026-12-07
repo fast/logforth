@@ -41,7 +41,6 @@ fn build_logger() -> Logger {
 
 let logger = build_logger();
 logforth_core::info!(logger, ["port" = 8080, "tls" = true], "server listening");
-logger.flush();
 ```
 
 Libraries that accept an optional logger from callers can store a `Logger` directly and default to the zero-allocation `Logger::noop()` handle when logging is disabled.
