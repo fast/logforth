@@ -677,6 +677,8 @@ pub struct CommandChangelog {
 
 #[derive(Subcommand)]
 enum ChangelogSubcommand {
+    /// Validate unreleased fragments and the changelog archive.
+    Check,
     /// Browse pending changes.
     Unreleased,
     /// Browse a crate's versions in (from, to].
@@ -706,6 +708,10 @@ impl CommandChangelog {
         let crates = publishable_crates(root)?;
         let fragments = load_fragments(root, &crates.versions)?;
         match self.sub.unwrap_or(ChangelogSubcommand::Unreleased) {
+            ChangelogSubcommand::Check => {
+                load_archive(&root.join("changes/archive.toml"), &crates.versions)?;
+                Ok(String::new())
+            }
             ChangelogSubcommand::Unreleased => Ok(unreleased(&fragments, &crates.versions)),
             ChangelogSubcommand::Crate { name, from, to } => {
                 let archive = load_archive(&root.join("changes/archive.toml"), &crates.versions)?;
@@ -726,13 +732,6 @@ fn load_archive(path: &Path, crates: &BTreeMap<String, Version>) -> Result<Archi
     let archive = read_toml(path)?;
     validate_archive(&archive, crates).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(archive)
-}
-
-pub fn validate(root: &Path) -> Result<(), String> {
-    let crates = publishable_crates(root)?;
-    load_fragments(root, &crates.versions)?;
-    load_archive(&root.join("changes/archive.toml"), &crates.versions)?;
-    Ok(())
 }
 
 pub fn unreleased_count(root: &Path) -> Result<usize, String> {
