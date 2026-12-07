@@ -28,7 +28,7 @@ use crate::socket::log_level_to_syslog_severity;
 /// [`crate::SocketSyslog`] formats RFC 3164 or RFC 5424 headers in Rust using [`Record::time`].
 /// This appender passes only the priority and message body to libc's `syslog(3)`. The C library
 /// prepends `<PRI>`, the OS timestamp at call time, and the ident and optional `[pid]` configured
-/// through [`crate::posix_openlog`]. With buffered async dispatch, the header therefore records
+/// through [`crate::posix_openlog`]. When wrapped in `Async`, the header therefore records
 /// the time of the `syslog(3)` call.
 ///
 /// Without [`PosixSyslogBuilder::layout`], the body contains only [`Record::payload`]. It omits

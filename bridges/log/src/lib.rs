@@ -53,12 +53,11 @@
 //! - **Source location**. [`log::Record`] carries `module_path`, `file`, and `line` without a
 //!   column number, so [`Record::column()`](logforth_core::record::Record::column) returns `None`
 //!   for bridged records. `PlainTextLayout`, `TextLayout`, and `LogfmtLayout` render the missing
-//!   column as `:0` when displaying the file location. `JsonLayout` and `OpentelemetryLog` omit the
-//!   `"column"` field.
-//! - **Structured [`log::kv`]**. The bridge forwards primitives and borrowed strings without
-//!   per-field heap allocations. The optional `serde` Cargo feature preserves nested maps, lists,
-//!   byte buffers, and enum variants captured via `:serde`. Without it, those values fall back to
-//!   `Display` formatting.
+//!   column as `:0` when displaying the file location. `JsonLayout` omits `"column"`, and
+//!   `OpentelemetryLog` omits `"code.column.number"`.
+//! - **Structured [`log::kv`]**. Primitives and borrowed strings are forwarded directly. The
+//!   optional `serde` Cargo feature preserves nested maps, lists, byte buffers, and enum variants
+//!   captured via `:serde`. Without it, those values fall back to `Display` formatting.
 //!
 //! # Examples
 //!
@@ -138,7 +137,7 @@ impl LogBridge {
     pub fn try_install(self) -> Result<(), Error> {
         let max_level = self.max_level();
         log::set_boxed_logger(Box::new(self))
-            .map_err(|err| Error::new("failed to set global log logger").with_source(err))?;
+            .map_err(|err| Error::new("failed to install global log logger").with_source(err))?;
         log::set_max_level(max_level);
         Ok(())
     }

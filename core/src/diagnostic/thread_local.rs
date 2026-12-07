@@ -73,10 +73,7 @@ impl Drop for ThreadLocalDiagnosticGuard {
 
 /// A diagnostic context that reads scoped key-value pairs from thread-local storage.
 ///
-/// Active entries are managed through [`ThreadLocalDiagnostic::scope`]. If thread-local storage is
-/// already destroyed on the current thread (such as when logging from another thread-local
-/// destructor during thread teardown), visiting [`ThreadLocalDiagnostic`] degrades to an empty
-/// context instead of panicking.
+/// Active entries are managed through [`ThreadLocalDiagnostic::scope`].
 ///
 /// # Examples
 ///
@@ -95,7 +92,7 @@ impl ThreadLocalDiagnostic {
         Self {}
     }
 
-    /// Pushes scoped key-value pairs onto the current thread's diagnostic stack and returns an
+    /// Scopes key-value pairs on the current thread and returns an
     /// RAII guard that removes this scope when dropped.
     ///
     /// Nested scopes shadow outer values for the same key and restore them on drop, even if

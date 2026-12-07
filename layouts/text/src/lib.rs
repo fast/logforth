@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Single-line human-readable text layout with timezone-aware timestamps and optional ANSI colors.
+//! Human-readable text layout with timezone-aware timestamps and optional ANSI colors.
 //!
 //! [`TextLayout`] implements [`Layout`] by rendering:
 //! - an RFC 3339 timestamp with configurable fractional-second [`TextLayout::precision`] and
@@ -67,7 +67,7 @@ use logforth_core::layout::Layout;
 use logforth_core::record::Level;
 use logforth_core::record::Record;
 
-/// A [`Layout`] that formats log records as single-line, optionally colored text.
+/// A [`Layout`] that formats log records as optionally colored text.
 ///
 /// Output format:
 ///
@@ -95,9 +95,9 @@ use logforth_core::record::Record;
 /// source location is `filename:line:column`, defaulting an unset line or column to `0`. It is
 /// omitted when the filename is unset or [`TextLayout::no_file`] is set.
 ///
-/// Timestamps can be hidden with [`TextLayout::no_timestamp`], or configured with
-/// [`TextLayout::precision`] (default: `6` for microseconds), [`TextLayout::timezone`] (default:
-/// [`TimeZone::system`]), and [`TextLayout::utc`].
+/// [`TextLayout::precision`] defaults to `6` for microseconds, and [`TextLayout::timezone`]
+/// defaults to [`TimeZone::system`]. Use [`TextLayout::utc`] for UTC timestamps.
+/// Use [`TextLayout::no_timestamp`] to hide timestamps.
 ///
 /// # Errors
 ///
@@ -225,8 +225,8 @@ impl TextLayout {
 
     /// Sets the number of fractional-second digits for formatted timestamps.
     ///
-    /// Defaults to `6` (microseconds). `0` omits the fractional component (`3` for milliseconds,
-    /// `9` for nanoseconds); values greater than `9` are clamped to `9`.
+    /// Defaults to `6` for microseconds. Use `0` to omit the fractional component, `3` for
+    /// milliseconds, or `9` for nanoseconds. Values greater than `9` are clamped to `9`.
     ///
     /// # Examples
     ///

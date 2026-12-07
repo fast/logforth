@@ -45,23 +45,23 @@ fn main() -> Result<(), logforth_core::Error> {
 
 `SocketSyslogBuilder` constructs `SocketSyslog` appenders across datagram and stream sockets:
 
-| Constructor                                                    | Transport, default format, and framing                                                                                            |
-| :------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------- |
-| `udp(remote)` / `udp_bind(local, remote)` / `udp_socket(sock)` | Unbuffered UDP datagrams (`Rfc3164`; `udp` auto-binds `0.0.0.0:0` or `[::]:0` to match `remote`).                                 |
-| `broadcast(port)`                                              | Unbuffered IPv4 broadcast UDP datagrams to `255.255.255.255:{port}` (`Rfc3164`).                                                  |
-| `tcp(addr)`                                                    | Reconnectable TCP stream (`Rfc3164`, `Framing::LineFeed`).                                                                        |
-| `tcp_tls(addr, handshake)`                                     | Reconnectable TCP+TLS stream wrapping each connected `TcpStream` via `handshake` (`Rfc5424`, `Framing::OctetCounting`).           |
-| `unix(path)` / `unix_datagram(path)` / `unix_stream(path)`     | Unix domain socket (`cfg(unix)`, `Rfc3164` omits hostname by default; `unix` falls back from datagram to stream on `EPROTOTYPE`). |
+| Constructor                                                    | Transport, default format, and framing                                                                                   |
+| :------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------- |
+| `udp(remote)` / `udp_bind(local, remote)` / `udp_socket(sock)` | UDP datagrams (`Rfc3164`; `udp` auto-binds `0.0.0.0:0` or `[::]:0` to match `remote`).                                   |
+| `broadcast(port)`                                              | IPv4 broadcast UDP datagrams to `255.255.255.255:{port}` (`Rfc3164`).                                                    |
+| `tcp(addr)`                                                    | Reconnectable TCP stream (`Rfc3164`, `Framing::LineFeed`).                                                               |
+| `tcp_tls(addr, handshake)`                                     | Reconnectable TCP+TLS stream wrapping each connected `TcpStream` via `handshake` (`Rfc5424`, `Framing::OctetCounting`).  |
+| `unix(path)` / `unix_datagram(path)` / `unix_stream(path)`     | Unix socket (`cfg(unix)`). `unix` tries datagram, then stream. RFC 3164 omits the hostname by default.                   |
 
-| `SocketSyslogBuilder` method | Effect                                                                                                          |
-| :--------------------------- | :-------------------------------------------------------------------------------------------------------------- |
-| `format(fmt)`                | Selects `SyslogFormat::Rfc3164` or `SyslogFormat::Rfc5424`.                                                     |
-| `context(ctx)`               | Sets the `SyslogContext` (`Facility`, hostname, app name, proc ID; defaults to `SyslogContext::from_system()`). |
-| `framing(framing)`           | Overrides stream `Framing` (`LineFeed`, `CarriageReturnLineFeed`, `Nul`, or `OctetCounting`).                   |
-| `timezone(tz)`               | Sets the `jiff::tz::TimeZone` for RFC 3164 header timestamps (re-exported at `logforth_append_syslog::jiff`).   |
-| `layout(layout)`             | Formats `MSG` with a `Layout` instead of emitting only `Record::payload()`.                                     |
+| `SocketSyslogBuilder` method | Effect                                                                                                                                                     |
+| :--------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `format(fmt)`                | Selects `SyslogFormat::Rfc3164` or `SyslogFormat::Rfc5424`.                                                                                                |
+| `context(ctx)`               | Sets the `SyslogContext` (`Facility`, hostname, app name, proc ID; defaults to `SyslogContext::from_system()`, except Unix RFC 3164 omits the hostname).   |
+| `framing(framing)`           | Overrides stream `Framing` (`LineFeed`, `CarriageReturnLineFeed`, `Nul`, or `OctetCounting`).                                                              |
+| `timezone(tz)`               | Sets the `jiff::tz::TimeZone` for RFC 3164 header timestamps (re-exported at `logforth_append_syslog::jiff`).                                              |
+| `layout(layout)`             | Formats `MSG` with a `Layout` instead of emitting only `Record::payload()`.                                                                                |
 
-Every transport formats records outside the sender lock and sends each record immediately without hidden `BufWriter` buffering (`tcp_tls` also calls `Write::flush` on the wrapped TLS stream after every record), so logs are not stranded in user space during quiet intervals. To avoid coupling your dependency tree to a specific TLS implementation or crypto provider, `SocketSyslogBuilder::tcp_tls(addr, handshake)` manages DNS resolution, `TcpStream` connection, and lazy reconnection on disconnect, passing each newly connected `TcpStream` into your `handshake` closure (defaulting to RFC 5425 `SyslogFormat::Rfc5424` and `Framing::OctetCounting`).
+`tcp_tls(addr, handshake)` resolves the address and connects and reconnects TCP for you; your `handshake` closure wraps each new `TcpStream` with the TLS library of your choice. It defaults to `SyslogFormat::Rfc5424` with `Framing::OctetCounting`.
 
 With [`rustls`](https://docs.rs/rustls/0.23.42/rustls/):
 
@@ -118,9 +118,9 @@ fn build_native_tls_syslog(connector: TlsConnector) -> Result<SocketSyslog, logf
 
 ## Message format, POSIX syslog, and severity mapping
 
-- **Syslog header**: `SocketSyslog` formats the RFC 3164 or RFC 5424 header in Rust from `Record::time()` and `SyslogContext` (in `SyslogFormat::Rfc5424`, `MSGID` and `STRUCTURED-DATA` are emitted as `-`), whereas `PosixSyslog` (`cfg(unix)`, `PosixSyslog::new()` or `PosixSyslogBuilder::new()` with `.facility(...)` and `.layout(...)`) delegates header generation (`<PRI>`, OS call-time timestamp, `ident`, and `[pid]`) to `libc::syslog` using process-wide `posix_openlog` / `posix_closelog` state (`PosixSyslogOptions::PID`, etc.). Because `syslog(3)` stamps the OS clock at call time, buffered `Async` dispatch records the `syslog(3)` call time rather than preserving `Record::time()`.
+- **Syslog header**: `SocketSyslog` builds the RFC 3164 or RFC 5424 header from `Record::time()` and `SyslogContext` (in `SyslogFormat::Rfc5424`, `MSGID` and `STRUCTURED-DATA` are `-`). `PosixSyslog` (`cfg(unix)`) lets `syslog(3)` add `<PRI>`, timestamp, ident, and pid, configured via `posix_openlog`. When wrapped in `Async`, `PosixSyslog`'s timestamp is the time of the `syslog(3)` call rather than `Record::time()`.
 - **Payload-only default**: Without `SocketSyslogBuilder::layout` or `PosixSyslogBuilder::layout`, both `SocketSyslog` and `PosixSyslog` emit only `Record::payload()` as the message body (`MSG`); `Record::key_values()`, `Diagnostic` entries, and source location metadata (`module_path`, `file`, `line`, `column`) are omitted.
-- **Configuring a `Layout`**: Attach `.layout(...)` when structured fields or source locations should be rendered into `MSG`, such as `JsonLayout::new()`, `LogfmtLayout::new()`, or `TextLayout::new().no_timestamp().no_color()` (disabling `TextLayout`'s timestamp and ANSI color escapes avoids duplicating the syslog header timestamp or writing terminal escape sequences to syslog).
+- **Configuring a `Layout`**: Attach `.layout(...)` when structured fields or source locations should be rendered into `MSG`, such as `JsonLayout::new()`, `LogfmtLayout::new()`, or `TextLayout::new().no_timestamp().no_color()`. Disabling `TextLayout`'s timestamp and ANSI color escapes avoids duplicating the syslog header timestamp or writing terminal escape sequences to syslog.
 
 Each `Level` maps to one of the 8 syslog severities following the OpenTelemetry severity mapping:
 

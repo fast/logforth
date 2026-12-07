@@ -57,7 +57,7 @@ The line written to standard error will look like this:
 
 ### Composing pipelines
 
-Combine independent dispatches to write all events to daily-rotated JSON files while printing only warnings and errors to standard error:
+Combine independent dispatches to write all events to daily-rotated JSON files while printing only warnings and above to standard error:
 
 ```shell
 cargo add logforth --features append-file,layout-json,layout-text
@@ -153,14 +153,14 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 |             | [`SocketSyslog`], [`PosixSyslog`]          | `append-syslog`                  | Send logs to local or remote syslog daemons.                                     |
 |             | [`OpentelemetryLog`]                       | `append-opentelemetry`           | Export structured OpenTelemetry log batches with trace correlation.              |
 |             | [`FastraceEvent`]                          | `append-fastrace`                | Attach log records as events on active [`fastrace`] spans.                       |
-| Layouts     | [`PlainTextLayout`]                        | *built-in*                       | Minimal uncolored single-line text output.                                       |
-|             | [`TextLayout`]                             | `layout-text`                    | Human-readable single-line text with timestamps and ANSI colors.                 |
+| Layouts     | [`PlainTextLayout`]                        | *built-in*                       | Minimal uncolored text output.                                                   |
+|             | [`TextLayout`]                             | `layout-text`                    | Human-readable text with timestamps and ANSI colors.                             |
 |             | [`LogfmtLayout`]                           | `layout-logfmt`                  | Single-line `key=value` [`logfmt`] output.                                       |
 |             | [`JsonLayout`]                             | `layout-json`                    | Single-line JSON output.                                                         |
 |             | [`GoogleCloudLoggingLayout`]               | `layout-google-cloud-logging`    | Structured JSON output for Google Cloud Logging.                                 |
 | Filters     | [`LevelFilter`]                            | *built-in*                       | Filter records by severity threshold.                                            |
 |             | [`RustLogFilter`]                          | `filter-rustlog`                 | Filter by module or target prefix using `RUST_LOG` directives.                   |
-| Diagnostics | [`StaticDiagnostic`]                       | *built-in*                       | Attach process-wide key-value fields such as service name or version.            |
+| Diagnostics | [`StaticDiagnostic`]                       | *built-in*                       | Attach fixed key-value fields such as service name or version.                   |
 |             | [`ThreadLocalDiagnostic`]                  | *built-in*                       | Attach scoped key-value fields on the current thread.                            |
 |             | [`TaskLocalDiagnostic`]                    | `diagnostic-task-local`          | Attach scoped key-value fields to an async `Future`.                             |
 |             | [`FastraceDiagnostic`]                     | `diagnostic-fastrace`            | Attach trace and span IDs from active [`fastrace`] spans.                        |
@@ -206,7 +206,7 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 ## Extending Logforth
 
 * Implement [`Append`], [`Layout`], [`Filter`], [`Diagnostic`], or [`ErrorSink`] to add custom destinations, formats, filters, or context sources.
-* Every component is also published as an individual `logforth-*` crate over [`logforth-core`], alongside standalone [`logforth-logfmt`] and [`logforth-syslog`] libraries.
+* Peripheral components are also published as individual `logforth-*` crates over [`logforth-core`], alongside standalone [`logforth-logfmt`] and [`logforth-syslog`] libraries.
 * Browse the API reference on [docs.rs/logforth][docs-url], architectural guidelines in [DESIGN.md](DESIGN.md), and release notes in [CHANGELOG.md](CHANGELOG.md).
 
 [`Append`]: https://docs.rs/logforth-core/0.5.0/logforth_core/append/trait.Append.html

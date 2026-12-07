@@ -20,8 +20,7 @@ use crate::ErrorSink;
 
 /// An [`ErrorSink`] that writes internal errors to standard error as `logforth: {err:#}`.
 ///
-/// If writing to standard error fails (for example, when standard error is closed or broken), the
-/// failure is silently ignored.
+/// If writing to standard error fails, the failure is silently ignored.
 #[derive(Debug, Default, Clone)]
 #[non_exhaustive]
 pub struct StderrErrorSink {}

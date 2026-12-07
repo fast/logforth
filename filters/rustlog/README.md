@@ -45,7 +45,7 @@ fn build_logger() -> Result<logforth_core::Logger, logforth_core::Error> {
 | `prefix(prefix, filter)`       | Sets the `LevelFilter` for a target prefix (`""` sets the fallback).                        |
 | `build()`                      | Builds the `RustLogFilter` (prefix-only builders default unmatched targets to `Off`).       |
 
-Specifications consist of comma-separated directives evaluated case-insensitively across all 24 Logforth severity levels (`trace`, `trace2`..`trace4`, `debug`..`debug4`, `info`..`info4`, `warn`..`warn4`, `error`..`error4`, `fatal`..`fatal4`) plus the pseudo-levels `off` and `all`:
+Specifications consist of comma-separated directives evaluated case-insensitively across all 24 Logforth severity levels plus the pseudo-levels `off` and `all`. Valid level names are `trace` through `trace4`, `debug` through `debug4`, `info` through `info4`, `warn` through `warn4`, `error` through `error4`, and `fatal` through `fatal4`:
 
 | Directive       | Meaning                                                                             |
 | :-------------- | :---------------------------------------------------------------------------------- |

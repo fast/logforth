@@ -19,7 +19,8 @@ use core::iter::FusedIterator;
 
 /// An iterator over the `(key, value)` pairs of a `logfmt` line.
 ///
-/// Pairs are separated by runs of ASCII whitespace or C0 control bytes (`<= 0x20`). To preserve
+/// Runs of ASCII whitespace or C0 control bytes (`<= 0x20`) separate adjacent pairs. The next
+/// key may also follow a closing `"` immediately, as in `y="f\n"y=g`. To preserve
 /// per-line record boundaries across multi-line inputs, split lines first with
 /// `input.lines().map(Decoder::new)`. Keys and unescaped values borrow directly from the input
 /// slice; quoted values containing backslash escapes allocate an owned string.
@@ -238,9 +239,10 @@ pub enum DecodeErrorKind {
     UnexpectedEquals,
     /// A `'"'` appeared inside a key or inside an unquoted value.
     UnexpectedQuote,
-    /// A quoted value was not closed before the end of the input.
+    /// The input ended inside a quoted value, including after a valid escape prefix such as
+    /// `\` or `\u12`.
     UnterminatedQuote,
-    /// A quoted value contained an invalid or truncated backslash escape sequence.
+    /// A quoted value contained an unrecognized escape or a malformed `\uXXXX` escape.
     InvalidEscape,
     /// A quoted value contained an unescaped ASCII control character (`< 0x20`).
     UnescapedControlChar,

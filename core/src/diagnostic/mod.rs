@@ -15,13 +15,11 @@
 //! Mapped Diagnostic Context (MDC) sources for enriching log records with contextual key-values.
 //!
 //! [`Diagnostic`] omits a `'static` supertrait bound so decorating appenders and layouts can chain
-//! stack-borrowed per-call context onto incoming `diags` (for example, `&[diags, &extra]`) without
-//! heap allocation, while [`DispatchBuilder::diagnostic`](crate::DispatchBuilder::diagnostic)
-//! requires `'static` via `Box<dyn Diagnostic>`.
+//! per-call context onto incoming `diags` (for example, `&[diags, &extra]`), while
+//! [`DispatchBuilder::diagnostic`](crate::DispatchBuilder::diagnostic) requires `'static`.
 //!
-//! Built-in implementations forward `&T` and `Arc<T>`, and compose `()` (empty context),
-//! `Option<T>`, `[T]`, `[T; N]`, and `Vec<T>` (along with the matching `Box<dyn Diagnostic>`
-//! containers) sequentially.
+//! Built-in implementations forward `&T` and `Arc<T>`, and compose `()` for
+//! empty context, `Option<T>`, `[T]`, `[T; N]`, and `Vec<T>` sequentially.
 
 use std::fmt;
 use std::sync::Arc;

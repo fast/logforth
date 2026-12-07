@@ -131,7 +131,7 @@ mod compactor {
 }
 
 fn main() -> Result<(), logforth::Error> {
-    // Safe before `init()`: hits `NOOP_LOGGER` and is silently discarded.
+    // Safe before `init()`: records are silently discarded.
     query_engine::execute("SELECT 1");
 
     let _guard = logging::init()?;

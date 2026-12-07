@@ -14,13 +14,11 @@
 
 //! Composable asynchronous [`Append`] decorator backed by a dedicated worker thread.
 //!
-//! [`Async`] (constructed via [`AsyncBuilder`]) decouples log producers from slow or blocking
+//! [`Async`] decouples log producers from slow or blocking
 //! downstream sinks by snapshotting each [`Record`] and its [`Diagnostic`] context on the calling
 //! thread and delivering them in FIFO order on a single background worker thread:
-//! - **Callsite context preservation**: payload formatting, structured [`Record::key_values`]
-//!   cloning, and [`Diagnostic`] traversal happen before enqueueing so thread-local and task-local
-//!   diagnostics reflect the emitting callsite and user formatting runs outside downstream I/O
-//!   locks.
+//! - **Callsite context preservation**: payload formatting, key-values, and diagnostics are
+//!   captured on the calling thread, so thread-local and task-local context is preserved.
 //! - **Configurable backpressure**: buffering is unbounded by default, or bounded via
 //!   [`AsyncBuilder::max_buffered_records`] with either blocking backpressure
 //!   ([`AsyncBuilder::overflow_block`], default) or non-blocking load shedding
@@ -28,9 +26,10 @@
 //! - **Fault isolation**: operational errors and panics inside worker-side appenders are caught and
 //!   routed to [`AsyncBuilder::error_sink`] (default: [`StderrErrorSink`]) without terminating the
 //!   worker thread.
-//! - **Queue draining and shutdown**: [`AsyncGuard::flush`] waits for the worker to process all
-//!   previously queued records. Dropping [`AsyncGuard`] drains pending records and joins the worker
-//!   when dropped outside the worker thread.
+//! - **Queue draining and shutdown**: [`AsyncGuard::flush`] blocks until every previously queued
+//!   record has been processed. Bind the guard to a named variable such as `_guard` in `main`;
+//!   dropping it drains pending records and joins the worker, even when
+//!   [`Logger`](logforth_core::Logger) handles live in `static` items.
 //!
 //! # Examples
 //!
@@ -109,7 +108,7 @@ pub struct Async {
 impl Append for Async {
     fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
         if self.shutdown.load(atomic::Ordering::Acquire) {
-            return Err(Error::new("failed to send log task to async appender"));
+            return Err(Error::new("async appender has shut down"));
         }
         let Some(sender) = &self.sender else {
             return Ok(());
@@ -130,7 +129,7 @@ impl Append for Async {
 }
 
 /// Owns the async worker's lifetime. Dropping the guard drains pending records and joins the
-/// worker thread unless the guard is dropped on the worker itself.
+/// worker thread.
 #[must_use = "dropping the guard immediately shuts down the async worker"]
 #[derive(Debug)]
 pub struct AsyncGuard {
@@ -157,7 +156,7 @@ impl AsyncGuard {
             ));
         }
         if self.shutdown.load(atomic::Ordering::Acquire) {
-            return Err(Error::new("failed to send flush task to async appender"));
+            return Err(Error::new("async appender has shut down"));
         }
         let Some(sender) = &self.sender else {
             return Ok(());
@@ -165,10 +164,10 @@ impl AsyncGuard {
         let (done, done_rx) = mpsc::sync_channel(1);
         sender
             .send_blocking(Task::Flush { done })
-            .map_err(|_| Error::new("failed to send flush task to async appender"))?;
+            .map_err(|_| Error::new("async appender has shut down"))?;
         done_rx
             .recv()
-            .map_err(|err| Error::new("worker exited before completing flush").with_source(err))
+            .map_err(|_| Error::new("async worker exited before completing flush"))
     }
 }
 
@@ -357,7 +356,7 @@ enum TaskSender {
 
 impl TaskSender {
     fn send_log(&self, task: Task) -> Result<(), Error> {
-        let disconnected = || Error::new("failed to send log task to async appender");
+        let disconnected = || Error::new("async appender has shut down");
         match self {
             Self::Unbounded(tx) => tx.send(task).map_err(|_| disconnected()),
             Self::BoundedBlock(tx) => tx.send(task).map_err(|_| disconnected()),

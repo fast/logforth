@@ -63,11 +63,11 @@ Each `log::Level` maps 1-to-1 to the corresponding `logforth_core::record::Level
 | `Debug`      | `Level::Debug`                 |
 | `Trace`      | `Level::Trace`                 |
 
-- **Conservative pre-check**: `Log::enabled` delegates to `Logger::enabled(level)`, pruning levels disabled across every dispatch branch while deferring target-prefix or diagnostic filtering to each branch.
-- **Explicit target overrides (`"logforth.log_target"`)**: When `record.target()` equals `record.module_path()` (the default for `log::info!(...)`), no extra key-value is added and `Record::module_path()` carries the caller module. When an explicit `target: "..."` differs from `module_path`, `LogBridge` prepends `"logforth.log_target"` so `logforth-filter-rustlog` matches the custom target while keeping `Record::module_path()` intact.
-- **Source location (`column` absent in `log`)**: `log::Record` carries `module_path`, `file`, and `line`, with no column number. Bridged records therefore leave `Record::column()` as `None`, which renders as `:0` (`filename:line:0`) in `PlainTextLayout`, `TextLayout`, and `LogfmtLayout` and omits `"column"` in `JsonLayout` and `OpentelemetryLog`.
-- **Structured `log::kv` pairs and `serde` feature**: Primitives (`null`, `bool`, integers, floats, `char`) and borrowed strings are forwarded without per-field heap allocations. Enable the optional `serde` Cargo feature (`log/kv_serde` + `logforth-core/serde`) to preserve nested maps, lists, byte buffers (such as `serde_bytes`), and enum variants captured with `:serde`; without `serde`, complex values (`:?`, `:%`, and `:err` when `log/kv_std` is enabled) format into strings via `Display`.
-- **No-op `Log::flush`**: `LogBridge::flush` is a no-op because `Logger` is a non-owning emission handle; retain sink lifecycle handles (such as `AsyncGuard` or `SdkLoggerProvider`) in `main` when asynchronous or batching sinks must drain before process exit.
+- **Level pre-check**: `Log::enabled` checks `Logger::enabled(level)`; target-prefix and diagnostic filters still run per dispatch.
+- **Explicit target overrides (`"logforth.log_target"`)**: When a `log` call sets an explicit `target:` that differs from `module_path`, `LogBridge` adds `"logforth.log_target"` so `logforth-filter-rustlog` matches it while keeping `Record::module_path()` intact.
+- **Source location (`column` absent in `log`)**: `log::Record` carries `module_path`, `file`, and `line`, with no column number. Bridged records leave `Record::column()` as `None`, which renders as `:0` (`filename:line:0`) in `PlainTextLayout`, `TextLayout`, and `LogfmtLayout`, omits `"column"` in `JsonLayout`, and omits `"code.column.number"` in `OpentelemetryLog`.
+- **Structured `log::kv` pairs and `serde` feature**: Primitives (`null`, `bool`, integers, floats, `char`) and borrowed strings are forwarded directly. Enable the optional `serde` Cargo feature to preserve nested maps, lists, byte buffers (such as `serde_bytes`), and enum variants captured with `:serde`; without `serde`, complex values (`:?`, `:%`, and `:err` when `log/kv_std` is enabled) format into strings via `Display`.
+- **No-op `Log::flush`**: `log::logger().flush()` does nothing. To drain buffered sinks before exit, keep `AsyncGuard` in `main` or call `SdkLoggerProvider::shutdown`.
 
 ## Documentation
 

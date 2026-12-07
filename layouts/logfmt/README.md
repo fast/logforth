@@ -2,8 +2,6 @@
 
 `logforth-layout-logfmt` provides [`LogfmtLayout`](https://docs.rs/logforth-layout-logfmt/0.5.0/logforth_layout_logfmt/struct.LogfmtLayout.html), implementing `logforth_core::Layout` in the single-line [`logfmt`](https://brandur.org/logfmt) (`key=value`) format with timezone-aware [`jiff`](https://crates.io/crates/jiff) timestamps.
 
-`logfmt` originated in Heroku's structured operational logging conventions (named and documented by Brandur Leach in [*logfmt*](https://brandur.org/logfmt) and formalized by [`kr/logfmt`](https://github.com/kr/logfmt) and [`go-logfmt/logfmt`](https://github.com/go-logfmt/logfmt)) to balance human readability with machine parsing.
-
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `layout-logfmt` feature. Depend on `logforth-layout-logfmt` directly when composing split `logforth-*` crates onto `logforth-core`, or use [`logforth-logfmt`](https://crates.io/crates/logforth-logfmt) directly for standalone `logfmt` encoding and decoding without `logforth-core`.
 
 ## Quick start
@@ -26,7 +24,13 @@ logforth_core::info!(logger, ["port" = 8080], "server listening");
 
 ## Output format and options
 
-By default, `LogfmtLayout` renders space-separated `key=value` pairs containing an RFC 3339 `timestamp` with microsecond precision and timezone offset, `level`, `module` (when set), `position` (`{filename}:{line}:{column}`, defaulting unset line or column numbers to `0` and omitted when filename is unset), `message`, and any structured key-value and diagnostic entries:
+By default, `LogfmtLayout` renders each record as space-separated `key=value` pairs:
+
+- `timestamp`: RFC 3339 timestamp with microsecond precision and timezone offset.
+- `level`: Severity name (`TRACE`..=`FATAL4`).
+- `module`: Module path, omitted when unset.
+- `position`: `{filename}:{line}:{column}`, omitted when filename is unset; unset line or column numbers default to `0`.
+- `message`: Formatted message payload, followed by structured key-value and diagnostic entries.
 
 ```text
 timestamp=2025-03-31T21:04:28.991239+08:00 level=INFO module=app::http position=server.rs:53:5 message="server listening" port=8080

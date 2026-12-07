@@ -174,7 +174,7 @@ impl TcpSender {
     ///
     /// # Errors
     ///
-    /// Returns the initial connection error.
+    /// Returns an address resolution or connection error.
     pub fn connect(addr: impl ToSocketAddrs, framing: Framing) -> io::Result<Self> {
         let addrs: Vec<SocketAddr> = addr.to_socket_addrs()?.collect();
         if addrs.is_empty() {
@@ -361,8 +361,9 @@ impl TcpTlsSender {
     ///
     /// # Errors
     ///
-    /// Returns connection or write errors, or a broken-pipe error if reconnection is unavailable.
-    /// A failed write drops the stream without replaying the possibly partial frame.
+    /// Returns a connection, handshake, write, or flush error, or a broken-pipe error if
+    /// reconnection is unavailable. A failed write or flush drops the stream without replaying
+    /// the message.
     pub fn send(&mut self, message: &[u8]) -> io::Result<()> {
         let stream = match &mut self.stream {
             Some(stream) => stream,

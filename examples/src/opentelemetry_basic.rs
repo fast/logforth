@@ -17,8 +17,8 @@
 //! Build an `SdkLoggerProvider` with a batch exporter and a service resource. Pass the payment
 //! scope and provider to `OpentelemetryLog::new`, then add `FastraceDiagnostic` to the dispatch
 //! to attach the active span's trace context.
-//! The local logger owns the only appender using the provider. Dropping the logger at the end
-//! of `main` releases the last provider reference, flushes the batch, and shuts down the exporter.
+//! Retain a `provider` clone and call `provider.shutdown()` before exit to flush the batch and
+//! shut down the exporter.
 
 use fastrace::Span;
 use fastrace::collector::SpanContext;
@@ -67,7 +67,7 @@ impl LogExporter for ConsoleLogExporter {
     }
 }
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Production applications can pass an opentelemetry_otlp::LogExporter here.
     let provider = SdkLoggerProvider::builder()
         .with_batch_exporter(ConsoleLogExporter::default())
@@ -78,7 +78,7 @@ fn main() {
             d.diagnostic(FastraceDiagnostic::new())
                 .append(OpentelemetryLog::new(
                     InstrumentationScope::builder("payment").build(),
-                    provider,
+                    provider.clone(),
                 ))
         })
         .build();
@@ -93,4 +93,6 @@ fn main() {
         );
     }
     logforth::info!(logger, ["queue_depth" = 7u64]);
+    provider.shutdown()?;
+    Ok(())
 }
