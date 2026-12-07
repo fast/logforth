@@ -25,13 +25,10 @@
 //! In native logging macros, [`debug`] and [`display`] defer formatting of borrowed field values.
 //! [`lazy`] wraps a closure in a [`ValueLazy`] for fields or message arguments that are expensive
 //! to compute.
-#![cfg_attr(
-    feature = "serde",
-    doc = "
-With the `serde` feature, [`serde()`] creates a [`ValueLazy`] that serializes on first access.
-[`ValueOwned::from_serde`] and [`ValueOwned::try_from_serde`] capture snapshots immediately.
-Key-value carriers and views implement `serde::Serialize`."
-)]
+//!
+//! With the `serde` feature enabled, `kv::serde` creates a [`ValueLazy`] that serializes on first
+//! access, `ValueOwned::from_serde` and `ValueOwned::try_from_serde` capture snapshots
+//! immediately, and key-value carriers and views implement `serde::Serialize`.
 //!
 //! Iteration over [`KeyValues`] and [`MapValue`] preserves insertion order, while point lookups via
 //! [`KeyValues::get`] and [`MapValue::get`] resolve duplicate keys using last-entry-wins order.
@@ -722,10 +719,8 @@ impl<'a> Value<'a> {
     ///
     /// Inspection dereferences the source, which can be any `Deref<Target = ValueOwned> + Sync`
     /// type, including the [`ValueLazy`] returned by [`lazy`] with a `Send` initializer.
-    #[cfg_attr(
-        feature = "serde",
-        doc = "For serializable `Sync` values, [`serde()`] provides a [`ValueLazy`] source."
-    )]
+    /// For serializable `Sync` values with the `serde` feature enabled, `kv::serde` provides a
+    /// [`ValueLazy`] source.
     ///
     /// # Examples
     ///
@@ -749,10 +744,8 @@ impl<'a> Value<'a> {
 /// Native logging macros use this trait to borrow the value in a field such as `["key" = value]`.
 /// Use [`debug`] or [`display`] to defer formatting a field, or [`lazy`] to create a [`ValueLazy`]
 /// field from a `Send` initializer.
-#[cfg_attr(
-    feature = "serde",
-    doc = "[`serde()`] creates a [`ValueLazy`] field from a borrowed `serde::Serialize + Sync` value."
-)]
+/// With the `serde` feature enabled, `kv::serde` creates a [`ValueLazy`] field from a borrowed
+/// `serde::Serialize + Sync` value.
 ///
 /// Custom implementations can expose a scalar with [`Value::str`] or [`Value::u64`], borrow a
 /// snapshot with [`Value::owned`] or [`Value::lazy_owned`], or defer formatting with
