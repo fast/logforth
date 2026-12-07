@@ -12,8 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Share an asynchronous JSON sink and a stderr alert sink across channel loggers.
-//! Keep the async guard in `main` so the worker drains pending records at shutdown.
+//! How to coordinate multiple channel `Logger`s over shared sinks with a shutdown guard?
+//!
+//! Build the sinks once, share `Clone` or `Arc` handles across channels, and return the
+//! `AsyncGuard` to `main`. Dropping the guard when `main` exits drains pending records and joins
+//! the worker thread after all subsystems finish.
 
 mod logging {
     use std::sync::Arc;

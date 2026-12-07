@@ -131,7 +131,7 @@ impl Append for Async {
 
 /// Owns the async worker's lifetime. Dropping the guard drains pending records and joins the
 /// worker thread unless the guard is dropped on the worker itself.
-#[must_use = "dropping the guard drains pending records and joins the async worker thread; bind it in main (for example, `let _guard = ...`)"]
+#[must_use = "dropping the guard immediately shuts down the async worker"]
 #[derive(Debug)]
 pub struct AsyncGuard {
     sender: Option<TaskSender>,

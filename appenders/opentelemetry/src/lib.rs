@@ -44,6 +44,34 @@
 //! `static`, retain a provider clone and call [`SdkLoggerProvider::shutdown`] before exit.
 //!
 //! This crate re-exports [`opentelemetry`] and [`opentelemetry_sdk`] at its root.
+//!
+//! # Examples
+//!
+//! ```no_run
+//! use logforth_append_opentelemetry::OpentelemetryLog;
+//! use logforth_core::LoggerBuilder;
+//! use opentelemetry::InstrumentationScope;
+//! use opentelemetry_otlp::LogExporter;
+//! use opentelemetry_sdk::logs::SdkLoggerProvider;
+//!
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! let exporter = LogExporter::builder().with_http().build()?;
+//! let provider = SdkLoggerProvider::builder()
+//!     .with_batch_exporter(exporter)
+//!     .build();
+//! let scope = InstrumentationScope::builder("my_service").build();
+//! let appender = OpentelemetryLog::new(scope, provider.clone());
+//! let logger = LoggerBuilder::new()
+//!     .dispatch(|d| d.append(appender))
+//!     .build();
+//!
+//! logforth_core::info!(logger, "service started");
+//! // Retaining the provider lets main flush and shut down the batch exporter before exit,
+//! // even when the logger lives in a static.
+//! provider.shutdown()?;
+//! # Ok(())
+//! # }
+//! ```
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(missing_docs)]
@@ -92,22 +120,33 @@ const KEY_SAMPLED: &str = "sampled";
 
 /// An appender that sends log records to OpenTelemetry.
 ///
+/// Retain a provider clone and call [`SdkLoggerProvider::shutdown`] before exit to flush pending
+/// records, especially when the [`Logger`][logforth_core::Logger] is stored in a `static`.
+///
 /// # Examples
 ///
-/// ```
+/// ```no_run
 /// use logforth_append_opentelemetry::OpentelemetryLog;
+/// use logforth_core::LoggerBuilder;
 /// use opentelemetry::InstrumentationScope;
 /// use opentelemetry_otlp::LogExporter;
 /// use opentelemetry_sdk::logs::SdkLoggerProvider;
 ///
-/// let exporter = LogExporter::builder().with_http().build().unwrap();
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let exporter = LogExporter::builder().with_http().build()?;
 /// let provider = SdkLoggerProvider::builder()
 ///     .with_batch_exporter(exporter)
 ///     .build();
-/// let appender = OpentelemetryLog::new(
-///     InstrumentationScope::builder("my_service").build(),
-///     provider,
-/// );
+/// let scope = InstrumentationScope::builder("my_service").build();
+/// let appender = OpentelemetryLog::new(scope, provider.clone());
+/// let logger = LoggerBuilder::new()
+///     .dispatch(|d| d.append(appender))
+///     .build();
+///
+/// logforth_core::info!(logger, "service started");
+/// provider.shutdown()?;
+/// # Ok(())
+/// # }
 /// ```
 #[derive(Debug)]
 pub struct OpentelemetryLog {

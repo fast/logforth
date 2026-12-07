@@ -61,7 +61,7 @@ fn main() -> Result<(), logforth_core::Error> {
 | `timezone(tz)`               | Sets the `jiff::tz::TimeZone` for RFC 3164 header timestamps (re-exported at `logforth_append_syslog::jiff`).   |
 | `layout(layout)`             | Formats `MSG` with a `Layout` instead of emitting only `Record::payload()`.                                     |
 
-Every transport formats records outside the sender lock and sends each record immediately without hidden `BufWriter` buffering, so logs are not stranded in user space during quiet intervals. To avoid coupling your dependency tree to a specific TLS implementation or crypto provider, `SocketSyslogBuilder::tcp_tls(addr, handshake)` manages DNS resolution, `TcpStream` connection, and lazy reconnection on disconnect, passing each newly connected `TcpStream` into your `handshake` closure (defaulting to RFC 5425 `SyslogFormat::Rfc5424` and `Framing::OctetCounting`).
+Every transport formats records outside the sender lock and sends each record immediately without hidden `BufWriter` buffering (`tcp_tls` also calls `Write::flush` on the wrapped TLS stream after every record), so logs are not stranded in user space during quiet intervals. To avoid coupling your dependency tree to a specific TLS implementation or crypto provider, `SocketSyslogBuilder::tcp_tls(addr, handshake)` manages DNS resolution, `TcpStream` connection, and lazy reconnection on disconnect, passing each newly connected `TcpStream` into your `handshake` closure (defaulting to RFC 5425 `SyslogFormat::Rfc5424` and `Framing::OctetCounting`).
 
 With [`rustls`](https://docs.rs/rustls/0.23.42/rustls/):
 
