@@ -16,10 +16,12 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::fs;
+use std::ops::Bound;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process;
 
+use cargo_metadata::DependencyKind;
 use cargo_metadata::MetadataCommand;
 use clap::Parser;
 use clap::Subcommand;
@@ -27,7 +29,7 @@ use jiff::civil::Date;
 use semver::Version;
 use serde::Deserialize;
 
-const ARCHIVE_HEADER: &str = "# Structured changelog archive for Logforth (after `v0.31.0`).\n# Browse with `cargo x changelog`; archive releases with `cargo x changelog archive`.\n";
+const ARCHIVE_HEADER: &str = "# Structured changelog archive for Logforth (after `v0.31.0`).\n# Browse with `cargo x changelog`; updated by `cargo x release prepare` (do not edit by hand).\n";
 const FOOTER: &str = "\nFor releases up to `v0.31.0`, see CHANGELOG-OLD.md.\n";
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
@@ -85,26 +87,64 @@ struct FragmentFile {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ReleaseBlock {
+    #[serde(default)]
     changes: Vec<ChangeEntry>,
     date: Option<String>,
+    #[serde(default)]
+    deps: BTreeMap<String, Version>,
 }
 
 type Versions = BTreeMap<Version, ReleaseBlock>;
 type ArchiveMap = BTreeMap<String, Versions>;
 type Fragments = BTreeMap<PathBuf, FragmentFile>;
 
-fn publishable_crates(root: &Path) -> Result<BTreeMap<String, Version>, String> {
+struct WorkspaceCrates {
+    versions: BTreeMap<String, Version>,
+    transitive_deps: BTreeMap<String, BTreeSet<String>>,
+}
+
+fn publishable_crates(root: &Path) -> Result<WorkspaceCrates, String> {
     let metadata = MetadataCommand::new()
         .manifest_path(root.join("Cargo.toml"))
         .no_deps()
         .exec()
         .map_err(|e| e.to_string())?;
-    Ok(metadata
+    let packages: Vec<_> = metadata
         .workspace_packages()
         .into_iter()
         .filter(|p| p.publish.as_ref().is_none_or(|r| !r.is_empty()))
+        .collect();
+    let versions: BTreeMap<_, _> = packages
+        .iter()
         .map(|p| (p.name.to_string(), p.version.clone()))
-        .collect())
+        .collect();
+    let direct: BTreeMap<_, Vec<_>> = packages
+        .iter()
+        .map(|p| {
+            let deps = p
+                .dependencies
+                .iter()
+                .filter(|d| d.kind == DependencyKind::Normal && versions.contains_key(&d.name))
+                .map(|d| d.name.as_str())
+                .collect();
+            (p.name.as_str(), deps)
+        })
+        .collect();
+    let mut transitive_deps = BTreeMap::new();
+    for (&name, deps) in &direct {
+        let mut seen = BTreeSet::new();
+        let mut pending = deps.clone();
+        while let Some(dep) = pending.pop() {
+            if dep != name && seen.insert(dep.to_owned()) {
+                pending.extend(&direct[dep]);
+            }
+        }
+        transitive_deps.insert(name.to_owned(), seen);
+    }
+    Ok(WorkspaceCrates {
+        versions,
+        transitive_deps,
+    })
 }
 
 fn short_crate_label(name: &str) -> &str {
@@ -112,9 +152,6 @@ fn short_crate_label(name: &str) -> &str {
 }
 
 fn validate_changes(changes: &[ChangeEntry]) -> Result<(), String> {
-    if changes.is_empty() {
-        return Err("expected at least one change".into());
-    }
     for entry in changes {
         let text = &entry.text;
         if text.is_empty()
@@ -156,6 +193,9 @@ fn load_fragments(root: &Path, crates: &BTreeMap<String, Version>) -> Result<Fra
             return Err(format!("invalid fragment name: {}", path.display()));
         }
         let mut fragment: FragmentFile = read_toml(&path)?;
+        if fragment.changes.is_empty() {
+            return Err(format!("{}: expected at least one change", path.display()));
+        }
         validate_changes(&fragment.changes).map_err(|e| format!("{}: {e}", path.display()))?;
         if fragment.workspace != fragment.crates.is_empty() {
             return Err(format!(
@@ -182,6 +222,13 @@ fn load_fragments(root: &Path, crates: &BTreeMap<String, Version>) -> Result<Fra
     Ok(fragments)
 }
 
+pub fn parse_date(raw: &str) -> Result<Date, String> {
+    Date::strptime("%Y-%m-%d", raw)
+        .ok()
+        .filter(|d| d.to_string() == raw)
+        .ok_or_else(|| format!("expected YYYY-MM-DD date, found {raw:?}"))
+}
+
 fn validate_archive(
     archive: &ArchiveMap,
     crates: &BTreeMap<String, Version>,
@@ -194,29 +241,46 @@ fn validate_archive(
             return Err(format!("{name} has no archived versions"));
         }
         let mut prev_date = None;
+        let mut prev_deps: Option<&BTreeMap<String, Version>> = None;
         for (idx, (ver, block)) in versions.iter().enumerate() {
             if !ver.pre.is_empty() || !ver.build.is_empty() {
                 return Err(format!("{name}: expected a stable version, found {ver}"));
             }
-            validate_changes(&block.changes).map_err(|e| format!("{name} v{ver}: {e}"))?;
-            let Some(raw) = &block.date else {
-                if idx + 1 < versions.len() {
+            if block.changes.is_empty() && block.deps.is_empty() {
+                return Err(format!(
+                    "{name} v{ver}: expected at least one change or component dependency update"
+                ));
+            }
+            for (dep, dep_ver) in &block.deps {
+                if dep == name || !crates.contains_key(dep) {
+                    return Err(format!("{name} v{ver}: invalid component dependency {dep}"));
+                }
+                if !dep_ver.pre.is_empty() || !dep_ver.build.is_empty() {
                     return Err(format!(
-                        "{name} v{ver} is missing a release date; only the latest version of each crate may omit date"
+                        "{name} v{ver}: expected a stable version for {dep}, found {dep_ver}"
                     ));
                 }
-                continue;
-            };
-            if raw.len() != 10 || raw.as_bytes()[4] != b'-' || raw.as_bytes()[7] != b'-' {
-                return Err(format!("{name} v{ver}: expected YYYY-MM-DD, found {raw}"));
+                if let Some(prev_ver) = prev_deps.and_then(|deps| deps.get(dep))
+                    && dep_ver < prev_ver
+                {
+                    return Err(format!(
+                        "{name} v{ver}: dependency {dep} regressed from {prev_ver} to {dep_ver}"
+                    ));
+                }
             }
-            let date: Date = raw
-                .parse()
-                .map_err(|e| format!("{name} v{ver}: invalid date {raw}: {e}"))?;
-            if prev_date.is_some_and(|prev| prev > date) {
-                return Err(format!("{name} v{ver}: release dates are out of order"));
+            prev_deps = Some(&block.deps);
+            validate_changes(&block.changes).map_err(|e| format!("{name} v{ver}: {e}"))?;
+            if let Some(raw) = &block.date {
+                let date = parse_date(raw).map_err(|e| format!("{name} v{ver}: {e}"))?;
+                if prev_date.is_some_and(|prev| prev > date) {
+                    return Err(format!("{name} v{ver}: release dates are out of order"));
+                }
+                prev_date = Some(date);
+            } else if idx + 1 < versions.len() {
+                return Err(format!(
+                    "{name} v{ver} is missing a release date; only the latest version of each crate may omit date"
+                ));
             }
-            prev_date = Some(date);
         }
     }
     Ok(())
@@ -252,13 +316,31 @@ fn format_archive_toml(archive: &ArchiveMap) -> String {
     for (name, versions) in archive {
         for (ver, block) in versions.iter().rev() {
             writeln!(out, "\n[{name}.\"{ver}\"]").unwrap();
-            write_array(
-                &mut out,
-                "changes",
-                block.changes.iter().map(format_inline_change).collect(),
-            );
+            if !block.changes.is_empty() {
+                write_array(
+                    &mut out,
+                    "changes",
+                    block.changes.iter().map(format_inline_change).collect(),
+                );
+            }
             if let Some(date) = &block.date {
                 writeln!(out, "date = {}", quoted(date)).unwrap();
+            }
+            if !block.deps.is_empty() {
+                let items: Vec<_> = block
+                    .deps
+                    .iter()
+                    .map(|(dep, ver)| format!("{dep} = {}", quoted(&ver.to_string())))
+                    .collect();
+                let inline = format!("deps = {{ {} }}", items.join(", "));
+                if inline.chars().count() <= 80 {
+                    writeln!(out, "{inline}").unwrap();
+                } else {
+                    writeln!(out, "\n[{name}.\"{ver}\".deps]").unwrap();
+                    for item in items {
+                        writeln!(out, "{item}").unwrap();
+                    }
+                }
             }
         }
     }
@@ -285,60 +367,53 @@ fn read_toml<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
     toml::from_str(&contents).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn archive_release(
-    path: &Path,
-    mut archive: ArchiveMap,
-    fragments: Fragments,
-    workspace_crates: &BTreeMap<String, Version>,
-    crates: &[String],
+pub fn settle_release(
+    root: &Path,
+    plan: &BTreeMap<String, Version>,
+    date: Option<Date>,
 ) -> Result<(), String> {
+    let workspace = publishable_crates(root)?;
+    let fragments = load_fragments(root, &workspace.versions)?;
+    let archive_path = root.join("changes/archive.toml");
+    let mut archive = load_archive(&archive_path, &workspace.versions)?;
+    let mut effective_versions = workspace.versions.clone();
+    effective_versions.extend(plan.clone());
     let mut releases = BTreeMap::new();
-    for name in crates {
-        let Some(version) = workspace_crates.get(name.as_str()) else {
+    for (name, ver) in plan {
+        if !workspace.versions.contains_key(name) {
             return Err(format!("unknown publishable crate {name}"));
-        };
-        if releases
-            .insert(name.as_str(), (version, Vec::new()))
-            .is_some()
+        }
+        if !ver.pre.is_empty() || !ver.build.is_empty() {
+            return Err(format!("{name}: expected a stable version, found {ver}"));
+        }
+        if let Some((latest, latest_block)) = archive
+            .get(name)
+            .and_then(|versions| versions.last_key_value())
         {
-            return Err(format!("duplicate crate {name}"));
-        }
-        if !version.pre.is_empty() || !version.build.is_empty() {
-            return Err(format!(
-                "{name}: expected a stable version, found {version}"
-            ));
-        }
-        if let Some(versions) = archive.get(name.as_str())
-            && let Some((latest, block)) = versions.last_key_value()
-        {
-            if version == latest {
+            if ver <= latest {
                 return Err(format!(
-                    "{name} v{version} is already archived in changes/archive.toml; bump {name}'s Cargo.toml version first"
+                    "{name} v{ver} must be newer than archived v{latest}"
                 ));
             }
-            if version < latest {
+            if latest_block.date.is_none() {
                 return Err(format!(
-                    "{name} Cargo.toml version {version} is older than archived v{latest}"
-                ));
-            }
-            if block.date.is_none() {
-                return Err(format!(
-                    "{name} v{latest} is still missing a release date in changes/archive.toml"
+                    "{name} v{latest} is still missing a release date in changes/archive.toml; run `cargo x release date` first"
                 ));
             }
         }
+        releases.insert(name, (ver, Vec::new()));
     }
     let mut edits = Vec::new();
     for (path, fragment) in fragments {
         let targets = if fragment.workspace {
-            workspace_crates.keys().cloned().collect()
+            workspace.versions.keys().cloned().collect()
         } else {
             fragment.crates
         };
         let mut remaining = Vec::new();
         let target_count = targets.len();
         for name in targets {
-            if let Some((_, changes)) = releases.get_mut(name.as_str()) {
+            if let Some((_, changes)) = releases.get_mut(&name) {
                 changes.extend_from_slice(&fragment.changes);
             } else {
                 remaining.push(name);
@@ -351,23 +426,37 @@ fn archive_release(
         }
     }
     for (name, (ver, mut changes)) in releases {
-        if changes.is_empty() {
-            return Err(format!(
-                "{name} v{ver} has no matching unreleased changes to archive"
-            ));
-        }
+        let deps = workspace.transitive_deps[name]
+            .iter()
+            .map(|dep| (dep.clone(), effective_versions[dep].clone()))
+            .collect();
         changes.sort_by_key(|e| e.category);
         archive.entry(name.to_owned()).or_default().insert(
             ver.clone(),
             ReleaseBlock {
                 changes,
-                date: None,
+                date: date.map(|d| d.to_string()),
+                deps,
             },
         );
     }
-    validate_archive(&archive, workspace_crates)?;
-    fs::write(path, format_archive_toml(&archive))
-        .map_err(|e| format!("{}: {e}", path.display()))?;
+    for (name, ver) in plan {
+        let versions = &archive[name];
+        let block = &versions[ver];
+        let previous = versions.iter().rev().nth(1).map(|(_, block)| &block.deps);
+        if block.changes.is_empty()
+            && component_changes(&archive, block, previous)
+                .next()
+                .is_none()
+        {
+            return Err(format!(
+                "{name} v{ver} has no matching unreleased changes or updated component changes"
+            ));
+        }
+    }
+    validate_archive(&archive, &workspace.versions)?;
+    fs::write(&archive_path, format_archive_toml(&archive))
+        .map_err(|e| format!("{}: {e}", archive_path.display()))?;
     for (path, contents) in edits {
         match contents {
             Some(text) => fs::write(&path, text),
@@ -378,16 +467,42 @@ fn archive_release(
     Ok(())
 }
 
-fn render_entries(out: &mut String, mut entries: Vec<(Category, Option<&str>, &str)>) {
-    entries.sort_by_key(|e| e.0);
+pub fn record_release_date(root: &Path, date: Date) -> Result<Vec<(String, Version)>, String> {
+    let workspace = publishable_crates(root)?;
+    let archive_path = root.join("changes/archive.toml");
+    let mut archive = load_archive(&archive_path, &workspace.versions)?;
+    let mut updated = Vec::new();
+    for (name, versions) in &mut archive {
+        for (ver, block) in versions {
+            if block.date.is_none() {
+                block.date = Some(date.to_string());
+                updated.push((name.clone(), ver.clone()));
+            }
+        }
+    }
+    if updated.is_empty() {
+        return Err("no staged releases without a date in changes/archive.toml".into());
+    }
+    validate_archive(&archive, &workspace.versions)?;
+    fs::write(&archive_path, format_archive_toml(&archive))
+        .map_err(|e| format!("{}: {e}", archive_path.display()))?;
+    Ok(updated)
+}
+
+fn render_entries(
+    out: &mut String,
+    mut entries: Vec<(Category, Option<String>, &str)>,
+    direct_label: Option<&str>,
+) {
+    entries.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
     let mut heading = None;
     for (category, label, text) in entries {
         if heading != Some(category) {
             writeln!(out, "\n### {}\n", category.heading()).unwrap();
             heading = Some(category);
         }
-        if let Some(label) = label {
-            writeln!(out, "* **{label}**: {text}").unwrap();
+        if let Some(label) = label.as_deref().or(direct_label) {
+            writeln!(out, "* [{label}] {text}").unwrap();
         } else {
             writeln!(out, "* {text}").unwrap();
         }
@@ -409,44 +524,61 @@ fn unreleased(fragments: &Fragments, crates: &BTreeMap<String, Version>) -> Stri
         .collect::<Vec<_>>()
         .join(", ");
     writeln!(out, "\nAffected crates: {names}.").unwrap();
-    let mut labeled_fragments = Vec::with_capacity(fragments.len());
+    let mut entries = Vec::new();
     for fragment in fragments.values() {
         let label = if fragment.workspace {
-            "workspace".to_owned()
+            None
         } else {
-            fragment
-                .crates
-                .iter()
-                .map(|name| short_crate_label(name))
-                .collect::<Vec<_>>()
-                .join(", ")
+            Some(
+                fragment
+                    .crates
+                    .iter()
+                    .map(|name| short_crate_label(name))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            )
         };
-        labeled_fragments.push((fragment, label));
-    }
-    labeled_fragments.sort_by(|(a, a_label), (b, b_label)| {
-        (!a.workspace, a_label).cmp(&(!b.workspace, b_label))
-    });
-    let mut entries = Vec::new();
-    for (fragment, label) in &labeled_fragments {
         for entry in &fragment.changes {
-            entries.push((entry.category, Some(label.as_str()), entry.text.as_str()));
+            entries.push((entry.category, label.clone(), entry.text.as_str()));
         }
     }
-    render_entries(&mut out, entries);
+    render_entries(&mut out, entries, Some("workspace"));
     out
 }
 
+fn component_changes<'a>(
+    archive: &'a ArchiveMap,
+    block: &'a ReleaseBlock,
+    previous: Option<&'a BTreeMap<String, Version>>,
+) -> impl Iterator<Item = (&'a str, &'a ChangeEntry)> {
+    block.deps.iter().flat_map(move |(dep, new)| {
+        let old = previous.and_then(|deps| deps.get(dep));
+        let versions = archive.get(dep).filter(|_| old.is_none_or(|old| old < new));
+        let lower = old.map_or(Bound::Unbounded, Bound::Excluded);
+        versions
+            .into_iter()
+            .flat_map(move |versions| versions.range((lower, Bound::Included(new))))
+            .flat_map(move |(_, block)| {
+                block
+                    .changes
+                    .iter()
+                    .map(move |entry| (short_crate_label(dep), entry))
+            })
+    })
+}
+
 fn crate_history(
-    crates: &BTreeMap<String, Version>,
+    workspace: &WorkspaceCrates,
     fragments: &Fragments,
     archive: &ArchiveMap,
     name: &str,
     from: Option<&Version>,
     to: Option<&Version>,
 ) -> Result<String, String> {
-    if !crates.contains_key(name) {
-        return Err(format!("unknown publishable crate {name}"));
-    }
+    let comp_deps = workspace
+        .transitive_deps
+        .get(name)
+        .ok_or_else(|| format!("unknown publishable crate {name}"))?;
     if let (Some(f), Some(t)) = (from, to)
         && f >= t
     {
@@ -455,40 +587,73 @@ fn crate_history(
     let mut out = format!("# {name}\n");
     if to.is_none() {
         out.push_str("\n## Unreleased\n");
-        let entries: Vec<_> = fragments
-            .values()
-            .filter(|f| f.workspace || f.crates.iter().any(|c| c == name))
-            .flat_map(|f| {
-                f.changes
+        let mut entries = Vec::new();
+        for fragment in fragments.values() {
+            let label = if fragment.workspace || fragment.crates.iter().any(|c| c == name) {
+                None
+            } else {
+                let matched: Vec<_> = fragment
+                    .crates
                     .iter()
-                    .map(|e| (e.category, None, e.text.as_str()))
-            })
-            .collect();
+                    .filter(|c| comp_deps.contains(c.as_str()))
+                    .map(|c| short_crate_label(c))
+                    .collect();
+                if matched.is_empty() {
+                    continue;
+                }
+                Some(matched.join(", "))
+            };
+            entries.extend(
+                fragment
+                    .changes
+                    .iter()
+                    .map(|e| (e.category, label.clone(), e.text.as_str())),
+            );
+        }
         if entries.is_empty() {
             out.push_str("\nNo unreleased changes.\n");
         } else {
-            render_entries(&mut out, entries);
+            render_entries(&mut out, entries, None);
         }
     }
     if let Some(versions) = archive.get(name) {
-        for (ver, block) in versions.iter().rev() {
+        let ver_list: Vec<_> = versions.iter().collect();
+        for idx in (0..ver_list.len()).rev() {
+            let (ver, block) = ver_list[idx];
             if from.is_some_and(|f| ver <= f) || to.is_some_and(|t| ver > t) {
                 continue;
             }
             writeln!(
                 out,
                 "\n## v{ver} ({})",
-                block.date.as_deref().unwrap_or("unreleased")
+                block.date.as_deref().unwrap_or("staged")
             )
             .unwrap();
-            render_entries(
-                &mut out,
-                block
-                    .changes
-                    .iter()
-                    .map(|e| (e.category, None, e.text.as_str()))
-                    .collect(),
-            );
+            let previous = idx.checked_sub(1).map(|i| &ver_list[i].1.deps);
+            let mut entries = Vec::new();
+            let mut direct_seen = BTreeSet::new();
+            for e in &block.changes {
+                entries.push((e.category, None, e.text.as_str()));
+                direct_seen.insert((e.category, e.text.as_str()));
+            }
+            let mut labels = BTreeMap::new();
+            let mut order = Vec::new();
+            for (label, e) in component_changes(archive, block, previous) {
+                let key = (e.category, e.text.as_str());
+                if direct_seen.contains(&key) {
+                    continue;
+                }
+                let group = labels.entry(key).or_insert_with(BTreeSet::new);
+                if group.is_empty() {
+                    order.push(key);
+                }
+                group.insert(label);
+            }
+            for key in order {
+                let label = labels[&key].iter().copied().collect::<Vec<_>>().join(", ");
+                entries.push((key.0, Some(label), key.1));
+            }
+            render_entries(&mut out, entries, None);
             if from.is_none() && to.is_none() {
                 break;
             }
@@ -517,13 +682,6 @@ enum ChangelogSubcommand {
         #[arg(long, value_name = "VERSION")]
         to: Option<Version>,
     },
-    /// Validate the fragments and release archive.
-    Check,
-    /// Archive a release and settle its pending changes.
-    Archive {
-        #[arg(required = true, value_name = "CRATE")]
-        crates: Vec<String>,
-    },
 }
 
 impl CommandChangelog {
@@ -539,34 +697,32 @@ impl CommandChangelog {
     }
 
     fn execute(self, root: &Path) -> Result<String, String> {
-        let workspace_crates = publishable_crates(root)?;
-        let sub = self.sub.unwrap_or(ChangelogSubcommand::Unreleased);
-        let archive_path = root.join("changes/archive.toml");
-        let fragments = load_fragments(root, &workspace_crates)?;
-        let archive = read_toml(&archive_path)?;
-        validate_archive(&archive, &workspace_crates)
-            .map_err(|e| format!("{}: {e}", archive_path.display()))?;
-        match sub {
-            ChangelogSubcommand::Unreleased => Ok(unreleased(&fragments, &workspace_crates)),
-            ChangelogSubcommand::Crate { name, from, to } => crate_history(
-                &workspace_crates,
-                &fragments,
-                &archive,
-                &name,
-                from.as_ref(),
-                to.as_ref(),
-            ),
-            ChangelogSubcommand::Check => Ok(String::new()),
-            ChangelogSubcommand::Archive { crates } => {
-                archive_release(
-                    &archive_path,
-                    archive,
-                    fragments,
-                    &workspace_crates,
+        let crates = publishable_crates(root)?;
+        let fragments = load_fragments(root, &crates.versions)?;
+        match self.sub.unwrap_or(ChangelogSubcommand::Unreleased) {
+            ChangelogSubcommand::Unreleased => Ok(unreleased(&fragments, &crates.versions)),
+            ChangelogSubcommand::Crate { name, from, to } => {
+                let archive = load_archive(&root.join("changes/archive.toml"), &crates.versions)?;
+                crate_history(
                     &crates,
-                )?;
-                Ok(String::new())
+                    &fragments,
+                    &archive,
+                    &name,
+                    from.as_ref(),
+                    to.as_ref(),
+                )
             }
         }
     }
+}
+
+fn load_archive(path: &Path, crates: &BTreeMap<String, Version>) -> Result<ArchiveMap, String> {
+    let archive = read_toml(path)?;
+    validate_archive(&archive, crates).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(archive)
+}
+
+pub fn unreleased_count(root: &Path) -> Result<usize, String> {
+    let crates = publishable_crates(root)?;
+    Ok(load_fragments(root, &crates.versions)?.len())
 }
