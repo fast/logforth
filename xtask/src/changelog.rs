@@ -188,9 +188,15 @@ fn load_fragments(root: &Path, crates: &BTreeMap<String, Version>) -> Result<Fra
         if !name
             .to_str()
             .and_then(|s| s.strip_suffix(".toml"))
-            .is_some_and(|s| !s.is_empty())
+            .and_then(|stem| stem.split_at_checked(10))
+            .is_some_and(|(date, rest)| {
+                parse_date(date).is_ok() && rest.strip_prefix('-').is_some_and(|t| !t.is_empty())
+            })
         {
-            return Err(format!("invalid fragment name: {}", path.display()));
+            return Err(format!(
+                "expected <YYYY-MM-DD>-<topic>.toml fragment name: {}",
+                path.display()
+            ));
         }
         let mut fragment: FragmentFile = read_toml(&path)?;
         if fragment.changes.is_empty() {
@@ -720,6 +726,13 @@ fn load_archive(path: &Path, crates: &BTreeMap<String, Version>) -> Result<Archi
     let archive = read_toml(path)?;
     validate_archive(&archive, crates).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(archive)
+}
+
+pub fn validate(root: &Path) -> Result<(), String> {
+    let crates = publishable_crates(root)?;
+    load_fragments(root, &crates.versions)?;
+    load_archive(&root.join("changes/archive.toml"), &crates.versions)?;
+    Ok(())
 }
 
 pub fn unreleased_count(root: &Path) -> Result<usize, String> {

@@ -12,11 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::path::Path;
 use std::process;
 
 use clap::Parser;
 
 use crate::cargo;
+use crate::changelog;
 use crate::ensure_installed;
 use crate::find_command;
 use crate::run_command;
@@ -35,6 +37,10 @@ impl CommandLint {
         run_command(make_typos_cmd());
         run_command(make_hawkeye_cmd(self.fix));
         run_command(make_doc_cmd());
+        if let Err(err) = changelog::validate(Path::new(env!("CARGO_WORKSPACE_DIR"))) {
+            eprintln!("error: {err}");
+            process::exit(1);
+        }
     }
 }
 

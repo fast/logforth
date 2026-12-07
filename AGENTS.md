@@ -28,7 +28,7 @@ Use `cargo x` as the single entrypoint for repository checks and automation (rea
 cargo x build              # Compile all workspace packages and targets with all features
 cargo x check              # Check workspace packages across feature configurations
 cargo x test               # Run workspace tests with all features enabled (--no-capture supported)
-cargo x lint               # Run nightly clippy, rustfmt, taplo, typos, hawkeye, and docsrs rustdoc checks
+cargo x lint               # Run nightly clippy, rustfmt, taplo, typos, hawkeye, docsrs rustdoc, and changelog checks
 cargo x lint --fix         # Automatically apply clippy, rustfmt, taplo, and hawkeye fixes
 cargo x changelog          # Browse structured changelogs (see --help)
 cargo x release            # Inspect, prepare, or publish workspace releases (see --help)
