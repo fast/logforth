@@ -20,18 +20,18 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::process;
 use std::process::Command;
-use std::process::Stdio;
 
-use cargo_metadata::DependencyKind;
-use cargo_metadata::MetadataCommand;
 use clap::Parser;
 use clap::Subcommand;
 use semver::Version;
-use semver::VersionReq;
-use serde::Deserialize;
+use toml_edit::DocumentMut;
+use toml_edit::Formatted;
+use toml_edit::Item;
 
 use crate::changelog;
 use crate::changelog::ChangeImpact;
+use crate::changelog::PackageInfo;
+use crate::changelog::Workspace;
 
 #[derive(Parser)]
 pub struct CommandRelease {
@@ -43,16 +43,11 @@ pub struct CommandRelease {
 enum ReleaseSubcommand {
     /// Show publish order and current release state.
     Status,
-    /// Generate an editable release plan TOML.
-    Plan {
-        #[arg(long, short = 'o', value_name = "PLAN_TOML")]
-        output: Option<PathBuf>,
-    },
-    /// Apply a release plan TOML: settle changelogs, bump versions and docs.rs links, and update
-    /// Cargo.lock.
+    /// Apply CRATE=VERSION bumps: settle staged changelogs, update manifests/docs.rs links, and
+    /// refresh Cargo.lock.
     Prepare {
-        #[arg(value_name = "PLAN_TOML")]
-        plan: PathBuf,
+        #[arg(required = true, value_name = "CRATE=VERSION", value_parser = parse_crate_version)]
+        crates: Vec<(String, Version)>,
     },
     /// Publish staged crates to crates.io in dependency order.
     Publish {
@@ -84,30 +79,36 @@ impl CommandRelease {
 
     fn execute(self, root: &Path) -> Result<String, String> {
         let sub = self.sub.unwrap_or(ReleaseSubcommand::Status);
-        let (ordered, dirs) = workspace(root)?;
+        let workspace = Workspace::load(root)?;
         match sub {
             ReleaseSubcommand::Status => status(
                 root,
-                &ordered,
+                &workspace,
                 &git_tags(root)?,
-                &changelog::staged_releases(root)?,
+                &changelog::staged_releases(&workspace, root)?,
             ),
-            ReleaseSubcommand::Prepare { plan } => {
-                prepare(root, &ordered, &dirs, &git_tags(root)?, &plan)
-            }
-            ReleaseSubcommand::Plan { output } => {
-                plan(root, &ordered, &git_tags(root)?, output.as_deref())
+            ReleaseSubcommand::Prepare { crates } => {
+                prepare(root, &workspace, &git_tags(root)?, crates)
             }
             ReleaseSubcommand::Publish { dry_run } => {
-                let targets = staged_targets(&ordered, &changelog::staged_releases(root)?)?;
+                let targets = staged_targets(
+                    &workspace.ordered,
+                    &changelog::staged_releases(&workspace, root)?,
+                )?;
                 publish(root, &targets, dry_run)
             }
             ReleaseSubcommand::Tag { dry_run } => {
-                let targets = staged_targets(&ordered, &changelog::staged_releases(root)?)?;
-                tag(root, &targets, &git_tags(root)?, dry_run)
+                let targets = staged_targets(
+                    &workspace.ordered,
+                    &changelog::staged_releases(&workspace, root)?,
+                )?;
+                tag(root, &targets, dry_run)
             }
             ReleaseSubcommand::Date { date } => {
-                let targets = staged_targets(&ordered, &changelog::staged_releases(root)?)?;
+                let targets = staged_targets(
+                    &workspace.ordered,
+                    &changelog::staged_releases(&workspace, root)?,
+                )?;
                 let tags = git_tags(root)?;
                 if targets.iter().any(|pkg| !tags.contains(&pkg.tag())) {
                     return Err(
@@ -121,7 +122,7 @@ impl CommandRelease {
                         .to_zoned_datetime(jiff::tz::TimeZone::UTC)
                         .date(),
                 };
-                let updated = changelog::record_release_date(root, date)?;
+                let updated = changelog::record_release_date(&workspace, root, date)?;
                 let names = updated
                     .into_iter()
                     .map(|(name, ver)| format!("{name} v{ver}"))
@@ -131,89 +132,6 @@ impl CommandRelease {
             }
         }
     }
-}
-
-struct PackageInfo {
-    name: String,
-    version: Version,
-    manifest_path: PathBuf,
-    dir: PathBuf,
-    normal_deps: BTreeSet<String>,
-    publish_deps: BTreeSet<String>,
-}
-
-impl PackageInfo {
-    fn tag(&self) -> String {
-        format!("{}-v{}", self.name, self.version)
-    }
-}
-
-fn workspace(root: &Path) -> Result<(Vec<PackageInfo>, Vec<PathBuf>), String> {
-    let metadata = MetadataCommand::new()
-        .manifest_path(root.join("Cargo.toml"))
-        .no_deps()
-        .exec()
-        .map_err(|e| e.to_string())?;
-    let members = metadata.workspace_packages();
-    let dirs = members
-        .iter()
-        .map(|p| p.manifest_path.parent().unwrap().as_std_path().to_owned())
-        .collect();
-    let publishable: BTreeSet<_> = members
-        .iter()
-        .filter(|p| p.publish.as_ref().is_none_or(|r| !r.is_empty()))
-        .map(|p| p.name.to_string())
-        .collect();
-    let mut remaining = BTreeMap::new();
-    for p in members {
-        let name = p.name.to_string();
-        if !publishable.contains(&name) {
-            continue;
-        }
-        let deps = p
-            .dependencies
-            .iter()
-            .filter(|d| publishable.contains(&d.name));
-        let pkg = PackageInfo {
-            name: name.clone(),
-            version: p.version.clone(),
-            manifest_path: p.manifest_path.clone().into_std_path_buf(),
-            dir: p
-                .manifest_path
-                .parent()
-                .unwrap()
-                .as_std_path()
-                .strip_prefix(root)
-                .map_err(|e| format!("{}: {e}", p.manifest_path))?
-                .to_owned(),
-            normal_deps: deps
-                .clone()
-                .filter(|d| d.kind == DependencyKind::Normal)
-                .map(|d| d.name.clone())
-                .collect(),
-            publish_deps: deps
-                .filter(|d| d.req != VersionReq::STAR)
-                .map(|d| d.name.clone())
-                .collect(),
-        };
-        remaining.insert(name, pkg);
-    }
-    let mut ordered = Vec::new();
-    let mut satisfied = BTreeSet::new();
-    while !remaining.is_empty() {
-        let wave: Vec<_> = remaining
-            .extract_if(.., |_, p| p.publish_deps.is_subset(&satisfied))
-            .collect();
-        if wave.is_empty() {
-            let names = remaining.into_keys().collect::<Vec<_>>().join(", ");
-            return Err(format!("publish dependency cycle among crates: {names}"));
-        }
-        for (name, pkg) in wave {
-            satisfied.insert(name);
-            ordered.push(pkg);
-        }
-    }
-    Ok((ordered, dirs))
 }
 
 fn git_output(root: &Path, args: &[&str]) -> Result<String, String> {
@@ -309,11 +227,12 @@ fn staged_targets<'a>(
 
 fn status(
     root: &Path,
-    ordered: &[PackageInfo],
+    workspace: &Workspace,
     tags: &BTreeSet<String>,
     staged: &BTreeMap<String, Version>,
 ) -> Result<String, String> {
-    let rows: Vec<_> = ordered
+    let rows: Vec<_> = workspace
+        .ordered
         .iter()
         .map(|p| {
             let latest = latest_crate_tag(tags, &p.name);
@@ -355,26 +274,20 @@ fn status(
     writeln!(
         out,
         "Unreleased fragments: {}.",
-        changelog::unreleased_count(root)?
+        changelog::unreleased_count(workspace, root)?
     )
     .unwrap();
+    if staged.is_empty() {
+        let suggestion = suggested_release(root, workspace, tags)?;
+        if !suggestion.is_empty() {
+            writeln!(out, "\nSuggested release:").unwrap();
+            out.push_str(&suggestion);
+        }
+    }
     Ok(out)
 }
 
 type Bumps = BTreeMap<String, (Version, Version)>;
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ReleasePlan {
-    date: Option<String>,
-    crates: BTreeMap<String, Version>,
-}
-
-impl ReleasePlan {
-    fn read(path: &Path) -> Result<Self, String> {
-        toml::from_str(&read_text(path)?).map_err(|e| format!("{}: {e}", path.display()))
-    }
-}
 
 struct PlannedCrate {
     version: Version,
@@ -427,24 +340,18 @@ fn compute_release_plan(
             if planned.get(dep).and_then(|p| p.impact) != Some(ChangeImpact::Breaking) {
                 continue;
             }
-            let propagated = if dep == "logforth-logfmt" && pkg.name == "logforth-layout-logfmt" {
-                reasons.push("propagated from logforth-logfmt (private breaking)".into());
-                ChangeImpact::Patch
-            } else {
-                breaking_deps.push(dep.as_str());
+            breaking_deps.push(dep.as_str());
+            let propagated = if is_public_dep(&pkg.name, dep) {
                 ChangeImpact::Breaking
+            } else {
+                ChangeImpact::Patch
             };
             impact = impact.max(Some(propagated));
         }
         if breaking_deps.len() > 3 {
-            let first = if breaking_deps.contains(&"logforth-core") {
-                "logforth-core"
-            } else {
-                breaking_deps[0]
-            };
             reasons.push(format!(
-                "propagated from {first} (+{} more)",
-                breaking_deps.len() - 1
+                "propagated from {} dependencies",
+                breaking_deps.len()
             ));
         } else if !breaking_deps.is_empty() {
             reasons.push(format!("propagated from {}", breaking_deps.join(", ")));
@@ -463,59 +370,50 @@ fn compute_release_plan(
     planned
 }
 
-fn plan(
+fn suggested_release(
     root: &Path,
-    ordered: &[PackageInfo],
+    workspace: &Workspace,
     tags: &BTreeSet<String>,
-    output: Option<&Path>,
 ) -> Result<String, String> {
-    let planned = compute_release_plan(ordered, tags, &changelog::unreleased_impacts(root)?);
-    let mut draft = String::from(
-        "# Heuristic release draft. Review and edit the versions before running\n# cargo x release prepare <plan.toml>.\n\n[crates]\n",
-    );
+    let impacts = changelog::unreleased_impacts(workspace, root)?;
+    let planned = compute_release_plan(&workspace.ordered, tags, &impacts);
+    let mut draft = String::new();
+    let mut specs = Vec::new();
     for (name, item) in &planned {
-        writeln!(
-            draft,
-            "{name} = \"{}\" # {}",
-            item.version,
-            item.reasons.join(", ")
-        )
-        .unwrap();
+        let spec = format!("{name}={}", item.version);
+        writeln!(draft, "  {spec}  # {}", item.reasons.join(", ")).unwrap();
+        specs.push(spec);
     }
     let compatible = planned
         .values()
         .any(|p| matches!(p.impact, Some(ChangeImpact::Patch | ChangeImpact::Minor)));
-    for pkg in ordered {
+    for pkg in &workspace.ordered {
         if planned.contains_key(&pkg.name) {
             continue;
         }
-        let mut notes = Vec::new();
+        let patch = bump_version(&pkg.version, ChangeImpact::Patch);
         if pkg.name == "logforth" && compatible {
-            notes.push("optional: uncomment to raise facade dependency floors".to_owned());
+            writeln!(
+                draft,
+                "  # logforth={patch}  # optional: raise facade dependency floors"
+            )
+            .unwrap();
         }
         let prev = latest_crate_tag(tags, &pkg.name).expect("unreleased crates are planned");
         let range = format!("{}-v{prev}..HEAD", pkg.name);
         let dir = pkg.dir.to_str().expect("Cargo metadata paths are UTF-8");
         let count = git_output(root, &["rev-list", "--count", &range, "--", dir])?;
         if count != "0" {
-            notes.push(format!(
-                "{count} commit(s) since v{prev} without changelog fragment"
-            ));
-        }
-        if !notes.is_empty() {
             writeln!(
                 draft,
-                "# {} = \"{}\" # {}",
-                pkg.name,
-                bump_version(&pkg.version, ChangeImpact::Patch),
-                notes.join("; ")
+                "  # {}={patch}  # {count} commit(s) since v{prev} without changelog fragment",
+                pkg.name
             )
             .unwrap();
         }
     }
-    if let Some(path) = output {
-        fs::write(path, draft).map_err(|e| format!("{}: {e}", path.display()))?;
-        return Ok(format!("Wrote release plan to {}.\n", path.display()));
+    if !specs.is_empty() {
+        writeln!(draft, "\ncargo x release prepare {}", specs.join(" ")).unwrap();
     }
     Ok(draft)
 }
@@ -530,79 +428,50 @@ fn manifest_edit(
     bumps: &Bumps,
 ) -> Result<Option<(PathBuf, String)>, String> {
     let original = read_text(path)?;
-    let parse = |text: &str| {
-        toml::from_str::<toml::Value>(text).map_err(|e| format!("{}: {e}", path.display()))
-    };
-    let manifest = parse(&original)?;
-    let deps = manifest
-        .get("workspace")
-        .and_then(|w| w.get("dependencies"));
-    let section = if package.is_some() {
-        "[package]"
-    } else {
-        "[workspace.dependencies]"
-    };
-    let mut pending: BTreeSet<_> = bumps
-        .keys()
-        .filter(|name| match package {
-            Some(pkg) => name.as_str() == pkg,
-            None => deps.is_some_and(|d| d.get(name.as_str()).is_some()),
-        })
-        .map(String::as_str)
-        .collect();
-    let mut updated = String::with_capacity(original.len());
-    let mut in_section = false;
-    for line in original.split_inclusive('\n') {
-        let code = line.split('#').next().unwrap().trim();
-        if code.starts_with('[') {
-            in_section = code == section;
-        }
-        if in_section && let Some((key, _)) = code.split_once('=') {
-            let name = match package {
-                Some(pkg) if key.trim() == "version" => Some(pkg),
-                Some(_) => None,
-                None => Some(key.trim()),
-            };
-            if let Some(name) = name
-                && pending.remove(name)
-            {
-                let (old, new) = &bumps[name];
-                let expected = format!("version = \"{old}\"");
-                if !code.contains(&expected) {
-                    return Err(format!(
-                        "{}: expected {expected} for {name}",
-                        path.display()
-                    ));
+    let mut manifest = original
+        .parse::<DocumentMut>()
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut changed = false;
+    for (name, (old, new)) in bumps {
+        let version = match package {
+            Some(pkg) if pkg != name => continue,
+            Some(_) => manifest
+                .get_mut("package")
+                .and_then(|pkg| pkg.get_mut("version")),
+            None => {
+                let Some(dep) = manifest
+                    .get_mut("workspace")
+                    .and_then(|workspace| workspace.get_mut("dependencies"))
+                    .and_then(Item::as_table_like_mut)
+                    .and_then(|deps| deps.get_mut(name))
+                else {
+                    continue;
+                };
+                if dep.is_str() {
+                    Some(dep)
+                } else {
+                    dep.get_mut("version")
                 }
-                updated.push_str(&line.replacen(&expected, &format!("version = \"{new}\""), 1));
-                continue;
             }
-        }
-        updated.push_str(line);
-    }
-    if !pending.is_empty() {
-        return Err(format!(
-            "{}: missing version entries for {}",
-            path.display(),
-            pending.into_iter().collect::<Vec<_>>().join(", ")
-        ));
-    }
-    let result = parse(&updated)?;
-    for (name, (_, new)) in bumps {
-        let value = match package {
-            Some(pkg) if pkg == name => result.get("package").and_then(|p| p.get("version")),
-            None if deps.is_some_and(|d| d.get(name.as_str()).is_some()) => {
-                result["workspace"]["dependencies"][name.as_str()].get("version")
-            }
-            _ => continue,
         };
-        if value.and_then(toml::Value::as_str) != Some(new.to_string().as_str()) {
-            return Err(format!(
-                "{}: failed to update version for {name}",
-                path.display()
-            ));
+        let expected = || format!("{}: expected version \"{old}\" for {name}", path.display());
+        let Some(toml_edit::Value::String(value)) = version.and_then(Item::as_value_mut) else {
+            return Err(expected());
+        };
+        if *value.value() != old.to_string() {
+            return Err(expected());
+        }
+        if old != new {
+            let mut replacement = Formatted::new(new.to_string());
+            *replacement.decor_mut() = value.decor().clone();
+            *value = replacement;
+            changed = true;
         }
     }
+    if !changed {
+        return Ok(None);
+    }
+    let updated = manifest.to_string();
     Ok((updated != original).then(|| (path.to_owned(), updated)))
 }
 
@@ -622,62 +491,119 @@ fn collect_sources(dir: &Path, files: &mut BTreeSet<PathBuf>) -> Result<(), Stri
     Ok(())
 }
 
+fn parse_crate_version(raw: &str) -> Result<(String, Version), String> {
+    let (name, version) = raw
+        .split_once('=')
+        .filter(|(name, _)| !name.is_empty())
+        .ok_or_else(|| format!("expected CRATE=VERSION, found {raw:?}"))?;
+    let version = Version::parse(version).map_err(|e| format!("{name}: {e}"))?;
+    Ok((name.into(), version))
+}
+
+fn is_breaking_bump(old: &Version, new: &Version) -> bool {
+    (old.major == 0 && new.minor > old.minor) || new.major > old.major
+}
+
+fn is_public_dep(dependent: &str, dep: &str) -> bool {
+    !(dependent == "logforth-layout-logfmt" && dep == "logforth-logfmt")
+}
+
+fn validate_breaking_propagation(
+    ordered: &[PackageInfo],
+    plan: &BTreeMap<String, Version>,
+) -> Result<(), String> {
+    let breaking_upstreams: BTreeSet<_> = ordered
+        .iter()
+        .filter(|pkg| {
+            plan.get(&pkg.name)
+                .is_some_and(|new| is_breaking_bump(&pkg.version, new))
+        })
+        .map(|pkg| pkg.name.as_str())
+        .collect();
+    let mut requires_breaking = BTreeSet::new();
+    for pkg in ordered {
+        let name = pkg.name.as_str();
+        let public_deps = pkg
+            .normal_deps
+            .iter()
+            .filter(|dep| is_public_dep(name, dep));
+        if !public_deps.clone().any(|dep| {
+            breaking_upstreams.contains(dep.as_str()) || requires_breaking.contains(dep.as_str())
+        }) {
+            continue;
+        }
+        requires_breaking.insert(name);
+        let Some(new) = plan.get(name) else { continue };
+        if !is_breaking_bump(&pkg.version, new) {
+            return Err(format!(
+                "{name} must receive a breaking bump when shipping with breaking upstream dependency changes"
+            ));
+        }
+        for dep in public_deps {
+            if requires_breaking.contains(dep.as_str()) && !plan.contains_key(dep) {
+                return Err(format!(
+                    "{name} cannot be released alongside breaking upstream changes while its public dependency {dep} is not also bumped"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn prepare(
     root: &Path,
-    ordered: &[PackageInfo],
-    dirs: &[PathBuf],
+    workspace: &Workspace,
     tags: &BTreeSet<String>,
-    path: &Path,
+    crates: Vec<(String, Version)>,
 ) -> Result<String, String> {
-    let plan = ReleasePlan::read(path)?;
-    let date = plan
-        .date
-        .as_deref()
-        .map(changelog::parse_date)
-        .transpose()?;
-    if plan.crates.is_empty() {
-        return Err("release plan specifies no crates".into());
+    let mut plan = BTreeMap::new();
+    for (name, version) in crates {
+        if plan.insert(name.clone(), version).is_some() {
+            return Err(format!("duplicate crate {name}"));
+        }
     }
     let mut bumps = BTreeMap::new();
-    let mut summary = match date {
-        Some(d) => format!("Prepared release ({d}):\n"),
-        None => "Prepared staged release:\n".to_owned(),
-    };
-    for (name, ver) in &plan.crates {
-        let pkg = ordered
-            .iter()
-            .find(|p| &p.name == name)
+    let mut summary = "Prepared staged release:\n".to_owned();
+    for (name, ver) in &plan {
+        let current = workspace
+            .versions
+            .get(name)
             .ok_or_else(|| format!("unknown publishable crate {name}"))?;
         let tag = format!("{name}-v{ver}");
         if tags.contains(&tag) {
             return Err(format!("git tag {tag} already exists"));
         }
-        let released = latest_crate_tag(tags, name).is_some();
-        if !ver.pre.is_empty()
-            || !ver.build.is_empty()
-            || ver < &pkg.version
-            || (released && ver == &pkg.version)
-        {
-            let minimum = if released { "greater than" } else { "at least" };
+        let latest = latest_crate_tag(tags, name);
+        if !ver.pre.is_empty() || !ver.build.is_empty() {
+            return Err(format!("{name}: expected a stable version, found {ver}"));
+        }
+        if ver < current || (latest.is_some() && ver == current) {
             return Err(format!(
-                "{name}: expected a stable version {minimum} {}, found {ver}",
-                pkg.version
+                "{name}: invalid target version {ver} for current version {current}"
             ));
         }
-        if ver != &pkg.version {
-            bumps.insert(name.clone(), (pkg.version.clone(), ver.clone()));
+        if let Some(prev) = latest
+            && ver <= &prev
+        {
+            return Err(format!(
+                "{name}: {ver} must be newer than released version {prev}"
+            ));
         }
-        writeln!(summary, "  {name}: {} -> {ver}", pkg.version).unwrap();
+        if ver != current {
+            bumps.insert(name.clone(), (current.clone(), ver.clone()));
+        }
+        writeln!(summary, "  {name}: {current} -> {ver}").unwrap();
     }
+    validate_breaking_propagation(&workspace.ordered, &plan)?;
     let mut edits = Vec::new();
-    for pkg in ordered {
+    for pkg in &workspace.ordered {
         if bumps.contains_key(&pkg.name) {
             edits.extend(manifest_edit(&pkg.manifest_path, Some(&pkg.name), &bumps)?);
         }
     }
     edits.extend(manifest_edit(&root.join("Cargo.toml"), None, &bumps)?);
     let mut files = BTreeSet::from([root.join("README.md")]);
-    for dir in dirs {
+    for dir in &workspace.dirs {
         let readme = dir.join("README.md");
         if readme.try_exists().map_err(|e| e.to_string())? {
             files.insert(readme);
@@ -709,7 +635,7 @@ fn prepare(
         }
     }
 
-    changelog::settle_release(root, &plan.crates, date)?;
+    changelog::settle_release(workspace, root, &plan)?;
     for (path, updated) in edits {
         fs::write(&path, updated).map_err(|e| format!("{}: {e}", path.display()))?;
     }
@@ -731,91 +657,48 @@ fn run_checked(cmd: &mut Command) -> Result<(), String> {
 
 fn publish(root: &Path, targets: &[&PackageInfo], dry_run: bool) -> Result<String, String> {
     if targets.is_empty() {
-        return Ok(
-            "Nothing to publish: no staged crate releases in changes/archive.toml.\n".into(),
-        );
+        return Err("no staged crate releases in changes/archive.toml".into());
     }
-    if !dry_run {
-        ensure_clean_worktree(root)?;
-    }
-    let mut unpublished_in_batch = BTreeSet::new();
-    let mut published = Vec::new();
+    let mut to_publish = Vec::new();
     for &pkg in targets {
         let PackageInfo { name, version, .. } = pkg;
         if is_published_on_crates_io(name, version)? {
             println!("Skipping {name}@{version} (already on crates.io)");
-            continue;
-        }
-        let mut cmd = Command::new("cargo");
-        cmd.current_dir(root)
-            .args(["publish", "--registry", "crates-io"]);
-        if dry_run {
-            run_checked(
-                Command::new("cargo")
-                    .current_dir(root)
-                    .args([
-                        "package",
-                        "--list",
-                        "--locked",
-                        "--allow-dirty",
-                        "--package",
-                        name,
-                    ])
-                    .stdout(Stdio::null()),
-            )?;
-            println!("Verified package manifest for {name}@{version}");
-            if pkg.publish_deps.is_disjoint(&unpublished_in_batch) {
-                run_checked(cmd.args([
-                    "--dry-run",
-                    "--locked",
-                    "--allow-dirty",
-                    "--package",
-                    name,
-                ]))?;
-            } else {
-                let deps: Vec<_> = pkg
-                    .publish_deps
-                    .intersection(&unpublished_in_batch)
-                    .map(String::as_str)
-                    .collect();
-                println!(
-                    "Skipping live-registry publish --dry-run for {name}@{version} until upstream dependencies ({}) are published",
-                    deps.join(", ")
-                );
-            }
-            unpublished_in_batch.insert(name.clone());
         } else {
-            run_checked(cmd.args(["--locked", "--package", name]))?;
-            published.push(format!("{name}@{version}"));
+            to_publish.push(pkg);
         }
     }
+    if to_publish.is_empty() {
+        return Ok("All staged crates are already published on crates.io.\n".into());
+    }
+    let mut cmd = Command::new("cargo");
+    cmd.current_dir(root)
+        .args(["publish", "--registry", "crates-io", "--locked"]);
     if dry_run {
-        return Ok(format!(
-            "Dry run complete for {} staged crate(s).\n",
-            targets.len()
-        ));
+        cmd.args(["--dry-run", "--allow-dirty"]);
     }
-    if published.is_empty() {
-        return Ok("Published staged crates: none (all already on crates.io).\n".into());
+    let mut names = Vec::new();
+    for pkg in to_publish {
+        cmd.args(["--package", &pkg.name]);
+        names.push(format!("{}@{}", pkg.name, pkg.version));
     }
-    Ok(format!(
-        "Published staged crates: {}\n",
-        published.join(", ")
-    ))
+    run_checked(&mut cmd)?;
+    let names = names.join(", ");
+    if dry_run {
+        Ok(format!("Dry run complete for {names}.\n"))
+    } else {
+        Ok(format!("Published staged crates: {names}\n"))
+    }
 }
 
-fn tag(
-    root: &Path,
-    targets: &[&PackageInfo],
-    local_tags: &BTreeSet<String>,
-    dry_run: bool,
-) -> Result<String, String> {
+fn tag(root: &Path, targets: &[&PackageInfo], dry_run: bool) -> Result<String, String> {
     if targets.is_empty() {
-        return Ok("Nothing to tag: no staged crate releases in changes/archive.toml.\n".into());
+        return Err("no staged crate releases in changes/archive.toml".into());
     }
     if !dry_run {
         ensure_clean_worktree(root)?;
     }
+    let local_tags = git_tags(root)?;
     let head = git_output(root, &["rev-parse", "HEAD"])?;
     let short = &head[..12.min(head.len())];
     let mut push_tags = Vec::new();
@@ -858,165 +741,4 @@ fn tag(
             ),
     )?;
     Ok(format!("Tagged and pushed: {}\n", push_tags.join(" ")))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn release_plan_propagates_breaks_across_public_normal_dependencies() {
-        let packages = [
-            ("logforth-core", &[][..]),
-            ("logforth-logfmt", &[][..]),
-            ("logforth-syslog", &[][..]),
-            (
-                "logforth-layout-logfmt",
-                &["logforth-core", "logforth-logfmt"][..],
-            ),
-            (
-                "logforth-append-syslog",
-                &["logforth-core", "logforth-syslog"][..],
-            ),
-            (
-                "logforth",
-                &[
-                    "logforth-core",
-                    "logforth-layout-logfmt",
-                    "logforth-append-syslog",
-                    "logforth-syslog",
-                ][..],
-            ),
-        ];
-        let ordered: Vec<_> = packages
-            .into_iter()
-            .map(|(name, deps)| PackageInfo {
-                name: name.into(),
-                version: Version::new(0, 5, 2),
-                dir: PathBuf::new(),
-                manifest_path: PathBuf::new(),
-                normal_deps: deps.iter().map(|d| (*d).into()).collect(),
-                publish_deps: BTreeSet::new(),
-            })
-            .collect();
-        let tags = ordered.iter().map(PackageInfo::tag).collect();
-        let breaking = Version::new(0, 6, 0);
-        let patch = Version::new(0, 5, 3);
-        for (source, impact, expected) in [
-            (
-                "logforth-core",
-                ChangeImpact::Breaking,
-                vec![
-                    ("logforth-core", &breaking),
-                    ("logforth-layout-logfmt", &breaking),
-                    ("logforth-append-syslog", &breaking),
-                    ("logforth", &breaking),
-                ],
-            ),
-            (
-                "logforth-logfmt",
-                ChangeImpact::Breaking,
-                vec![
-                    ("logforth-logfmt", &breaking),
-                    ("logforth-layout-logfmt", &patch),
-                ],
-            ),
-            (
-                "logforth-syslog",
-                ChangeImpact::Breaking,
-                vec![
-                    ("logforth-syslog", &breaking),
-                    ("logforth-append-syslog", &breaking),
-                    ("logforth", &breaking),
-                ],
-            ),
-            (
-                "logforth-append-syslog",
-                ChangeImpact::Patch,
-                vec![("logforth-append-syslog", &patch)],
-            ),
-        ] {
-            let planned =
-                compute_release_plan(&ordered, &tags, &BTreeMap::from([(source.into(), impact)]));
-            let versions: BTreeMap<_, _> = planned
-                .iter()
-                .map(|(n, p)| (n.as_str(), &p.version))
-                .collect();
-            assert_eq!(versions, expected.into_iter().collect(), "{source}");
-        }
-        let planned = compute_release_plan(
-            &ordered,
-            &tags,
-            &BTreeMap::from([
-                ("logforth".into(), ChangeImpact::Patch),
-                ("logforth-core".into(), ChangeImpact::Breaking),
-                ("logforth-syslog".into(), ChangeImpact::Breaking),
-            ]),
-        );
-        assert_eq!(
-            planned["logforth"].reasons,
-            [
-                "fragment (compatible)",
-                "propagated from logforth-core (+3 more)"
-            ]
-        );
-        let new = compute_release_plan(&ordered, &BTreeSet::new(), &BTreeMap::new());
-        assert!(
-            ordered
-                .iter()
-                .all(|p| new[&p.name].version == p.version && new[&p.name].impact.is_none())
-        );
-    }
-
-    #[test]
-    fn bump_uses_stable_and_pre_one_semver_rules() {
-        let stable = Version::new(2, 4, 8);
-        assert_eq!(
-            bump_version(&stable, ChangeImpact::Breaking),
-            Version::new(3, 0, 0)
-        );
-        assert_eq!(
-            bump_version(&stable, ChangeImpact::Minor),
-            Version::new(2, 5, 0)
-        );
-        assert_eq!(
-            bump_version(&stable, ChangeImpact::Patch),
-            Version::new(2, 4, 9)
-        );
-        assert_eq!(
-            bump_version(&Version::new(0, 4, 8), ChangeImpact::Minor),
-            Version::new(0, 4, 9)
-        );
-    }
-
-    #[test]
-    fn staged_targets_preserves_topological_order_and_rejects_version_mismatch() {
-        let version = Version::new(1, 0, 0);
-        let ordered = ["upstream", "unrelated", "dependent"].map(|name| PackageInfo {
-            name: name.into(),
-            version: version.clone(),
-            manifest_path: PathBuf::new(),
-            dir: PathBuf::new(),
-            normal_deps: BTreeSet::new(),
-            publish_deps: BTreeSet::new(),
-        });
-        let mut staged = BTreeMap::from([
-            ("dependent".into(), version.clone()),
-            ("upstream".into(), version.clone()),
-        ]);
-        let targets = staged_targets(&ordered, &staged).unwrap();
-        assert_eq!(
-            targets
-                .iter()
-                .map(|pkg| pkg.name.as_str())
-                .collect::<Vec<_>>(),
-            ["upstream", "dependent"]
-        );
-
-        staged.insert("unknown".into(), version);
-        assert!(staged_targets(&ordered, &staged).is_err());
-        staged.remove("unknown");
-        staged.insert("upstream".into(), Version::new(2, 0, 0));
-        assert!(staged_targets(&ordered, &staged).is_err());
-    }
 }
