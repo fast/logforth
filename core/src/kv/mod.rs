@@ -22,6 +22,7 @@
 //! - **Owned snapshots** ([`KeyOwned`], [`ValueOwned`]) carry `'static + Send + Sync` structured
 //!   trees across thread boundaries and diagnostic scopes.
 //!
+//! In native logging macros, [`debug`] and [`display`] defer formatting of borrowed field values.
 //! [`lazy`] wraps a closure in a [`ValueLazy`] for fields or message arguments that are expensive
 //! to compute.
 #![cfg_attr(
@@ -56,6 +57,38 @@ pub use self::value_lazy::lazy;
 mod value_serde;
 #[cfg(feature = "serde")]
 pub use self::value_serde::serde;
+
+/// Captures a borrowed value lazily through its [`fmt::Debug`] representation.
+///
+/// Equivalent to [`Value::debug`].
+///
+/// # Examples
+///
+/// ```
+/// use logforth_core::kv;
+///
+/// let err = std::io::Error::other("timeout");
+/// assert!(kv::debug(&err).view().to_debug().is_some());
+/// ```
+pub const fn debug(d: &(dyn fmt::Debug + Sync)) -> Value<'_> {
+    Value::debug(d)
+}
+
+/// Captures a borrowed value lazily through its [`fmt::Display`] representation.
+///
+/// Equivalent to [`Value::display`].
+///
+/// # Examples
+///
+/// ```
+/// use logforth_core::kv;
+///
+/// let err = std::io::Error::other("timeout");
+/// assert_eq!(kv::display(&err).view().to_string(), "timeout");
+/// ```
+pub const fn display(d: &(dyn fmt::Display + Sync)) -> Value<'_> {
+    Value::display(d)
+}
 
 /// A visitor that walks structured key-value pairs.
 ///
@@ -714,13 +747,16 @@ impl<'a> Value<'a> {
 /// A value that can be captured as a borrowed structured [`Value`] for logging.
 ///
 /// Native logging macros use this trait to borrow the value in a field such as `["key" = value]`.
-/// Custom types can expose a scalar with [`Value::str`] or [`Value::u64`], borrow a snapshot with
-/// [`Value::owned`] or [`Value::lazy_owned`], or defer formatting with [`Value::debug`] or
-/// [`Value::display`]. [`lazy`] creates a [`ValueLazy`] field from a `Send` initializer.
+/// Use [`debug`] or [`display`] to defer formatting a field, or [`lazy`] to create a [`ValueLazy`]
+/// field from a `Send` initializer.
 #[cfg_attr(
     feature = "serde",
     doc = "[`serde()`] creates a [`ValueLazy`] field from a borrowed `serde::Serialize + Sync` value."
 )]
+///
+/// Custom implementations can expose a scalar with [`Value::str`] or [`Value::u64`], borrow a
+/// snapshot with [`Value::owned`] or [`Value::lazy_owned`], or defer formatting with
+/// [`Value::debug`] or [`Value::display`].
 ///
 /// Capturing a string through [`LogValue::log_value`] ties its borrow to `&self` and yields
 /// [`ValueView::BorrowedStr`]. Pass [`Value::static_str`] explicitly to preserve a string's

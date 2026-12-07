@@ -134,7 +134,7 @@ macro_rules! __log_impl {
 ///
 /// ```
 /// use logforth_core::Logger;
-/// use logforth_core::kv::Value;
+/// use logforth_core::kv;
 /// use logforth_core::record::Level;
 ///
 /// let logger = Logger::noop();
@@ -148,7 +148,7 @@ macro_rules! __log_impl {
 ///     ["port" = 8080, "tls" = true],
 ///     "server started"
 /// );
-/// logforth_core::log!(logger, Level::Warn, ["error" = Value::display(&err)]);
+/// logforth_core::log!(logger, Level::Warn, ["error" = kv::display(&err)]);
 /// ```
 #[macro_export]
 macro_rules! log {
@@ -265,11 +265,11 @@ macro_rules! warn {
 ///
 /// ```
 /// use logforth_core::Logger;
-/// use logforth_core::kv::Value;
+/// use logforth_core::kv;
 ///
 /// let logger = Logger::noop();
 /// let err = std::io::Error::other("connection reset");
-/// logforth_core::error!(logger, ["error" = Value::debug(&err)], "request failed");
+/// logforth_core::error!(logger, ["error" = kv::debug(&err)], "request failed");
 /// ```
 #[macro_export]
 macro_rules! error {

@@ -28,6 +28,7 @@ use std::task::Waker;
 
 use logforth_core::Logger;
 use logforth_core::builder;
+use logforth_core::kv;
 use logforth_core::kv::LogValue;
 use logforth_core::kv::Value;
 use logforth_core::kv::ValueOwned;
@@ -252,8 +253,8 @@ fn macro_borrows_non_copy_locals_releases_level_guards_and_respects_hygiene() {
             "none_str" = none_str,
             "local_static" = local_static,
             "static_val" = Value::static_str("static_provenance"),
-            "debug_err" = Value::debug(&err),
-            "display_err" = Value::display(&err),
+            "debug_err" = kv::debug(&err),
+            "display_err" = kv::display(&err),
         ],
         "{LOC} {owned_str} unlocked={}",
         mutex_level.try_lock().is_ok(),
@@ -315,7 +316,7 @@ fn async_logging_across_await_points_remains_send_with_non_sync_temporaries() {
             [
                 "count" = counter,
                 "step" = ready_val(String::from("one")).await,
-                "err" = Value::display(&err),
+                "err" = kv::display(&err),
                 "next" = ready_val(2_u64).await,
             ],
             "completed {} unlocked={}",
