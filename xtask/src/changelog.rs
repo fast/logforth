@@ -98,53 +98,104 @@ type Versions = BTreeMap<Version, ReleaseBlock>;
 type ArchiveMap = BTreeMap<String, Versions>;
 type Fragments = BTreeMap<PathBuf, FragmentFile>;
 
-struct WorkspaceCrates {
-    versions: BTreeMap<String, Version>,
-    transitive_deps: BTreeMap<String, BTreeSet<String>>,
+pub struct PackageInfo {
+    pub name: String,
+    pub version: Version,
+    pub manifest_path: PathBuf,
+    pub dir: PathBuf,
+    pub normal_deps: BTreeSet<String>,
 }
 
-fn publishable_crates(root: &Path) -> Result<WorkspaceCrates, String> {
-    let metadata = MetadataCommand::new()
-        .manifest_path(root.join("Cargo.toml"))
-        .no_deps()
-        .exec()
-        .map_err(|e| e.to_string())?;
-    let packages: Vec<_> = metadata
-        .workspace_packages()
-        .into_iter()
-        .filter(|p| p.publish.as_ref().is_none_or(|r| !r.is_empty()))
-        .collect();
-    let versions: BTreeMap<_, _> = packages
-        .iter()
-        .map(|p| (p.name.to_string(), p.version.clone()))
-        .collect();
-    let direct: BTreeMap<_, Vec<_>> = packages
-        .iter()
-        .map(|p| {
-            let deps = p
-                .dependencies
-                .iter()
-                .filter(|d| d.kind == DependencyKind::Normal && versions.contains_key(&d.name))
-                .map(|d| d.name.as_str())
+impl PackageInfo {
+    pub fn tag(&self) -> String {
+        format!("{}-v{}", self.name, self.version)
+    }
+}
+
+pub struct Workspace {
+    pub ordered: Vec<PackageInfo>,
+    pub dirs: Vec<PathBuf>,
+    pub versions: BTreeMap<String, Version>,
+    pub transitive_deps: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl Workspace {
+    pub fn load(root: &Path) -> Result<Self, String> {
+        let metadata = MetadataCommand::new()
+            .manifest_path(root.join("Cargo.toml"))
+            .no_deps()
+            .exec()
+            .map_err(|e| e.to_string())?;
+        let members = metadata.workspace_packages();
+        let dirs = members
+            .iter()
+            .map(|pkg| pkg.manifest_path.parent().unwrap().as_std_path().to_owned())
+            .collect();
+        let packages: Vec<_> = members
+            .into_iter()
+            .filter(|pkg| pkg.publish.as_ref().is_none_or(|r| !r.is_empty()))
+            .collect();
+        let versions: BTreeMap<_, _> = packages
+            .iter()
+            .map(|pkg| (pkg.name.to_string(), pkg.version.clone()))
+            .collect();
+        let mut remaining = BTreeMap::new();
+        for pkg in packages {
+            let manifest_path = pkg.manifest_path.as_std_path();
+            let dir = manifest_path
+                .parent()
+                .unwrap()
+                .strip_prefix(metadata.workspace_root.as_std_path())
+                .map_err(|e| format!("{}: {e}", manifest_path.display()))?;
+            remaining.insert(
+                pkg.name.to_string(),
+                PackageInfo {
+                    name: pkg.name.to_string(),
+                    version: pkg.version.clone(),
+                    manifest_path: manifest_path.to_owned(),
+                    dir: dir.to_owned(),
+                    normal_deps: pkg
+                        .dependencies
+                        .iter()
+                        .filter(|dep| {
+                            dep.kind == DependencyKind::Normal && versions.contains_key(&dep.name)
+                        })
+                        .map(|dep| dep.name.clone())
+                        .collect(),
+                },
+            );
+        }
+
+        let mut ordered = Vec::new();
+        let mut transitive_deps: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        while !remaining.is_empty() {
+            let wave: Vec<_> = remaining
+                .extract_if(.., |_, pkg| {
+                    pkg.normal_deps
+                        .iter()
+                        .all(|dep| transitive_deps.contains_key(dep))
+                })
                 .collect();
-            (p.name.as_str(), deps)
-        })
-        .collect();
-    let mut transitive_deps = BTreeMap::new();
-    for (&name, deps) in &direct {
-        let mut seen = BTreeSet::new();
-        let mut pending = deps.clone();
-        while let Some(dep) = pending.pop() {
-            if dep != name && seen.insert(dep.to_owned()) {
-                pending.extend(&direct[dep]);
+            if wave.is_empty() {
+                let names = remaining.into_keys().collect::<Vec<_>>().join(", ");
+                return Err(format!("normal dependency cycle among crates: {names}"));
+            }
+            for (name, pkg) in wave {
+                let mut deps = pkg.normal_deps.clone();
+                for dep in &pkg.normal_deps {
+                    deps.extend(transitive_deps[dep].iter().cloned());
+                }
+                transitive_deps.insert(name, deps);
+                ordered.push(pkg);
             }
         }
-        transitive_deps.insert(name.to_owned(), seen);
+        Ok(Self {
+            ordered,
+            dirs,
+            versions,
+            transitive_deps,
+        })
     }
-    Ok(WorkspaceCrates {
-        versions,
-        transitive_deps,
-    })
 }
 
 fn short_crate_label(name: &str) -> &str {
@@ -374,38 +425,32 @@ fn read_toml<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
 }
 
 pub fn settle_release(
+    workspace: &Workspace,
     root: &Path,
     plan: &BTreeMap<String, Version>,
-    date: Option<Date>,
 ) -> Result<(), String> {
-    let workspace = publishable_crates(root)?;
-    let fragments = load_fragments(root, &workspace.versions)?;
     let archive_path = root.join("changes/archive.toml");
     let mut archive = load_archive(&archive_path, &workspace.versions)?;
+    if archive
+        .values()
+        .flat_map(|versions| versions.values())
+        .any(|block| block.date.is_none())
+    {
+        return Err("staged releases are still pending in changes/archive.toml; publish, tag, and run `cargo x release date` before preparing another release".into());
+    }
+    let fragments = load_fragments(root, &workspace.versions)?;
     let mut effective_versions = workspace.versions.clone();
     effective_versions.extend(plan.clone());
     let mut releases = BTreeMap::new();
     for (name, ver) in plan {
-        if !workspace.versions.contains_key(name) {
-            return Err(format!("unknown publishable crate {name}"));
-        }
-        if !ver.pre.is_empty() || !ver.build.is_empty() {
-            return Err(format!("{name}: expected a stable version, found {ver}"));
-        }
-        if let Some((latest, latest_block)) = archive
+        if let Some((latest, _)) = archive
             .get(name)
             .and_then(|versions| versions.last_key_value())
+            && ver <= latest
         {
-            if ver <= latest {
-                return Err(format!(
-                    "{name} v{ver} must be newer than archived v{latest}"
-                ));
-            }
-            if latest_block.date.is_none() {
-                return Err(format!(
-                    "{name} v{latest} is still missing a release date in changes/archive.toml; run `cargo x release date` first"
-                ));
-            }
+            return Err(format!(
+                "{name} v{ver} must be newer than archived v{latest}"
+            ));
         }
         releases.insert(name, (ver, Vec::new()));
     }
@@ -441,7 +486,7 @@ pub fn settle_release(
             ver.clone(),
             ReleaseBlock {
                 changes,
-                date: date.map(|d| d.to_string()),
+                date: None,
                 deps,
             },
         );
@@ -473,8 +518,11 @@ pub fn settle_release(
     Ok(())
 }
 
-pub fn record_release_date(root: &Path, date: Date) -> Result<Vec<(String, Version)>, String> {
-    let workspace = publishable_crates(root)?;
+pub fn record_release_date(
+    workspace: &Workspace,
+    root: &Path,
+    date: Date,
+) -> Result<Vec<(String, Version)>, String> {
     let archive_path = root.join("changes/archive.toml");
     let mut archive = load_archive(&archive_path, &workspace.versions)?;
     let mut updated = Vec::new();
@@ -495,8 +543,10 @@ pub fn record_release_date(root: &Path, date: Date) -> Result<Vec<(String, Versi
     Ok(updated)
 }
 
-pub fn staged_releases(root: &Path) -> Result<BTreeMap<String, Version>, String> {
-    let workspace = publishable_crates(root)?;
+pub fn staged_releases(
+    workspace: &Workspace,
+    root: &Path,
+) -> Result<BTreeMap<String, Version>, String> {
     let archive = load_archive(&root.join("changes/archive.toml"), &workspace.versions)?;
     let mut staged = BTreeMap::new();
     for (name, versions) in archive {
@@ -514,8 +564,10 @@ pub enum ChangeImpact {
     Breaking,
 }
 
-pub fn unreleased_impacts(root: &Path) -> Result<BTreeMap<String, ChangeImpact>, String> {
-    let workspace = publishable_crates(root)?;
+pub fn unreleased_impacts(
+    workspace: &Workspace,
+    root: &Path,
+) -> Result<BTreeMap<String, ChangeImpact>, String> {
     let mut impacts = BTreeMap::new();
     for fragment in load_fragments(root, &workspace.versions)?.into_values() {
         let impact = fragment
@@ -624,7 +676,7 @@ fn component_changes<'a>(
 }
 
 fn crate_history(
-    workspace: &WorkspaceCrates,
+    workspace: &Workspace,
     fragments: &Fragments,
     archive: &ArchiveMap,
     name: &str,
@@ -755,7 +807,7 @@ impl CommandChangelog {
     }
 
     fn execute(self, root: &Path) -> Result<String, String> {
-        let crates = publishable_crates(root)?;
+        let crates = Workspace::load(root)?;
         let fragments = load_fragments(root, &crates.versions)?;
         match self.sub.unwrap_or(ChangelogSubcommand::Unreleased) {
             ChangelogSubcommand::Check => {
@@ -784,7 +836,6 @@ fn load_archive(path: &Path, crates: &BTreeMap<String, Version>) -> Result<Archi
     Ok(archive)
 }
 
-pub fn unreleased_count(root: &Path) -> Result<usize, String> {
-    let crates = publishable_crates(root)?;
-    Ok(load_fragments(root, &crates.versions)?.len())
+pub fn unreleased_count(workspace: &Workspace, root: &Path) -> Result<usize, String> {
+    Ok(load_fragments(root, &workspace.versions)?.len())
 }
