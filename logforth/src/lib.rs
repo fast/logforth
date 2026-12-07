@@ -103,18 +103,11 @@
 pub use logforth_core::DispatchBuilder;
 pub use logforth_core::Logger;
 pub use logforth_core::LoggerBuilder;
-pub use logforth_core::append::Append;
 pub use logforth_core::builder;
 pub use logforth_core::debug;
-pub use logforth_core::diagnostic::Diagnostic;
-pub use logforth_core::error;
-pub use logforth_core::error::Error;
-pub use logforth_core::error::ErrorSink;
 pub use logforth_core::fatal;
-pub use logforth_core::filter::Filter;
 pub use logforth_core::info;
 pub use logforth_core::kv;
-pub use logforth_core::layout::Layout;
 pub use logforth_core::log;
 pub use logforth_core::record;
 pub use logforth_core::trace;
@@ -125,31 +118,15 @@ pub mod append {
     #[cfg(feature = "append-async")]
     pub use logforth_append_async as asynchronous; // `async` is a keyword
     #[cfg(feature = "append-async")]
-    pub use logforth_append_async::Async;
-    #[cfg(feature = "append-async")]
-    pub use logforth_append_async::AsyncGuard;
-    #[cfg(feature = "append-fastrace")]
     pub use logforth_append_fastrace as fastrace;
-    #[cfg(feature = "append-fastrace")]
-    pub use logforth_append_fastrace::FastraceEvent;
     #[cfg(feature = "append-file")]
     pub use logforth_append_file as file;
-    #[cfg(feature = "append-file")]
-    pub use logforth_append_file::File;
     #[cfg(all(unix, feature = "append-journald"))]
     pub use logforth_append_journald as journald;
-    #[cfg(all(unix, feature = "append-journald"))]
-    pub use logforth_append_journald::Journald;
     #[cfg(feature = "append-opentelemetry")]
     pub use logforth_append_opentelemetry as opentelemetry;
-    #[cfg(feature = "append-opentelemetry")]
-    pub use logforth_append_opentelemetry::OpentelemetryLog;
     #[cfg(feature = "append-syslog")]
     pub use logforth_append_syslog as syslog;
-    #[cfg(all(unix, feature = "append-syslog"))]
-    pub use logforth_append_syslog::PosixSyslog;
-    #[cfg(feature = "append-syslog")]
-    pub use logforth_append_syslog::SocketSyslog;
     pub use logforth_core::append::*;
 }
 
@@ -169,12 +146,13 @@ pub mod diagnostic {
     pub use logforth_core::diagnostic::*;
     #[cfg(feature = "diagnostic-fastrace")]
     pub use logforth_diagnostic_fastrace as fastrace;
-    #[cfg(feature = "diagnostic-fastrace")]
-    pub use logforth_diagnostic_fastrace::FastraceDiagnostic;
     #[cfg(feature = "diagnostic-task-local")]
     pub use logforth_diagnostic_task_local as task_local;
-    #[cfg(feature = "diagnostic-task-local")]
-    pub use logforth_diagnostic_task_local::TaskLocalDiagnostic;
+}
+
+/// Error types and sinks for internal runtime errors produced by the logging pipeline.
+pub mod error {
+    pub use logforth_core::error::*;
 }
 
 /// Filters for log records.
@@ -191,20 +169,12 @@ pub mod layout {
     pub use logforth_core::layout::*;
     #[cfg(feature = "layout-google-cloud-logging")]
     pub use logforth_layout_google_cloud_logging as google_cloud_logging;
-    #[cfg(feature = "layout-google-cloud-logging")]
-    pub use logforth_layout_google_cloud_logging::GoogleCloudLoggingLayout;
     #[cfg(feature = "layout-json")]
     pub use logforth_layout_json as json;
-    #[cfg(feature = "layout-json")]
-    pub use logforth_layout_json::JsonLayout;
     #[cfg(feature = "layout-logfmt")]
     pub use logforth_layout_logfmt as logfmt;
-    #[cfg(feature = "layout-logfmt")]
-    pub use logforth_layout_logfmt::LogfmtLayout;
     #[cfg(feature = "layout-text")]
     pub use logforth_layout_text as text;
-    #[cfg(feature = "layout-text")]
-    pub use logforth_layout_text::TextLayout;
 }
 
 #[cfg(feature = "starter-log")]
