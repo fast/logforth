@@ -27,7 +27,7 @@
 #![cfg_attr(
     feature = "serde",
     doc = "
-With the `serde` feature, [`serde()`] creates a [`ValueSerde`] that serializes on first access.
+With the `serde` feature, [`serde()`] creates a [`ValueLazy`] that serializes on first access.
 [`ValueOwned::from_serde`] and [`ValueOwned::try_from_serde`] capture snapshots immediately.
 Key-value carriers and views implement `serde::Serialize`."
 )]
@@ -54,8 +54,6 @@ pub use self::value_lazy::lazy;
 
 #[cfg(feature = "serde")]
 mod value_serde;
-#[cfg(feature = "serde")]
-pub use self::value_serde::ValueSerde;
 #[cfg(feature = "serde")]
 pub use self::value_serde::serde;
 
@@ -91,8 +89,8 @@ impl fmt::Display for Key<'_> {
 }
 
 #[cfg(feature = "serde")]
-impl ::serde::Serialize for Key<'_> {
-    fn serialize<S: ::serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+impl serde::Serialize for Key<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(self.as_str())
     }
 }
@@ -190,8 +188,8 @@ impl fmt::Display for KeyOwned {
 }
 
 #[cfg(feature = "serde")]
-impl ::serde::Serialize for KeyOwned {
-    fn serialize<S: ::serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+impl serde::Serialize for KeyOwned {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(self.as_str())
     }
 }
@@ -236,8 +234,8 @@ impl fmt::Display for KeyView<'_> {
 }
 
 #[cfg(feature = "serde")]
-impl ::serde::Serialize for KeyView<'_> {
-    fn serialize<S: ::serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+impl serde::Serialize for KeyView<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(self.as_str())
     }
 }
@@ -288,8 +286,8 @@ impl fmt::Display for DebugValue<'_> {
 }
 
 #[cfg(feature = "serde")]
-impl ::serde::Serialize for DebugValue<'_> {
-    fn serialize<S: ::serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+impl serde::Serialize for DebugValue<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_str(self)
     }
 }
@@ -318,8 +316,8 @@ impl fmt::Display for DisplayValue<'_> {
 }
 
 #[cfg(feature = "serde")]
-impl ::serde::Serialize for DisplayValue<'_> {
-    fn serialize<S: ::serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+impl serde::Serialize for DisplayValue<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_str(self)
     }
 }
@@ -355,8 +353,8 @@ impl fmt::Debug for ListValue<'_> {
 }
 
 #[cfg(feature = "serde")]
-impl ::serde::Serialize for ListValue<'_> {
-    fn serialize<S: ::serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+impl serde::Serialize for ListValue<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_seq(self.iter())
     }
 }
@@ -452,8 +450,8 @@ impl fmt::Debug for MapValue<'_> {
 }
 
 #[cfg(feature = "serde")]
-impl ::serde::Serialize for MapValue<'_> {
-    fn serialize<S: ::serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+impl serde::Serialize for MapValue<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         self.0.serialize(serializer)
     }
 }
@@ -568,8 +566,8 @@ impl fmt::Debug for ValueState<'_> {
 }
 
 #[cfg(feature = "serde")]
-impl ::serde::Serialize for Value<'_> {
-    fn serialize<S: ::serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+impl serde::Serialize for Value<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         self.view().serialize(serializer)
     }
 }
@@ -693,7 +691,7 @@ impl<'a> Value<'a> {
     /// type, including the [`ValueLazy`] returned by [`lazy`] with a `Send` initializer.
     #[cfg_attr(
         feature = "serde",
-        doc = "For serializable `Sync` values, [`serde()`] provides a [`ValueSerde`] source."
+        doc = "For serializable `Sync` values, [`serde()`] provides a [`ValueLazy`] source."
     )]
     ///
     /// # Examples
@@ -721,7 +719,7 @@ impl<'a> Value<'a> {
 /// [`Value::display`]. [`lazy`] creates a [`ValueLazy`] field from a `Send` initializer.
 #[cfg_attr(
     feature = "serde",
-    doc = "[`serde()`] creates a [`ValueSerde`] field from a borrowed `serde::Serialize + Sync` value."
+    doc = "[`serde()`] creates a [`ValueLazy`] field from a borrowed `serde::Serialize + Sync` value."
 )]
 ///
 /// Capturing a string through [`LogValue::log_value`] ties its borrow to `&self` and yields
@@ -976,8 +974,8 @@ impl<T: Into<ValueOwned>> From<Option<T>> for ValueOwned {
 }
 
 #[cfg(feature = "serde")]
-impl ::serde::Serialize for ValueOwned {
-    fn serialize<S: ::serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+impl serde::Serialize for ValueOwned {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         self.view().serialize(serializer)
     }
 }
@@ -1147,8 +1145,8 @@ impl fmt::Display for ValueView<'_> {
 }
 
 #[cfg(feature = "serde")]
-impl ::serde::Serialize for ValueView<'_> {
-    fn serialize<S: ::serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+impl serde::Serialize for ValueView<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match &self {
             ValueView::None => serializer.serialize_none(),
             ValueView::BorrowedStr(v) => serializer.serialize_str(v),
@@ -1357,8 +1355,8 @@ impl fmt::Debug for KeyValues<'_> {
 }
 
 #[cfg(feature = "serde")]
-impl ::serde::Serialize for KeyValues<'_> {
-    fn serialize<S: ::serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+impl serde::Serialize for KeyValues<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_map(self.iter())
     }
 }

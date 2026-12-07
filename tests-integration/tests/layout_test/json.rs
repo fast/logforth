@@ -20,10 +20,10 @@ use logforth::Error;
 use logforth::Layout;
 use logforth::LoggerBuilder;
 use logforth::diagnostic::StaticDiagnostic;
+use logforth::kv;
 use logforth::kv::Key;
 use logforth::kv::LogValue;
 use logforth::kv::Value;
-use logforth::kv::ValueSerde;
 use logforth::kv::Visitor;
 use logforth::layout::JsonLayout;
 use logforth::layout::json::jiff::tz;
@@ -125,7 +125,7 @@ fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
 
     let nested_list = [Value::i64(1), Value::f64(f64::NAN), Value::str("ok")];
     let nested_map = [(Key::new("k"), Value::u64(3))];
-    let bounds = ValueSerde::new(&(i128::MIN, u128::MAX));
+    let bounds = kv::serde(&(i128::MIN, u128::MAX));
     let kvs = [
         (Key::new("zeta"), Value::u64(1)),
         (Key::new("alpha"), Value::bool(false)),

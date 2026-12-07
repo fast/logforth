@@ -44,7 +44,6 @@ use logforth::kv;
 use logforth::kv::KeyOwned;
 use logforth::kv::Value;
 use logforth::kv::ValueOwned;
-use logforth::kv::ValueSerde;
 use logforth::layout::JsonLayout;
 use logforth::record::Level;
 use logforth::record::Record;
@@ -200,7 +199,7 @@ fn opentelemetry_appender_encodes_typed_attributes_and_diagnostics() {
             "empty" = none_val,
             "list" = &nested_list,
             "map" = &nested_map,
-            "serde" = ValueSerde::new(&serde),
+            "serde" = kv::serde(&serde),
         ],
         "structured event {}",
         7

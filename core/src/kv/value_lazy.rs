@@ -14,65 +14,50 @@
 
 use std::fmt;
 use std::ops::Deref;
-use std::sync::Mutex;
-use std::sync::OnceLock;
-use std::sync::PoisonError;
+use std::sync::LazyLock;
 
 use crate::kv::LogValue;
 use crate::kv::Value;
 use crate::kv::ValueOwned;
 
-/// A lazily initialized, owned log value shared by all readers of the wrapper.
+/// A log value whose first dereference or display computes a snapshot shared across dispatches.
 ///
-/// The first dereference or display computes the value. Subsequent reads reuse it.
-/// Debug formatting shows the cached value or `<uninitialized>` without running the closure.
-/// With a `Send` initializer, the wrapper also implements [`LogValue`] for structured fields.
+/// Display formats the snapshot through its [`ValueView`][crate::kv::ValueView]. Debug formatting
+/// does not invoke the initializer. With a `Send` initializer, the value implements [`LogValue`]
+/// for structured fields.
+///
+/// Appenders that eagerly snapshot accepted records on the calling thread, such as async appenders
+/// using [`Record::to_owned`][crate::record::Record::to_owned], evaluate the value on that thread.
+/// Accessing the same instance from its own initializer through dereference or display may deadlock
+/// or panic.
 ///
 /// # Panics
 ///
-/// If initialization panics, each subsequent dereference or display also panics.
-///
-/// # Examples
-///
-/// ```
-/// use logforth_core::kv::ValueLazy;
-///
-/// let field = ValueLazy::new(|| String::from("ready"));
-/// assert_eq!(field.to_string(), "ready");
-/// assert_eq!(field.view().to_str(), Some("ready"));
-/// ```
-pub struct ValueLazy<F> {
-    init: Mutex<Option<F>>,
-    cache: OnceLock<ValueOwned>,
-}
+/// If the initializer panics, the instance is poisoned and subsequent dereferences or displays
+/// panic.
+pub struct ValueLazy<F = fn() -> ValueOwned>(LazyLock<ValueOwned, F>);
 
-impl<F> ValueLazy<F> {
-    /// Creates a value that runs `init` at most once, on first access.
+impl<F: FnOnce() -> ValueOwned> ValueLazy<F> {
+    /// Creates a value that runs `init` on its first dereference or display.
     ///
     /// # Examples
     ///
     /// ```
     /// use logforth_core::kv::ValueLazy;
+    /// use logforth_core::kv::ValueOwned;
     ///
-    /// let attempts = ValueLazy::new(|| 3_u64);
-    /// assert_eq!(attempts.view().to_u64(), Some(3));
+    /// static ATTEMPTS: ValueLazy = ValueLazy::new(|| ValueOwned::from(3_u64));
+    /// assert_eq!(ATTEMPTS.view().to_u64(), Some(3));
     /// ```
-    pub const fn new<T>(init: F) -> Self
-    where
-        F: FnOnce() -> T,
-        T: Into<ValueOwned>,
-    {
-        Self {
-            init: Mutex::new(Some(init)),
-            cache: OnceLock::new(),
-        }
+    pub const fn new(init: F) -> Self {
+        Self(LazyLock::new(init))
     }
 }
 
-/// Defers computing a structured field or message argument until its value is needed.
+/// Defers computing a structured field or message argument until its first dereference or display.
 ///
-/// Each dispatch that reads the value shares the result of the first initialization.
-/// See [`ValueLazy`] for behavior if initialization panics.
+/// The result is converted into a [`ValueOwned`] snapshot. Dynamic strings must be owned
+/// (for example, with `.to_string()`) because the snapshot is `'static`.
 ///
 /// # Examples
 ///
@@ -82,60 +67,35 @@ impl<F> ValueLazy<F> {
 /// let elapsed = kv::lazy(|| 42_u64);
 /// assert_eq!(format!("{elapsed} ms"), "42 ms");
 /// ```
-pub const fn lazy<T, F>(init: F) -> ValueLazy<F>
+pub const fn lazy<T, F>(init: F) -> ValueLazy<impl FnOnce() -> ValueOwned>
 where
     F: FnOnce() -> T,
     T: Into<ValueOwned>,
 {
-    ValueLazy::new(init)
+    ValueLazy::new(move || init().into())
 }
 
-impl<T, F> Deref for ValueLazy<F>
-where
-    F: FnOnce() -> T,
-    T: Into<ValueOwned>,
-{
+impl<F: FnOnce() -> ValueOwned> Deref for ValueLazy<F> {
     type Target = ValueOwned;
 
     fn deref(&self) -> &Self::Target {
-        self.cache.get_or_init(|| {
-            let init = self
-                .init
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take()
-                .expect("ValueLazy instance has previously been poisoned");
-            init().into()
-        })
+        &self.0
     }
 }
 
 impl<F> fmt::Debug for ValueLazy<F> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut debug = f.debug_struct("ValueLazy");
-        match self.cache.get() {
-            Some(value) => debug.field("value", value),
-            None => debug.field("value", &format_args!("<uninitialized>")),
-        }
-        .finish()
+        f.debug_tuple("ValueLazy").field(&self.0).finish()
     }
 }
 
-impl<T, F> fmt::Display for ValueLazy<F>
-where
-    F: FnOnce() -> T,
-    T: Into<ValueOwned>,
-{
+impl<F: FnOnce() -> ValueOwned> fmt::Display for ValueLazy<F> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Display::fmt(&self.view(), f)
     }
 }
 
-impl<T, F> LogValue for ValueLazy<F>
-where
-    F: FnOnce() -> T + Send,
-    T: Into<ValueOwned>,
-{
+impl<F: FnOnce() -> ValueOwned + Send> LogValue for ValueLazy<F> {
     fn log_value(&self) -> Value<'_> {
         Value::lazy_owned(self)
     }
