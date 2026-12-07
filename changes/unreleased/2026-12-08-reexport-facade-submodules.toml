@@ -1,0 +1,4 @@
+changes = [
+  { category = "feature", text = "Add `logforth::append::fastrace`, `logforth::append::journald`, `logforth::diagnostic::fastrace`, and `logforth::layout::google_cloud_logging` module re-exports." },
+]
+crates = ["logforth"]

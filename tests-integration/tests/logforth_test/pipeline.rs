@@ -33,20 +33,21 @@ use logforth::Error;
 use logforth::Layout;
 use logforth::Logger;
 use logforth::append::asynchronous::AsyncBuilder;
+use logforth::append::fastrace::FastraceEvent;
 use logforth::append::file::FileBuilder;
 use logforth::bridge::log::LogBridge;
-use logforth::diagnostic::FastraceDiagnostic;
 use logforth::diagnostic::StaticDiagnostic;
 use logforth::diagnostic::TaskLocalDiagnostic;
 use logforth::diagnostic::ThreadLocalDiagnostic;
+use logforth::diagnostic::fastrace::FastraceDiagnostic;
 use logforth::diagnostic::task_local::FutureExt;
 use logforth::filter::LevelFilter;
 use logforth::filter::rustlog::RustLogFilterBuilder;
 use logforth::kv;
-use logforth::layout::GoogleCloudLoggingLayout;
 use logforth::layout::JsonLayout;
 use logforth::layout::LogfmtLayout;
 use logforth::layout::TextLayout;
+use logforth::layout::google_cloud_logging::GoogleCloudLoggingLayout;
 use logforth::record::Level;
 use logforth::record::Record;
 use tests_integration::RecordingAppender;
@@ -55,10 +56,12 @@ use tests_integration::RecordingAppender;
 fn native_macros_async_promotion_and_layout_module_reexports() {
     let sink = RecordingAppender::default();
     let (async_append, guard) = AsyncBuilder::new("logforth")
+        .error_sink(logforth::error::StderrErrorSink::new())
         .append(sink.clone())
         .build()
         .unwrap();
     let logger = logforth::builder()
+        .error_sink(logforth::error::BlackHoleErrorSink::new())
         .dispatch(|d| {
             d.diagnostic(ThreadLocalDiagnostic::new())
                 .diagnostic(TaskLocalDiagnostic::new())
@@ -205,6 +208,9 @@ fn reentrant_logging_inside_display_fmt_completes_without_deadlock() {
 
 #[test]
 fn multi_dispatch_pipeline_isolates_filters_diagnostics_and_sinks() {
+    #[cfg(unix)]
+    let _ = logforth::append::journald::Journald::new;
+
     let dir = tempfile::tempdir().unwrap();
     let filter: logforth::filter::RustLogFilter =
         RustLogFilterBuilder::from_spec("warn,app::billing=debug")
@@ -230,6 +236,7 @@ fn multi_dispatch_pipeline_isolates_filters_diagnostics_and_sinks() {
                     ("region", "us-east"),
                 ]))
                 .append(audit)
+                .append(FastraceEvent::new())
         })
         .dispatch(|d| {
             d.filter(LevelFilter::MoreSevereEqual(Level::Warn))

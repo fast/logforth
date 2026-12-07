@@ -67,6 +67,24 @@
 //! # }
 //! ```
 //!
+//! # Modules
+//!
+//! | Module               | Purpose                                                         |
+//! | :------------------- | :-------------------------------------------------------------- |
+//! | [`record`]           | Log records, metadata, and severity levels.                     |
+//! | [`kv`]               | Structured key-value fields.                                    |
+//! | [`filter`]           | Filters that select records for a dispatch branch.              |
+//! | [`diagnostic`]       | Context attached to records.                                    |
+//! | [`layout`]           | Layouts that format records for output.                         |
+//! | [`append`]           | Appenders that deliver records to destinations.                 |
+//! | [`error`](mod@error) | Internal errors ([`Error`]) and their handlers ([`ErrorSink`]). |
+//! | [`bridge`]           | Adapters for other logging frameworks.                          |
+//! | `starter_log`        | Presets for the `log` facade (requires `starter-log`).          |
+//!
+//! The facade re-exports both the [`error`](mod@error) module and the [`error!`] logging macro.
+//! Use [`error::StderrErrorSink`] to report internal errors or [`error::BlackHoleErrorSink`] to
+//! discard them.
+//!
 //! # Feature flags
 //!
 //! | Feature            | Enables                                                                                    |
@@ -111,11 +129,15 @@ pub mod append {
     #[cfg(feature = "append-async")]
     pub use logforth_append_async::AsyncGuard;
     #[cfg(feature = "append-fastrace")]
+    pub use logforth_append_fastrace as fastrace;
+    #[cfg(feature = "append-fastrace")]
     pub use logforth_append_fastrace::FastraceEvent;
     #[cfg(feature = "append-file")]
     pub use logforth_append_file as file;
     #[cfg(feature = "append-file")]
     pub use logforth_append_file::File;
+    #[cfg(all(unix, feature = "append-journald"))]
+    pub use logforth_append_journald as journald;
     #[cfg(all(unix, feature = "append-journald"))]
     pub use logforth_append_journald::Journald;
     #[cfg(feature = "append-opentelemetry")]
@@ -146,6 +168,8 @@ pub mod bridge {
 pub mod diagnostic {
     pub use logforth_core::diagnostic::*;
     #[cfg(feature = "diagnostic-fastrace")]
+    pub use logforth_diagnostic_fastrace as fastrace;
+    #[cfg(feature = "diagnostic-fastrace")]
     pub use logforth_diagnostic_fastrace::FastraceDiagnostic;
     #[cfg(feature = "diagnostic-task-local")]
     pub use logforth_diagnostic_task_local as task_local;
@@ -165,6 +189,8 @@ pub mod filter {
 /// Layouts for formatting log records.
 pub mod layout {
     pub use logforth_core::layout::*;
+    #[cfg(feature = "layout-google-cloud-logging")]
+    pub use logforth_layout_google_cloud_logging as google_cloud_logging;
     #[cfg(feature = "layout-google-cloud-logging")]
     pub use logforth_layout_google_cloud_logging::GoogleCloudLoggingLayout;
     #[cfg(feature = "layout-json")]
