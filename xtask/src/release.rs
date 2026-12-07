@@ -22,6 +22,7 @@ use std::process;
 use std::process::Command;
 use std::process::Stdio;
 
+use cargo_metadata::DependencyKind;
 use cargo_metadata::MetadataCommand;
 use clap::Parser;
 use clap::Subcommand;
@@ -30,6 +31,7 @@ use semver::VersionReq;
 use serde::Deserialize;
 
 use crate::changelog;
+use crate::changelog::ChangeImpact;
 
 #[derive(Parser)]
 pub struct CommandRelease {
@@ -41,19 +43,28 @@ pub struct CommandRelease {
 enum ReleaseSubcommand {
     /// Show publish order and current release state.
     Status,
+    /// Generate an editable release plan TOML.
+    Plan {
+        #[arg(long, short = 'o', value_name = "PLAN_TOML")]
+        output: Option<PathBuf>,
+    },
     /// Apply a release plan TOML: settle changelogs, bump versions and docs.rs links, and update
     /// Cargo.lock.
     Prepare {
         #[arg(value_name = "PLAN_TOML")]
         plan: PathBuf,
     },
-    /// Publish untagged workspace crates to crates.io in dependency order, sign git tags, and push
-    /// tags.
+    /// Publish staged crates to crates.io in dependency order.
     Publish {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Record the UTC release date in changes/archive.toml for staged releases.
+    /// Sign, verify, and push Git tags for staged crates on HEAD.
+    Tag {
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Record the UTC release date once all staged crates have been tagged.
     Date {
         #[arg(value_name = "YYYY-MM-DD")]
         date: Option<String>,
@@ -74,21 +85,35 @@ impl CommandRelease {
     fn execute(self, root: &Path) -> Result<String, String> {
         let sub = self.sub.unwrap_or(ReleaseSubcommand::Status);
         let (ordered, dirs) = workspace(root)?;
-        let tags = git_tags(root)?;
-        if tags.is_empty() {
-            return Err("no git tags found; run `git fetch --tags`".into());
-        }
-        let pending: Vec<_> = ordered
-            .iter()
-            .filter(|p| !tags.contains(&p.tag()))
-            .collect();
         match sub {
-            ReleaseSubcommand::Status => status(root, &ordered, &tags, &pending),
-            ReleaseSubcommand::Prepare { plan } => prepare(root, &ordered, &dirs, &tags, &plan),
-            ReleaseSubcommand::Publish { dry_run } => publish(root, &pending, dry_run),
+            ReleaseSubcommand::Status => status(
+                root,
+                &ordered,
+                &git_tags(root)?,
+                &changelog::staged_releases(root)?,
+            ),
+            ReleaseSubcommand::Prepare { plan } => {
+                prepare(root, &ordered, &dirs, &git_tags(root)?, &plan)
+            }
+            ReleaseSubcommand::Plan { output } => {
+                plan(root, &ordered, &git_tags(root)?, output.as_deref())
+            }
+            ReleaseSubcommand::Publish { dry_run } => {
+                let targets = staged_targets(&ordered, &changelog::staged_releases(root)?)?;
+                publish(root, &targets, dry_run)
+            }
+            ReleaseSubcommand::Tag { dry_run } => {
+                let targets = staged_targets(&ordered, &changelog::staged_releases(root)?)?;
+                tag(root, &targets, &git_tags(root)?, dry_run)
+            }
             ReleaseSubcommand::Date { date } => {
-                if !pending.is_empty() {
-                    return Err("pending crates have not been published and tagged yet; run `cargo x release publish` first".into());
+                let targets = staged_targets(&ordered, &changelog::staged_releases(root)?)?;
+                let tags = git_tags(root)?;
+                if targets.iter().any(|pkg| !tags.contains(&pkg.tag())) {
+                    return Err(
+                        "staged crates have not been tagged yet; run `cargo x release tag` first"
+                            .into(),
+                    );
                 }
                 let date = match date {
                     Some(raw) => changelog::parse_date(&raw)?,
@@ -112,6 +137,8 @@ struct PackageInfo {
     name: String,
     version: Version,
     manifest_path: PathBuf,
+    dir: PathBuf,
+    normal_deps: BTreeSet<String>,
     publish_deps: BTreeSet<String>,
 }
 
@@ -151,6 +178,19 @@ fn workspace(root: &Path) -> Result<(Vec<PackageInfo>, Vec<PathBuf>), String> {
             name: name.clone(),
             version: p.version.clone(),
             manifest_path: p.manifest_path.clone().into_std_path_buf(),
+            dir: p
+                .manifest_path
+                .parent()
+                .unwrap()
+                .as_std_path()
+                .strip_prefix(root)
+                .map_err(|e| format!("{}: {e}", p.manifest_path))?
+                .to_owned(),
+            normal_deps: deps
+                .clone()
+                .filter(|d| d.kind == DependencyKind::Normal)
+                .map(|d| d.name.clone())
+                .collect(),
             publish_deps: deps
                 .filter(|d| d.req != VersionReq::STAR)
                 .map(|d| d.name.clone())
@@ -190,14 +230,20 @@ fn git_output(root: &Path, args: &[&str]) -> Result<String, String> {
             String::from_utf8_lossy(&output.stderr).trim()
         ));
     }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .trim_end_matches(['\r', '\n'])
+        .to_owned())
 }
 
 fn git_tags(root: &Path) -> Result<BTreeSet<String>, String> {
-    Ok(git_output(root, &["tag", "--list"])?
+    let tags: BTreeSet<String> = git_output(root, &["tag", "--list"])?
         .lines()
         .map(str::to_owned)
-        .collect())
+        .collect();
+    if tags.is_empty() {
+        return Err("no git tags found; run `git fetch --tags`".into());
+    }
+    Ok(tags)
 }
 
 fn latest_crate_tag(tags: &BTreeSet<String>, name: &str) -> Option<Version> {
@@ -239,20 +285,45 @@ fn is_published_on_crates_io(name: &str, version: &Version) -> Result<bool, Stri
     }
 }
 
+fn staged_targets<'a>(
+    ordered: &'a [PackageInfo],
+    staged: &BTreeMap<String, Version>,
+) -> Result<Vec<&'a PackageInfo>, String> {
+    for (name, version) in staged {
+        let pkg = ordered
+            .iter()
+            .find(|pkg| &pkg.name == name)
+            .ok_or_else(|| format!("unknown staged crate {name} in changes/archive.toml"))?;
+        if &pkg.version != version {
+            return Err(format!(
+                "{name}: Cargo.toml has version {}, changes/archive.toml has staged version {version}",
+                pkg.version
+            ));
+        }
+    }
+    Ok(ordered
+        .iter()
+        .filter(|pkg| staged.contains_key(&pkg.name))
+        .collect())
+}
+
 fn status(
     root: &Path,
     ordered: &[PackageInfo],
     tags: &BTreeSet<String>,
-    pending: &[&PackageInfo],
+    staged: &BTreeMap<String, Version>,
 ) -> Result<String, String> {
     let rows: Vec<_> = ordered
         .iter()
         .map(|p| {
             let latest = latest_crate_tag(tags, &p.name);
-            let state = if tags.contains(&p.tag()) {
-                "released"
-            } else {
-                "pending publish & tag"
+            let tagged = tags.contains(&p.tag());
+            let state = match staged.get(&p.name) {
+                Some(version) if version != &p.version => "staged (version mismatch)",
+                Some(_) if tagged => "staged (tagged)",
+                Some(_) => "staged",
+                None if tagged => "released",
+                None => "untagged",
             };
             let latest = latest.map_or_else(|| "none".to_owned(), |v| format!("v{v}"));
             (&p.name, p.version.to_string(), latest, state)
@@ -273,26 +344,20 @@ fn status(
         )
         .unwrap();
     }
-    if pending.is_empty() {
-        writeln!(
-            out,
-            "\nNo pending crate releases. Unreleased fragments: {}.",
-            changelog::unreleased_count(root)?
-        )
-        .unwrap();
-    } else {
-        let names: Vec<_> = pending
+    out.push('\n');
+    if !staged.is_empty() {
+        let names: Vec<_> = staged
             .iter()
-            .map(|p| format!("{}@{}", p.name, p.version))
+            .map(|(name, version)| format!("{name}@{version}"))
             .collect();
-        writeln!(
-            out,
-            "\nPending release ({} crates): {}",
-            names.len(),
-            names.join(", ")
-        )
-        .unwrap();
+        writeln!(out, "Staged crates ({}): {}", names.len(), names.join(", ")).unwrap();
     }
+    writeln!(
+        out,
+        "Unreleased fragments: {}.",
+        changelog::unreleased_count(root)?
+    )
+    .unwrap();
     Ok(out)
 }
 
@@ -303,6 +368,156 @@ type Bumps = BTreeMap<String, (Version, Version)>;
 struct ReleasePlan {
     date: Option<String>,
     crates: BTreeMap<String, Version>,
+}
+
+impl ReleasePlan {
+    fn read(path: &Path) -> Result<Self, String> {
+        toml::from_str(&read_text(path)?).map_err(|e| format!("{}: {e}", path.display()))
+    }
+}
+
+struct PlannedCrate {
+    version: Version,
+    impact: Option<ChangeImpact>,
+    reasons: Vec<String>,
+}
+
+fn bump_version(ver: &Version, impact: ChangeImpact) -> Version {
+    match (ver.major, impact) {
+        (0, ChangeImpact::Breaking) | (1.., ChangeImpact::Minor) => {
+            Version::new(ver.major, ver.minor + 1, 0)
+        }
+        (1.., ChangeImpact::Breaking) => Version::new(ver.major + 1, 0, 0),
+        _ => Version::new(ver.major, ver.minor, ver.patch + 1),
+    }
+}
+
+fn compute_release_plan(
+    ordered: &[PackageInfo],
+    tags: &BTreeSet<String>,
+    impacts: &BTreeMap<String, ChangeImpact>,
+) -> BTreeMap<String, PlannedCrate> {
+    let mut planned = BTreeMap::new();
+    for pkg in ordered {
+        if latest_crate_tag(tags, &pkg.name).is_none() {
+            planned.insert(
+                pkg.name.clone(),
+                PlannedCrate {
+                    version: pkg.version.clone(),
+                    impact: None,
+                    reasons: vec!["unreleased crate".into()],
+                },
+            );
+            continue;
+        }
+        let mut impact = impacts.get(&pkg.name).copied();
+        let mut reasons = Vec::new();
+        if let Some(direct) = impact {
+            reasons.push(
+                if direct == ChangeImpact::Breaking {
+                    "fragment (breaking)"
+                } else {
+                    "fragment (compatible)"
+                }
+                .into(),
+            );
+        }
+        let mut breaking_deps = Vec::new();
+        for dep in &pkg.normal_deps {
+            if planned.get(dep).and_then(|p| p.impact) != Some(ChangeImpact::Breaking) {
+                continue;
+            }
+            let propagated = if dep == "logforth-logfmt" && pkg.name == "logforth-layout-logfmt" {
+                reasons.push("propagated from logforth-logfmt (private breaking)".into());
+                ChangeImpact::Patch
+            } else {
+                breaking_deps.push(dep.as_str());
+                ChangeImpact::Breaking
+            };
+            impact = impact.max(Some(propagated));
+        }
+        if breaking_deps.len() > 3 {
+            let first = if breaking_deps.contains(&"logforth-core") {
+                "logforth-core"
+            } else {
+                breaking_deps[0]
+            };
+            reasons.push(format!(
+                "propagated from {first} (+{} more)",
+                breaking_deps.len() - 1
+            ));
+        } else if !breaking_deps.is_empty() {
+            reasons.push(format!("propagated from {}", breaking_deps.join(", ")));
+        }
+        if let Some(impact) = impact {
+            planned.insert(
+                pkg.name.clone(),
+                PlannedCrate {
+                    version: bump_version(&pkg.version, impact),
+                    impact: Some(impact),
+                    reasons,
+                },
+            );
+        }
+    }
+    planned
+}
+
+fn plan(
+    root: &Path,
+    ordered: &[PackageInfo],
+    tags: &BTreeSet<String>,
+    output: Option<&Path>,
+) -> Result<String, String> {
+    let planned = compute_release_plan(ordered, tags, &changelog::unreleased_impacts(root)?);
+    let mut draft = String::from(
+        "# Heuristic release draft. Review and edit the versions before running\n# cargo x release prepare <plan.toml>.\n\n[crates]\n",
+    );
+    for (name, item) in &planned {
+        writeln!(
+            draft,
+            "{name} = \"{}\" # {}",
+            item.version,
+            item.reasons.join(", ")
+        )
+        .unwrap();
+    }
+    let compatible = planned
+        .values()
+        .any(|p| matches!(p.impact, Some(ChangeImpact::Patch | ChangeImpact::Minor)));
+    for pkg in ordered {
+        if planned.contains_key(&pkg.name) {
+            continue;
+        }
+        let mut notes = Vec::new();
+        if pkg.name == "logforth" && compatible {
+            notes.push("optional: uncomment to raise facade dependency floors".to_owned());
+        }
+        let prev = latest_crate_tag(tags, &pkg.name).expect("unreleased crates are planned");
+        let range = format!("{}-v{prev}..HEAD", pkg.name);
+        let dir = pkg.dir.to_str().expect("Cargo metadata paths are UTF-8");
+        let count = git_output(root, &["rev-list", "--count", &range, "--", dir])?;
+        if count != "0" {
+            notes.push(format!(
+                "{count} commit(s) since v{prev} without changelog fragment"
+            ));
+        }
+        if !notes.is_empty() {
+            writeln!(
+                draft,
+                "# {} = \"{}\" # {}",
+                pkg.name,
+                bump_version(&pkg.version, ChangeImpact::Patch),
+                notes.join("; ")
+            )
+            .unwrap();
+        }
+    }
+    if let Some(path) = output {
+        fs::write(path, draft).map_err(|e| format!("{}: {e}", path.display()))?;
+        return Ok(format!("Wrote release plan to {}.\n", path.display()));
+    }
+    Ok(draft)
 }
 
 fn read_text(path: &Path) -> Result<String, String> {
@@ -414,8 +629,7 @@ fn prepare(
     tags: &BTreeSet<String>,
     path: &Path,
 ) -> Result<String, String> {
-    let plan: ReleasePlan =
-        toml::from_str(&read_text(path)?).map_err(|e| format!("{}: {e}", path.display()))?;
+    let plan = ReleasePlan::read(path)?;
     let date = plan
         .date
         .as_deref()
@@ -515,26 +729,27 @@ fn run_checked(cmd: &mut Command) -> Result<(), String> {
     Ok(())
 }
 
-fn publish(root: &Path, pending: &[&PackageInfo], dry_run: bool) -> Result<String, String> {
-    if pending.is_empty() {
-        return Ok("Nothing to release: all publishable crates match existing git tags.\n".into());
+fn publish(root: &Path, targets: &[&PackageInfo], dry_run: bool) -> Result<String, String> {
+    if targets.is_empty() {
+        return Ok(
+            "Nothing to publish: no staged crate releases in changes/archive.toml.\n".into(),
+        );
     }
     if !dry_run {
         ensure_clean_worktree(root)?;
     }
-    let head = git_output(root, &["rev-parse", "HEAD"])?;
-    let mut created_tags = Vec::new();
     let mut unpublished_in_batch = BTreeSet::new();
-    for pkg in pending {
+    let mut published = Vec::new();
+    for &pkg in targets {
         let PackageInfo { name, version, .. } = pkg;
-        let tag = pkg.tag();
-        let msg = format!("chore: Release {name} version {version}");
+        if is_published_on_crates_io(name, version)? {
+            println!("Skipping {name}@{version} (already on crates.io)");
+            continue;
+        }
         let mut cmd = Command::new("cargo");
         cmd.current_dir(root)
             .args(["publish", "--registry", "crates-io"]);
-        if is_published_on_crates_io(name, version)? {
-            println!("Skipping publish for {name}@{version} (already on crates.io)");
-        } else if dry_run {
+        if dry_run {
             run_checked(
                 Command::new("cargo")
                     .current_dir(root)
@@ -571,27 +786,237 @@ fn publish(root: &Path, pending: &[&PackageInfo], dry_run: bool) -> Result<Strin
             unpublished_in_batch.insert(name.clone());
         } else {
             run_checked(cmd.args(["--locked", "--package", name]))?;
+            published.push(format!("{name}@{version}"));
         }
-        if dry_run {
-            println!("Would create signed tag {tag} on {head} ({msg:?})");
-        } else {
-            git_output(root, &["tag", "--sign", &tag, "--message", &msg, "HEAD"])?;
-            git_output(root, &["verify-tag", &tag])?;
-            println!("Created and verified signed tag {tag}");
-        }
-        created_tags.push(tag);
     }
-    let names = created_tags.join(" ");
     if dry_run {
         return Ok(format!(
-            "Dry run complete. Would push tags: git push origin {names}\n"
+            "Dry run complete for {} staged crate(s).\n",
+            targets.len()
+        ));
+    }
+    if published.is_empty() {
+        return Ok("Published staged crates: none (all already on crates.io).\n".into());
+    }
+    Ok(format!(
+        "Published staged crates: {}\n",
+        published.join(", ")
+    ))
+}
+
+fn tag(
+    root: &Path,
+    targets: &[&PackageInfo],
+    local_tags: &BTreeSet<String>,
+    dry_run: bool,
+) -> Result<String, String> {
+    if targets.is_empty() {
+        return Ok("Nothing to tag: no staged crate releases in changes/archive.toml.\n".into());
+    }
+    if !dry_run {
+        ensure_clean_worktree(root)?;
+    }
+    let head = git_output(root, &["rev-parse", "HEAD"])?;
+    let short = &head[..12.min(head.len())];
+    let mut push_tags = Vec::new();
+    for pkg in targets {
+        let tag = pkg.tag();
+        let reference = format!("refs/tags/{tag}");
+        if local_tags.contains(&tag) {
+            let actual = git_output(root, &["rev-list", "-n", "1", &reference])?;
+            if actual != head {
+                return Err(format!(
+                    "local tag {tag} points to {actual}, expected {head}"
+                ));
+            }
+            git_output(root, &["verify-tag", &reference])?;
+            println!("Verified existing signed tag {tag} on {short}");
+        } else if dry_run {
+            println!("Would create signed tag {tag} on {short}");
+        } else {
+            let msg = format!("chore: Release {} version {}", pkg.name, pkg.version);
+            git_output(root, &["tag", "--sign", &tag, "--message", &msg, "HEAD"])?;
+            git_output(root, &["verify-tag", &reference])?;
+            println!("Created and verified signed tag {tag} on {short}");
+        }
+        push_tags.push(tag);
+    }
+    if dry_run {
+        return Ok(format!(
+            "Dry run complete. Would push tags: {}\n",
+            push_tags.join(" ")
         ));
     }
     run_checked(
         Command::new("git")
             .current_dir(root)
-            .args(["push", "origin"])
-            .args(created_tags),
+            .args(["push", "--no-follow-tags", "origin"])
+            .args(
+                push_tags
+                    .iter()
+                    .map(|tag| format!("refs/tags/{tag}:refs/tags/{tag}")),
+            ),
     )?;
-    Ok(format!("Published and pushed tags: {names}\n"))
+    Ok(format!("Tagged and pushed: {}\n", push_tags.join(" ")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn release_plan_propagates_breaks_across_public_normal_dependencies() {
+        let packages = [
+            ("logforth-core", &[][..]),
+            ("logforth-logfmt", &[][..]),
+            ("logforth-syslog", &[][..]),
+            (
+                "logforth-layout-logfmt",
+                &["logforth-core", "logforth-logfmt"][..],
+            ),
+            (
+                "logforth-append-syslog",
+                &["logforth-core", "logforth-syslog"][..],
+            ),
+            (
+                "logforth",
+                &[
+                    "logforth-core",
+                    "logforth-layout-logfmt",
+                    "logforth-append-syslog",
+                    "logforth-syslog",
+                ][..],
+            ),
+        ];
+        let ordered: Vec<_> = packages
+            .into_iter()
+            .map(|(name, deps)| PackageInfo {
+                name: name.into(),
+                version: Version::new(0, 5, 2),
+                dir: PathBuf::new(),
+                manifest_path: PathBuf::new(),
+                normal_deps: deps.iter().map(|d| (*d).into()).collect(),
+                publish_deps: BTreeSet::new(),
+            })
+            .collect();
+        let tags = ordered.iter().map(PackageInfo::tag).collect();
+        let breaking = Version::new(0, 6, 0);
+        let patch = Version::new(0, 5, 3);
+        for (source, impact, expected) in [
+            (
+                "logforth-core",
+                ChangeImpact::Breaking,
+                vec![
+                    ("logforth-core", &breaking),
+                    ("logforth-layout-logfmt", &breaking),
+                    ("logforth-append-syslog", &breaking),
+                    ("logforth", &breaking),
+                ],
+            ),
+            (
+                "logforth-logfmt",
+                ChangeImpact::Breaking,
+                vec![
+                    ("logforth-logfmt", &breaking),
+                    ("logforth-layout-logfmt", &patch),
+                ],
+            ),
+            (
+                "logforth-syslog",
+                ChangeImpact::Breaking,
+                vec![
+                    ("logforth-syslog", &breaking),
+                    ("logforth-append-syslog", &breaking),
+                    ("logforth", &breaking),
+                ],
+            ),
+            (
+                "logforth-append-syslog",
+                ChangeImpact::Patch,
+                vec![("logforth-append-syslog", &patch)],
+            ),
+        ] {
+            let planned =
+                compute_release_plan(&ordered, &tags, &BTreeMap::from([(source.into(), impact)]));
+            let versions: BTreeMap<_, _> = planned
+                .iter()
+                .map(|(n, p)| (n.as_str(), &p.version))
+                .collect();
+            assert_eq!(versions, expected.into_iter().collect(), "{source}");
+        }
+        let planned = compute_release_plan(
+            &ordered,
+            &tags,
+            &BTreeMap::from([
+                ("logforth".into(), ChangeImpact::Patch),
+                ("logforth-core".into(), ChangeImpact::Breaking),
+                ("logforth-syslog".into(), ChangeImpact::Breaking),
+            ]),
+        );
+        assert_eq!(
+            planned["logforth"].reasons,
+            [
+                "fragment (compatible)",
+                "propagated from logforth-core (+3 more)"
+            ]
+        );
+        let new = compute_release_plan(&ordered, &BTreeSet::new(), &BTreeMap::new());
+        assert!(
+            ordered
+                .iter()
+                .all(|p| new[&p.name].version == p.version && new[&p.name].impact.is_none())
+        );
+    }
+
+    #[test]
+    fn bump_uses_stable_and_pre_one_semver_rules() {
+        let stable = Version::new(2, 4, 8);
+        assert_eq!(
+            bump_version(&stable, ChangeImpact::Breaking),
+            Version::new(3, 0, 0)
+        );
+        assert_eq!(
+            bump_version(&stable, ChangeImpact::Minor),
+            Version::new(2, 5, 0)
+        );
+        assert_eq!(
+            bump_version(&stable, ChangeImpact::Patch),
+            Version::new(2, 4, 9)
+        );
+        assert_eq!(
+            bump_version(&Version::new(0, 4, 8), ChangeImpact::Minor),
+            Version::new(0, 4, 9)
+        );
+    }
+
+    #[test]
+    fn staged_targets_preserves_topological_order_and_rejects_version_mismatch() {
+        let version = Version::new(1, 0, 0);
+        let ordered = ["upstream", "unrelated", "dependent"].map(|name| PackageInfo {
+            name: name.into(),
+            version: version.clone(),
+            manifest_path: PathBuf::new(),
+            dir: PathBuf::new(),
+            normal_deps: BTreeSet::new(),
+            publish_deps: BTreeSet::new(),
+        });
+        let mut staged = BTreeMap::from([
+            ("dependent".into(), version.clone()),
+            ("upstream".into(), version.clone()),
+        ]);
+        let targets = staged_targets(&ordered, &staged).unwrap();
+        assert_eq!(
+            targets
+                .iter()
+                .map(|pkg| pkg.name.as_str())
+                .collect::<Vec<_>>(),
+            ["upstream", "dependent"]
+        );
+
+        staged.insert("unknown".into(), version);
+        assert!(staged_targets(&ordered, &staged).is_err());
+        staged.remove("unknown");
+        staged.insert("upstream".into(), Version::new(2, 0, 0));
+        assert!(staged_targets(&ordered, &staged).is_err());
+    }
 }
