@@ -30,7 +30,7 @@ cargo x check              # Check workspace packages across feature configurati
 cargo x test               # Run workspace tests with all features enabled (--no-capture supported)
 cargo x lint               # Run nightly clippy, rustfmt, taplo, typos, hawkeye, and docsrs rustdoc checks
 cargo x lint --fix         # Automatically apply clippy, rustfmt, taplo, and hawkeye fixes
-cargo x changelog          # Browse structured changelogs (see --help)
+cargo x changelog          # Browse and validate structured changelogs (see --help)
 cargo x release            # Inspect, prepare, or publish workspace releases (see --help)
 ```
 
