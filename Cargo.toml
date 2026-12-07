@@ -58,23 +58,23 @@ logforth-logfmt = { version = "0.1.0", path = "libs/logfmt" }
 logforth-syslog = { version = "0.1.0", path = "libs/syslog" }
 
 # Crates.io dependencies
-anstyle = { version = "1.0.14" }
+anstyle = { version = "1.0.15" }
 cargo_metadata = { version = "0.23.1" }
-clap = { version = "4.5.49", features = ["derive"] }
-fastrace = { version = "0.7" }
-jiff = { version = "1.0" }
-libc = { version = "0.2.162" }
-log = { version = "0.4.31", default-features = false }
+clap = { version = "4.6.10", features = ["derive"] }
+fastrace = { version = "0.7.19" }
+jiff = { version = "1.1.0" }
+libc = { version = "0.2.191" }
+log = { version = "0.4.35", default-features = false }
 opentelemetry = { version = "0.33.1", default-features = false }
 opentelemetry-otlp = { version = "0.33.1", default-features = false }
 opentelemetry_sdk = { version = "0.33.1", default-features = false }
-semver = { version = "1.0", features = ["serde"] }
-serde = { version = "1.0", features = ["derive"] }
-serde_json = { version = "1.0" }
-tempfile = { version = "3.16" }
-tokio = { version = "1.53.1", default-features = false }
-toml = { version = "1.0" }
-which = { version = "8.0.0" }
+semver = { version = "1.0.28", features = ["serde"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.157" }
+tempfile = { version = "3.27.0" }
+tokio = { version = "1.54.1", default-features = false }
+toml = { version = "1.2.3" }
+which = { version = "8.0.7" }
 
 [workspace.lints.rust]
 unknown_lints = "deny"
