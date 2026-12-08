@@ -23,17 +23,17 @@ use std::task::Poll;
 use std::task::Waker;
 use std::thread;
 
-use logforth::Diagnostic;
-use logforth::Error;
 use logforth::Logger;
 use logforth::LoggerBuilder;
-use logforth::diagnostic::TaskLocalDiagnostic;
+use logforth::diagnostic::Diagnostic;
 use logforth::diagnostic::task_local::FutureExt;
+use logforth::diagnostic::task_local::TaskLocalDiagnostic;
 use logforth::diagnostic::task_local::TaskLocalFuture;
+use logforth::error::Error;
 use logforth::kv::KeyView;
 use logforth::kv::ValueOwned;
 use logforth::kv::ValueView;
-use logforth::layout::JsonLayout;
+use logforth::layout::json::JsonLayout;
 use tests_integration::RecordingAppender;
 
 const CONST_TASK_DIAG: TaskLocalDiagnostic = TaskLocalDiagnostic::new();

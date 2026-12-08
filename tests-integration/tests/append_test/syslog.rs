@@ -22,20 +22,21 @@ use std::sync::mpsc;
 use std::time::Duration;
 use std::time::UNIX_EPOCH;
 
-use logforth::Append;
-use logforth::Diagnostic;
-use logforth::Error;
-use logforth::Layout;
+use logforth::Logger;
 use logforth::LoggerBuilder;
-use logforth::append::SocketSyslog;
+use logforth::append::Append;
 use logforth::append::syslog::Facility;
 use logforth::append::syslog::Framing;
+use logforth::append::syslog::SocketSyslog;
 use logforth::append::syslog::SocketSyslogBuilder;
 use logforth::append::syslog::SyslogContext;
 use logforth::append::syslog::SyslogFormat;
 use logforth::append::syslog::jiff::tz::TimeZone;
+use logforth::diagnostic::Diagnostic;
 use logforth::diagnostic::StaticDiagnostic;
-use logforth::layout::JsonLayout;
+use logforth::error::Error;
+use logforth::layout::Layout;
+use logforth::layout::json::JsonLayout;
 use logforth::record::Level;
 use logforth::record::Record;
 use logforth::record::RecordBuilder;
@@ -132,7 +133,7 @@ fn syslog_udp_formats_rfc3164_and_rfc5424_across_severity_bands() {
 fn syslog_delivers_nested_records_from_display() {
     use std::fmt;
 
-    struct Nested<'a>(&'a logforth::Logger);
+    struct Nested<'a>(&'a Logger);
 
     impl fmt::Display for Nested<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -408,7 +409,7 @@ mod unix {
 
     #[test]
     fn posix_syslog_dispatches_default_and_configured_appenders() {
-        use logforth::append::PosixSyslog;
+        use logforth::append::syslog::PosixSyslog;
         use logforth::append::syslog::PosixSyslogOptions;
         use logforth::append::syslog::posix_closelog;
         use logforth::append::syslog::posix_openlog;

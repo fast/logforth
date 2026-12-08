@@ -17,12 +17,12 @@ use std::fmt;
 use std::time::Duration;
 use std::time::SystemTime;
 
-use logforth::Layout;
 use logforth::LoggerBuilder;
 use logforth::diagnostic::StaticDiagnostic;
 use logforth::kv::Key;
 use logforth::kv::Value;
-use logforth::layout::TextLayout;
+use logforth::layout::Layout;
+use logforth::layout::text::TextLayout;
 use logforth::layout::text::anstyle::AnsiColor;
 use logforth::layout::text::jiff::tz;
 use logforth::layout::text::jiff::tz::TimeZone;

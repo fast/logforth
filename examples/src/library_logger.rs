@@ -22,7 +22,7 @@
 use logforth::append::Stdout;
 use logforth::diagnostic::StaticDiagnostic;
 use logforth::filter::LevelFilter;
-use logforth::layout::TextLayout;
+use logforth::layout::text::TextLayout;
 use logforth::record::Level;
 
 mod http_client {

@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::Error;
-use crate::ErrorSink;
+use crate::error::Error;
+use crate::error::ErrorSink;
 
 /// An [`ErrorSink`] that silently discards all internal errors.
 #[derive(Debug, Default, Clone)]

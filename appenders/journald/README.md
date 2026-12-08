@@ -1,8 +1,8 @@
 # Logforth Journald Appender
 
-`logforth-append-journald` provides [`Journald`](https://docs.rs/logforth-append-journald/0.5.0/logforth_append_journald/struct.Journald.html), a `logforth_core::Append` implementation for Unix systems that writes structured log entries directly to `systemd-journald` over its [native Unix datagram protocol](https://systemd.io/JOURNAL_NATIVE_PROTOCOL/) without linking `libsystemd`.
+`logforth-append-journald` provides [`Journald`](https://docs.rs/logforth-append-journald/0.5.0/logforth_append_journald/struct.Journald.html), an `Append` implementation for Unix systems that writes structured log entries directly to `systemd-journald` over its [native Unix datagram protocol](https://systemd.io/JOURNAL_NATIVE_PROTOCOL/) without linking `libsystemd`.
 
-Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-journald` feature (exposed on Unix targets as `logforth::append::Journald`). Depend on `logforth-append-journald` directly when composing split `logforth-*` crates onto `logforth-core`.
+Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-journald` feature (exposed on Unix targets under `logforth::append::journald`). Depend on `logforth-append-journald` directly when composing split `logforth-*` crates onto `logforth-core`.
 
 ## Quick start
 
@@ -16,7 +16,7 @@ use logforth_core::LoggerBuilder;
 use logforth_core::filter::LevelFilter;
 use logforth_core::record::Level;
 
-fn main() -> Result<(), logforth_core::Error> {
+fn main() -> Result<(), logforth_core::error::Error> {
     let journald = Journald::new()?
         .with_syslog_identifier("my-service")
         .with_extra_field("VERSION", env!("CARGO_PKG_VERSION"));

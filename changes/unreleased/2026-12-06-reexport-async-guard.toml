@@ -1,4 +1,0 @@
-changes = [
-  { category = "feature", text = "Add `logforth::append::AsyncGuard` re-export behind `append-async`." },
-]
-crates = ["logforth"]

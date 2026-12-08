@@ -17,8 +17,8 @@
 use std::fmt;
 use std::sync::Arc;
 
-use crate::Diagnostic;
-use crate::Error;
+use crate::diagnostic::Diagnostic;
+use crate::error::Error;
 use crate::record::Record;
 
 mod plain_text;
@@ -28,7 +28,7 @@ pub use self::plain_text::PlainTextLayout;
 ///
 /// Implementations append formatted bytes to `buf` without modifying or removing bytes before its
 /// starting length, and omit record framing such as a trailing newline (which belongs to the
-/// owning [`Append`](crate::Append)).
+/// owning [`Append`](crate::append::Append)).
 pub trait Layout: fmt::Debug + Send + Sync + 'static {
     /// Appends the formatted representation of `record` and `diags` to `buf`.
     ///

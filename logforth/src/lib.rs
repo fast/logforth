@@ -67,36 +67,56 @@
 //! # }
 //! ```
 //!
+//! # Modules
+//!
+//! | Module               | Purpose                                                                       |
+//! | -------------------- | ----------------------------------------------------------------------------- |
+//! | [`record`]           | Log records, metadata, and severity levels.                                   |
+//! | [`kv`]               | Structured key-value fields.                                                  |
+//! | [`filter`]           | Filters that select records for a dispatch branch.                            |
+//! | [`diagnostic`]       | Context attached to records.                                                  |
+//! | [`layout`]           | Layouts that format records for output.                                       |
+//! | [`append`]           | Appenders that deliver records to destinations.                               |
+//! | [`error`](mod@error) | Internal errors ([`error::Error`]) and their handlers ([`error::ErrorSink`]). |
+//! | [`bridge`]           | Adapters for other logging frameworks.                                        |
+//!
+//! The facade re-exports both the [`error`](mod@error) module and the [`error!`] logging macro.
+//! Use [`error::StderrErrorSink`] to report internal errors or [`error::BlackHoleErrorSink`] to
+//! discard them.
+//!
 //! # Feature flags
 //!
-//! | Feature            | Enables                                                                                    |
-//! | :----------------- | :----------------------------------------------------------------------------------------- |
-//! | `append-*`         | Additional log destinations and asynchronous dispatch.                                     |
-//! | `layout-*`         | Additional output formats.                                                                 |
-//! | `diagnostic-*`     | Diagnostic context from traces or task-local values.                                       |
-//! | `filter-rustlog`   | Filtering with `RUST_LOG` directives.                                                      |
-//! | `serde`            | `ValueOwned::from_serde`, `kv::serde`, and `serde::Serialize` for [`kv`].                  |
-//! | `starter-log`      | Starter pack: `starter_log`, `bridge-log`, `filter-rustlog`, text/JSON, and `append-file`. |
-//! | `bridge-log`       | `log` facade adapter (`LogBridge`).                                                        |
-//! | `bridge-log-serde` | Structured `log/kv_serde` value bridging in `bridge-log`.                                  |
+//! | Feature                       | Available APIs                                                                                         |
+//! | ----------------------------- | ------------------------------------------------------------------------------------------------------ |
+//! | `append-async`                | `append::asynchronous` (`Async`, `AsyncGuard`, `AsyncBuilder`)                                         |
+//! | `append-fastrace`             | `append::fastrace` (`FastraceEvent`)                                                                   |
+//! | `append-file`                 | `append::file` (`File`, `FileBuilder`)                                                                 |
+//! | `append-journald`             | `append::journald` (`Journald`) on Unix                                                                |
+//! | `append-opentelemetry`        | `append::opentelemetry` (`OpentelemetryLog`, `MakeBody`, `MakeBodyLayout`)                             |
+//! | `append-syslog`               | `append::syslog` (`SocketSyslog`, `PosixSyslog` on Unix)                                               |
+//! | `layout-json`                 | `layout::json` (`JsonLayout`)                                                                          |
+//! | `layout-logfmt`               | `layout::logfmt` (`LogfmtLayout`)                                                                      |
+//! | `layout-text`                 | `layout::text` (`TextLayout`, `color`)                                                                 |
+//! | `layout-google-cloud-logging` | `layout::google_cloud_logging` (`GoogleCloudLoggingLayout`)                                            |
+//! | `diagnostic-task-local`       | `diagnostic::task_local` (`TaskLocalDiagnostic`, `FutureExt`)                                          |
+//! | `diagnostic-fastrace`         | `diagnostic::fastrace` (`FastraceDiagnostic`)                                                          |
+//! | `filter-rustlog`              | `filter::rustlog` (`RustLogFilter`, `RustLogFilterBuilder`)                                            |
+//! | `bridge-log`                  | `bridge::log` (`LogBridge`)                                                                            |
+//! | `bridge-log-serde`            | `bridge::log` (`LogBridge`) with structured `log/kv_serde` values                                      |
+//! | `serde`                       | `kv::ValueOwned::from_serde`, `kv::serde`, and `serde::Serialize` for [`kv`]                           |
+//! | `starter-log`                 | `starter_log` presets with the `log` bridge, `RUST_LOG` filter, text and JSON layouts, and file output |
 //!
 //! [`log`]: https://docs.rs/log/0.4.31/log/
 
 pub use logforth_core::DispatchBuilder;
 pub use logforth_core::Logger;
 pub use logforth_core::LoggerBuilder;
-pub use logforth_core::append::Append;
 pub use logforth_core::builder;
 pub use logforth_core::debug;
-pub use logforth_core::diagnostic::Diagnostic;
 pub use logforth_core::error;
-pub use logforth_core::error::Error;
-pub use logforth_core::error::ErrorSink;
 pub use logforth_core::fatal;
-pub use logforth_core::filter::Filter;
 pub use logforth_core::info;
 pub use logforth_core::kv;
-pub use logforth_core::layout::Layout;
 pub use logforth_core::log;
 pub use logforth_core::record;
 pub use logforth_core::trace;
@@ -105,80 +125,67 @@ pub use logforth_core::warn;
 /// Dispatch log records to various targets.
 pub mod append {
     #[cfg(feature = "append-async")]
+    #[doc(inline)]
     pub use logforth_append_async as asynchronous; // `async` is a keyword
-    #[cfg(feature = "append-async")]
-    pub use logforth_append_async::Async;
-    #[cfg(feature = "append-async")]
-    pub use logforth_append_async::AsyncGuard;
     #[cfg(feature = "append-fastrace")]
-    pub use logforth_append_fastrace::FastraceEvent;
+    #[doc(inline)]
+    pub use logforth_append_fastrace as fastrace;
     #[cfg(feature = "append-file")]
+    #[doc(inline)]
     pub use logforth_append_file as file;
-    #[cfg(feature = "append-file")]
-    pub use logforth_append_file::File;
     #[cfg(all(unix, feature = "append-journald"))]
-    pub use logforth_append_journald::Journald;
+    #[doc(inline)]
+    pub use logforth_append_journald as journald;
     #[cfg(feature = "append-opentelemetry")]
+    #[doc(inline)]
     pub use logforth_append_opentelemetry as opentelemetry;
-    #[cfg(feature = "append-opentelemetry")]
-    pub use logforth_append_opentelemetry::OpentelemetryLog;
     #[cfg(feature = "append-syslog")]
+    #[doc(inline)]
     pub use logforth_append_syslog as syslog;
-    #[cfg(all(unix, feature = "append-syslog"))]
-    pub use logforth_append_syslog::PosixSyslog;
-    #[cfg(feature = "append-syslog")]
-    pub use logforth_append_syslog::SocketSyslog;
     pub use logforth_core::append::*;
 }
 
 /// Bridge logforth with other logging frameworks.
 pub mod bridge {
-    /// Bridge logforth with [`log`].
-    ///
-    /// [`log`]: https://docs.rs/log/0.4.31/log/
     #[cfg(feature = "bridge-log")]
-    pub mod log {
-        pub use logforth_bridge_log::*;
-    }
+    #[doc(inline)]
+    pub use logforth_bridge_log as log;
 }
 
 /// Mapped Diagnostic Context (MDC).
 pub mod diagnostic {
     pub use logforth_core::diagnostic::*;
     #[cfg(feature = "diagnostic-fastrace")]
-    pub use logforth_diagnostic_fastrace::FastraceDiagnostic;
+    #[doc(inline)]
+    pub use logforth_diagnostic_fastrace as fastrace;
     #[cfg(feature = "diagnostic-task-local")]
+    #[doc(inline)]
     pub use logforth_diagnostic_task_local as task_local;
-    #[cfg(feature = "diagnostic-task-local")]
-    pub use logforth_diagnostic_task_local::TaskLocalDiagnostic;
 }
 
 /// Filters for log records.
 pub mod filter {
     pub use logforth_core::filter::*;
     #[cfg(feature = "filter-rustlog")]
+    #[doc(inline)]
     pub use logforth_filter_rustlog as rustlog;
-    #[cfg(feature = "filter-rustlog")]
-    pub use logforth_filter_rustlog::RustLogFilter;
 }
 
 /// Layouts for formatting log records.
 pub mod layout {
     pub use logforth_core::layout::*;
     #[cfg(feature = "layout-google-cloud-logging")]
-    pub use logforth_layout_google_cloud_logging::GoogleCloudLoggingLayout;
+    #[doc(inline)]
+    pub use logforth_layout_google_cloud_logging as google_cloud_logging;
     #[cfg(feature = "layout-json")]
+    #[doc(inline)]
     pub use logforth_layout_json as json;
-    #[cfg(feature = "layout-json")]
-    pub use logforth_layout_json::JsonLayout;
     #[cfg(feature = "layout-logfmt")]
+    #[doc(inline)]
     pub use logforth_layout_logfmt as logfmt;
-    #[cfg(feature = "layout-logfmt")]
-    pub use logforth_layout_logfmt::LogfmtLayout;
     #[cfg(feature = "layout-text")]
+    #[doc(inline)]
     pub use logforth_layout_text as text;
-    #[cfg(feature = "layout-text")]
-    pub use logforth_layout_text::TextLayout;
 }
 
 #[cfg(feature = "starter-log")]

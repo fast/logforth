@@ -17,7 +17,8 @@
 //! `logforth-core` defines the foundational contracts shared across the Logforth ecosystem with
 //! zero mandatory third-party dependencies: explicit [`Logger`] channels, [`Record`](record::Record)
 //! metadata and payloads, [`kv`] structured fields, native logging macros, and the
-//! five extension traits ([`Filter`], [`Diagnostic`], [`Layout`], [`Append`], and [`ErrorSink`]).
+//! five extension traits ([`filter::Filter`], [`diagnostic::Diagnostic`], [`layout::Layout`],
+//! [`append::Append`], and [`error::ErrorSink`]).
 //!
 //! Most applications can use the `logforth` facade crate, which re-exports this crate alongside
 //! optional appender, layout, filter, diagnostic, and bridge crates. Depend on `logforth-core`
@@ -54,28 +55,30 @@
 //!
 //! # API map
 //!
-//! | Area        | Primary APIs                                                                                          | Purpose                                                                                 |
-//! | ----------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-//! | Pipeline    | [`Logger`], [`LoggerBuilder`], [`DispatchBuilder`], [`builder`]                                       | Assemble and share immutable multi-branch logging pipelines without global singletons.  |
-//! | Macros      | [`log!`], [`trace!`], [`debug!`], [`info!`], [`warn!`], [`error!`], [`fatal!`]                        | Emit structured `"key" = value` fields and formatted payloads to a [`Logger`].          |
-//! | Records     | [`record::Record`], [`record::RecordBuilder`], [`record::RecordOwned`], [`record::Level`]             | Represent borrowed log events, owned cross-thread snapshots, and 24 severities.         |
-//! | Key-values  | [`kv::Key`], [`kv::Value`], [`kv::LogValue`], [`kv::ValueView`], [`kv::ValueOwned`], [`kv::Visitor`]  | Capture borrowed or owned structured scalars, byte slices, lists, and maps.             |
-//! | Filtering   | [`Filter`], [`filter::FilterResult`], [`filter::LevelFilter`]                                         | Skip disabled levels before building a record and evaluate per-record filter chains.    |
-//! | Diagnostics | [`Diagnostic`], [`diagnostic::StaticDiagnostic`], [`diagnostic::ThreadLocalDiagnostic`]               | Enrich records with static, scoped thread-local, or composite contextual key-values.    |
-//! | Formatting  | [`Layout`], [`layout::PlainTextLayout`]                                                               | Append formatted record bytes into reusable caller buffers without framing newlines.    |
-//! | Appending   | [`Append`], [`append::Stdout`], [`append::Stderr`], [`append::Testing`]                               | Deliver structured records or formatted byte streams to output destinations.            |
-//! | Errors      | [`Error`], [`ErrorSink`], [`error::StderrErrorSink`], [`error::BlackHoleErrorSink`]                   | Propagate operational errors into best-effort terminal sinks without panic.             |
+//! | Area        | Primary APIs                                                                                         | Purpose                                                                                |
+//! | ----------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+//! | Pipeline    | [`Logger`], [`LoggerBuilder`], [`DispatchBuilder`], [`builder`]                                      | Assemble and share immutable multi-branch logging pipelines without global singletons. |
+//! | Macros      | [`log!`], [`trace!`], [`debug!`], [`info!`], [`warn!`], [`error!`], [`fatal!`]                       | Emit structured `"key" = value` fields and formatted payloads to a [`Logger`].         |
+//! | Records     | [`record::Record`], [`record::RecordBuilder`], [`record::RecordOwned`], [`record::Level`]            | Represent borrowed log events, owned cross-thread snapshots, and 24 severities.        |
+//! | Key-values  | [`kv::Key`], [`kv::Value`], [`kv::LogValue`], [`kv::ValueView`], [`kv::ValueOwned`], [`kv::Visitor`] | Capture borrowed or owned structured scalars, byte slices, lists, and maps.            |
+//! | Filtering   | [`filter::Filter`], [`filter::FilterResult`], [`filter::LevelFilter`]                                | Skip disabled levels before building a record and evaluate per-record filter chains.   |
+//! | Diagnostics | [`diagnostic::Diagnostic`], [`diagnostic::StaticDiagnostic`], [`diagnostic::ThreadLocalDiagnostic`]  | Enrich records with static, scoped thread-local, or composite contextual key-values.   |
+//! | Formatting  | [`layout::Layout`], [`layout::PlainTextLayout`]                                                      | Append formatted record bytes into reusable caller buffers without framing newlines.   |
+//! | Appending   | [`append::Append`], [`append::Stdout`], [`append::Stderr`], [`append::Testing`]                      | Deliver structured records or formatted byte streams to output destinations.           |
+//! | Errors      | [`error::Error`], [`error::ErrorSink`], [`error::StderrErrorSink`], [`error::BlackHoleErrorSink`]    | Propagate operational errors into best-effort terminal sinks without panic.            |
 //!
 //! # Pipeline and safety contracts
 //!
 //! - **No ambient global state**: [`Logger`] is a cheap [`Clone`] handle over a shared pipeline;
 //!   `logforth-core` installs no process-wide singleton.
-//! - **DAG sharing**: [`Filter`], [`Diagnostic`], [`Layout`], [`Append`], and [`ErrorSink`] forward
-//!   through `Arc<T>` and `&'static T` (and `&T` for [`Diagnostic`]) so stateful components can be
-//!   shared across branches or loggers. Implementations of [`Append`] and [`ErrorSink`] must never
-//!   route log records back into their owning [`Logger`].
-//! - **Non-panicking operational errors**: Runtime formatting and I/O failures return [`Error`] and
-//!   route to the active [`ErrorSink`] rather than crashing the host application.
+//! - **DAG sharing**: [`filter::Filter`], [`diagnostic::Diagnostic`], [`layout::Layout`],
+//!   [`append::Append`], and [`error::ErrorSink`] forward through `Arc<T>` and `&'static T` (and
+//!   `&T` for [`diagnostic::Diagnostic`]) so stateful components can be shared across branches or
+//!   loggers. Implementations of [`append::Append`] and [`error::ErrorSink`] must never route log
+//!   records back into their owning [`Logger`].
+//! - **Non-panicking operational errors**: Runtime formatting and I/O failures return
+//!   [`error::Error`] and route to the active [`error::ErrorSink`] rather than crashing the host
+//!   application.
 //! - **Reserved key namespace**: Keys prefixed with `logforth.` in [`kv`] are reserved by Logforth.
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
@@ -88,13 +91,6 @@ pub mod filter;
 pub mod kv;
 pub mod layout;
 pub mod record;
-
-pub use self::append::Append;
-pub use self::diagnostic::Diagnostic;
-pub use self::error::Error;
-pub use self::error::ErrorSink;
-pub use self::filter::Filter;
-pub use self::layout::Layout;
 
 mod logger;
 pub use self::logger::*;

@@ -14,8 +14,8 @@
 
 use std::collections::BTreeMap;
 
-use crate::Diagnostic;
-use crate::Error;
+use crate::diagnostic::Diagnostic;
+use crate::error::Error;
 use crate::kv::KeyOwned;
 use crate::kv::ValueOwned;
 use crate::kv::Visitor;

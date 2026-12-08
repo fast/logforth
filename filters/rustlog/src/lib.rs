@@ -74,7 +74,7 @@
 //!     .dispatch(|d| d.filter(filter).append(Stderr::new()))
 //!     .build();
 //! # drop(logger);
-//! # Ok::<(), logforth_core::Error>(())
+//! # Ok::<(), logforth_core::error::Error>(())
 //! ```
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
@@ -84,9 +84,9 @@ use std::collections::BTreeMap;
 use std::env::VarError;
 use std::str::FromStr;
 
-use logforth_core::Diagnostic;
-use logforth_core::Error;
-use logforth_core::Filter;
+use logforth_core::diagnostic::Diagnostic;
+use logforth_core::error::Error;
+use logforth_core::filter::Filter;
 use logforth_core::filter::FilterResult;
 use logforth_core::filter::LevelFilter;
 use logforth_core::record::Level;
@@ -231,7 +231,7 @@ impl FromStr for RustLogFilter {
 /// let builder = RustLogFilterBuilder::from_default_env()?;
 /// let filter = builder.build();
 /// # drop(filter);
-/// # Ok::<(), logforth_core::Error>(())
+/// # Ok::<(), logforth_core::error::Error>(())
 /// ```
 #[derive(Clone, Debug, Default)]
 pub struct RustLogFilterBuilder {
@@ -277,7 +277,7 @@ impl RustLogFilterBuilder {
     /// let builder = RustLogFilterBuilder::from_default_env()?;
     /// let filter = builder.build();
     /// # drop(filter);
-    /// # Ok::<(), logforth_core::Error>(())
+    /// # Ok::<(), logforth_core::error::Error>(())
     /// ```
     pub fn from_default_env() -> Result<Self, Error> {
         Self::from_env(DEFAULT_FILTER_ENV)
@@ -299,7 +299,7 @@ impl RustLogFilterBuilder {
     /// let builder = RustLogFilterBuilder::from_default_env_or("info")?;
     /// let filter = builder.build();
     /// # drop(filter);
-    /// # Ok::<(), logforth_core::Error>(())
+    /// # Ok::<(), logforth_core::error::Error>(())
     /// ```
     pub fn from_default_env_or(default: impl AsRef<str>) -> Result<Self, Error> {
         Self::from_env_or(DEFAULT_FILTER_ENV, default)
@@ -322,7 +322,7 @@ impl RustLogFilterBuilder {
     /// let builder = RustLogFilterBuilder::from_env("MY_LOG")?;
     /// let filter = builder.build();
     /// # drop(filter);
-    /// # Ok::<(), logforth_core::Error>(())
+    /// # Ok::<(), logforth_core::error::Error>(())
     /// ```
     pub fn from_env(name: impl AsRef<str>) -> Result<Self, Error> {
         match read_env_var(name.as_ref())? {
@@ -347,7 +347,7 @@ impl RustLogFilterBuilder {
     /// let builder = RustLogFilterBuilder::from_env_or("MY_LOG", "info")?;
     /// let filter = builder.build();
     /// # drop(filter);
-    /// # Ok::<(), logforth_core::Error>(())
+    /// # Ok::<(), logforth_core::error::Error>(())
     /// ```
     pub fn from_env_or(name: impl AsRef<str>, default: impl AsRef<str>) -> Result<Self, Error> {
         match read_env_var(name.as_ref())? {
@@ -370,7 +370,7 @@ impl RustLogFilterBuilder {
     /// let builder = RustLogFilterBuilder::from_spec("info,my_crate=debug")?;
     /// let filter = builder.build();
     /// # drop(filter);
-    /// # Ok::<(), logforth_core::Error>(())
+    /// # Ok::<(), logforth_core::error::Error>(())
     /// ```
     pub fn from_spec(spec: impl AsRef<str>) -> Result<Self, Error> {
         let mut builder = Self::new();

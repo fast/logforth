@@ -14,12 +14,13 @@
 
 use std::process::Command;
 
-use logforth::Diagnostic;
-use logforth::Error;
-use logforth::Layout;
 use logforth::Logger;
+use logforth::diagnostic::Diagnostic;
+use logforth::error::Error;
 use logforth::filter::LevelFilter;
-use logforth::layout::TextLayout;
+use logforth::layout::Layout;
+use logforth::layout::text::TextLayout;
+use logforth::layout::text::color;
 use logforth::record::Level;
 use logforth::record::Record;
 use logforth::starter_log;
@@ -118,8 +119,8 @@ fn child_starter_log_colors_piped_streams() {
             .unwrap()
             .parse::<bool>()
             .unwrap();
-        assert_eq!(logforth::layout::text::color::stdout(), default_colored);
-        assert_eq!(logforth::layout::text::color::stderr(), default_colored);
+        assert_eq!(color::stdout(), default_colored);
+        assert_eq!(color::stderr(), default_colored);
 
         for (name, preset) in [
             (

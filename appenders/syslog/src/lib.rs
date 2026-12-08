@@ -81,7 +81,7 @@
 //! Without [`SocketSyslogBuilder::layout`] or `PosixSyslogBuilder::layout`, both appenders emit
 //! only [`Record::payload`](logforth_core::record::Record::payload) as the message body (`MSG`).
 //! They omit [`Record::key_values`](logforth_core::record::Record::key_values),
-//! [`Diagnostic`](logforth_core::Diagnostic) entries, and source location. Configure `.layout(...)`
+//! [`Diagnostic`](logforth_core::diagnostic::Diagnostic) entries, and source location. Configure `.layout(...)`
 //! with `JsonLayout::new()` or `LogfmtLayout::new()` for structured output. To include those
 //! fields in uncolored text without repeating the header timestamp, use
 //! `TextLayout::new().no_timestamp()`.

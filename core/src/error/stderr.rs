@@ -15,8 +15,8 @@
 use std::io;
 use std::io::Write;
 
-use crate::Error;
-use crate::ErrorSink;
+use crate::error::Error;
+use crate::error::ErrorSink;
 
 /// An [`ErrorSink`] that writes internal errors to standard error as `logforth: {err:#}`.
 ///

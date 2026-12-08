@@ -20,7 +20,7 @@
 //!
 //! [`Journald`] encodes each [`Record`] directly in the
 //! [native journal protocol](https://systemd.io/JOURNAL_NATIVE_PROTOCOL/) without formatting
-//! through a text [`Layout`](logforth_core::Layout).
+//! through a text [`Layout`](logforth_core::layout::Layout).
 //!
 //! This crate is available on Unix targets (`cfg(unix)`). On non-Unix targets it compiles as an
 //! empty crate so multi-platform workspaces can keep `logforth-append-journald` enabled.
@@ -47,7 +47,7 @@
 //!     .build();
 //!
 //! logforth_core::info!(logger, ["request_id" = 42u64], "service started");
-//! # Ok::<(), logforth_core::Error>(())
+//! # Ok::<(), logforth_core::error::Error>(())
 //! ```
 
 use std::borrow::Cow;
@@ -57,9 +57,9 @@ use std::os::unix::net::UnixDatagram;
 use std::path::Path;
 use std::path::PathBuf;
 
-use logforth_core::Append;
-use logforth_core::Diagnostic;
-use logforth_core::Error;
+use logforth_core::append::Append;
+use logforth_core::diagnostic::Diagnostic;
+use logforth_core::error::Error;
 use logforth_core::kv::KeyView;
 use logforth_core::kv::ValueView;
 use logforth_core::record::Level;

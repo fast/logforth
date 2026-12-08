@@ -26,7 +26,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use logforth::Logger;
-use logforth::append::OpentelemetryLog;
+use logforth::append::opentelemetry::OpentelemetryLog;
 use logforth::append::opentelemetry::opentelemetry::InstrumentationScope;
 use logforth::append::opentelemetry::opentelemetry::KeyValue;
 use logforth::append::opentelemetry::opentelemetry_sdk::Resource;

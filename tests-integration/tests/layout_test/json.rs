@@ -15,17 +15,17 @@
 use std::time::Duration;
 use std::time::SystemTime;
 
-use logforth::Diagnostic;
-use logforth::Error;
-use logforth::Layout;
 use logforth::LoggerBuilder;
+use logforth::diagnostic::Diagnostic;
 use logforth::diagnostic::StaticDiagnostic;
+use logforth::error::Error;
 use logforth::kv;
 use logforth::kv::Key;
 use logforth::kv::LogValue;
 use logforth::kv::Value;
 use logforth::kv::Visitor;
-use logforth::layout::JsonLayout;
+use logforth::layout::Layout;
+use logforth::layout::json::JsonLayout;
 use logforth::layout::json::jiff::tz;
 use logforth::layout::json::jiff::tz::TimeZone;
 use logforth::record::Level;

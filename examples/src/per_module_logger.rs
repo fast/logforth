@@ -27,7 +27,7 @@ mod logging {
     use logforth::append::Stdout;
     use logforth::filter::LevelFilter;
     use logforth::filter::rustlog::RustLogFilterBuilder;
-    use logforth::layout::TextLayout;
+    use logforth::layout::text::TextLayout;
     use logforth::record::Level;
 
     static SINK: LazyLock<Arc<Stdout>> =

@@ -1,8 +1,8 @@
 # Logforth Async Appender
 
-`logforth-append-async` provides [`Async`](https://docs.rs/logforth-append-async/0.5.0/logforth_append_async/struct.Async.html), [`AsyncGuard`](https://docs.rs/logforth-append-async/0.5.0/logforth_append_async/struct.AsyncGuard.html), and [`AsyncBuilder`](https://docs.rs/logforth-append-async/0.5.0/logforth_append_async/struct.AsyncBuilder.html), a composable background-thread `logforth_core::Append` decorator that decouples caller threads from downstream I/O.
+`logforth-append-async` provides [`Async`](https://docs.rs/logforth-append-async/0.5.0/logforth_append_async/struct.Async.html), [`AsyncGuard`](https://docs.rs/logforth-append-async/0.5.0/logforth_append_async/struct.AsyncGuard.html), and [`AsyncBuilder`](https://docs.rs/logforth-append-async/0.5.0/logforth_append_async/struct.AsyncBuilder.html), a composable background-thread `Append` decorator that decouples caller threads from downstream I/O.
 
-Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-async` feature (exposed as `logforth::append::{Async, AsyncGuard}` and `logforth::append::asynchronous::AsyncBuilder`). Depend on `logforth-append-async` directly when composing split `logforth-*` crates onto `logforth-core`.
+Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-async` feature (exposed under `logforth::append::asynchronous`). Depend on `logforth-append-async` directly when composing split `logforth-*` crates onto `logforth-core`.
 
 ## Quick start
 
@@ -17,7 +17,7 @@ use logforth_append_async::AsyncBuilder;
 use logforth_core::LoggerBuilder;
 use logforth_core::append::Stderr;
 
-fn main() -> Result<(), logforth_core::Error> {
+fn main() -> Result<(), logforth_core::error::Error> {
     let (async_append, _guard) = AsyncBuilder::new("logforth-async")
         .max_buffered_records(NonZeroUsize::new(1024).unwrap())
         .overflow_drop_incoming()

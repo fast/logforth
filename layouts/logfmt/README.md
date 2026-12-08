@@ -1,6 +1,6 @@
 # Logforth Logfmt Layout
 
-`logforth-layout-logfmt` provides [`LogfmtLayout`](https://docs.rs/logforth-layout-logfmt/0.5.0/logforth_layout_logfmt/struct.LogfmtLayout.html), implementing `logforth_core::Layout` in the single-line [`logfmt`](https://brandur.org/logfmt) (`key=value`) format with timezone-aware [`jiff`](https://crates.io/crates/jiff) timestamps.
+`logforth-layout-logfmt` provides [`LogfmtLayout`](https://docs.rs/logforth-layout-logfmt/0.5.0/logforth_layout_logfmt/struct.LogfmtLayout.html), implementing `Layout` in the single-line [`logfmt`](https://brandur.org/logfmt) (`key=value`) format with timezone-aware [`jiff`](https://crates.io/crates/jiff) timestamps.
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `layout-logfmt` feature. Depend on `logforth-layout-logfmt` directly when composing split `logforth-*` crates onto `logforth-core`, or use [`logforth-logfmt`](https://crates.io/crates/logforth-logfmt) directly for standalone `logfmt` encoding and decoding without `logforth-core`.
 

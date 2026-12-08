@@ -15,12 +15,12 @@
 use std::time::Duration;
 use std::time::SystemTime;
 
-use logforth::Layout;
 use logforth::LoggerBuilder;
 use logforth::diagnostic::StaticDiagnostic;
 use logforth::kv::Key;
 use logforth::kv::Value;
-use logforth::layout::LogfmtLayout;
+use logforth::layout::Layout;
+use logforth::layout::logfmt::LogfmtLayout;
 use logforth::layout::logfmt::jiff::tz;
 use logforth::layout::logfmt::jiff::tz::TimeZone;
 use logforth::record::Level;

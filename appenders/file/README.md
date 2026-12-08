@@ -1,8 +1,8 @@
 # Logforth File Appender
 
-`logforth-append-file` provides [`File`](https://docs.rs/logforth-append-file/0.5.0/logforth_append_file/struct.File.html) and [`FileBuilder`](https://docs.rs/logforth-append-file/0.5.0/logforth_append_file/struct.FileBuilder.html), a `logforth_core::Append` implementation for writing log records to a single append-mode file or time- and size-rotated segment files.
+`logforth-append-file` provides [`File`](https://docs.rs/logforth-append-file/0.5.0/logforth_append_file/struct.File.html) and [`FileBuilder`](https://docs.rs/logforth-append-file/0.5.0/logforth_append_file/struct.FileBuilder.html), an `Append` implementation for writing log records to a single append-mode file or time- and size-rotated segment files.
 
-Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-file` feature (exposed as `logforth::append::File`, `logforth::append::file::FileBuilder`, and the re-exported `logforth::append::file::jiff`). Depend on `logforth-append-file` directly when composing split `logforth-*` crates onto `logforth-core`.
+Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-file` feature (exposed under `logforth::append::file`). Depend on `logforth-append-file` directly when composing split `logforth-*` crates onto `logforth-core`.
 
 ## Quick start
 
@@ -20,7 +20,7 @@ use logforth_core::LoggerBuilder;
 use logforth_core::filter::LevelFilter;
 use logforth_layout_json::JsonLayout;
 
-fn main() -> Result<(), logforth_core::Error> {
+fn main() -> Result<(), logforth_core::error::Error> {
     let file = FileBuilder::new("logs", "my_app")
         .filename_suffix("log")
         .layout(JsonLayout::new())
@@ -48,7 +48,7 @@ use logforth_append_async::AsyncBuilder;
 use logforth_append_file::FileBuilder;
 use logforth_core::LoggerBuilder;
 
-fn main() -> Result<(), logforth_core::Error> {
+fn main() -> Result<(), logforth_core::error::Error> {
     let file = FileBuilder::new("logs", "my_app")
         .filename_suffix("log")
         .rollover_daily()

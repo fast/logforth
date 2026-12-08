@@ -16,12 +16,12 @@ use std::fmt;
 use std::fmt::Write;
 use std::time::SystemTime;
 
-use crate::Diagnostic;
-use crate::Error;
-use crate::Layout;
+use crate::diagnostic::Diagnostic;
+use crate::error::Error;
 use crate::kv::KeyView;
 use crate::kv::ValueView;
 use crate::kv::Visitor;
+use crate::layout::Layout;
 use crate::record::Record;
 
 /// A zero-dependency layout that formats log records as plain text.

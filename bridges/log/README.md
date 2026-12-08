@@ -33,7 +33,7 @@ use logforth_core::append::Stderr;
 use logforth_core::filter::LevelFilter;
 use logforth_core::record::Level;
 
-fn main() -> Result<(), logforth_core::Error> {
+fn main() -> Result<(), logforth_core::error::Error> {
     let logger = LoggerBuilder::new()
         .dispatch(|d| {
             d.filter(LevelFilter::MoreSevereEqual(Level::Info))

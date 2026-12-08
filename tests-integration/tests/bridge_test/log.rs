@@ -23,6 +23,8 @@ use log::kv::Source;
 use log::kv::Value;
 use log::kv::VisitSource;
 use logforth::bridge::log::LogBridge;
+use logforth::bridge::log::log;
+use logforth::filter::Filter;
 use logforth::filter::LevelFilter;
 use logforth::filter::rustlog::RustLogFilterBuilder;
 use logforth::kv::ValueOwned;
@@ -32,7 +34,7 @@ use logforth::record::RecordBuilder;
 use serde::Serialize;
 use tests_integration::RecordingAppender;
 
-fn recording_bridge(filter: impl logforth::Filter) -> (LogBridge, RecordingAppender) {
+fn recording_bridge(filter: impl Filter) -> (LogBridge, RecordingAppender) {
     let appender = RecordingAppender::default();
     let logger = logforth::builder()
         .dispatch(|d| d.filter(filter).append(appender.clone()))
@@ -52,10 +54,7 @@ fn max_level_accessors_enabled_and_flush() {
     }
 
     let noop = LogBridge::default();
-    assert_eq!(
-        noop.max_level(),
-        logforth::bridge::log::log::LevelFilter::Off
-    );
+    assert_eq!(noop.max_level(), log::LevelFilter::Off);
     assert!(!noop.logger().enabled(Level::Error));
     for (filter, expected) in [
         (LevelFilter::Equal(Level::Fatal), log::LevelFilter::Off),

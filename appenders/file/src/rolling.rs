@@ -29,7 +29,7 @@ use jiff::SignedDuration;
 use jiff::Timestamp;
 use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
-use logforth_core::Error;
+use logforth_core::error::Error;
 
 use crate::rotation::Rotation;
 

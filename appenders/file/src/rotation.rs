@@ -19,7 +19,7 @@ use jiff::Timestamp;
 use jiff::ToSpan;
 use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
-use logforth_core::Error;
+use logforth_core::error::Error;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rotation {

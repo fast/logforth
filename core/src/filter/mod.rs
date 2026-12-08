@@ -28,7 +28,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use crate::Diagnostic;
+use crate::diagnostic::Diagnostic;
 use crate::record::Level;
 use crate::record::Record;
 

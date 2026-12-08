@@ -14,7 +14,7 @@
 
 //! File appender for writing log records to a single file or rotating segment files.
 //!
-//! [`File`] formats each record with a configured [`Layout`](logforth_core::Layout), appends a
+//! [`File`] formats each record with a configured [`Layout`](logforth_core::layout::Layout), appends a
 //! trailing newline, and writes directly to an append-mode file. Construct an instance with
 //! [`FileBuilder`].
 //!

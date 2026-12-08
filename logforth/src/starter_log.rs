@@ -22,18 +22,18 @@
 
 use logforth_bridge_log::LogBridge;
 
-use crate::Append;
-use crate::Error;
-use crate::ErrorSink;
-use crate::Filter;
-use crate::Layout;
 use crate::Logger;
 use crate::LoggerBuilder;
 use crate::append;
+use crate::append::Append;
 use crate::builder;
+use crate::error::Error;
+use crate::error::ErrorSink;
 use crate::error::StderrErrorSink;
+use crate::filter::Filter;
 use crate::filter::rustlog::RustLogFilterBuilder;
-use crate::layout::TextLayout;
+use crate::layout::Layout;
+use crate::layout::text::TextLayout;
 use crate::layout::text::color;
 
 mod sealed {
@@ -286,7 +286,7 @@ impl LogStarter {
     ///
     /// ```
     /// let logger = logforth::starter_log::stdout().try_build()?;
-    /// # Ok::<(), logforth::Error>(())
+    /// # Ok::<(), logforth::error::Error>(())
     /// ```
     pub fn try_build(self) -> Result<Logger, Error> {
         let Self {

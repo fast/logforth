@@ -22,7 +22,7 @@
 
 use fastrace::Span;
 use fastrace::collector::SpanContext;
-use logforth::append::OpentelemetryLog;
+use logforth::append::opentelemetry::OpentelemetryLog;
 use logforth::append::opentelemetry::opentelemetry::InstrumentationScope;
 use logforth::append::opentelemetry::opentelemetry::Key;
 use logforth::append::opentelemetry::opentelemetry_sdk::Resource;
@@ -30,7 +30,7 @@ use logforth::append::opentelemetry::opentelemetry_sdk::error::OTelSdkResult;
 use logforth::append::opentelemetry::opentelemetry_sdk::logs::LogBatch;
 use logforth::append::opentelemetry::opentelemetry_sdk::logs::LogExporter;
 use logforth::append::opentelemetry::opentelemetry_sdk::logs::SdkLoggerProvider;
-use logforth::diagnostic::FastraceDiagnostic;
+use logforth::diagnostic::fastrace::FastraceDiagnostic;
 
 #[derive(Debug, Default)]
 struct ConsoleLogExporter {
