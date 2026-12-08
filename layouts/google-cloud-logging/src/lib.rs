@@ -269,7 +269,10 @@ impl Layout for GoogleCloudLoggingLayout {
 
         let mut labels = BTreeMap::new();
         let mut payload_fields = BTreeMap::new();
-        let mut route = |key: KeyView, value: ValueView| {
+        let route = |key: KeyView,
+                     value: ValueView,
+                     labels: &mut BTreeMap<_, _>,
+                     payload_fields: &mut BTreeMap<_, _>| {
             if self.label_keys.contains(key.as_str()) {
                 labels.insert(key.to_owned(), value_to_cow_str(value));
             } else {
@@ -277,48 +280,51 @@ impl Layout for GoogleCloudLoggingLayout {
             }
         };
 
+        let mut diag_trace = None;
         let mut diag_span = None;
-        let mut trace = None;
-        let mut span_id = None;
         let mut trace_sampled = None;
-        if let Some(project_id) = &self.trace_project_id {
-            let mut diag_trace = None;
-            diags.visit(&mut |key: KeyView, value: ValueView| {
+        diags.visit(&mut |key: KeyView, value: ValueView| {
+            if self.trace_project_id.is_some() {
                 match key.as_str() {
                     KEY_TRACE_ID => diag_trace = copy_id::<32>(value),
                     KEY_SPAN_ID => diag_span = copy_id::<16>(value),
                     KEY_SAMPLED => trace_sampled = value.to_bool(),
                     _ => {}
                 }
-                Ok(())
-            })?;
-            if let Some(id) = diag_trace {
-                let id = std::str::from_utf8(&id).expect("validated hex trace ID");
-                trace = Some(format!("projects/{project_id}/traces/{id}"));
-                span_id = diag_span
-                    .as_ref()
-                    .map(|span| std::str::from_utf8(span).expect("validated hex span ID"));
-            } else {
-                trace_sampled = None;
             }
-        }
-
-        diags.visit(&mut |key: KeyView, value: ValueView| {
-            let consumed = trace.is_some()
-                && match key.as_str() {
-                    KEY_TRACE_ID => true,
-                    KEY_SPAN_ID => span_id.is_some(),
-                    KEY_SAMPLED => trace_sampled.is_some(),
-                    _ => false,
-                };
-            if !consumed {
-                route(key, value);
-            }
+            route(key, value, &mut labels, &mut payload_fields);
             Ok(())
         })?;
 
+        let mut trace = None;
+        let mut span_id = None;
+        if let (Some(project_id), Some(id)) = (&self.trace_project_id, diag_trace) {
+            let id = std::str::from_utf8(&id).expect("validated hex trace ID");
+            trace = Some(format!("projects/{project_id}/traces/{id}"));
+            span_id = diag_span
+                .as_ref()
+                .map(|span| std::str::from_utf8(span).expect("validated hex span ID"));
+
+            let mut remove = |key: &str| {
+                if self.label_keys.contains(key) {
+                    labels.remove(key);
+                } else {
+                    payload_fields.remove(key);
+                }
+            };
+            remove(KEY_TRACE_ID);
+            if span_id.is_some() {
+                remove(KEY_SPAN_ID);
+            }
+            if trace_sampled.is_some() {
+                remove(KEY_SAMPLED);
+            }
+        } else {
+            trace_sampled = None;
+        }
+
         for (key, value) in record.key_values() {
-            route(key, value);
+            route(key, value, &mut labels, &mut payload_fields);
         }
 
         let source_location = match (record.file(), record.line(), record.module_path()) {
