@@ -143,21 +143,9 @@ impl AsyncGuard {
     ///
     /// # Errors
     ///
-    /// Returns an error if called from the worker thread, if shutdown has started, or if the
-    /// worker exits before acknowledging the flush.
+    /// Returns an error if the channel is closed or the worker exits before acknowledging the
+    /// flush.
     pub fn flush(&self) -> Result<(), Error> {
-        if self
-            .handle
-            .as_ref()
-            .is_some_and(|h| h.thread().id() == thread::current().id())
-        {
-            return Err(Error::new(
-                "cannot flush async appender from its own worker thread",
-            ));
-        }
-        if self.shutdown.load(atomic::Ordering::Acquire) {
-            return Err(Error::new("async appender has shut down"));
-        }
         let Some(sender) = &self.sender else {
             return Ok(());
         };
@@ -174,22 +162,7 @@ impl AsyncGuard {
 impl Drop for AsyncGuard {
     fn drop(&mut self) {
         self.shutdown.store(true, atomic::Ordering::Release);
-        let on_worker = self
-            .handle
-            .as_ref()
-            .is_some_and(|h| h.thread().id() == thread::current().id());
         if let Some(sender) = self.sender.take() {
-            if on_worker {
-                match sender {
-                    TaskSender::Unbounded(tx) => {
-                        let _ = tx.send(Task::Shutdown);
-                    }
-                    TaskSender::BoundedBlock(tx) | TaskSender::BoundedDrop(tx) => {
-                        let _ = tx.try_send(Task::Shutdown);
-                    }
-                }
-                return;
-            }
             let _ = sender.send_blocking(Task::Shutdown);
         }
         if let Some(handle) = self.handle.take() {
@@ -400,10 +373,6 @@ impl Diagnostic for OwnedDiagnostic {
     }
 }
 
-fn sink_error(error_sink: &dyn ErrorSink, err: &Error) {
-    let _ = catch_unwind(AssertUnwindSafe(|| error_sink.sink(err)));
-}
-
 fn run_worker(
     receiver: mpsc::Receiver<Task>,
     appends: Vec<Box<dyn Append>>,
@@ -417,7 +386,7 @@ fn run_worker(
                 for append in &appends {
                     if let Err(err) = catch_panic(|| append.append(&record, &diags)) {
                         let err = Error::new("failed to append record").with_source(err);
-                        sink_error(&*error_sink, &err);
+                        error_sink.sink(&err);
                     }
                 }
             });
