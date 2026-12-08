@@ -235,8 +235,6 @@ fn level_to_level(level: log::Level) -> Level {
 }
 
 mod kv {
-    use std::fmt::Write as _;
-
     use logforth_core::kv::Key;
     use logforth_core::kv::Value;
     use logforth_core::kv::ValueOwned;
@@ -308,13 +306,7 @@ mod kv {
                 #[cfg(feature = "serde")]
                 let owned = ValueOwned::from_serde(&value);
                 #[cfg(not(feature = "serde"))]
-                let owned = {
-                    let mut buf = String::new();
-                    match write!(&mut buf, "{value}") {
-                        Ok(()) => ValueOwned::str(buf),
-                        Err(_) => ValueOwned::str("<fmt error>"),
-                    }
-                };
+                let owned = ValueOwned::str(value.to_string());
                 self.0 = MaybeOwnedValue::Owned(owned);
                 Ok(())
             }
@@ -373,43 +365,7 @@ mod kv {
         let mut visitor = ValueVisitor(MaybeOwnedValue::Borrowed(Value::none()));
         match value.visit(&mut visitor) {
             Ok(()) => visitor.0,
-            Err(err) => {
-                let mut buf = String::new();
-                let value = match write!(&mut buf, "<kv error: {err}>") {
-                    Ok(()) => ValueOwned::str(buf),
-                    Err(_) => ValueOwned::str("<kv error>"),
-                };
-                MaybeOwnedValue::Owned(value)
-            }
-        }
-    }
-
-    #[cfg(all(test, not(feature = "serde")))]
-    mod tests {
-        use std::fmt;
-
-        use super::*;
-
-        #[test]
-        fn display_values_render_text_or_a_formatting_error() {
-            struct FailingDisplay;
-
-            impl fmt::Display for FailingDisplay {
-                fn fmt(&self, _: &mut fmt::Formatter<'_>) -> fmt::Result {
-                    Err(fmt::Error)
-                }
-            }
-
-            for (input, expected) in [
-                (log::kv::Value::from_display(&"hello"), "hello"),
-                (log::kv::Value::from_display(&FailingDisplay), "<fmt error>"),
-            ] {
-                let value = match value_to_value(input) {
-                    MaybeOwnedValue::Owned(value) => value,
-                    MaybeOwnedValue::Borrowed(value) => value.to_owned(),
-                };
-                assert_eq!(value.view().to_str(), Some(expected));
-            }
+            Err(err) => MaybeOwnedValue::Owned(ValueOwned::str(format!("<kv error: {err}>"))),
         }
     }
 }

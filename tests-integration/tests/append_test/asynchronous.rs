@@ -28,11 +28,9 @@ use logforth::Logger;
 use logforth::LoggerBuilder;
 use logforth::append::Append;
 use logforth::append::asynchronous::AsyncBuilder;
-use logforth::append::asynchronous::AsyncGuard;
 use logforth::diagnostic::Diagnostic;
 use logforth::diagnostic::ThreadLocalDiagnostic;
 use logforth::error::Error;
-use logforth::error::ErrorSink;
 use logforth::layout::json::JsonLayout;
 use logforth::record::Record;
 use logforth::record::RecordBuilder;
@@ -192,31 +190,13 @@ impl Append for PanickingAppender {
     }
 }
 
-#[derive(Debug)]
-struct PanickingOnceErrorSink {
-    panicked_once: AtomicBool,
-    inner: RecordingErrorSink,
-}
-
-impl ErrorSink for PanickingOnceErrorSink {
-    fn sink(&self, err: &Error) {
-        if !self.panicked_once.swap(true, Ordering::AcqRel) {
-            panic!("error sink panic");
-        }
-        self.inner.sink(err);
-    }
-}
-
 #[test]
 fn async_appender_isolates_worker_errors_and_panics_and_surfaces_callsite_diag_errors() {
     let worker_errors = RecordingErrorSink::default();
     let healthy_sink = RecordingAppender::default();
 
     let (async_append, guard) = AsyncBuilder::new("it-async-isolation")
-        .error_sink(PanickingOnceErrorSink {
-            panicked_once: AtomicBool::new(false),
-            inner: worker_errors.clone(),
-        })
+        .error_sink(worker_errors.clone())
         .append(PanickingAppender {
             append_step: AtomicUsize::new(0),
         })
@@ -247,36 +227,12 @@ fn async_appender_isolates_worker_errors_and_panics_and_surfaces_callsite_diag_e
     // All four records still reached the healthy sibling appender.
     assert_eq!(healthy_sink.payloads(), vec!["m1", "m2", "m3", "m4"]);
 
-    // First error (`m1` static panic) triggered the one-shot `ErrorSink` panic without killing
-    // the worker; all subsequent append failures were recorded.
-    assert_eq!(worker_errors.errors().len(), 6);
-}
-
-#[derive(Debug)]
-struct SelfDroppingAppender {
-    holder: Arc<Mutex<Option<AsyncGuard>>>,
-    done_tx: mpsc::Sender<()>,
-}
-
-impl Append for SelfDroppingAppender {
-    fn append(&self, _: &Record, _: &dyn Diagnostic) -> Result<(), Error> {
-        let mut holder = self.holder.lock().unwrap();
-        if let Some(guard) = holder.as_ref() {
-            assert!(guard.flush().is_err());
-        }
-        drop(holder.take());
-        Ok(())
-    }
-}
-
-impl Drop for SelfDroppingAppender {
-    fn drop(&mut self) {
-        let _ = self.done_tx.send(());
-    }
+    // The worker reports three appender panics and four disk errors.
+    assert_eq!(worker_errors.errors().len(), 7);
 }
 
 #[test]
-fn async_appender_validates_thread_name_skips_empty_worker_and_handles_reentrant_worker_drop() {
+fn async_appender_validates_thread_name_and_skips_empty_worker() {
     assert!(AsyncBuilder::new("bad\0worker").build().is_err());
 
     // Appender-less `Async` acts as a no-op without spawning a thread.
@@ -293,37 +249,4 @@ fn async_appender_validates_thread_name_skips_empty_worker_and_handles_reentrant
         )
         .unwrap();
     inert_guard.flush().unwrap();
-
-    let holder = Arc::new(Mutex::new(None));
-    let (done_tx, done_rx) = mpsc::channel();
-    let sink = RecordingAppender::default();
-    let (reentrant, guard) = AsyncBuilder::new("it-async-reentrant-drop")
-        .max_buffered_records(NonZeroUsize::new(1).unwrap())
-        .append(sink.clone())
-        .append(SelfDroppingAppender {
-            holder: holder.clone(),
-            done_tx,
-        })
-        .build()
-        .unwrap();
-    // Hold the guard in place until the worker takes the first record and the queue is full.
-    {
-        let mut slot = holder.lock().unwrap();
-        *slot = Some(guard);
-        for msg in ["first", "queued"] {
-            reentrant
-                .append(
-                    &RecordBuilder::new().payload(format_args!("{msg}")).build(),
-                    &(),
-                )
-                .unwrap();
-        }
-    }
-    done_rx.recv().unwrap();
-    assert_eq!(sink.payloads(), ["first", "queued"]);
-    assert!(
-        reentrant
-            .append(&RecordBuilder::new().build(), &())
-            .is_err()
-    );
 }

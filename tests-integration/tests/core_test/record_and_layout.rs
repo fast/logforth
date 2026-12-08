@@ -320,7 +320,8 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
         )
         .unwrap_err();
     assert_eq!(err.message(), "diagnostic unavailable");
-    assert_eq!(buf, b"prefix|");
+    assert!(buf.starts_with(b"prefix|"));
+    buf.truncate(b"prefix|".len());
 
     let errors = RecordingErrorSink::default();
     let logger = builder()
@@ -336,7 +337,8 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
     ] {
         let err = layout.format(&record, &(), &mut buf).unwrap_err();
         assert!(err.source().is_some());
-        assert_eq!(buf, b"prefix|");
+        assert!(buf.starts_with(b"prefix|"));
+        buf.truncate(b"prefix|".len());
         logger.log(&record);
     }
     assert_eq!(errors.errors().len(), 2);

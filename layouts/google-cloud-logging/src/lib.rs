@@ -111,9 +111,8 @@ const KEY_SAMPLED: &str = "sampled";
 ///
 /// # Errors
 ///
-/// [`Layout::format`] returns an [`Error`] without modifying `buf` if [`Record::time`] falls
-/// outside `jiff::Timestamp`'s representable range, if visiting [`Diagnostic`] fails, or if JSON
-/// serialization fails.
+/// [`Layout::format`] returns an [`Error`] if [`Record::time`] falls outside `jiff::Timestamp`'s
+/// representable range, if visiting [`Diagnostic`] fails, or if JSON serialization fails.
 ///
 /// [Google Cloud Structured Logging]: https://cloud.google.com/logging/docs/structured-logging
 ///
@@ -343,11 +342,7 @@ impl Layout for GoogleCloudLoggingLayout {
             source_location,
         };
 
-        let start_len = buf.len();
-        if let Err(err) = serde_json::to_writer(&mut *buf, &record_line) {
-            buf.truncate(start_len);
-            return Err(Error::new("failed to serialize log record").with_source(err));
-        }
-        Ok(())
+        serde_json::to_writer(&mut *buf, &record_line)
+            .map_err(|err| Error::new("failed to serialize log record").with_source(err))
     }
 }
