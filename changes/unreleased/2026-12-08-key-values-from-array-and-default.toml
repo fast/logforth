@@ -1,0 +1,4 @@
+changes = [
+  { category = "feature", text = "Add `Default` and fixed-size array `From<&[(Key, Value); N]>` / `From<&[(KeyOwned, ValueOwned); N]>` implementations for `kv::KeyValues`." },
+]
+crates = ["logforth-core"]
