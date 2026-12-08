@@ -1,5 +1,4 @@
 changes = [
-  { category = "performance", text = "Avoid heap allocations when snapshotting inline string literal values in native logging macros by preserving `ValueView::StaticStr` provenance." },
   { category = "feature", text = "Add `&mut T` forwarding implementations for `kv::LogValue` and `diagnostic::Diagnostic`, and `From<Box<str>>` implementations for `kv::KeyOwned` and `kv::ValueOwned`." },
 ]
 crates = ["logforth-core"]

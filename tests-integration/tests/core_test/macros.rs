@@ -27,10 +27,7 @@ use std::task::Poll;
 use std::task::Waker;
 
 use logforth_core::Logger;
-use logforth_core::append::Append;
 use logforth_core::builder;
-use logforth_core::diagnostic::Diagnostic;
-use logforth_core::error::Error;
 use logforth_core::filter::LevelFilter;
 use logforth_core::kv;
 use logforth_core::kv::LogValue;
@@ -38,7 +35,6 @@ use logforth_core::kv::Value;
 use logforth_core::kv::ValueOwned;
 use logforth_core::kv::ValueView;
 use logforth_core::record::Level;
-use logforth_core::record::Record;
 use tests_integration::RecordingAppender;
 
 #[no_implicit_prelude]
@@ -136,50 +132,16 @@ fn all_macro_levels_and_argument_forms_capture_callsite_location_and_fields() {
 }
 
 #[test]
-fn macro_preserves_inline_string_literals_across_snapshots() {
-    fn check_strings(record: &Record) {
-        let kvs = record.key_values();
-        assert_eq!(kvs.get("env").unwrap().to_static_str(), Some("prod"));
-        assert_eq!(kvs.get("raw").unwrap().to_static_str(), Some("raw"));
-        let local = kvs.get("local_static").unwrap();
-        assert_eq!(local.to_static_str(), None);
-        assert_eq!(local.to_str(), Some("before"));
-    }
-
-    #[derive(Debug)]
-    struct CheckBeforeSnapshot(RecordingAppender);
-
-    impl Append for CheckBeforeSnapshot {
-        fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
-            check_strings(record);
-            self.0.append(record, diags)
-        }
-    }
-
-    let sink = RecordingAppender::default();
-    let logger = builder()
-        .dispatch(|d| d.append(CheckBeforeSnapshot(sink.clone())))
-        .build();
-    let local_static: &'static str = "before";
-    logforth_core::info!(
-        logger,
-        [
-            "env" = "prod",
-            "local_static" = local_static,
-            "raw" = r"raw"
-        ]
-    );
-    sink.events()[0].record.with(|r| check_strings(&r));
-}
-
-#[test]
 fn macro_captures_scalar_and_byte_literals_and_literal_prefixed_expressions() {
     let sink = RecordingAppender::default();
     let logger = builder().dispatch(|d| d.append(sink.clone())).build();
+    let delta = 3_i64;
     logforth_core::info!(
         logger,
         [
             "negative" = -1,
+            "neg_local" = -delta,
+            "neg_group" = -(delta + 1),
             "wide" = -1_i128,
             "integer" = 42,
             "float" = 2.5,
@@ -195,6 +157,8 @@ fn macro_captures_scalar_and_byte_literals_and_literal_prefixed_expressions() {
     sink.events()[0].record.with(|r| {
         let kvs = r.key_values();
         assert!(matches!(kvs.get("negative"), Some(ValueView::I64(-1))));
+        assert!(matches!(kvs.get("neg_local"), Some(ValueView::I64(-3))));
+        assert!(matches!(kvs.get("neg_group"), Some(ValueView::I64(-4))));
         assert!(matches!(kvs.get("wide"), Some(ValueView::I128(-1))));
         assert!(matches!(kvs.get("integer"), Some(ValueView::I64(42))));
         assert_eq!(kvs.get("float").unwrap().to_f64(), Some(2.5));
@@ -395,7 +359,7 @@ fn macro_borrows_non_copy_locals_releases_level_guards_and_respects_hygiene() {
     events[2].record.with(|r| {
         assert_eq!(r.payload().to_string(), "no prelude kv");
         assert_eq!(r.key_values().get("k").unwrap().to_i64(), Some(1));
-        assert_eq!(r.key_values().get("s").unwrap().to_static_str(), Some("ok"));
+        assert_eq!(r.key_values().get("s").unwrap().to_str(), Some("ok"));
     });
 }
 

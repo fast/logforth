@@ -825,8 +825,8 @@ impl<'a> Value<'a> {
 /// [`Value::debug`] or [`Value::display`].
 ///
 /// Capturing a string through [`LogValue::log_value`] ties its borrow to `&self` and yields
-/// [`ValueView::BorrowedStr`]. Native logging macros preserve `'static` provenance for inline
-/// string literals. Use [`Value::static_str`] for other `'static` strings.
+/// [`ValueView::BorrowedStr`]. Pass [`Value::static_str`] explicitly to preserve a string's
+/// `'static` lifetime across asynchronous boundaries.
 pub trait LogValue {
     /// Projects `self` as a borrowed [`Value`].
     fn log_value(&self) -> Value<'_>;
@@ -1182,25 +1182,26 @@ impl ValueOwned {
     }
 }
 
-/// A log value whose first dereference or display computes a snapshot shared across dispatches.
+/// A log value whose snapshot is shared across dispatches.
 ///
-/// Display formats the snapshot through its [`ValueView`]. Debug formatting
-/// does not invoke the initializer. With a `Send` initializer, the value implements [`LogValue`]
-/// for structured fields.
+/// Dereferencing, displaying, or serializing via `serde::Serialize` (with the `serde` feature)
+/// initializes the snapshot on first access and reuses it thereafter. Display formats the snapshot
+/// through its [`ValueView`]. Debug formatting does not invoke the initializer. With a `Send`
+/// initializer, the value implements [`LogValue`] for structured fields.
 ///
 /// Appenders that eagerly snapshot accepted records on the calling thread, such as async appenders
 /// using [`Record::to_owned`][crate::record::Record::to_owned], evaluate the value on that thread.
-/// Accessing the same instance from its own initializer through dereference or display may deadlock
-/// or panic.
+/// Dereferencing, displaying, or serializing the same instance from its own initializer may
+/// deadlock or panic.
 ///
 /// # Panics
 ///
-/// If the initializer panics, the instance is poisoned and subsequent dereferences or displays
+/// If the initializer panics, the instance is poisoned and subsequent accesses to its snapshot
 /// panic.
 pub struct ValueLazy<F = fn() -> ValueOwned>(LazyLock<ValueOwned, F>);
 
 impl<F: FnOnce() -> ValueOwned> ValueLazy<F> {
-    /// Creates a value that runs `init` on its first dereference or display.
+    /// Creates a value that runs `init` when its snapshot is first accessed.
     ///
     /// # Examples
     ///
