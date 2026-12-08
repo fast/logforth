@@ -46,7 +46,7 @@ logforth = { workspace = true, features = [
   "starter-log",
 ] }
 opentelemetry_sdk = { workspace = true, features = ["logs", "testing"] }
-serde = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
 tempfile = { workspace = true }
 
 [target.'cfg(unix)'.dev-dependencies]
