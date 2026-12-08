@@ -1,4 +1,0 @@
-changes = [
-  { category = "breaking", text = "Replace `From<T> for Box<dyn MakeBody>` with `impl<T: MakeBody + ?Sized> MakeBody for Box<T>`, and change `OpentelemetryLog::with_make_body` and `MakeBodyLayout::new` to accept `impl MakeBody` and `impl Layout` instead of `impl Into<Box<dyn ...>>`." },
-]
-crates = ["logforth-append-opentelemetry"]

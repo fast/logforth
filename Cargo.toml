@@ -38,24 +38,24 @@ rust-version = "1.91.0"
 
 [workspace.dependencies]
 # Workspace dependencies
-logforth = { version = "0.31.0", path = "logforth" }
-logforth-append-async = { version = "0.5.0", path = "appenders/async" }
-logforth-append-fastrace = { version = "0.5.0", path = "appenders/fastrace" }
-logforth-append-file = { version = "0.5.0", path = "appenders/file" }
-logforth-append-journald = { version = "0.5.0", path = "appenders/journald" }
-logforth-append-opentelemetry = { version = "0.5.0", path = "appenders/opentelemetry" }
-logforth-append-syslog = { version = "0.5.0", path = "appenders/syslog" }
-logforth-bridge-log = { version = "0.5.0", path = "bridges/log" }
-logforth-core = { version = "0.5.0", path = "core" }
-logforth-diagnostic-fastrace = { version = "0.5.0", path = "diagnostics/fastrace" }
-logforth-diagnostic-task-local = { version = "0.5.0", path = "diagnostics/task-local" }
-logforth-filter-rustlog = { version = "0.5.0", path = "filters/rustlog" }
-logforth-layout-google-cloud-logging = { version = "0.5.0", path = "layouts/google-cloud-logging" }
-logforth-layout-json = { version = "0.5.0", path = "layouts/json" }
-logforth-layout-logfmt = { version = "0.5.0", path = "layouts/logfmt" }
-logforth-layout-text = { version = "0.5.0", path = "layouts/text" }
+logforth = { version = "0.32.0", path = "logforth" }
+logforth-append-async = { version = "0.6.0", path = "appenders/async" }
+logforth-append-fastrace = { version = "0.6.0", path = "appenders/fastrace" }
+logforth-append-file = { version = "0.6.0", path = "appenders/file" }
+logforth-append-journald = { version = "0.6.0", path = "appenders/journald" }
+logforth-append-opentelemetry = { version = "0.6.0", path = "appenders/opentelemetry" }
+logforth-append-syslog = { version = "0.6.0", path = "appenders/syslog" }
+logforth-bridge-log = { version = "0.6.0", path = "bridges/log" }
+logforth-core = { version = "0.6.0", path = "core" }
+logforth-diagnostic-fastrace = { version = "0.6.0", path = "diagnostics/fastrace" }
+logforth-diagnostic-task-local = { version = "0.6.0", path = "diagnostics/task-local" }
+logforth-filter-rustlog = { version = "0.6.0", path = "filters/rustlog" }
+logforth-layout-google-cloud-logging = { version = "0.6.0", path = "layouts/google-cloud-logging" }
+logforth-layout-json = { version = "0.6.0", path = "layouts/json" }
+logforth-layout-logfmt = { version = "0.6.0", path = "layouts/logfmt" }
+logforth-layout-text = { version = "0.6.0", path = "layouts/text" }
 logforth-logfmt = { version = "0.1.0", path = "libs/logfmt" }
-logforth-syslog = { version = "0.1.0", path = "libs/syslog" }
+logforth-syslog = { version = "0.1.1", path = "libs/syslog" }
 
 # Crates.io dependencies
 anstyle = { version = "1.0.15" }

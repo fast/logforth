@@ -1,5 +1,0 @@
-changes = [
-  { category = "breaking", text = "Replace `kv::ValueSerde` with `kv::serde` returning `kv::ValueLazy` (behind the `serde` feature), supporting both structured fields and `Display` message arguments; replace `ValueSerde::new(&value)` with `kv::serde(&value)`." },
-  { category = "feature", text = "Add `kv::debug`, `kv::display`, `kv::lazy`, and `kv::ValueLazy` as uniform field adapters for deferred formatting and memoized lazy values across structured fields, formatted message arguments, and (with the `serde` feature) `serde::Serialize`." },
-]
-crates = ["logforth-core"]

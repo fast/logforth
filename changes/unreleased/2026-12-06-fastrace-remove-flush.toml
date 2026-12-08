@@ -1,4 +1,0 @@
-changes = [
-  { category = "breaking", text = "Remove `FastraceEvent`'s `Append::flush` implementation so log sinks no longer trigger global `fastrace::flush()`; call `fastrace::flush()` directly before process exit." },
-]
-crates = ["logforth-append-fastrace"]

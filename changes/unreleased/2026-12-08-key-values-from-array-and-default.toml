@@ -1,4 +1,0 @@
-changes = [
-  { category = "feature", text = "Add `Default` and borrowed array/vector `From` implementations (`&[(Key, Value); N]`, `&[(KeyOwned, ValueOwned); N]`, `&Vec<(Key, Value)>`, and `&Vec<(KeyOwned, ValueOwned)>`) for `kv::KeyValues`." },
-]
-crates = ["logforth-core"]

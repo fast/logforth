@@ -1,4 +1,0 @@
-changes = [
-  { category = "improvement", text = "Drop `serde/derive` (and proc-macro dependencies such as `syn` and `proc-macro2`) from the optional `serde` feature." },
-]
-crates = ["logforth-core"]

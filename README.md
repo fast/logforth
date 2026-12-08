@@ -10,7 +10,7 @@
 [crates-url]: https://crates.io/crates/logforth
 [docs-badge]: https://docs.rs/logforth/badge.svg
 [msrv-badge]: https://img.shields.io/badge/MSRV-1.91-green?logo=rust
-[docs-url]: https://docs.rs/logforth/0.31.0/logforth/
+[docs-url]: https://docs.rs/logforth/0.32.0/logforth/
 [license-badge]: https://img.shields.io/crates/l/logforth
 [license-url]: LICENSE
 [actions-badge]: https://github.com/fast/logforth/workflows/CI/badge.svg
@@ -169,38 +169,38 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 | Bridges     | [`starter_log`]                                                       | `starter-log`                    | Quick-start presets for installing Logforth as the global [`log`] backend.       |
 |             | [`LogBridge`]                                                         | `bridge-log`, `bridge-log-serde` | Forward [`log`] records and `log::kv` fields into a `Logger`.                    |
 
-[`Logger`]: https://docs.rs/logforth/0.31.0/logforth/struct.Logger.html
-[`Record`]: https://docs.rs/logforth/0.31.0/logforth/record/struct.Record.html
-[`kv`]: https://docs.rs/logforth/0.31.0/logforth/kv/index.html
-[`info!`]: https://docs.rs/logforth/0.31.0/logforth/macro.info.html
-[`ValueOwned::from_serde`]: https://docs.rs/logforth/0.31.0/logforth/kv/struct.ValueOwned.html#method.from_serde
-[`Stdout`]: https://docs.rs/logforth/0.31.0/logforth/append/struct.Stdout.html
-[`Stderr`]: https://docs.rs/logforth/0.31.0/logforth/append/struct.Stderr.html
-[`Testing`]: https://docs.rs/logforth/0.31.0/logforth/append/struct.Testing.html
-[`File`]: https://docs.rs/logforth/0.31.0/logforth/append/file/struct.File.html
-[`Async`]: https://docs.rs/logforth/0.31.0/logforth/append/asynchronous/struct.Async.html
-[`AsyncGuard`]: https://docs.rs/logforth/0.31.0/logforth/append/asynchronous/struct.AsyncGuard.html
-[`Journald`]: https://docs.rs/logforth/0.31.0/logforth/append/journald/struct.Journald.html
-[`SocketSyslog`]: https://docs.rs/logforth/0.31.0/logforth/append/syslog/struct.SocketSyslog.html
-[`PosixSyslog`]: https://docs.rs/logforth/0.31.0/logforth/append/syslog/struct.PosixSyslog.html
-[`OpentelemetryLog`]: https://docs.rs/logforth/0.31.0/logforth/append/opentelemetry/struct.OpentelemetryLog.html
-[`FastraceEvent`]: https://docs.rs/logforth/0.31.0/logforth/append/fastrace/struct.FastraceEvent.html
-[`PlainTextLayout`]: https://docs.rs/logforth/0.31.0/logforth/layout/struct.PlainTextLayout.html
-[`TextLayout`]: https://docs.rs/logforth/0.31.0/logforth/layout/text/struct.TextLayout.html
-[`LogfmtLayout`]: https://docs.rs/logforth/0.31.0/logforth/layout/logfmt/struct.LogfmtLayout.html
-[`JsonLayout`]: https://docs.rs/logforth/0.31.0/logforth/layout/json/struct.JsonLayout.html
-[`GoogleCloudLoggingLayout`]: https://docs.rs/logforth/0.31.0/logforth/layout/google_cloud_logging/struct.GoogleCloudLoggingLayout.html
-[`LevelFilter`]: https://docs.rs/logforth/0.31.0/logforth/filter/enum.LevelFilter.html
-[`RustLogFilter`]: https://docs.rs/logforth/0.31.0/logforth/filter/rustlog/struct.RustLogFilter.html
-[`StaticDiagnostic`]: https://docs.rs/logforth/0.31.0/logforth/diagnostic/struct.StaticDiagnostic.html
-[`ThreadLocalDiagnostic`]: https://docs.rs/logforth/0.31.0/logforth/diagnostic/struct.ThreadLocalDiagnostic.html
-[`TaskLocalDiagnostic`]: https://docs.rs/logforth/0.31.0/logforth/diagnostic/task_local/struct.TaskLocalDiagnostic.html
-[`FastraceDiagnostic`]: https://docs.rs/logforth/0.31.0/logforth/diagnostic/fastrace/struct.FastraceDiagnostic.html
-[`Error`]: https://docs.rs/logforth/0.31.0/logforth/error/struct.Error.html
-[`StderrErrorSink`]: https://docs.rs/logforth/0.31.0/logforth/error/struct.StderrErrorSink.html
-[`BlackHoleErrorSink`]: https://docs.rs/logforth/0.31.0/logforth/error/struct.BlackHoleErrorSink.html
-[`starter_log`]: https://docs.rs/logforth/0.31.0/logforth/starter_log/index.html
-[`LogBridge`]: https://docs.rs/logforth/0.31.0/logforth/bridge/log/struct.LogBridge.html
+[`Logger`]: https://docs.rs/logforth/0.32.0/logforth/struct.Logger.html
+[`Record`]: https://docs.rs/logforth/0.32.0/logforth/record/struct.Record.html
+[`kv`]: https://docs.rs/logforth/0.32.0/logforth/kv/index.html
+[`info!`]: https://docs.rs/logforth/0.32.0/logforth/macro.info.html
+[`ValueOwned::from_serde`]: https://docs.rs/logforth/0.32.0/logforth/kv/struct.ValueOwned.html#method.from_serde
+[`Stdout`]: https://docs.rs/logforth/0.32.0/logforth/append/struct.Stdout.html
+[`Stderr`]: https://docs.rs/logforth/0.32.0/logforth/append/struct.Stderr.html
+[`Testing`]: https://docs.rs/logforth/0.32.0/logforth/append/struct.Testing.html
+[`File`]: https://docs.rs/logforth/0.32.0/logforth/append/file/struct.File.html
+[`Async`]: https://docs.rs/logforth/0.32.0/logforth/append/asynchronous/struct.Async.html
+[`AsyncGuard`]: https://docs.rs/logforth/0.32.0/logforth/append/asynchronous/struct.AsyncGuard.html
+[`Journald`]: https://docs.rs/logforth/0.32.0/logforth/append/journald/struct.Journald.html
+[`SocketSyslog`]: https://docs.rs/logforth/0.32.0/logforth/append/syslog/struct.SocketSyslog.html
+[`PosixSyslog`]: https://docs.rs/logforth/0.32.0/logforth/append/syslog/struct.PosixSyslog.html
+[`OpentelemetryLog`]: https://docs.rs/logforth/0.32.0/logforth/append/opentelemetry/struct.OpentelemetryLog.html
+[`FastraceEvent`]: https://docs.rs/logforth/0.32.0/logforth/append/fastrace/struct.FastraceEvent.html
+[`PlainTextLayout`]: https://docs.rs/logforth/0.32.0/logforth/layout/struct.PlainTextLayout.html
+[`TextLayout`]: https://docs.rs/logforth/0.32.0/logforth/layout/text/struct.TextLayout.html
+[`LogfmtLayout`]: https://docs.rs/logforth/0.32.0/logforth/layout/logfmt/struct.LogfmtLayout.html
+[`JsonLayout`]: https://docs.rs/logforth/0.32.0/logforth/layout/json/struct.JsonLayout.html
+[`GoogleCloudLoggingLayout`]: https://docs.rs/logforth/0.32.0/logforth/layout/google_cloud_logging/struct.GoogleCloudLoggingLayout.html
+[`LevelFilter`]: https://docs.rs/logforth/0.32.0/logforth/filter/enum.LevelFilter.html
+[`RustLogFilter`]: https://docs.rs/logforth/0.32.0/logforth/filter/rustlog/struct.RustLogFilter.html
+[`StaticDiagnostic`]: https://docs.rs/logforth/0.32.0/logforth/diagnostic/struct.StaticDiagnostic.html
+[`ThreadLocalDiagnostic`]: https://docs.rs/logforth/0.32.0/logforth/diagnostic/struct.ThreadLocalDiagnostic.html
+[`TaskLocalDiagnostic`]: https://docs.rs/logforth/0.32.0/logforth/diagnostic/task_local/struct.TaskLocalDiagnostic.html
+[`FastraceDiagnostic`]: https://docs.rs/logforth/0.32.0/logforth/diagnostic/fastrace/struct.FastraceDiagnostic.html
+[`Error`]: https://docs.rs/logforth/0.32.0/logforth/error/struct.Error.html
+[`StderrErrorSink`]: https://docs.rs/logforth/0.32.0/logforth/error/struct.StderrErrorSink.html
+[`BlackHoleErrorSink`]: https://docs.rs/logforth/0.32.0/logforth/error/struct.BlackHoleErrorSink.html
+[`starter_log`]: https://docs.rs/logforth/0.32.0/logforth/starter_log/index.html
+[`LogBridge`]: https://docs.rs/logforth/0.32.0/logforth/bridge/log/struct.LogBridge.html
 [`fastrace`]: https://docs.rs/fastrace/0.7.19/fastrace/
 [`logfmt`]: https://brandur.org/logfmt
 [`log`]: https://docs.rs/log/0.4.35/log/
@@ -214,14 +214,14 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 * Peripheral components are also published as individual `logforth-*` crates over [`logforth-core`], alongside standalone [`logforth-logfmt`] and [`logforth-syslog`] libraries.
 * Browse the API reference on [docs.rs/logforth][docs-url], architectural guidelines in [DESIGN.md](DESIGN.md), and release notes in [CHANGELOG.md](CHANGELOG.md).
 
-[`Append`]: https://docs.rs/logforth-core/0.5.0/logforth_core/append/trait.Append.html
-[`Layout`]: https://docs.rs/logforth-core/0.5.0/logforth_core/layout/trait.Layout.html
-[`Filter`]: https://docs.rs/logforth-core/0.5.0/logforth_core/filter/trait.Filter.html
-[`Diagnostic`]: https://docs.rs/logforth-core/0.5.0/logforth_core/diagnostic/trait.Diagnostic.html
-[`ErrorSink`]: https://docs.rs/logforth-core/0.5.0/logforth_core/error/trait.ErrorSink.html
-[`logforth-core`]: https://docs.rs/logforth-core/0.5.0/logforth_core/
+[`Append`]: https://docs.rs/logforth-core/0.6.0/logforth_core/append/trait.Append.html
+[`Layout`]: https://docs.rs/logforth-core/0.6.0/logforth_core/layout/trait.Layout.html
+[`Filter`]: https://docs.rs/logforth-core/0.6.0/logforth_core/filter/trait.Filter.html
+[`Diagnostic`]: https://docs.rs/logforth-core/0.6.0/logforth_core/diagnostic/trait.Diagnostic.html
+[`ErrorSink`]: https://docs.rs/logforth-core/0.6.0/logforth_core/error/trait.ErrorSink.html
+[`logforth-core`]: https://docs.rs/logforth-core/0.6.0/logforth_core/
 [`logforth-logfmt`]: https://docs.rs/logforth-logfmt/0.1.0/logforth_logfmt/
-[`logforth-syslog`]: https://docs.rs/logforth-syslog/0.1.0/logforth_syslog/
+[`logforth-syslog`]: https://docs.rs/logforth-syslog/0.1.1/logforth_syslog/
 
 ## Minimum Rust version policy
 

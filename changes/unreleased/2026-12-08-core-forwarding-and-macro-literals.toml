@@ -1,4 +1,0 @@
-changes = [
-  { category = "feature", text = "Add `&mut T` forwarding implementations for `kv::LogValue` and `diagnostic::Diagnostic`, and `From<Box<str>>` implementations for `kv::KeyOwned` and `kv::ValueOwned`." },
-]
-crates = ["logforth-core"]

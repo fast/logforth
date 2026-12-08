@@ -1,4 +1,0 @@
-changes = [
-  { category = "breaking", text = "`StaticDiagnostic::insert` and `StaticDiagnostic::remove` now return `Option<ValueOwned>` with the previous or removed value instead of `()`." },
-]
-crates = ["logforth-core"]

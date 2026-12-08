@@ -14,7 +14,7 @@
 
 [package]
 name = "logforth-layout-json"
-version = "0.5.0"
+version = "0.6.0"
 
 description = "JSON layout for Logforth."
 documentation = "https://docs.rs/logforth-layout-json"

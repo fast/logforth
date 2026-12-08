@@ -1,4 +1,0 @@
-changes = [
-  { category = "breaking", text = "`LogBridge`'s `log::Log::flush` implementation is now a no-op; use sink-specific lifecycle handles such as `AsyncGuard` or `SdkLoggerProvider` to flush buffered pipelines." },
-]
-crates = ["logforth-bridge-log"]

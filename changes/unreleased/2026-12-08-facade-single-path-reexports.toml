@@ -1,4 +1,0 @@
-changes = [
-  { category = "breaking", text = "Remove duplicate crate-root trait/error re-exports and flattened peripheral type re-exports from `logforth`; import core traits and errors from their modules (`append`, `diagnostic`, `error`, `filter`, `layout`) and optional peripheral crates from their dedicated submodules (`append::{asynchronous, fastrace, file, journald, opentelemetry, syslog}`, `bridge::log`, `diagnostic::{fastrace, task_local}`, `filter::rustlog`, and `layout::{google_cloud_logging, json, logfmt, text}`)." },
-]
-crates = ["logforth"]
