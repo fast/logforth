@@ -1,4 +1,4 @@
 changes = [
-  { category = "fix", text = "Native logging macros (`log!`, `trace!`, `debug!`, `info!`, `warn!`, `error!`, `fatal!`) now drop intermediate temporaries from the logger expression (such as a `MutexGuard` in `slot.lock().unwrap().clone()`) before evaluating filters, fields, formatting arguments, or appenders." },
+  { category = "breaking", text = "Native logging macros (`log!`, `trace!`, `debug!`, `info!`, `warn!`, `error!`, `fatal!`) now drop intermediate temporaries from the logger expression (such as a `MutexGuard` in `slot.lock().unwrap().clone()`) before evaluating filters, fields, formatting arguments, or appenders; callers passing a `&Logger` borrowed from a temporary guard (such as `slot.lock().unwrap().as_ref().unwrap()`) should append `.clone()` or bind the guard in a `let` statement." },
 ]
 crates = ["logforth-core"]
