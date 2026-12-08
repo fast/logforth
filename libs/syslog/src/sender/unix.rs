@@ -24,8 +24,6 @@ use crate::sender::Sender;
 use crate::sender::check_datagram;
 use crate::sender::encode_frame;
 
-const DEFAULT_UNIX_SOCKET_PATHS: &[&str] = &["/dev/log", "/var/run/syslog", "/var/run/log"];
-
 /// A Unix datagram sender that can deliver to the same path after the receiver restarts.
 #[derive(Debug)]
 pub struct UnixDatagramSender {
@@ -149,21 +147,9 @@ impl UnixStreamSender {
 }
 
 impl Sender {
-    /// Tries `/dev/log`, `/var/run/syslog`, then `/var/run/log`, skipping missing paths.
-    /// Uses a datagram socket when possible and [`Framing::LineFeed`] for a stream socket.
-    ///
-    /// On platforms such as macOS, prefer [`crate::posix`] when process-global `syslog(3)`
-    /// suffices.
-    ///
-    /// # Errors
-    ///
-    /// Returns the first socket error other than [`io::ErrorKind::NotFound`], or
-    /// [`io::ErrorKind::NotFound`] if all paths are missing.
-    pub fn unix_default() -> io::Result<Self> {
-        unix_from_paths(DEFAULT_UNIX_SOCKET_PATHS)
-    }
-
     /// Connects to a Unix socket, using LF framing when the receiver requires a stream.
+    ///
+    /// Common local paths include `/dev/log` (Linux) and `/var/run/log` (BSD).
     ///
     /// # Errors
     ///
@@ -179,19 +165,6 @@ impl Sender {
     }
 }
 
-fn unix_from_paths(paths: &[impl AsRef<Path>]) -> io::Result<Sender> {
-    for path in paths {
-        match Sender::unix(path) {
-            Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
-            result => return result,
-        }
-    }
-    Err(io::Error::new(
-        io::ErrorKind::NotFound,
-        "no default unix syslog socket found",
-    ))
-}
-
 impl From<UnixDatagramSender> for Sender {
     fn from(sender: UnixDatagramSender) -> Self {
         Self::UnixDatagram(sender)
@@ -201,54 +174,5 @@ impl From<UnixDatagramSender> for Sender {
 impl From<UnixStreamSender> for Sender {
     fn from(sender: UnixStreamSender) -> Self {
         Self::UnixStream(sender)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::os::unix::net::UnixListener;
-
-    use super::*;
-
-    #[test]
-    fn discovery_uses_first_existing_socket() {
-        let dir = tempfile::tempdir_in("/tmp").unwrap();
-        let missing = dir.path().join("missing");
-        let datagram = dir.path().join("datagram");
-        let stream = dir.path().join("stream");
-        let _datagram = UnixDatagram::bind(&datagram).unwrap();
-        let _listener = UnixListener::bind(&stream).unwrap();
-
-        assert!(matches!(
-            unix_from_paths(&[&missing, &datagram, &stream]).unwrap(),
-            Sender::UnixDatagram(_)
-        ));
-        assert!(matches!(
-            unix_from_paths(&[&missing, &stream, &datagram]).unwrap(),
-            Sender::UnixStream(_)
-        ));
-    }
-
-    #[test]
-    fn discovery_propagates_socket_error() {
-        let dir = tempfile::tempdir_in("/tmp").unwrap();
-        let stale = dir.path().join("stale");
-        let live = dir.path().join("live");
-        drop(UnixDatagram::bind(&stale).unwrap());
-        let _receiver = UnixDatagram::bind(&live).unwrap();
-        let expected = Sender::unix(&stale).unwrap_err();
-        assert_ne!(expected.kind(), io::ErrorKind::NotFound);
-        let error = unix_from_paths(&[stale, live]).unwrap_err();
-        assert_eq!(error.raw_os_error(), expected.raw_os_error());
-    }
-
-    #[test]
-    fn discovery_reports_missing_sockets() {
-        let dir = tempfile::tempdir_in("/tmp").unwrap();
-        let paths = [dir.path().join("first"), dir.path().join("second")];
-        assert_eq!(
-            unix_from_paths(&paths).unwrap_err().kind(),
-            io::ErrorKind::NotFound
-        );
     }
 }

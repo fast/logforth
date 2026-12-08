@@ -1,5 +1,4 @@
 changes = [
-  { category = "feature", text = "Add `Sender::unix_default` to probe `/dev/log`, `/var/run/syslog`, and `/var/run/log` on Unix." },
   { category = "feature", text = "Add `TcpSender::connect_with` and `TcpTlsSender::connect_with` for custom dialers with timeouts, socket options, or per-reconnect DNS resolution." },
   { category = "improvement", text = "Return `std::ffi::c_int` instead of `libc::c_int` from `posix::LogOptions::bits`." },
 ]
