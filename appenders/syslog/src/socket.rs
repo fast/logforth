@@ -19,6 +19,7 @@ use std::net::ToSocketAddrs;
 use std::net::UdpSocket;
 use std::sync::Mutex;
 
+use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use logforth_core::append::Append;
 use logforth_core::diagnostic::Diagnostic;
@@ -33,6 +34,7 @@ use logforth_syslog::SyslogContext;
 use logforth_syslog::TcpSender;
 use logforth_syslog::TcpTlsSender;
 use logforth_syslog::UdpSender;
+use logforth_syslog::UtcOffset;
 
 /// Wire format of emitted syslog messages.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default)]
@@ -323,14 +325,22 @@ impl Append for SocketSyslog {
         let severity = log_level_to_syslog_severity(record.level());
         let mut wire_buf = Vec::with_capacity(256);
         match self.format {
-            SyslogFormat::Rfc3164 => logforth_syslog::format_rfc3164(
-                &mut wire_buf,
-                &self.context,
-                severity,
-                record.time(),
-                &self.timezone,
-                message,
-            ),
+            SyslogFormat::Rfc3164 => {
+                let time = record.time();
+                let ts = Timestamp::try_from(time).map_err(|err| {
+                    Error::new("failed to format syslog message").with_source(err)
+                })?;
+                let offset = UtcOffset::from_seconds(self.timezone.to_offset(ts).seconds())
+                    .ok_or_else(|| Error::new("syslog timezone offset out of range"))?;
+                logforth_syslog::format_rfc3164(
+                    &mut wire_buf,
+                    &self.context,
+                    severity,
+                    time,
+                    offset,
+                    message,
+                )
+            }
             SyslogFormat::Rfc5424 => logforth_syslog::format_rfc5424(
                 &mut wire_buf,
                 &self.context,

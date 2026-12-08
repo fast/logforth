@@ -18,8 +18,6 @@ use std::sync::mpsc;
 use std::time::Duration;
 use std::time::UNIX_EPOCH;
 
-use jiff::tz::TimeZone;
-use jiff::tz::offset;
 use logforth_syslog::Facility;
 use logforth_syslog::FormatErrorKind;
 use logforth_syslog::Framing;
@@ -30,6 +28,7 @@ use logforth_syslog::Severity;
 use logforth_syslog::SyslogContext;
 use logforth_syslog::TcpTlsSender;
 use logforth_syslog::UdpSender;
+use logforth_syslog::UtcOffset;
 use logforth_syslog::format_rfc3164;
 use logforth_syslog::format_rfc5424;
 
@@ -100,11 +99,11 @@ fn rfc3164_local_time_and_optional_header_fields() {
             "abxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: msg",
         ),
     ] {
-        for (time, tz, timestamp) in [
-            ("2024-01-05T00:01:02Z", TimeZone::UTC, "Jan  5 00:01:02"),
+        for (seconds, offset, timestamp) in [
+            (1_704_412_862, UtcOffset::UTC, "Jan  5 00:01:02"),
             (
-                "2024-12-01T01:01:02Z",
-                TimeZone::fixed(offset(-2)),
+                1_733_014_862,
+                UtcOffset::from_seconds(-2 * 3600).unwrap(),
                 "Nov 30 23:01:02",
             ),
         ] {
@@ -113,8 +112,8 @@ fn rfc3164_local_time_and_optional_header_fields() {
                 &mut buf,
                 &context,
                 Severity::Notice,
-                time.parse::<jiff::Timestamp>().unwrap().try_into().unwrap(),
-                &tz,
+                UNIX_EPOCH + Duration::from_secs(seconds),
+                offset,
                 b"msg",
             )
             .unwrap();
@@ -208,7 +207,7 @@ fn invalid_structured_data_and_timestamps_preserve_previous_output() {
             &context,
             Severity::Notice,
             time,
-            &TimeZone::UTC,
+            UtcOffset::UTC,
             b"lost",
         )
         .unwrap_err();
@@ -224,6 +223,82 @@ fn invalid_structured_data_and_timestamps_preserve_previous_output() {
             b"lost",
         )
         .unwrap_err();
+        assert_eq!(err.kind(), FormatErrorKind::TimestampOutOfRange);
+        assert_eq!(buf, b"previous record");
+    }
+}
+
+#[test]
+fn utc_offset_bounds() {
+    for seconds in [-86_399, 86_399] {
+        assert_eq!(UtcOffset::from_seconds(seconds).unwrap().seconds(), seconds);
+    }
+    assert_eq!(UtcOffset::from_seconds(-86_400), None);
+    assert_eq!(UtcOffset::from_seconds(86_400), None);
+}
+
+#[test]
+fn civil_timestamp_boundaries() {
+    let context = SyslogContext::empty();
+    let year_zero = UNIX_EPOCH.checked_sub(Duration::from_secs(62_167_219_200));
+    let year_10000 = UNIX_EPOCH.checked_add(Duration::from_secs(253_402_300_800));
+    let last = year_10000.and_then(|t| t.checked_sub(Duration::from_micros(1)));
+    for (time, timestamp, local) in [
+        (
+            UNIX_EPOCH.checked_sub(Duration::from_micros(1)),
+            "1969-12-31T23:59:59.999999Z",
+            "Dec 31 23:59:59",
+        ),
+        (year_zero, "0000-01-01T00:00:00.000000Z", "Jan  1 00:00:00"),
+        (
+            UNIX_EPOCH.checked_add(Duration::from_secs(951_782_400)),
+            "2000-02-29T00:00:00.000000Z",
+            "Feb 29 00:00:00",
+        ),
+        (
+            UNIX_EPOCH.checked_add(Duration::from_secs(1_709_164_800)),
+            "2024-02-29T00:00:00.000000Z",
+            "Feb 29 00:00:00",
+        ),
+        (last, "9999-12-31T23:59:59.999999Z", "Dec 31 23:59:59"),
+    ] {
+        let Some(time) = time else { continue };
+        let mut buf = Vec::new();
+        format_rfc5424(&mut buf, &context, Severity::Notice, time, None, &[], b"").unwrap();
+        assert_eq!(buf, format!("<13>1 {timestamp} - - - - -").as_bytes());
+        buf.clear();
+        format_rfc3164(
+            &mut buf,
+            &context,
+            Severity::Notice,
+            time,
+            UtcOffset::UTC,
+            b"",
+        )
+        .unwrap();
+        assert_eq!(buf, format!("<13>{local}").as_bytes());
+    }
+
+    let mut buf = b"previous record".to_vec();
+    if let Some(year_10000) = year_10000 {
+        let err = format_rfc5424(
+            &mut buf,
+            &context,
+            Severity::Notice,
+            year_10000,
+            None,
+            &[],
+            b"",
+        )
+        .unwrap_err();
+        assert_eq!(err.kind(), FormatErrorKind::TimestampOutOfRange);
+        assert_eq!(buf, b"previous record");
+    }
+    for (time, seconds) in [(year_zero, -1), (last, 1)] {
+        let Some(time) = time else { continue };
+        let offset = UtcOffset::from_seconds(seconds).unwrap();
+        let err =
+            format_rfc3164(&mut buf, &context, Severity::Notice, time, offset, b"").unwrap_err();
         assert_eq!(err.kind(), FormatErrorKind::TimestampOutOfRange);
         assert_eq!(buf, b"previous record");
     }
