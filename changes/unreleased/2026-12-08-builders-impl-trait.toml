@@ -1,9 +1,0 @@
-changes = [
-  { category = "breaking", text = "Change builder methods accepting `Append`, `ErrorSink`, `Filter`, or `Layout` (`AsyncBuilder::{append, error_sink}`, `FileBuilder::layout`, `{PosixSyslogBuilder, SocketSyslogBuilder}::layout`, and `LogStarter::{layout, filter, error_sink}`) from `impl Into<Box<dyn Trait>>` to `impl Trait`." },
-]
-crates = [
-  "logforth",
-  "logforth-append-async",
-  "logforth-append-file",
-  "logforth-append-syslog",
-]

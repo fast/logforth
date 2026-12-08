@@ -1,6 +1,6 @@
 # Logforth Syslog Appender
 
-`logforth-append-syslog` provides `Append` implementations backed by [`logforth-syslog`](https://crates.io/crates/logforth-syslog): [`SocketSyslog`](https://docs.rs/logforth-append-syslog/0.5.0/logforth_append_syslog/struct.SocketSyslog.html) for [RFC 3164](https://datatracker.ietf.org/doc/html/rfc3164) and [RFC 5424](https://datatracker.ietf.org/doc/html/rfc5424) messages over UDP, TCP, TCP+TLS ([RFC 5425](https://datatracker.ietf.org/doc/html/rfc5425)), and Unix domain sockets, and [`PosixSyslog`](https://docs.rs/logforth-append-syslog/0.5.0/logforth_append_syslog/struct.PosixSyslog.html) (`cfg(unix)`) for POSIX `<syslog.h>` (`syslog(3)`) via `libc`.
+`logforth-append-syslog` provides `Append` implementations backed by [`logforth-syslog`](https://crates.io/crates/logforth-syslog): [`SocketSyslog`](https://docs.rs/logforth-append-syslog/0.6.0/logforth_append_syslog/struct.SocketSyslog.html) for [RFC 3164](https://datatracker.ietf.org/doc/html/rfc3164) and [RFC 5424](https://datatracker.ietf.org/doc/html/rfc5424) messages over UDP, TCP, TCP+TLS ([RFC 5425](https://datatracker.ietf.org/doc/html/rfc5425)), and Unix domain sockets, and [`PosixSyslog`](https://docs.rs/logforth-append-syslog/0.6.0/logforth_append_syslog/struct.PosixSyslog.html) (`cfg(unix)`) for POSIX `<syslog.h>` (`syslog(3)`) via `libc`.
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-syslog` feature (exposed under `logforth::append::syslog`). Depend on `logforth-append-syslog` directly when composing split `logforth-*` crates onto `logforth-core`.
 
@@ -137,9 +137,9 @@ Each `Level` maps to one of the 8 syslog severities following the OpenTelemetry 
 
 ## Documentation
 
-- [Rust API documentation](https://docs.rs/logforth-append-syslog/0.5.0/logforth_append_syslog/)
-- [`logforth-syslog`](https://docs.rs/logforth-syslog/0.1.0/logforth_syslog/)
-- [Logforth facade crate](https://docs.rs/logforth/0.31.0/logforth/)
+- [Rust API documentation](https://docs.rs/logforth-append-syslog/0.6.0/logforth_append_syslog/)
+- [`logforth-syslog`](https://docs.rs/logforth-syslog/0.1.1/logforth_syslog/)
+- [Logforth facade crate](https://docs.rs/logforth/0.32.0/logforth/)
 
 ## License
 

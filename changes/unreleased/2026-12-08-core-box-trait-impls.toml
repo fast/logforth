@@ -1,4 +1,0 @@
-changes = [
-  { category = "breaking", text = "Replace blanket `From<T> for Box<dyn Trait>` impls on `Append`, `Diagnostic`, `ErrorSink`, `Filter`, and `Layout` with `impl<T: Trait + ?Sized> Trait for Box<T>`, and change `LoggerBuilder::error_sink`, `DispatchBuilder::{filter, diagnostic, append}`, and `{Stdout, Stderr, Testing}::with_layout` to accept `impl Trait` (`impl Diagnostic + 'static` for `diagnostic`); replace explicit `.into()` conversions with `Box::new(...)` where a `Box<dyn Trait>` is needed." },
-]
-crates = ["logforth-core"]

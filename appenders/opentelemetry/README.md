@@ -1,6 +1,6 @@
 # Logforth OpenTelemetry Appender
 
-`logforth-append-opentelemetry` provides [`OpentelemetryLog`](https://docs.rs/logforth-append-opentelemetry/0.5.0/logforth_append_opentelemetry/struct.OpentelemetryLog.html), an `Append` implementation that exports structured [`opentelemetry`](https://crates.io/crates/opentelemetry) log records through an `opentelemetry_sdk::logs::SdkLoggerProvider`.
+`logforth-append-opentelemetry` provides [`OpentelemetryLog`](https://docs.rs/logforth-append-opentelemetry/0.6.0/logforth_append_opentelemetry/struct.OpentelemetryLog.html), an `Append` implementation that exports structured [`opentelemetry`](https://crates.io/crates/opentelemetry) log records through an `opentelemetry_sdk::logs::SdkLoggerProvider`.
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-opentelemetry` feature (exposed under `logforth::append::opentelemetry`). Depend on `logforth-append-opentelemetry` directly when composing split `logforth-*` crates onto `logforth-core`.
 
@@ -82,8 +82,8 @@ By default, `OpentelemetryLog` enforces unique top-level attribute keys per the 
 
 ## Documentation
 
-- [Rust API documentation](https://docs.rs/logforth-append-opentelemetry/0.5.0/logforth_append_opentelemetry/)
-- [Logforth facade crate](https://docs.rs/logforth/0.31.0/logforth/)
+- [Rust API documentation](https://docs.rs/logforth-append-opentelemetry/0.6.0/logforth_append_opentelemetry/)
+- [Logforth facade crate](https://docs.rs/logforth/0.32.0/logforth/)
 
 ## License
 

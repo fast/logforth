@@ -14,7 +14,7 @@
 
 [package]
 name = "logforth-filter-rustlog"
-version = "0.5.0"
+version = "0.6.0"
 
 description = "Filter matching the RUST_LOG directive syntax for Logforth."
 documentation = "https://docs.rs/logforth-filter-rustlog"

@@ -14,7 +14,7 @@
 
 [package]
 name = "logforth-append-opentelemetry"
-version = "0.5.0"
+version = "0.6.0"
 
 description = "OpenTelemetry appender for Logforth."
 documentation = "https://docs.rs/logforth-append-opentelemetry"

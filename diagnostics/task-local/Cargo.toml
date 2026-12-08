@@ -14,7 +14,7 @@
 
 [package]
 name = "logforth-diagnostic-task-local"
-version = "0.5.0"
+version = "0.6.0"
 
 description = "Task-local diagnostic for Logforth."
 documentation = "https://docs.rs/logforth-diagnostic-task-local"

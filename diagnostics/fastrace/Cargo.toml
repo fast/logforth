@@ -14,7 +14,7 @@
 
 [package]
 name = "logforth-diagnostic-fastrace"
-version = "0.5.0"
+version = "0.6.0"
 
 description = "Fastrace diagnostic for Logforth."
 documentation = "https://docs.rs/logforth-diagnostic-fastrace"

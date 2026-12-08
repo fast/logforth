@@ -1,4 +1,0 @@
-changes = [
-  { category = "breaking", text = "`AsyncBuilder::build` now returns `Result<(Async, AsyncGuard), Error>` (failing if no inner appender is registered), `Async` now implements `Clone`, and `Async::flush` is replaced by `AsyncGuard::flush` and `Drop`; bind the returned `AsyncGuard` in `main` so accepted records drain and the worker thread joins on exit." },
-]
-crates = ["logforth-append-async"]
