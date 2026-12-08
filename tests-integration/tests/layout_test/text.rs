@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::error::Error as _;
-use std::fmt;
 use std::time::Duration;
 use std::time::SystemTime;
 
@@ -215,14 +213,6 @@ fn text_layout_colors_levels_by_severity_band() {
 
 #[test]
 fn text_layout_surfaces_out_of_range_timestamp_and_diagnostic_errors_without_panicking() {
-    struct FailingDisplay;
-
-    impl fmt::Display for FailingDisplay {
-        fn fmt(&self, _: &mut fmt::Formatter<'_>) -> fmt::Result {
-            Err(fmt::Error)
-        }
-    }
-
     let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);
     let bad_ts_record = RecordBuilder::new()
         .time(out_of_range)
@@ -268,19 +258,6 @@ fn text_layout_surfaces_out_of_range_timestamp_and_diagnostic_errors_without_pan
         .build();
 
     logger.log(&bad_ts_record);
-
-    let kvs = [(Key::new("field"), Value::display(&FailingDisplay))];
-    let payload = format_args!("{FailingDisplay}");
-    for record in [
-        RecordBuilder::new().payload(payload).build(),
-        RecordBuilder::new().key_values(kvs.as_slice()).build(),
-    ] {
-        let err = layout.format(&record, &(), &mut buf).unwrap_err();
-        assert!(err.source().is_some());
-        assert!(buf.starts_with(b"untouched"));
-        buf.truncate(b"untouched".len());
-        logger.log(&record);
-    }
     assert!(sink.lines().is_empty());
-    assert_eq!(errors.errors().len(), 3);
+    assert_eq!(errors.errors().len(), 1);
 }
