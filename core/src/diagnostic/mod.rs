@@ -18,7 +18,7 @@
 //! per-call context onto incoming `diags` (for example, `&[diags, &extra]`), while
 //! [`DispatchBuilder::diagnostic`](crate::DispatchBuilder::diagnostic) requires `'static`.
 //!
-//! Built-in implementations forward `&T` and `Arc<T>`, and compose `()` for
+//! Built-in implementations forward `&T`, `Box<T>`, and `Arc<T>`, and compose `()` for
 //! empty context, `Option<T>`, `[T]`, `[T; N]`, and `Vec<T>` sequentially.
 
 use std::fmt;
@@ -50,9 +50,9 @@ pub trait Diagnostic: fmt::Debug + Send + Sync {
     fn visit(&self, visitor: &mut dyn kv::Visitor) -> Result<(), Error>;
 }
 
-impl<T: Diagnostic + 'static> From<T> for Box<dyn Diagnostic> {
-    fn from(value: T) -> Self {
-        Box::new(value)
+impl<T: Diagnostic + ?Sized> Diagnostic for Box<T> {
+    fn visit(&self, visitor: &mut dyn kv::Visitor) -> Result<(), Error> {
+        (**self).visit(visitor)
     }
 }
 

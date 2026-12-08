@@ -31,9 +31,9 @@ pub trait ErrorSink: fmt::Debug + Send + Sync + 'static {
     fn sink(&self, err: &Error);
 }
 
-impl<T: ErrorSink> From<T> for Box<dyn ErrorSink> {
-    fn from(value: T) -> Self {
-        Box::new(value)
+impl<T: ErrorSink + ?Sized> ErrorSink for Box<T> {
+    fn sink(&self, err: &Error) {
+        (**self).sink(err);
     }
 }
 

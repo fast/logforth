@@ -22,14 +22,13 @@
 
 use logforth_bridge_log::LogBridge;
 
+use crate::DispatchBuilder;
 use crate::Logger;
 use crate::LoggerBuilder;
 use crate::append;
-use crate::append::Append;
 use crate::builder;
 use crate::error::Error;
 use crate::error::ErrorSink;
-use crate::error::StderrErrorSink;
 use crate::filter::Filter;
 use crate::filter::rustlog::RustLogFilterBuilder;
 use crate::layout::Layout;
@@ -123,11 +122,11 @@ impl StarterSink {
         }
     }
 
-    fn into_append(self, layout: Box<dyn Layout>) -> Box<dyn Append> {
+    fn append_to(self, d: DispatchBuilder, layout: impl Layout) -> DispatchBuilder {
         match self {
-            Self::Stdout(a) => Box::new(a.with_layout(layout)),
-            Self::Stderr(a) => Box::new(a.with_layout(layout)),
-            Self::Testing(a) => Box::new(a.with_layout(layout)),
+            Self::Stdout(a) => d.append(a.with_layout(layout)),
+            Self::Stderr(a) => d.append(a.with_layout(layout)),
+            Self::Testing(a) => d.append(a.with_layout(layout)),
         }
     }
 }
@@ -171,7 +170,7 @@ pub fn testing() -> LogStarter {
 /// A single-sink preset builder for installing Logforth into the [`log`] facade.
 ///
 /// Uses [`RustLogFilterBuilder::from_default_env`] to read `RUST_LOG`, defaulting to `Error` when
-/// unset, and reports logging errors through [`StderrErrorSink`].
+/// unset, and reports logging errors through [`StderrErrorSink`][crate::error::StderrErrorSink].
 ///
 /// The default [`TextLayout`] uses [`color::stdout`] for [`stdout`] and [`color::stderr`] for
 /// [`stderr`]. When neither `NO_COLOR` nor `CLICOLOR_FORCE` decides the outcome, [`testing`]
@@ -182,7 +181,7 @@ pub struct LogStarter {
     sink: StarterSink,
     filter: Option<Box<dyn Filter>>,
     layout: Option<Box<dyn Layout>>,
-    error_sink: Box<dyn ErrorSink>,
+    builder: LoggerBuilder,
 }
 
 impl LogStarter {
@@ -191,7 +190,7 @@ impl LogStarter {
             sink,
             filter: None,
             layout: None,
-            error_sink: Box::new(StderrErrorSink::default()),
+            builder: builder(),
         }
     }
 
@@ -209,8 +208,8 @@ impl LogStarter {
     ///     .install();
     /// log::error!("This error will be logged to stderr.");
     /// ```
-    pub fn layout(mut self, layout: impl Into<Box<dyn Layout>>) -> Self {
-        self.layout = Some(layout.into());
+    pub fn layout(mut self, layout: impl Layout) -> Self {
+        self.layout = Some(Box::new(layout));
         self
     }
 
@@ -226,16 +225,16 @@ impl LogStarter {
     ///     .install();
     /// log::info!("This info message will be ignored.");
     /// ```
-    pub fn filter(mut self, filter: impl Into<Box<dyn Filter>>) -> Self {
-        self.filter = Some(filter.into());
+    pub fn filter(mut self, filter: impl Filter) -> Self {
+        self.filter = Some(Box::new(filter));
         self
     }
 
     /// Configures the [`ErrorSink`] used when the preset appender fails to format or write.
     ///
-    /// Defaults to [`StderrErrorSink`].
-    pub fn error_sink(mut self, error_sink: impl Into<Box<dyn ErrorSink>>) -> Self {
-        self.error_sink = error_sink.into();
+    /// Defaults to [`StderrErrorSink`][crate::error::StderrErrorSink].
+    pub fn error_sink(mut self, error_sink: impl ErrorSink) -> Self {
+        self.builder = self.builder.error_sink(error_sink);
         self
     }
 
@@ -293,23 +292,24 @@ impl LogStarter {
             sink,
             filter,
             layout,
-            error_sink,
+            builder,
         } = self;
 
-        let filter = match filter {
-            Some(filter) => filter,
+        let append = |d| match layout {
+            Some(layout) => sink.append_to(d, layout),
             None => {
-                let builder = RustLogFilterBuilder::from_default_env()?;
-                Box::new(builder.build())
+                let layout = TextLayout::new().color(sink.default_color());
+                sink.append_to(d, layout)
             }
         };
-        let layout =
-            layout.unwrap_or_else(|| Box::new(TextLayout::new().color(sink.default_color())));
-        let append = sink.into_append(layout);
-        Ok(builder()
-            .error_sink(error_sink)
-            .dispatch(|d| d.filter(filter).append(append))
-            .build())
+        let builder = match filter {
+            Some(filter) => builder.dispatch(|d| append(d.filter(filter))),
+            None => {
+                let filter = RustLogFilterBuilder::from_default_env()?.build();
+                builder.dispatch(|d| append(d.filter(filter)))
+            }
+        };
+        Ok(builder.build())
     }
 
     /// Builds the configured [`Logger`] without installing it globally.

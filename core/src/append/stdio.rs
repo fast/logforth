@@ -63,8 +63,8 @@ impl Stdout {
     ///
     /// let stdout_appender = Stdout::default().with_layout(PlainTextLayout::default());
     /// ```
-    pub fn with_layout(mut self, layout: impl Into<Box<dyn Layout>>) -> Self {
-        self.layout = layout.into();
+    pub fn with_layout(mut self, layout: impl Layout) -> Self {
+        self.layout = Box::new(layout);
         self
     }
 }
@@ -125,8 +125,8 @@ impl Stderr {
     ///
     /// let stderr_appender = Stderr::default().with_layout(PlainTextLayout::default());
     /// ```
-    pub fn with_layout(mut self, layout: impl Into<Box<dyn Layout>>) -> Self {
-        self.layout = layout.into();
+    pub fn with_layout(mut self, layout: impl Layout) -> Self {
+        self.layout = Box::new(layout);
         self
     }
 }
