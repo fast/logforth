@@ -21,6 +21,7 @@ use std::net::SocketAddr;
 use std::net::TcpStream;
 use std::net::ToSocketAddrs;
 use std::net::UdpSocket;
+use std::panic::AssertUnwindSafe;
 
 #[cfg(unix)]
 mod unix;
@@ -160,13 +161,24 @@ pub(super) fn encode_frame(buf: &mut Vec<u8>, framing: Framing, message: &[u8]) 
     }
 }
 
+type TcpDial = Box<dyn FnMut() -> io::Result<TcpStream> + Send + Sync>;
+
 /// A framed TCP stream sender.
-#[derive(Debug)]
 pub struct TcpSender {
     stream: Option<TcpStream>,
-    addrs: Option<Box<[SocketAddr]>>,
+    dial: Option<AssertUnwindSafe<TcpDial>>,
     framing: Framing,
     frame_buf: Vec<u8>,
+}
+
+impl fmt::Debug for TcpSender {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TcpSender")
+            .field("connected", &self.stream.is_some())
+            .field("reconnectable", &self.dial.is_some())
+            .field("framing", &self.framing)
+            .finish()
+    }
 }
 
 impl TcpSender {
@@ -176,13 +188,27 @@ impl TcpSender {
     ///
     /// Returns an address resolution or connection error.
     pub fn connect(addr: impl ToSocketAddrs, framing: Framing) -> io::Result<Self> {
-        let addrs: Vec<SocketAddr> = addr.to_socket_addrs()?.collect();
+        let addrs: Box<[SocketAddr]> = addr.to_socket_addrs()?.collect();
         if addrs.is_empty() {
             return Err(no_addresses());
         }
-        let stream = TcpStream::connect(addrs.as_slice())?;
+        Self::connect_with(framing, move || TcpStream::connect(&*addrs))
+    }
+
+    /// Calls `dial` to open a TCP stream now and on the next send after a write or flush error.
+    ///
+    /// The dialer can set timeouts or socket options, or resolve the address on each connection.
+    ///
+    /// # Errors
+    ///
+    /// Returns the initial dial error.
+    pub fn connect_with<F>(framing: Framing, mut dial: F) -> io::Result<Self>
+    where
+        F: FnMut() -> io::Result<TcpStream> + Send + Sync + 'static,
+    {
+        let stream = dial()?;
         Ok(Self {
-            addrs: Some(addrs.into_boxed_slice()),
+            dial: Some(AssertUnwindSafe(Box::new(dial))),
             ..Self::from_stream(stream, framing)
         })
     }
@@ -191,7 +217,7 @@ impl TcpSender {
     pub const fn from_stream(stream: TcpStream, framing: Framing) -> Self {
         Self {
             stream: Some(stream),
-            addrs: None,
+            dial: None,
             framing,
             frame_buf: Vec::new(),
         }
@@ -217,10 +243,10 @@ impl TcpSender {
         let stream = match &mut self.stream {
             Some(stream) => stream,
             slot @ None => {
-                let addrs = self.addrs.as_deref().ok_or_else(|| {
+                let dial = self.dial.as_mut().ok_or_else(|| {
                     io::Error::new(io::ErrorKind::BrokenPipe, "stream disconnected")
                 })?;
-                slot.insert(TcpStream::connect(addrs)?)
+                slot.insert(dial.0()?)
             }
         };
         encode_frame(&mut self.frame_buf, self.framing, message);
@@ -248,13 +274,11 @@ impl TcpSender {
 }
 
 type Writer = Box<dyn Write + Send>;
-type Handshake = Box<dyn FnMut(TcpStream) -> io::Result<Writer> + Send>;
 
 /// A framed syslog sender for TLS over TCP.
 pub struct TcpTlsSender {
     stream: Option<Writer>,
-    addrs: Option<Box<[SocketAddr]>>,
-    handshake: Option<Handshake>,
+    dial: Option<Box<dyn FnMut() -> io::Result<Writer> + Send>>,
     framing: Framing,
     frame_buf: Vec<u8>,
 }
@@ -263,7 +287,7 @@ impl fmt::Debug for TcpTlsSender {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TcpTlsSender")
             .field("connected", &self.stream.is_some())
-            .field("reconnectable", &self.handshake.is_some())
+            .field("reconnectable", &self.dial.is_some())
             .field("framing", &self.framing)
             .finish()
     }
@@ -323,16 +347,31 @@ impl TcpTlsSender {
         S: Write + Send + 'static,
         F: FnMut(TcpStream) -> io::Result<S> + Send + 'static,
     {
-        let addrs: Vec<SocketAddr> = addr.to_socket_addrs()?.collect();
+        let addrs: Box<[SocketAddr]> = addr.to_socket_addrs()?.collect();
         if addrs.is_empty() {
             return Err(no_addresses());
         }
-        let tcp = TcpStream::connect(addrs.as_slice())?;
-        let tls = handshake(tcp)?;
+        Self::connect_with(Framing::OctetCounting, move || {
+            handshake(TcpStream::connect(&*addrs)?)
+        })
+    }
+
+    /// Calls `dial` to establish TLS now and on the next send after a write or flush error.
+    ///
+    /// The dialer can set timeouts or socket options, or resolve the address on each connection.
+    ///
+    /// # Errors
+    ///
+    /// Returns the initial dial error.
+    pub fn connect_with<S, F>(framing: Framing, mut dial: F) -> io::Result<Self>
+    where
+        S: Write + Send + 'static,
+        F: FnMut() -> io::Result<S> + Send + 'static,
+    {
+        let stream = dial()?;
         Ok(Self {
-            addrs: Some(addrs.into_boxed_slice()),
-            handshake: Some(Box::new(move |tcp| Ok(Box::new(handshake(tcp)?)))),
-            ..Self::from_stream(tls, Framing::OctetCounting)
+            dial: Some(Box::new(move || Ok(Box::new(dial()?)))),
+            ..Self::from_stream(stream, framing)
         })
     }
 
@@ -340,8 +379,7 @@ impl TcpTlsSender {
     pub fn from_stream<S: Write + Send + 'static>(stream: S, framing: Framing) -> Self {
         Self {
             stream: Some(Box::new(stream)),
-            addrs: None,
-            handshake: None,
+            dial: None,
             framing,
             frame_buf: Vec::new(),
         }
@@ -368,14 +406,10 @@ impl TcpTlsSender {
         let stream = match &mut self.stream {
             Some(stream) => stream,
             slot @ None => {
-                let Some((addrs, handshake)) = self.addrs.as_deref().zip(self.handshake.as_mut())
-                else {
-                    return Err(io::Error::new(
-                        io::ErrorKind::BrokenPipe,
-                        "stream disconnected",
-                    ));
-                };
-                slot.insert(handshake(TcpStream::connect(addrs)?)?)
+                let dial = self.dial.as_mut().ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::BrokenPipe, "stream disconnected")
+                })?;
+                slot.insert(dial()?)
             }
         };
         encode_frame(&mut self.frame_buf, self.framing, message);

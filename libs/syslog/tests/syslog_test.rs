@@ -425,6 +425,63 @@ fn tcp_reconnects_on_next_send_after_write_failure() {
 }
 
 #[test]
+fn tcp_custom_dialer_reconnects_to_a_new_address() {
+    use std::io::Read;
+    use std::net::Shutdown;
+    use std::net::TcpListener;
+    use std::net::TcpStream;
+
+    use logforth_syslog::TcpSender;
+
+    let first = TcpListener::bind("127.0.0.1:0").unwrap();
+    let second = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut addrs = [first.local_addr().unwrap(), second.local_addr().unwrap()].into_iter();
+    let (tx, rx) = mpsc::channel();
+    let mut sender = TcpSender::connect_with(Framing::Nul, move || {
+        let stream = TcpStream::connect(addrs.next().unwrap())?;
+        tx.send(stream.try_clone()?).unwrap();
+        Ok(stream)
+    })
+    .unwrap();
+    let initial = rx.try_recv().unwrap();
+    sender.send(b"first").unwrap();
+    let (mut peer, _) = first.accept().unwrap();
+    peer.set_read_timeout(TIMEOUT).unwrap();
+    let mut frame = [0; 6];
+    peer.read_exact(&mut frame).unwrap();
+    assert_eq!(&frame, b"first\0");
+
+    initial.shutdown(Shutdown::Write).unwrap();
+    sender.send(b"lost").unwrap_err();
+    assert!(matches!(rx.try_recv(), Err(mpsc::TryRecvError::Empty)));
+    sender.send(b"again").unwrap();
+    let (mut peer, _) = second.accept().unwrap();
+    peer.set_read_timeout(TIMEOUT).unwrap();
+    peer.read_exact(&mut frame).unwrap();
+    assert_eq!(&frame, b"again\0");
+}
+
+#[test]
+fn tls_custom_dialer_preserves_framing_on_reconnect() {
+    let (first_tx, first_rx) = mpsc::channel();
+    let (next_tx, next_rx) = mpsc::channel();
+    let mut writers = [first_tx, next_tx].into_iter();
+    let mut sender = TcpTlsSender::connect_with(Framing::CarriageReturnLineFeed, move || {
+        Ok(CollectorWriter(writers.next().unwrap()))
+    })
+    .unwrap();
+    sender.send(b"first").unwrap();
+    assert_eq!(first_rx.try_recv().unwrap(), b"first\r\n");
+    drop(first_rx);
+    assert_eq!(
+        sender.flush().unwrap_err().kind(),
+        io::ErrorKind::ConnectionReset
+    );
+    sender.send(b"again").unwrap();
+    assert_eq!(next_rx.try_recv().unwrap(), b"again\r\n");
+}
+
+#[test]
 fn supplied_tls_stream_stays_disconnected_after_failure() {
     let (tx, rx) = mpsc::channel();
     drop(rx);
@@ -508,6 +565,7 @@ mod unix {
 
         let mut options = LogOptions::PID;
         options |= LogOptions::NDELAY;
+        let _: std::ffi::c_int = options.bits();
         assert_eq!(options.bits(), libc::LOG_PID | libc::LOG_NDELAY);
         assert!(options.contains(LogOptions::PID | LogOptions::NDELAY));
         assert!(!options.contains(LogOptions::CONS));

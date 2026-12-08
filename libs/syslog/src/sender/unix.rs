@@ -149,6 +149,8 @@ impl UnixStreamSender {
 impl Sender {
     /// Connects to a Unix socket, using LF framing when the receiver requires a stream.
     ///
+    /// Common local paths include `/dev/log` (Linux) and `/var/run/log` (BSD).
+    ///
     /// # Errors
     ///
     /// Returns the socket error if the connection fails.

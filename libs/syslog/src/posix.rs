@@ -15,6 +15,7 @@
 //! Process-global POSIX `syslog(3)` logging.
 
 use std::ffi::CStr;
+use std::ffi::c_int;
 use std::ops::BitOr;
 use std::ops::BitOrAssign;
 #[cfg(any(
@@ -39,7 +40,7 @@ static SYSLOG_LOCK: Mutex<()> = Mutex::new(());
 
 /// Options passed to POSIX `openlog(3)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub struct LogOptions(libc::c_int);
+pub struct LogOptions(c_int);
 
 impl LogOptions {
     /// Uses the default logging options.
@@ -68,7 +69,7 @@ impl LogOptions {
     pub const PERROR: Self = Self(libc::LOG_PERROR);
 
     /// Returns the native option bits.
-    pub const fn bits(self) -> libc::c_int {
+    pub const fn bits(self) -> c_int {
         self.0
     }
 
