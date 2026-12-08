@@ -7,6 +7,7 @@ changes = [
   { category = "breaking", text = "Remove duplicate crate-root trait/error re-exports and flattened peripheral type re-exports from `logforth`; import core traits and errors from their modules (`append`, `diagnostic`, `error`, `filter`, `layout`) and optional peripheral crates from their dedicated submodules (`append::{asynchronous, fastrace, file, journald, opentelemetry, syslog}`, `bridge::log`, `diagnostic::{fastrace, task_local}`, `filter::rustlog`, and `layout::{google_cloud_logging, json, logfmt, text}`)." },
   { category = "fix", text = "`starter_log::{stdout, stderr, testing}` now resolve default `TextLayout` ANSI coloring from `NO_COLOR`, `CLICOLOR_FORCE`, and whether the target stream is a terminal instead of emitting ANSI escapes unconditionally." },
 ]
+date = "2026-12-08"
 
 [logforth."0.32.0".deps]
 logforth-append-async = "0.6.0"
@@ -32,12 +33,14 @@ changes = [
   { category = "breaking", text = "`AsyncBuilder::build` now returns `Result<(Async, AsyncGuard), Error>` (failing if no inner appender is registered), `Async` now implements `Clone`, and `Async::flush` is replaced by `AsyncGuard::flush` and `Drop`; bind the returned `AsyncGuard` in `main` so accepted records drain and the worker thread joins on exit, and when wrapping a buffered inner sink such as `OpentelemetryLog`, drain or drop `AsyncGuard` before flushing or shutting down the inner sink." },
   { category = "breaking", text = "Change builder methods accepting `Append`, `ErrorSink`, `Filter`, or `Layout` (`AsyncBuilder::{append, error_sink}`, `FileBuilder::layout`, `{PosixSyslogBuilder, SocketSyslogBuilder}::layout`, and `LogStarter::{layout, filter, error_sink}`) from `impl Into<Box<dyn Trait>>` to `impl Trait`." },
 ]
+date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
 [logforth-append-fastrace."0.6.0"]
 changes = [
   { category = "breaking", text = "Remove `FastraceEvent`'s `Append::flush` implementation so log sinks no longer trigger global `fastrace::flush()`; call `fastrace::flush()` directly before process exit." },
 ]
+date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
 [logforth-append-file."0.6.0"]
@@ -45,12 +48,14 @@ changes = [
   { category = "breaking", text = "Remove `Append::flush` implementations following the removal of `Append::flush` from `logforth-core`." },
   { category = "breaking", text = "Change builder methods accepting `Append`, `ErrorSink`, `Filter`, or `Layout` (`AsyncBuilder::{append, error_sink}`, `FileBuilder::layout`, `{PosixSyslogBuilder, SocketSyslogBuilder}::layout`, and `LogStarter::{layout, filter, error_sink}`) from `impl Into<Box<dyn Trait>>` to `impl Trait`." },
 ]
+date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
 [logforth-append-journald."0.6.0"]
 changes = [
   { category = "breaking", text = "Remove `Append::flush` implementations following the removal of `Append::flush` from `logforth-core`." },
 ]
+date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
 [logforth-append-opentelemetry."0.6.0"]
@@ -58,6 +63,7 @@ changes = [
   { category = "breaking", text = "Remove `OpentelemetryLog`'s `Append::flush` implementation; call `SdkLoggerProvider::force_flush` or `SdkLoggerProvider::shutdown` on a retained provider clone instead." },
   { category = "breaking", text = "Replace `From<T> for Box<dyn MakeBody>` with `impl<T: MakeBody + ?Sized> MakeBody for Box<T>`, and change `OpentelemetryLog::with_make_body` and `MakeBodyLayout::new` to accept `impl MakeBody` and `impl Layout` instead of `impl Into<Box<dyn ...>>`." },
 ]
+date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
 [logforth-append-syslog."0.6.0"]
@@ -65,12 +71,14 @@ changes = [
   { category = "breaking", text = "Remove `Append::flush` implementations following the removal of `Append::flush` from `logforth-core`." },
   { category = "breaking", text = "Change builder methods accepting `Append`, `ErrorSink`, `Filter`, or `Layout` (`AsyncBuilder::{append, error_sink}`, `FileBuilder::layout`, `{PosixSyslogBuilder, SocketSyslogBuilder}::layout`, and `LogStarter::{layout, filter, error_sink}`) from `impl Into<Box<dyn Trait>>` to `impl Trait`." },
 ]
+date = "2026-12-08"
 deps = { logforth-core = "0.6.0", logforth-syslog = "0.1.1" }
 
 [logforth-bridge-log."0.6.0"]
 changes = [
   { category = "breaking", text = "`LogBridge`'s `log::Log::flush` implementation is now a no-op; use sink-specific lifecycle handles such as `AsyncGuard` or `SdkLoggerProvider` to flush buffered pipelines." },
 ]
+date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
 [logforth-core."0.6.0"]
@@ -91,32 +99,39 @@ changes = [
   { category = "fix", text = "Container `Display` formatting for `kv::ListValue`, `kv::MapValue`, and `kv::ValueView` now streams quoted and escaped `kv::display` and `kv::debug` entries consistently with `ValueOwned` snapshots without allocating an intermediate `String`." },
   { category = "fix", text = "`StderrErrorSink` now formats error chains before acquiring the standard error lock, avoiding holding the stderr lock across user `Display` implementations." },
 ]
+date = "2026-12-08"
 
 [logforth-diagnostic-fastrace."0.6.0"]
+date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
 [logforth-diagnostic-task-local."0.6.0"]
+date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
 [logforth-filter-rustlog."0.6.0"]
+date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
 [logforth-layout-google-cloud-logging."0.6.0"]
 changes = [
   { category = "breaking", text = "Built-in layouts (`PlainTextLayout`, `TextLayout`, `JsonLayout`, `LogfmtLayout`, and `GoogleCloudLoggingLayout`) no longer roll back partial bytes written to `buf` on `Layout::format` errors; callers reusing `buf` should truncate to its starting length on `Err` per the `Layout` trait contract." },
 ]
+date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
 [logforth-layout-json."0.6.0"]
 changes = [
   { category = "breaking", text = "Built-in layouts (`PlainTextLayout`, `TextLayout`, `JsonLayout`, `LogfmtLayout`, and `GoogleCloudLoggingLayout`) no longer roll back partial bytes written to `buf` on `Layout::format` errors; callers reusing `buf` should truncate to its starting length on `Err` per the `Layout` trait contract." },
 ]
+date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
 [logforth-layout-logfmt."0.6.0"]
 changes = [
   { category = "breaking", text = "Built-in layouts (`PlainTextLayout`, `TextLayout`, `JsonLayout`, `LogfmtLayout`, and `GoogleCloudLoggingLayout`) no longer roll back partial bytes written to `buf` on `Layout::format` errors; callers reusing `buf` should truncate to its starting length on `Err` per the `Layout` trait contract." },
 ]
+date = "2026-12-08"
 deps = { logforth-core = "0.6.0", logforth-logfmt = "0.1.0" }
 
 [logforth-layout-text."0.6.0"]
@@ -125,6 +140,7 @@ changes = [
   { category = "breaking", text = "Built-in layouts (`PlainTextLayout`, `TextLayout`, `JsonLayout`, `LogfmtLayout`, and `GoogleCloudLoggingLayout`) no longer roll back partial bytes written to `buf` on `Layout::format` errors; callers reusing `buf` should truncate to its starting length on `Err` per the `Layout` trait contract." },
   { category = "feature", text = "Add `color::stdout()` and `color::stderr()` presets to resolve ANSI coloring from `NO_COLOR`, `CLICOLOR_FORCE`, and target stream terminal detection." },
 ]
+date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
 [logforth-syslog."0.1.1"]
@@ -132,3 +148,4 @@ changes = [
   { category = "feature", text = "Add `TcpSender::connect_with` and `TcpTlsSender::connect_with` for custom dialers with timeouts, socket options, or per-reconnect DNS resolution." },
   { category = "improvement", text = "Return `std::ffi::c_int` instead of `libc::c_int` from `posix::LogOptions::bits`." },
 ]
+date = "2026-12-08"
