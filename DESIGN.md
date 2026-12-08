@@ -45,6 +45,16 @@ Logforth separates three concerns into distinct primitives:
 - Thread-local and task-local diagnostics access thread-local storage exclusively via fallible lookups (`LocalKey::try_with`) so logging during thread teardown degrades to an empty context instead of aborting.
 - Because Rust does not run destructors on `static` items at process exit, asynchronous or batching sinks expose dedicated lifecycle handles (such as `AsyncGuard` or external SDK providers) bound in `main` so in-flight records drain deterministically on shutdown even when `Logger` handles live in statics.
 
+## Caller and Environment Assumptions
+
+Logforth handles runtime operational failures such as I/O, rotation, serialization errors, and thread teardown, but trusts callers and extensions to honor standard Rust and trait contracts rather than defending against adversarial or pathological inputs:
+
+- Extension implementations uphold their documented contracts. Logforth does not add secondary recovery layers or tests for contract violations; the sole exception is asynchronous workers isolating unwind panics from inner appenders.
+- User formatting implementations follow Rust's `core::fmt` contract and return errors only when the underlying writer fails, whereas `serde::Serialize` failures are treated as legitimate operational errors. Serializer length hints and nesting depth are trusted as given, and allocation failure follows standard library abort semantics.
+- Extension implementations and user formatting callbacks do not re-enter their owning pipeline, mutate a diagnostic being visited, or access a `ValueLazy` from its own initializer. Such reentrancy remains memory-safe but may deadlock, panic, or drop records.
+- Application control threads outside the pipeline own and drop lifecycle handles. Draining guarantees delivery of records already enqueued before shutdown begins; complete delivery requires stopping producers before dropping the handle, and downstream buffered sinks keep their own shutdown boundaries.
+- Prefer documenting a boundary over adding runtime guards, extra state machines, or hot-path overhead for contract violations, reentrant executors, or contrived inputs.
+
 ## Ecosystem Interop
 
 - Ecosystem bridges (such as `logforth-bridge-log` for the `log` facade) adapt external logging facades onto an explicit `Logger`, using `Logger::enabled` as a conservative, false-negative-free pre-check and deferring prefix or context filtering to each `Dispatch`.
