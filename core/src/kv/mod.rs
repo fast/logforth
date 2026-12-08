@@ -38,6 +38,7 @@
 use std::borrow::Borrow;
 use std::borrow::Cow;
 use std::fmt;
+use std::fmt::Write as _;
 use std::ops::Deref;
 use std::rc::Rc;
 use std::slice;
@@ -352,20 +353,50 @@ impl serde::Serialize for DisplayValue<'_> {
     }
 }
 
-struct ContainerEntry<'a>(ValueView<'a>);
+struct QuotedWriter<'a, 'b>(&'a mut fmt::Formatter<'b>);
 
-impl fmt::Debug for ContainerEntry<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.0 {
-            ValueView::BorrowedStr(v) | ValueView::StaticStr(v) => fmt::Debug::fmt(v, f),
-            ValueView::Char(v) => fmt::Debug::fmt(&v, f),
-            value @ (ValueView::Debug(_) | ValueView::Display(_)) => {
-                let mut rendered = String::new();
-                fmt::write(&mut rendered, format_args!("{value}"))?;
-                fmt::Debug::fmt(&rendered, f)
-            }
-            other => fmt::Display::fmt(&other, f),
+impl fmt::Write for QuotedWriter<'_, '_> {
+    fn write_str(&mut self, mut rest: &str) -> fmt::Result {
+        while let Some(index) = rest
+            .bytes()
+            .position(|b| !(0x20..=0x7e).contains(&b) || b == b'\\' || b == b'"')
+        {
+            let (prefix, suffix) = rest.split_at(index);
+            self.0.write_str(prefix)?;
+            let mut chars = suffix.chars();
+            let c = chars.next().unwrap();
+            fmt::Display::fmt(&c.escape_debug(), self.0)?;
+            rest = chars.as_str();
         }
+        self.0.write_str(rest)
+    }
+}
+
+fn write_quoted_str(f: &mut fmt::Formatter<'_>, s: &str) -> fmt::Result {
+    f.write_char('"')?;
+    QuotedWriter(f).write_str(s)?;
+    f.write_char('"')
+}
+
+fn write_container_value(f: &mut fmt::Formatter<'_>, value: ValueView<'_>) -> fmt::Result {
+    match value {
+        ValueView::BorrowedStr(v) | ValueView::StaticStr(v) => write_quoted_str(f, v),
+        ValueView::Debug(v) => {
+            f.write_char('"')?;
+            write!(QuotedWriter(f), "{v}")?;
+            f.write_char('"')
+        }
+        ValueView::Display(v) => {
+            f.write_char('"')?;
+            write!(QuotedWriter(f), "{v}")?;
+            f.write_char('"')
+        }
+        ValueView::Char(v) => {
+            f.write_char('\'')?;
+            fmt::Display::fmt(&v.escape_debug(), f)?;
+            f.write_char('\'')
+        }
+        other => fmt::Display::fmt(&other, f),
     }
 }
 
@@ -381,9 +412,20 @@ enum ListValueState<'a> {
 
 impl fmt::Debug for ListValue<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_list()
-            .entries(self.iter().map(ContainerEntry))
-            .finish()
+        f.debug_list().entries(self.iter()).finish()
+    }
+}
+
+impl fmt::Display for ListValue<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_char('[')?;
+        for (index, v) in self.iter().enumerate() {
+            if index != 0 {
+                f.write_str(", ")?;
+            }
+            write_container_value(f, v)?;
+        }
+        f.write_char(']')
     }
 }
 
@@ -450,9 +492,7 @@ enum ListValueIterState<'a> {
 
 impl fmt::Debug for ListValueIter<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_list()
-            .entries(self.clone().map(ContainerEntry))
-            .finish()
+        f.debug_list().entries(self.clone()).finish()
     }
 }
 
@@ -481,6 +521,21 @@ pub struct MapValue<'a>(KeyValues<'a>);
 impl fmt::Debug for MapValue<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(f)
+    }
+}
+
+impl fmt::Display for MapValue<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_char('{')?;
+        for (index, (k, v)) in self.iter().enumerate() {
+            if index != 0 {
+                f.write_str(", ")?;
+            }
+            write_quoted_str(f, k.as_str())?;
+            f.write_str(": ")?;
+            write_container_value(f, v)?;
+        }
+        f.write_char('}')
     }
 }
 
@@ -1170,9 +1225,9 @@ impl fmt::Display for ValueView<'_> {
             ValueView::I128(v) => v.fmt(f),
             ValueView::U128(v) => v.fmt(f),
             ValueView::Char(v) => v.fmt(f),
-            ValueView::List(v) => fmt::Debug::fmt(v, f),
-            ValueView::Map(v) => fmt::Debug::fmt(v, f),
-            ValueView::Debug(v) => fmt::Debug::fmt(v, f),
+            ValueView::List(v) => fmt::Display::fmt(v, f),
+            ValueView::Map(v) => fmt::Display::fmt(v, f),
+            ValueView::Debug(v) => fmt::Display::fmt(v, f),
             ValueView::Display(v) => fmt::Display::fmt(v, f),
         }
     }
@@ -1383,7 +1438,7 @@ enum KeyValuesState<'a> {
 impl fmt::Debug for KeyValues<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_map()
-            .entries(self.iter().map(|(k, v)| (k.as_str(), ContainerEntry(v))))
+            .entries(self.iter().map(|(k, v)| (k.as_str(), v)))
             .finish()
     }
 }
@@ -1497,7 +1552,7 @@ enum KeyValuesIterState<'a> {
 impl fmt::Debug for KeyValuesIter<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_map()
-            .entries(self.clone().map(|(k, v)| (k.as_str(), ContainerEntry(v))))
+            .entries(self.clone().map(|(k, v)| (k.as_str(), v)))
             .finish()
     }
 }

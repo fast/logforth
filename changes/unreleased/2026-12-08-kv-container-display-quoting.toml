@@ -1,4 +1,5 @@
 changes = [
-  { category = "fix", text = "`kv::ValueView` `Display` formatting for list and map values now quotes and escapes `kv::display` and `kv::debug` entries consistently with `ValueOwned` snapshots while propagating `fmt::Error`." },
+  { category = "feature", text = "Implement `fmt::Display` for `kv::ListValue` and `kv::MapValue` and route `kv::ValueView` container formatting directly through `Display` instead of `Debug`." },
+  { category = "fix", text = "Container `Display` formatting for `kv::ListValue`, `kv::MapValue`, and `kv::ValueView` now streams quoted and escaped `kv::display` and `kv::debug` entries consistently with `ValueOwned` snapshots without allocating an intermediate `String`." },
 ]
 crates = ["logforth-core"]
