@@ -15,7 +15,6 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::error::Error as _;
-use std::fmt;
 use std::process::Command;
 
 use log::Log as _;
@@ -259,7 +258,7 @@ fn structured_kv_primitives_borrowed_strings_and_serde_trees() {
 }
 
 #[test]
-fn fallible_kv_source_and_failing_display_never_panic() {
+fn fallible_kv_source_and_failing_serde_never_panic() {
     struct PartialSource;
 
     impl Source for PartialSource {
@@ -269,17 +268,11 @@ fn fallible_kv_source_and_failing_display_never_panic() {
         }
     }
 
-    struct FailingDisplay;
+    struct FailingSerialize;
 
-    impl fmt::Display for FailingDisplay {
-        fn fmt(&self, _: &mut fmt::Formatter<'_>) -> fmt::Result {
-            Err(fmt::Error)
-        }
-    }
-
-    impl Serialize for FailingDisplay {
-        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-            serializer.collect_str(self)
+    impl Serialize for FailingSerialize {
+        fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+            Err(serde::ser::Error::custom("cannot serialize"))
         }
     }
 
@@ -299,17 +292,21 @@ fn fallible_kv_source_and_failing_display_never_panic() {
         assert_eq!(fields.get("first").unwrap().to_u64(), Some(7));
     });
 
-    assert!(ValueOwned::try_from_serde(&FailingDisplay).is_err());
-    let fallback = ValueOwned::from_serde(&FailingDisplay);
+    assert!(ValueOwned::try_from_serde(&FailingSerialize).is_err());
+    let fallback = ValueOwned::from_serde(&FailingSerialize);
+    assert_eq!(
+        fallback.view().to_str(),
+        Some("<serde error: cannot serialize>")
+    );
     bridge.log(
         &log::Record::builder()
-            .key_values(&[("failure", Value::from_display(&FailingDisplay))])
+            .key_values(&[("failure", Value::from_serde(&FailingSerialize))])
             .build(),
     );
     appender.events()[1].record.with(|r| {
-        for value in [fallback.view(), r.key_values().get("failure").unwrap()] {
-            assert!(value.to_str().is_some());
-        }
+        let failure = r.key_values().get("failure").unwrap().to_str().unwrap();
+        assert!(failure.starts_with("<serde error:"));
+        assert!(failure.contains("cannot serialize"));
     });
 }
 
