@@ -240,9 +240,12 @@ fn value_view_integer_accessors_convert_losslessly_and_reject_out_of_range_value
 fn container_display_formats_values_consistently_across_sync_and_owned_paths() {
     let dynamic_str = String::from("borrowed");
     let dynamic_key = String::from("dyn_key");
+    let formatted = "λ's \"line\"\n";
     let inner_map = [
         (Key::new("ok"), Value::bool(true)),
         (Key::borrowed(&dynamic_key), Value::u64(7)),
+        (Key::new("display"), Value::display(&formatted)),
+        (Key::new("debug"), Value::debug(&formatted)),
     ];
     let list_items = [
         Value::i64(-1),
@@ -251,6 +254,8 @@ fn container_display_formats_values_consistently_across_sync_and_owned_paths() {
         Value::char('x'),
         Value::none(),
         Value::bytes(b"\x00\nA"),
+        Value::display(&formatted),
+        Value::debug(&formatted),
         Value::map(&inner_map),
     ];
     let top_kvs = [
@@ -258,9 +263,14 @@ fn container_display_formats_values_consistently_across_sync_and_owned_paths() {
         (Key::new("meta"), Value::map(&inner_map)),
     ];
 
-    let expected_list =
-        "[-1, \"borrowed\", \"static\", 'x', <none>, b\"\\0\\nA\", {\"ok\": true, \"dyn_key\": 7}]";
-    let expected_map = "{\"ok\": true, \"dyn_key\": 7}";
+    let expected_display = r#""λ's \"line\"\n""#;
+    let expected_debug = r#""\"λ's \\\"line\\\"\\n\"""#;
+    let expected_map = format!(
+        r#"{{"ok": true, "dyn_key": 7, "display": {expected_display}, "debug": {expected_debug}}}"#
+    );
+    let expected_list = format!(
+        r#"[-1, "borrowed", "static", 'x', <none>, b"\0\nA", {expected_display}, {expected_debug}, {expected_map}]"#
+    );
 
     let record = RecordBuilder::new().key_values(top_kvs.as_slice()).build();
     let verify = |r: &Record<'_>| {
@@ -274,25 +284,6 @@ fn container_display_formats_values_consistently_across_sync_and_owned_paths() {
 
     verify(&record);
     record.to_owned().with(|owned_record| verify(&owned_record));
-}
-
-#[test]
-fn containers_quote_formatted_values_across_record_snapshots() {
-    let text = "λ's \"line\"\n";
-    let list = [Value::display(&text), Value::debug(&text)];
-    let map = [
-        (Key::new("display"), Value::display(&text)),
-        (Key::new("debug"), Value::debug(&text)),
-    ];
-    let fields = [
-        (Key::new("list"), Value::list(&list)),
-        (Key::new("map"), Value::map(&map)),
-    ];
-    let record = RecordBuilder::new().key_values(fields.as_slice()).build();
-    let borrowed = format!("{:?}", record.key_values());
-    record.to_owned().with(|owned| {
-        assert_eq!(borrowed, format!("{:?}", owned.key_values()));
-    });
 }
 
 #[test]
