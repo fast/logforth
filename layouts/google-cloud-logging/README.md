@@ -1,6 +1,6 @@
 # Logforth Google Cloud Logging Layout
 
-`logforth-layout-google-cloud-logging` provides [`GoogleCloudLoggingLayout`](https://docs.rs/logforth-layout-google-cloud-logging/0.5.0/logforth_layout_google_cloud_logging/struct.GoogleCloudLoggingLayout.html), implementing `logforth_core::layout::Layout` as single-line JSON objects tailored for [Google Cloud Structured Logging](https://cloud.google.com/logging/docs/structured-logging).
+`logforth-layout-google-cloud-logging` provides [`GoogleCloudLoggingLayout`](https://docs.rs/logforth-layout-google-cloud-logging/0.5.0/logforth_layout_google_cloud_logging/struct.GoogleCloudLoggingLayout.html), implementing `Layout` as single-line JSON objects tailored for [Google Cloud Structured Logging](https://cloud.google.com/logging/docs/structured-logging).
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `layout-google-cloud-logging` feature. Depend on `logforth-layout-google-cloud-logging` directly when composing split `logforth-*` crates onto `logforth-core`.
 

@@ -1,6 +1,6 @@
 # Logforth Text Layout
 
-`logforth-layout-text` provides [`TextLayout`](https://docs.rs/logforth-layout-text/0.5.0/logforth_layout_text/struct.TextLayout.html), implementing `logforth_core::layout::Layout` as human-readable text with timezone-aware [`jiff`](https://crates.io/crates/jiff) timestamps and optional [`anstyle`](https://crates.io/crates/anstyle) ANSI severity coloring.
+`logforth-layout-text` provides [`TextLayout`](https://docs.rs/logforth-layout-text/0.5.0/logforth_layout_text/struct.TextLayout.html), implementing `Layout` as human-readable text with timezone-aware [`jiff`](https://crates.io/crates/jiff) timestamps and optional [`anstyle`](https://crates.io/crates/anstyle) ANSI severity coloring.
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `layout-text` feature (included in `starter-log`). Depend on `logforth-layout-text` directly when composing split `logforth-*` crates onto `logforth-core`.
 

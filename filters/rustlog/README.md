@@ -1,6 +1,6 @@
 # Logforth `RUST_LOG` Filter
 
-`logforth-filter-rustlog` provides [`RustLogFilter`](https://docs.rs/logforth-filter-rustlog/0.5.0/logforth_filter_rustlog/struct.RustLogFilter.html) and [`RustLogFilterBuilder`](https://docs.rs/logforth-filter-rustlog/0.5.0/logforth_filter_rustlog/struct.RustLogFilterBuilder.html), implementing `logforth_core::filter::Filter` with `RUST_LOG`-style prefix and fallback directives.
+`logforth-filter-rustlog` provides [`RustLogFilter`](https://docs.rs/logforth-filter-rustlog/0.5.0/logforth_filter_rustlog/struct.RustLogFilter.html) and [`RustLogFilterBuilder`](https://docs.rs/logforth-filter-rustlog/0.5.0/logforth_filter_rustlog/struct.RustLogFilterBuilder.html), implementing `Filter` with `RUST_LOG`-style prefix and fallback directives.
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `filter-rustlog` feature (included in `starter-log`). Depend on `logforth-filter-rustlog` directly when composing split `logforth-*` crates onto `logforth-core`.
 
@@ -61,7 +61,7 @@ Specifications consist of comma-separated directives evaluated case-insensitivel
 
 - **Longest prefix wins**: When multiple prefix directives match a record, the longest matching prefix determines the threshold.
 - **Target resolution**: Prefix directives match an explicit `"logforth.log_target"` string key-value entry on the record when present (for example, custom targets forwarded by `logforth-bridge-log`), falling back to `Record::module_path`.
-- **Fail-fast validation**: Malformed directives and non-UTF-8 environment variables return `logforth_core::error::Error` immediately instead of printing warnings to standard error.
+- **Fail-fast validation**: Malformed directives and non-UTF-8 environment variables return `Error` immediately instead of printing warnings to standard error.
 
 ## Acknowledgments
 
