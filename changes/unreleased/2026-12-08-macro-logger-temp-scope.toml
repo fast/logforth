@@ -1,0 +1,4 @@
+changes = [
+  { category = "fix", text = "Native logging macros (`log!`, `trace!`, `debug!`, `info!`, `warn!`, `error!`, `fatal!`) now drop intermediate temporaries from the logger expression (such as a `MutexGuard` in `slot.lock().unwrap().clone()`) before evaluating filters, fields, formatting arguments, or appenders." },
+]
+crates = ["logforth-core"]
