@@ -88,6 +88,8 @@ use logforth_core::record::RecordOwned;
 /// Subsequent appends return an error, and shutdown waits for the worker to process every
 /// accepted record except those shed by [`AsyncBuilder::overflow_drop_incoming`].
 ///
+/// With no inner appenders, every append is a successful no-op, even after the guard is dropped.
+///
 /// # Examples
 ///
 /// ```
@@ -102,12 +104,12 @@ use logforth_core::record::RecordOwned;
 /// ```
 #[derive(Clone, Debug)]
 pub struct Async {
-    sender: Option<Arc<RwLock<Option<TaskSender>>>>,
+    intake: Option<Arc<Intake>>,
 }
 
 impl Append for Async {
     fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
-        let Some(sender) = &self.sender else {
+        let Some(intake) = &self.intake else {
             return Ok(());
         };
 
@@ -121,11 +123,7 @@ impl Append for Async {
             record: record.to_owned(),
             diags: OwnedDiagnostic(entries),
         }));
-        let guard = sender.read().unwrap_or_else(PoisonError::into_inner);
-        match guard.as_ref() {
-            Some(tx) => tx.send_log(task),
-            None => Err(Error::new("async appender has shut down")),
-        }
+        intake.send_log(task)
     }
 }
 
@@ -134,8 +132,7 @@ impl Append for Async {
 #[must_use = "dropping the guard immediately shuts down the async worker"]
 #[derive(Debug)]
 pub struct AsyncGuard {
-    sender: Option<Arc<RwLock<Option<TaskSender>>>>,
-    handle: Option<JoinHandle<()>>,
+    worker: Option<Worker>,
 }
 
 impl AsyncGuard {
@@ -146,18 +143,11 @@ impl AsyncGuard {
     /// Returns an error if the channel is closed or the worker exits before acknowledging the
     /// flush.
     pub fn flush(&self) -> Result<(), Error> {
-        let Some(sender) = &self.sender else {
+        let Some(worker) = &self.worker else {
             return Ok(());
         };
         let (done, done_rx) = mpsc::sync_channel(1);
-        {
-            let guard = sender.read().unwrap_or_else(PoisonError::into_inner);
-            let tx = guard
-                .as_ref()
-                .ok_or_else(|| Error::new("async appender has shut down"))?;
-            tx.send_blocking(Task::Flush { done })
-                .map_err(|_| Error::new("async appender has shut down"))?;
-        }
+        worker.intake.send_flush(done)?;
         done_rx
             .recv()
             .map_err(|_| Error::new("async worker exited before completing flush"))
@@ -166,11 +156,8 @@ impl AsyncGuard {
 
 impl Drop for AsyncGuard {
     fn drop(&mut self) {
-        if let Some(sender) = self.sender.take() {
-            let mut guard = sender.write().unwrap_or_else(PoisonError::into_inner);
-            drop(guard.take());
-        }
-        if let Some(handle) = self.handle.take() {
+        if let Some(Worker { intake, handle }) = self.worker.take() {
+            intake.close();
             let _ = handle.join();
         }
     }
@@ -248,7 +235,8 @@ impl AsyncBuilder {
     /// Builds a cloneable appender and the guard that shuts down its worker.
     ///
     /// If no inner appenders were registered via [`AsyncBuilder::append`], returns an inert
-    /// [`Async`] instance without spawning a thread.
+    /// [`Async`] instance without spawning a thread. Every append is a successful no-op, even
+    /// after the guard is dropped.
     ///
     /// # Errors
     ///
@@ -270,13 +258,7 @@ impl AsyncBuilder {
         }
 
         if appends.is_empty() {
-            return Ok((
-                Async { sender: None },
-                AsyncGuard {
-                    sender: None,
-                    handle: None,
-                },
-            ));
+            return Ok((Async { intake: None }, AsyncGuard { worker: None }));
         }
 
         let (sender, receiver) = match (max_buffered_records, overflow) {
@@ -299,14 +281,13 @@ impl AsyncBuilder {
             .spawn(move || run_worker(receiver, appends, error_sink))
             .map_err(|err| Error::new("failed to spawn async worker thread").with_source(err))?;
 
-        let sender = Arc::new(RwLock::new(Some(sender)));
+        let intake = Arc::new(Intake::new(sender));
         Ok((
             Async {
-                sender: Some(sender.clone()),
+                intake: Some(intake.clone()),
             },
             AsyncGuard {
-                sender: Some(sender),
-                handle: Some(handle),
+                worker: Some(Worker { intake, handle }),
             },
         ))
     }
@@ -316,6 +297,51 @@ impl AsyncBuilder {
 enum Overflow {
     Block,
     DropIncoming,
+}
+
+#[derive(Debug)]
+struct Worker {
+    intake: Arc<Intake>,
+    handle: JoinHandle<()>,
+}
+
+#[derive(Debug)]
+struct Intake {
+    sender: RwLock<Option<TaskSender>>,
+}
+
+impl Intake {
+    fn new(sender: TaskSender) -> Self {
+        Self {
+            sender: RwLock::new(Some(sender)),
+        }
+    }
+
+    fn send_log(&self, task: Task) -> Result<(), Error> {
+        let guard = self.sender.read().unwrap_or_else(PoisonError::into_inner);
+        match guard.as_ref() {
+            Some(tx) => tx.send_log(task),
+            None => Err(Error::new("async appender has shut down")),
+        }
+    }
+
+    fn send_flush(&self, done: mpsc::SyncSender<()>) -> Result<(), Error> {
+        let guard = self.sender.read().unwrap_or_else(PoisonError::into_inner);
+        let tx = guard
+            .as_ref()
+            .ok_or_else(|| Error::new("async appender has shut down"))?;
+        tx.send_blocking(Task::Flush { done })
+            .map_err(|_| Error::new("async appender has shut down"))
+    }
+
+    fn close(&self) {
+        drop(
+            self.sender
+                .write()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take(),
+        );
+    }
 }
 
 #[derive(Debug)]
