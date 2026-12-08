@@ -52,7 +52,7 @@ Logforth handles runtime operational failures such as I/O, rotation, serializati
 - Extension implementations uphold their documented contracts. Logforth does not add secondary recovery layers or tests for contract violations; the sole exception is asynchronous workers isolating unwind panics from inner appenders.
 - User formatting implementations follow Rust's `core::fmt` contract and return errors only when the underlying writer fails, whereas `serde::Serialize` failures are treated as legitimate operational errors. Serializer length hints and nesting depth are trusted as given, and allocation failure follows standard library abort semantics.
 - Extension implementations and user formatting callbacks do not re-enter their owning pipeline, mutate a diagnostic being visited, or access a `ValueLazy` from its own initializer. Such reentrancy remains memory-safe but may deadlock, panic, or drop records.
-- Application control threads outside the pipeline own and drop lifecycle handles. Draining guarantees delivery of records already enqueued before shutdown begins; complete delivery requires stopping producers before dropping the handle, and downstream buffered sinks keep their own shutdown boundaries.
+- Application control threads outside the pipeline own and drop lifecycle handles. Dropping a guard closes intake so every accepted record drains before shutdown completes, while applications needing concurrent producers to finish emitting still stop producers before dropping the handle, and downstream buffered sinks keep their own shutdown boundaries.
 - Prefer documenting a boundary over adding runtime guards, extra state machines, or hot-path overhead for contract violations, reentrant executors, or contrived inputs.
 
 ## Ecosystem Interop

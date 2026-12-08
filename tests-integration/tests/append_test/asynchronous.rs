@@ -27,6 +27,7 @@ use std::thread;
 use logforth::Logger;
 use logforth::LoggerBuilder;
 use logforth::append::Append;
+use logforth::append::asynchronous::Async;
 use logforth::append::asynchronous::AsyncBuilder;
 use logforth::diagnostic::Diagnostic;
 use logforth::diagnostic::ThreadLocalDiagnostic;
@@ -125,6 +126,58 @@ impl Append for GatedAppender {
 }
 
 #[test]
+fn async_appender_drains_all_accepted_records_during_concurrent_shutdown() {
+    let sink = RecordingAppender::default();
+    let (appender, guard) = AsyncBuilder::new("it-async-shutdown")
+        .append(sink.clone())
+        .build()
+        .unwrap();
+    let start = Barrier::new(5);
+    let mut accepted = thread::scope(|scope| {
+        let mut producers = Vec::new();
+        for tid in 0..4 {
+            let start = &start;
+            let appender = &appender;
+            producers.push(scope.spawn(move || {
+                let first = format!("t{tid}-0");
+                append_payload(appender, &first).unwrap();
+                let mut accepted = vec![first];
+                start.wait();
+                for i in 1..200 {
+                    let payload = format!("t{tid}-{i}");
+                    if append_payload(appender, &payload).is_ok() {
+                        accepted.push(payload);
+                    }
+                }
+                accepted
+            }));
+        }
+        start.wait();
+        drop(guard);
+        let mut accepted = Vec::new();
+        for producer in producers {
+            accepted.extend(producer.join().unwrap());
+        }
+        accepted
+    });
+
+    let mut delivered = sink.payloads();
+    delivered.sort_unstable();
+    accepted.sort_unstable();
+    assert_eq!(delivered, accepted);
+    assert!(append_payload(&appender, "after shutdown").is_err());
+}
+
+fn append_payload(appender: &Async, payload: &str) -> Result<(), Error> {
+    appender.append(
+        &RecordBuilder::new()
+            .payload(format_args!("{payload}"))
+            .build(),
+        &(),
+    )
+}
+
+#[test]
 fn async_appender_blocks_flush_and_sheds_load_under_drop_incoming() {
     let (entered_append_tx, entered_append_rx) = mpsc::channel();
     let append_gate = Arc::new(Barrier::new(2));
@@ -172,6 +225,47 @@ fn async_appender_blocks_flush_and_sheds_load_under_drop_incoming() {
     });
 
     assert_eq!(*seen.lock().unwrap(), vec!["first", "second"]);
+}
+
+#[test]
+fn async_appender_drains_blocked_producer_on_shutdown_without_deadlock() {
+    let (entered_append_tx, entered_append_rx) = mpsc::channel();
+    let append_gate = Arc::new(Barrier::new(2));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let (appender, guard) = AsyncBuilder::new("it-async-blocked-shutdown")
+        .max_buffered_records(NonZeroUsize::new(1).unwrap())
+        .overflow_block()
+        .append(GatedAppender {
+            entered_append_tx,
+            append_gate: append_gate.clone(),
+            block_first_append: AtomicBool::new(true),
+            seen: seen.clone(),
+        })
+        .build()
+        .unwrap();
+
+    append_payload(&appender, "first").unwrap();
+    entered_append_rx.recv().unwrap();
+    append_payload(&appender, "second").unwrap();
+
+    let started = Barrier::new(2);
+    let third = thread::scope(|scope| {
+        let producer = scope.spawn(|| {
+            started.wait();
+            append_payload(&appender, "third")
+        });
+        started.wait();
+        append_gate.wait();
+        drop(guard);
+        producer.join().unwrap()
+    });
+
+    let mut expected = vec!["first", "second"];
+    match third {
+        Ok(()) => expected.push("third"),
+        Err(err) => assert_eq!(err.message(), "async appender has shut down"),
+    }
+    assert_eq!(*seen.lock().unwrap(), expected);
 }
 
 #[derive(Debug)]

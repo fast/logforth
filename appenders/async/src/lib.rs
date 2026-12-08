@@ -62,7 +62,8 @@ use std::num::NonZeroUsize;
 use std::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
 use std::sync::Arc;
-use std::sync::atomic;
+use std::sync::PoisonError;
+use std::sync::RwLock;
 use std::sync::mpsc;
 use std::thread;
 use std::thread::JoinHandle;
@@ -83,9 +84,9 @@ use logforth_core::record::RecordOwned;
 /// # Flushing and Shutdown
 ///
 /// [`AsyncGuard::flush`] waits for the worker to process all previously queued records.
-/// Keep the associated [`AsyncGuard`] in `main` to drain pending records at shutdown, including
-/// when the logger lives in a `static`. After the guard is dropped, appending through any clone
-/// returns an error.
+/// Dropping the associated [`AsyncGuard`] closes intake on all clones that share its worker.
+/// Subsequent appends return an error, and shutdown waits for the worker to process every
+/// accepted record except those shed by [`AsyncBuilder::overflow_drop_incoming`].
 ///
 /// # Examples
 ///
@@ -101,15 +102,11 @@ use logforth_core::record::RecordOwned;
 /// ```
 #[derive(Clone, Debug)]
 pub struct Async {
-    sender: Option<TaskSender>,
-    shutdown: Arc<atomic::AtomicBool>,
+    sender: Option<Arc<RwLock<Option<TaskSender>>>>,
 }
 
 impl Append for Async {
     fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
-        if self.shutdown.load(atomic::Ordering::Acquire) {
-            return Err(Error::new("async appender has shut down"));
-        }
         let Some(sender) = &self.sender else {
             return Ok(());
         };
@@ -124,17 +121,20 @@ impl Append for Async {
             record: record.to_owned(),
             diags: OwnedDiagnostic(entries),
         }));
-        sender.send_log(task)
+        let guard = sender.read().unwrap_or_else(PoisonError::into_inner);
+        match guard.as_ref() {
+            Some(tx) => tx.send_log(task),
+            None => Err(Error::new("async appender has shut down")),
+        }
     }
 }
 
-/// Owns the async worker's lifetime. Dropping the guard drains pending records and joins the
-/// worker thread.
+/// Owns the async worker's lifetime. Dropping the guard closes intake, then waits for the
+/// worker to drain all queued records and exit.
 #[must_use = "dropping the guard immediately shuts down the async worker"]
 #[derive(Debug)]
 pub struct AsyncGuard {
-    sender: Option<TaskSender>,
-    shutdown: Arc<atomic::AtomicBool>,
+    sender: Option<Arc<RwLock<Option<TaskSender>>>>,
     handle: Option<JoinHandle<()>>,
 }
 
@@ -150,9 +150,14 @@ impl AsyncGuard {
             return Ok(());
         };
         let (done, done_rx) = mpsc::sync_channel(1);
-        sender
-            .send_blocking(Task::Flush { done })
-            .map_err(|_| Error::new("async appender has shut down"))?;
+        {
+            let guard = sender.read().unwrap_or_else(PoisonError::into_inner);
+            let tx = guard
+                .as_ref()
+                .ok_or_else(|| Error::new("async appender has shut down"))?;
+            tx.send_blocking(Task::Flush { done })
+                .map_err(|_| Error::new("async appender has shut down"))?;
+        }
         done_rx
             .recv()
             .map_err(|_| Error::new("async worker exited before completing flush"))
@@ -161,9 +166,9 @@ impl AsyncGuard {
 
 impl Drop for AsyncGuard {
     fn drop(&mut self) {
-        self.shutdown.store(true, atomic::Ordering::Release);
         if let Some(sender) = self.sender.take() {
-            let _ = sender.send_blocking(Task::Shutdown);
+            let mut guard = sender.write().unwrap_or_else(PoisonError::into_inner);
+            drop(guard.take());
         }
         if let Some(handle) = self.handle.take() {
             let _ = handle.join();
@@ -264,16 +269,11 @@ impl AsyncBuilder {
             ));
         }
 
-        let shutdown = Arc::new(atomic::AtomicBool::new(false));
         if appends.is_empty() {
             return Ok((
-                Async {
-                    sender: None,
-                    shutdown: shutdown.clone(),
-                },
+                Async { sender: None },
                 AsyncGuard {
                     sender: None,
-                    shutdown,
                     handle: None,
                 },
             ));
@@ -294,20 +294,18 @@ impl AsyncBuilder {
             }
         };
 
-        let worker_shutdown = shutdown.clone();
         let handle = thread::Builder::new()
             .name(thread_name)
-            .spawn(move || run_worker(receiver, appends, error_sink, worker_shutdown))
+            .spawn(move || run_worker(receiver, appends, error_sink))
             .map_err(|err| Error::new("failed to spawn async worker thread").with_source(err))?;
 
+        let sender = Arc::new(RwLock::new(Some(sender)));
         Ok((
             Async {
                 sender: Some(sender.clone()),
-                shutdown: shutdown.clone(),
             },
             AsyncGuard {
                 sender: Some(sender),
-                shutdown,
                 handle: Some(handle),
             },
         ))
@@ -320,7 +318,7 @@ enum Overflow {
     DropIncoming,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 enum TaskSender {
     Unbounded(mpsc::Sender<Task>),
     BoundedBlock(mpsc::SyncSender<Task>),
@@ -358,7 +356,6 @@ struct LogTask {
 enum Task {
     Log(Box<LogTask>),
     Flush { done: mpsc::SyncSender<()> },
-    Shutdown,
 }
 
 #[derive(Debug)]
@@ -377,36 +374,25 @@ fn run_worker(
     receiver: mpsc::Receiver<Task>,
     appends: Vec<Box<dyn Append>>,
     error_sink: Box<dyn ErrorSink>,
-    shutdown: Arc<atomic::AtomicBool>,
 ) {
-    let process = |task| match task {
-        Task::Log(log_task) => {
-            let LogTask { record, diags } = *log_task;
-            record.with(|record| {
-                for append in &appends {
-                    if let Err(err) = catch_panic(|| append.append(&record, &diags)) {
-                        let err = Error::new("failed to append record").with_source(err);
-                        error_sink.sink(&err);
-                    }
-                }
-            });
-        }
-        Task::Flush { done } => {
-            let _ = done.send(());
-        }
-        Task::Shutdown => {}
-    };
     while let Ok(task) = receiver.recv() {
-        let stop = matches!(task, Task::Shutdown);
-        process(task);
-        if stop || shutdown.load(atomic::Ordering::Acquire) {
-            for task in receiver.try_iter() {
-                process(task);
+        match task {
+            Task::Log(log_task) => {
+                let LogTask { record, diags } = *log_task;
+                record.with(|record| {
+                    for append in &appends {
+                        if let Err(err) = catch_panic(|| append.append(&record, &diags)) {
+                            let err = Error::new("failed to append record").with_source(err);
+                            error_sink.sink(&err);
+                        }
+                    }
+                });
             }
-            break;
+            Task::Flush { done } => {
+                let _ = done.send(());
+            }
         }
     }
-    drop(receiver);
 }
 
 fn catch_panic(f: impl FnOnce() -> Result<(), Error>) -> Result<(), Error> {
