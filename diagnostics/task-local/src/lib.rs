@@ -15,10 +15,13 @@
 //! Runtime-agnostic task-local diagnostic context for [`Future`]s.
 //!
 //! [`FutureExt::with_task_local_context`] wraps a [`Future`] in a [`TaskLocalFuture`]. Its
-//! structured key-value entries are visible while the wrapped future runs and do not leak into
-//! other tasks on the same thread. Register
-//! [`TaskLocalDiagnostic`] on a dispatch branch to expose the active task's scoped key-values to
-//! filters, layouts, and appenders across `.await` points on any async executor.
+//! structured key-value entries are visible during each poll of the wrapped future. Register
+//! [`TaskLocalDiagnostic`] on a dispatch branch to expose those entries to filters, layouts, and
+//! appenders across `.await` points.
+//!
+//! Context follows the dynamic [`Future::poll`] stack on the current thread. Independent tasks
+//! polled sequentially on that thread have isolated contexts. If a reentrant executor synchronously
+//! polls an unrelated task inside an active poll, that task inherits the enclosing poll's context.
 //!
 //! # Examples
 //!

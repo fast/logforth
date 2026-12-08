@@ -203,7 +203,7 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 [`LogBridge`]: https://docs.rs/logforth/0.31.0/logforth/bridge/log/struct.LogBridge.html
 [`fastrace`]: https://docs.rs/fastrace/0.7.19/fastrace/
 [`logfmt`]: https://brandur.org/logfmt
-[`log`]: https://docs.rs/log/0.4.31/log/
+[`log`]: https://docs.rs/log/0.4.35/log/
 
 * Stream-based appenders such as `Stdout` and `File` format records through a `Layout`, whereas structured appenders such as `Journald` and `OpentelemetryLog` encode record fields directly.
 * Keys prefixed with `logforth.` are reserved by Logforth, and well-known keys such as `trace_id` and `span_id` propagate trace context across diagnostics, layouts, and appenders; see [DESIGN.md](DESIGN.md#appendix-key-value-naming-conventions) for the full naming conventions.
@@ -227,7 +227,7 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 
 This crate is built against the latest stable release, and its minimum supported rustc version is 1.91.0.
 
-The policy is that the minimum Rust version required to use this crate can be increased in minor version updates. For example, if Logforth 1.0 requires Rust 1.60.0, then Logforth 1.0.z for all values of z will also require Rust 1.60.0 or newer. However, Logforth 1.y for y > 0 may require a newer minimum version of Rust.
+The policy is that the minimum Rust version required to use this crate can be increased in minor version updates. For example, if Logforth 1.0 requires Rust 1.91.0, then Logforth 1.0.z for all values of z will also require Rust 1.91.0 or newer. However, Logforth 1.y for y > 0 may require a newer minimum version of Rust.
 
 ## License and Origin
 

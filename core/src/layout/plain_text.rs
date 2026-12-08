@@ -26,6 +26,9 @@ use crate::record::Record;
 
 /// A zero-dependency layout that formats log records as plain text.
 ///
+/// The output format is intended for human inspection and carries no SemVer stability guarantee.
+/// Use a structured layout such as JSON or logfmt for machine parsing.
+///
 /// Timestamps are rendered as signed nanoseconds relative to [`SystemTime::UNIX_EPOCH`], followed
 /// by the right-aligned 6-character severity name, module path, source location, message payload,
 /// [`Record::key_values`], and [`Diagnostic`] entries. The source location is
