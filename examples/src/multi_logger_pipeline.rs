@@ -86,27 +86,33 @@ mod logging {
                 .build()
         }
 
+        if LOGGERS.get().is_some() {
+            return Err(Error::new("loggers already initialized"));
+        }
+
         // Construct each physical sink once: async JSON on stdout, warn+ alerts on stderr.
         let (json_sink, guard) = AsyncBuilder::new("example-json")
             .append(Stdout::new().with_layout(JsonLayout::new().utc()))
             .build()?;
         let alert_sink = Arc::new(Stderr::new().with_layout(TextLayout::new().utc()));
         let general_filter = RustLogFilterBuilder::from_default_env_or("info")?.build();
-        let _ = LOGGERS.set(Loggers {
-            general: channel_logger("general", general_filter, &json_sink, &alert_sink),
-            query: channel_logger(
-                "query",
-                LevelFilter::MoreSevereEqual(Level::Debug),
-                &json_sink,
-                &alert_sink,
-            ),
-            compaction: channel_logger(
-                "compaction",
-                LevelFilter::MoreSevereEqual(Level::Info),
-                &json_sink,
-                &alert_sink,
-            ),
-        });
+        LOGGERS
+            .set(Loggers {
+                general: channel_logger("general", general_filter, &json_sink, &alert_sink),
+                query: channel_logger(
+                    "query",
+                    LevelFilter::MoreSevereEqual(Level::Debug),
+                    &json_sink,
+                    &alert_sink,
+                ),
+                compaction: channel_logger(
+                    "compaction",
+                    LevelFilter::MoreSevereEqual(Level::Info),
+                    &json_sink,
+                    &alert_sink,
+                ),
+            })
+            .map_err(|_| Error::new("loggers already initialized"))?;
         Ok(guard)
     }
 }
