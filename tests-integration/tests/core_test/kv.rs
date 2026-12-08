@@ -476,6 +476,7 @@ fn static_lazy_value_formats_and_preserves_field_type() {
     let logger = logforth_core::builder()
         .dispatch(|d| d.append(sink.clone()))
         .build();
+    assert_eq!(ValueOwned::from_serde(&VALUE).view().to_u64(), Some(42));
     logforth_core::info!(logger, ["k" = VALUE], "{}", VALUE);
     sink.events()[0].record.with(|record| {
         assert_eq!(record.key_values().get("k").unwrap().to_u64(), Some(42));
