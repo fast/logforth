@@ -1390,6 +1390,12 @@ impl serde::Serialize for KeyValues<'_> {
     }
 }
 
+impl Default for KeyValues<'_> {
+    fn default() -> Self {
+        Self::empty()
+    }
+}
+
 impl KeyValues<'_> {
     /// Creates an empty key-value collection.
     pub const fn empty() -> Self {
@@ -1458,6 +1464,18 @@ impl<'a> From<&'a [(Key<'a>, Value<'a>)]> for KeyValues<'a> {
 impl<'a> From<&'a [(KeyOwned, ValueOwned)]> for KeyValues<'a> {
     fn from(kvs: &'a [(KeyOwned, ValueOwned)]) -> Self {
         Self(KeyValuesState::Owned(kvs))
+    }
+}
+
+impl<'a, const N: usize> From<&'a [(Key<'a>, Value<'a>); N]> for KeyValues<'a> {
+    fn from(kvs: &'a [(Key<'a>, Value<'a>); N]) -> Self {
+        Self::from(kvs.as_slice())
+    }
+}
+
+impl<'a, const N: usize> From<&'a [(KeyOwned, ValueOwned); N]> for KeyValues<'a> {
+    fn from(kvs: &'a [(KeyOwned, ValueOwned); N]) -> Self {
+        Self::from(kvs.as_slice())
     }
 }
 
