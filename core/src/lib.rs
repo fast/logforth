@@ -72,10 +72,10 @@
 //! - **No ambient global state**: [`Logger`] is a cheap [`Clone`] handle over a shared pipeline;
 //!   `logforth-core` installs no process-wide singleton.
 //! - **DAG sharing**: [`filter::Filter`], [`diagnostic::Diagnostic`], [`layout::Layout`],
-//!   [`append::Append`], and [`error::ErrorSink`] forward through `Arc<T>` and `&'static T` (and
-//!   `&T` for [`diagnostic::Diagnostic`]) so stateful components can be shared across branches or
-//!   loggers. Implementations of [`append::Append`] and [`error::ErrorSink`] must never route log
-//!   records back into their owning [`Logger`].
+//!   [`append::Append`], and [`error::ErrorSink`] forward through `Box<T>`. Use `Arc<T>` or
+//!   `&'static T` to share components across branches or loggers. [`diagnostic::Diagnostic`] also
+//!   forwards through `&T`. Implementations of [`append::Append`] and [`error::ErrorSink`] must
+//!   never route log records back into their owning [`Logger`].
 //! - **Non-panicking operational errors**: Runtime formatting and I/O failures return
 //!   [`error::Error`] and route to the active [`error::ErrorSink`] rather than crashing the host
 //!   application.

@@ -256,14 +256,14 @@ impl AsyncBuilder {
     /// the worker thread.
     ///
     /// Defaults to [`StderrErrorSink`].
-    pub fn error_sink(mut self, error_sink: impl Into<Box<dyn ErrorSink>>) -> Self {
-        self.error_sink = error_sink.into();
+    pub fn error_sink(mut self, error_sink: impl ErrorSink) -> Self {
+        self.error_sink = Box::new(error_sink);
         self
     }
 
     /// Registers a downstream [`Append`] executed sequentially on the worker thread.
-    pub fn append(mut self, append: impl Into<Box<dyn Append>>) -> Self {
-        self.appends.push(append.into());
+    pub fn append(mut self, append: impl Append) -> Self {
+        self.appends.push(Box::new(append));
         self
     }
 

@@ -45,9 +45,14 @@ pub trait Layout: fmt::Debug + Send + Sync + 'static {
     ) -> Result<(), Error>;
 }
 
-impl<T: Layout> From<T> for Box<dyn Layout> {
-    fn from(value: T) -> Self {
-        Box::new(value)
+impl<T: Layout + ?Sized> Layout for Box<T> {
+    fn format(
+        &self,
+        record: &Record,
+        diags: &dyn Diagnostic,
+        buf: &mut Vec<u8>,
+    ) -> Result<(), Error> {
+        (**self).format(record, diags, buf)
     }
 }
 

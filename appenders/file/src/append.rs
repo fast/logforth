@@ -55,8 +55,8 @@ impl FileBuilder {
 
     /// Sets the layout used to format each log record before appending a trailing newline
     /// (default: [`PlainTextLayout`]).
-    pub fn layout(mut self, layout: impl Into<Box<dyn Layout>>) -> Self {
-        self.layout = layout.into();
+    pub fn layout(mut self, layout: impl Layout) -> Self {
+        self.layout = Box::new(layout);
         self
     }
 

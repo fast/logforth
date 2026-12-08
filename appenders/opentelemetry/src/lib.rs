@@ -204,8 +204,8 @@ impl OpentelemetryLog {
     /// )
     /// .with_make_body(MakeBodyLayout::new(JsonLayout::default()));
     /// ```
-    pub fn with_make_body(mut self, make_body: impl Into<Box<dyn MakeBody>>) -> Self {
-        self.make_body = Some(make_body.into());
+    pub fn with_make_body(mut self, make_body: impl MakeBody) -> Self {
+        self.make_body = Some(Box::new(make_body));
         self
     }
 
@@ -443,9 +443,9 @@ pub trait MakeBody: fmt::Debug + Send + Sync + 'static {
     fn create(&self, record: &Record, diags: &dyn Diagnostic) -> Result<AnyValue, Error>;
 }
 
-impl<T: MakeBody> From<T> for Box<dyn MakeBody> {
-    fn from(value: T) -> Self {
-        Box::new(value)
+impl<T: MakeBody + ?Sized> MakeBody for Box<T> {
+    fn create(&self, record: &Record, diags: &dyn Diagnostic) -> Result<AnyValue, Error> {
+        (**self).create(record, diags)
     }
 }
 
@@ -471,9 +471,9 @@ pub struct MakeBodyLayout {
 
 impl MakeBodyLayout {
     /// Creates a new `MakeBodyLayout` with the given layout.
-    pub fn new(layout: impl Into<Box<dyn Layout>>) -> Self {
+    pub fn new(layout: impl Layout) -> Self {
         MakeBodyLayout {
-            layout: layout.into(),
+            layout: Box::new(layout),
         }
     }
 }

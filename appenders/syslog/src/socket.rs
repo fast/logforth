@@ -202,8 +202,8 @@ impl SocketSyslogBuilder {
     ///
     /// By default, `MSG` contains only [`Record::payload`]. Key-values,
     /// diagnostics, and source location are omitted.
-    pub fn layout(mut self, layout: impl Into<Box<dyn Layout>>) -> Self {
-        self.layout = Some(layout.into());
+    pub fn layout(mut self, layout: impl Layout) -> Self {
+        self.layout = Some(Box::new(layout));
         self
     }
 

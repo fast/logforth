@@ -62,10 +62,10 @@ impl Default for RecordingAppender {
 
 impl RecordingAppender {
     /// Creates a new [`RecordingAppender`] using `layout` to format incoming records.
-    pub fn with_layout(layout: impl Into<Box<dyn Layout>>) -> Self {
+    pub fn with_layout(layout: impl Layout) -> Self {
         Self {
             state: Arc::new(RecordingState {
-                layout: layout.into(),
+                layout: Box::new(layout),
                 events: Mutex::new(Vec::new()),
             }),
         }

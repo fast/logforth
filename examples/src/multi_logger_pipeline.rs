@@ -67,7 +67,7 @@ mod logging {
     pub fn init() -> Result<AsyncGuard, Error> {
         fn channel_logger(
             channel: &'static str,
-            json_filter: impl Into<Box<dyn Filter>>,
+            json_filter: impl Filter,
             json_sink: &Async,
             alert_sink: &Arc<Stderr>,
         ) -> Logger {

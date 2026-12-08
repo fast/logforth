@@ -19,8 +19,8 @@
 //! byte-stream sinks compose a [`Layout`](crate::layout::Layout) internally and own record framing (such as
 //! a trailing newline).
 //!
-//! `Arc<T>` and `&'static T` forward [`Append`] so multiple dispatch branches or [`Logger`](crate::Logger)
-//! instances can share a single stateful appender.
+//! `Box<T>`, `Arc<T>`, and `&'static T` forward [`Append`]. The latter two let multiple dispatch
+//! branches or [`Logger`](crate::Logger) instances share a single stateful appender.
 
 use std::fmt;
 use std::sync::Arc;
@@ -49,9 +49,9 @@ pub trait Append: fmt::Debug + Send + Sync + 'static {
     fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error>;
 }
 
-impl<T: Append> From<T> for Box<dyn Append> {
-    fn from(value: T) -> Self {
-        Box::new(value)
+impl<T: Append + ?Sized> Append for Box<T> {
+    fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
+        (**self).append(record, diags)
     }
 }
 

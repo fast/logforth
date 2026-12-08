@@ -108,8 +108,8 @@ impl LoggerBuilder {
     ///     .dispatch(|d| d.append(append::Stdout::default()))
     ///     .build();
     /// ```
-    pub fn error_sink(mut self, error_sink: impl Into<Box<dyn ErrorSink>>) -> Self {
-        self.error_sink = error_sink.into();
+    pub fn error_sink(mut self, error_sink: impl ErrorSink) -> Self {
+        self.error_sink = Box::new(error_sink);
         self
     }
 
@@ -187,8 +187,8 @@ impl DispatchBuilder {
     ///     })
     ///     .build();
     /// ```
-    pub fn filter(mut self, filter: impl Into<Box<dyn Filter>>) -> Self {
-        self.filters.push(filter.into());
+    pub fn filter(mut self, filter: impl Filter) -> Self {
+        self.filters.push(Box::new(filter));
         self
     }
 
@@ -210,8 +210,8 @@ impl DispatchBuilder {
     ///     })
     ///     .build();
     /// ```
-    pub fn diagnostic(mut self, diagnostic: impl Into<Box<dyn Diagnostic>>) -> Self {
-        self.diagnostics.push(diagnostic.into());
+    pub fn diagnostic(mut self, diagnostic: impl Diagnostic + 'static) -> Self {
+        self.diagnostics.push(Box::new(diagnostic));
         self
     }
 
@@ -226,8 +226,8 @@ impl DispatchBuilder {
     ///     .dispatch(|d| d.append(append::Stdout::default()))
     ///     .build();
     /// ```
-    pub fn append(mut self, append: impl Into<Box<dyn Append>>) -> Self {
-        self.appends.push(append.into());
+    pub fn append(mut self, append: impl Append) -> Self {
+        self.appends.push(Box::new(append));
         self
     }
 

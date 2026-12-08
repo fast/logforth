@@ -130,9 +130,13 @@ impl Filter for LevelFilter {
     }
 }
 
-impl<T: Filter> From<T> for Box<dyn Filter> {
-    fn from(value: T) -> Self {
-        Box::new(value)
+impl<T: Filter + ?Sized> Filter for Box<T> {
+    fn filter_level(&self, level: Level) -> FilterResult {
+        (**self).filter_level(level)
+    }
+
+    fn filter(&self, record: &Record, diags: &dyn Diagnostic) -> FilterResult {
+        (**self).filter(record, diags)
     }
 }
 
