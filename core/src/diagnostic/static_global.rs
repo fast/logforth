@@ -53,18 +53,18 @@ impl StaticDiagnostic {
         }
     }
 
-    /// Inserts or replaces a key-value pair in the diagnostic map.
-    pub fn insert<K, V>(&mut self, key: K, value: V)
+    /// Inserts a key-value pair, returning the previous value if the key was already present.
+    pub fn insert<K, V>(&mut self, key: K, value: V) -> Option<ValueOwned>
     where
         K: Into<KeyOwned>,
         V: Into<ValueOwned>,
     {
-        self.kvs.insert(key.into(), value.into());
+        self.kvs.insert(key.into(), value.into())
     }
 
-    /// Removes a key-value pair from the diagnostic map.
-    pub fn remove(&mut self, key: &str) {
-        self.kvs.remove(key);
+    /// Removes a key-value pair, returning the removed value if the key was present.
+    pub fn remove(&mut self, key: &str) -> Option<ValueOwned> {
+        self.kvs.remove(key)
     }
 }
 
