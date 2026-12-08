@@ -206,6 +206,12 @@ impl_key_owned_from!(&'static str);
 impl_key_owned_from!(String);
 impl_key_owned_from!(Cow<'static, str>);
 
+impl From<Box<str>> for KeyOwned {
+    fn from(v: Box<str>) -> Self {
+        KeyOwned(Cow::Owned(String::from(v)))
+    }
+}
+
 impl From<Key<'_>> for KeyOwned {
     fn from(k: Key<'_>) -> Self {
         k.to_owned()
@@ -819,14 +825,20 @@ impl<'a> Value<'a> {
 /// [`Value::debug`] or [`Value::display`].
 ///
 /// Capturing a string through [`LogValue::log_value`] ties its borrow to `&self` and yields
-/// [`ValueView::BorrowedStr`]. Pass [`Value::static_str`] explicitly to preserve a string's
-/// `'static` lifetime across asynchronous boundaries.
+/// [`ValueView::BorrowedStr`]. Native logging macros preserve `'static` provenance for inline
+/// string literals. Use [`Value::static_str`] for other `'static` strings.
 pub trait LogValue {
     /// Projects `self` as a borrowed [`Value`].
     fn log_value(&self) -> Value<'_>;
 }
 
 impl<T: LogValue + ?Sized> LogValue for &T {
+    fn log_value(&self) -> Value<'_> {
+        (**self).log_value()
+    }
+}
+
+impl<T: LogValue + ?Sized> LogValue for &mut T {
     fn log_value(&self) -> Value<'_> {
         (**self).log_value()
     }
@@ -1057,6 +1069,7 @@ impl_value_owned_from!(std::num::NonZeroUsize, |v| Self::u64(v.get() as u64));
 impl_value_owned_from!(String, |v| Self::str(v));
 impl_value_owned_from!(&'static str, |v| Self::str(v));
 impl_value_owned_from!(Cow<'static, str>, |v| Self::str(v));
+impl_value_owned_from!(Box<str>, |v| Self::str(String::from(v)));
 impl_value_owned_from!(Vec<u8>, |v| Self::bytes(v));
 impl_value_owned_from!(Box<[u8]>, |v| Self::bytes(v));
 
@@ -1621,6 +1634,18 @@ impl<'a, const N: usize> From<&'a [(Key<'a>, Value<'a>); N]> for KeyValues<'a> {
 
 impl<'a, const N: usize> From<&'a [(KeyOwned, ValueOwned); N]> for KeyValues<'a> {
     fn from(kvs: &'a [(KeyOwned, ValueOwned); N]) -> Self {
+        Self::from(kvs.as_slice())
+    }
+}
+
+impl<'a> From<&'a Vec<(Key<'a>, Value<'a>)>> for KeyValues<'a> {
+    fn from(kvs: &'a Vec<(Key<'a>, Value<'a>)>) -> Self {
+        Self::from(kvs.as_slice())
+    }
+}
+
+impl<'a> From<&'a Vec<(KeyOwned, ValueOwned)>> for KeyValues<'a> {
+    fn from(kvs: &'a Vec<(KeyOwned, ValueOwned)>) -> Self {
         Self::from(kvs.as_slice())
     }
 }

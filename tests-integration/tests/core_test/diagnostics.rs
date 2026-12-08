@@ -185,6 +185,24 @@ fn composite_diagnostics_visit_in_order_chain_non_static_borrows_and_short_circu
 }
 
 #[test]
+fn mutable_diagnostic_references_remain_usable_after_visiting() {
+    let mut optional = Some(StaticDiagnostic::new([("state", "before")]));
+    let diag = optional.as_mut().unwrap();
+    assert_eq!(
+        collect_diagnostics(&diag).unwrap(),
+        [("state".to_owned(), "before".to_owned())]
+    );
+    diag.insert("state", "after");
+
+    let borrowed = optional.as_mut();
+    assert_eq!(
+        collect_diagnostics(&borrowed).unwrap(),
+        [("state".to_owned(), "after".to_owned())]
+    );
+    assert!(borrowed.unwrap().remove("state").is_some());
+}
+
+#[test]
 fn static_diagnostic_orders_keys_and_supports_insert_replace_and_remove() {
     let mut diag = StaticDiagnostic::new([("z_key", 1_i32), ("a_key", 2_i32)]);
     assert!(diag.insert("m_key", "mid").is_none());
