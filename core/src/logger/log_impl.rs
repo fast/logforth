@@ -132,11 +132,6 @@ impl Dispatch {
         diagnostics: Vec<Box<dyn Diagnostic>>,
         appends: Vec<Box<dyn Append>>,
     ) -> Self {
-        debug_assert!(
-            !appends.is_empty(),
-            "A Dispatch must have at least one appender"
-        );
-
         let mut level_mask = 0u32;
         for level in Level::ALL {
             if dispatch_accepts_level(&filters, level) {
