@@ -1,4 +1,0 @@
-changes = [
-  { category = "fix", text = "`ValueOwned::try_from_serde`, `ValueOwned::from_serde`, and `kv::serde` now cap initial container pre-allocation to avoid capacity-overflow panics on oversized length hints." },
-]
-crates = ["logforth-core"]

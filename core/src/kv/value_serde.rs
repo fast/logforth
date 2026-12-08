@@ -105,12 +105,6 @@ impl serde::ser::Error for ValueError {
 
 struct ValueSerializer;
 
-fn cautious_vec<T>(len: usize) -> Vec<T> {
-    const MAX_PREALLOC_BYTES: usize = 4096;
-    let capacity = len.min(MAX_PREALLOC_BYTES / size_of::<T>().max(1));
-    Vec::with_capacity(capacity)
-}
-
 struct ValueSerializeSeq {
     values: Vec<ValueOwned>,
 }
@@ -260,13 +254,13 @@ impl serde::Serializer for ValueSerializer {
 
     fn serialize_seq(self, len: Option<usize>) -> Result<Self::SerializeSeq, Self::Error> {
         Ok(ValueSerializeSeq {
-            values: cautious_vec(len.unwrap_or(0)),
+            values: Vec::with_capacity(len.unwrap_or(0)),
         })
     }
 
     fn serialize_tuple(self, len: usize) -> Result<Self::SerializeTuple, Self::Error> {
         Ok(ValueSerializeSeq {
-            values: cautious_vec(len),
+            values: Vec::with_capacity(len),
         })
     }
 
@@ -276,7 +270,7 @@ impl serde::Serializer for ValueSerializer {
         len: usize,
     ) -> Result<Self::SerializeTupleStruct, Self::Error> {
         Ok(ValueSerializeSeq {
-            values: cautious_vec(len),
+            values: Vec::with_capacity(len),
         })
     }
 
@@ -289,14 +283,14 @@ impl serde::Serializer for ValueSerializer {
     ) -> Result<Self::SerializeTupleVariant, Self::Error> {
         Ok(ValueSerializeTupleVariant {
             variant,
-            values: cautious_vec(len),
+            values: Vec::with_capacity(len),
         })
     }
 
     fn serialize_map(self, len: Option<usize>) -> Result<Self::SerializeMap, Self::Error> {
         Ok(ValueSerializeMap {
             key: None,
-            entries: cautious_vec(len.unwrap_or(0)),
+            entries: Vec::with_capacity(len.unwrap_or(0)),
         })
     }
 
@@ -306,7 +300,7 @@ impl serde::Serializer for ValueSerializer {
         len: usize,
     ) -> Result<Self::SerializeStruct, Self::Error> {
         Ok(ValueSerializeStruct {
-            entries: cautious_vec(len),
+            entries: Vec::with_capacity(len),
         })
     }
 
@@ -319,7 +313,7 @@ impl serde::Serializer for ValueSerializer {
     ) -> Result<Self::SerializeStructVariant, Self::Error> {
         Ok(ValueSerializeStructVariant {
             variant,
-            entries: cautious_vec(len),
+            entries: Vec::with_capacity(len),
         })
     }
 
