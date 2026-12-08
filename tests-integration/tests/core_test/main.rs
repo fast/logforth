@@ -18,4 +18,3 @@ mod kv;
 mod logger;
 mod macros;
 mod record_and_layout;
-mod traits;

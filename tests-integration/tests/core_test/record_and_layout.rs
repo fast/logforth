@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::cmp::Ordering;
 use std::time::Duration;
 use std::time::SystemTime;
 
@@ -29,7 +30,6 @@ use logforth_core::record::Level;
 use logforth_core::record::Record;
 use logforth_core::record::RecordBuilder;
 use tests_integration::FailingDiagnostic;
-use tests_integration::RecordingAppender;
 use tests_integration::RecordingErrorSink;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -94,21 +94,24 @@ fn level_filter_predicates_partition_severity_space_consistently() {
 
     for pivot in Level::ALL {
         for candidate in Level::ALL {
-            let lt = LevelFilter::MoreVerbose(pivot).test(candidate);
-            let eq = LevelFilter::Equal(pivot).test(candidate);
-            let gt = LevelFilter::MoreSevere(pivot).test(candidate);
-
-            // Exactly one of (<, ==, >) must hold for every (pivot, candidate) pair.
-            assert_eq!(u8::from(lt) + u8::from(eq) + u8::from(gt), 1);
-            assert_eq!(LevelFilter::NotEqual(pivot).test(candidate), !eq);
-            assert_eq!(
-                LevelFilter::MoreVerboseEqual(pivot).test(candidate),
-                lt || eq
-            );
-            assert_eq!(
-                LevelFilter::MoreSevereEqual(pivot).test(candidate),
-                gt || eq
-            );
+            let order = candidate.cmp(&pivot);
+            for (filter, expected) in [
+                (LevelFilter::Equal(pivot), order == Ordering::Equal),
+                (LevelFilter::NotEqual(pivot), order != Ordering::Equal),
+                (LevelFilter::MoreSevere(pivot), order == Ordering::Greater),
+                (LevelFilter::MoreSevereEqual(pivot), order != Ordering::Less),
+                (LevelFilter::MoreVerbose(pivot), order == Ordering::Less),
+                (
+                    LevelFilter::MoreVerboseEqual(pivot),
+                    order != Ordering::Greater,
+                ),
+            ] {
+                assert_eq!(
+                    filter.test(candidate),
+                    expected,
+                    "{filter:?} at {candidate}"
+                );
+            }
         }
     }
 }
@@ -211,33 +214,6 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
 }
 
 #[test]
-fn plain_text_layout_omits_separator_for_empty_payloads() {
-    let layout = PlainTextLayout::default();
-    let base = RecordBuilder::new().time(SystemTime::UNIX_EPOCH).build();
-    let kvs = [(Key::new("port"), Value::u64(8080))];
-    let diags = StaticDiagnostic::new([("env", "prod")]);
-    let empty = "";
-    let payload = format_args!("{empty}");
-    for record in [base.to_builder().payload(payload).build(), base] {
-        let mut buf = Vec::new();
-        layout.format(&record, &(), &mut buf).unwrap();
-        assert_eq!(buf, b"0   INFO");
-
-        buf.clear();
-        let record = record.to_builder().key_values(kvs.as_slice()).build();
-        layout.format(&record, &diags, &mut buf).unwrap();
-        assert_eq!(buf, b"0   INFO port=8080 env=prod");
-    }
-
-    let sink = RecordingAppender::with_layout(layout);
-    let logger = builder().dispatch(|d| d.append(sink.clone())).build();
-    logforth_core::info!(logger, ["port" = 8080]);
-    let lines = sink.lines();
-    assert!(lines[0].ends_with(" port=8080"));
-    assert!(!lines[0].ends_with("  port=8080"));
-}
-
-#[test]
 fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors() {
     let ts = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_700);
     let kvs = [
@@ -275,6 +251,20 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
     let expected = "prefix|1700000000123456700   INFO app::http: http.rs:42:7 listening on 0.0.0.0 port=8080 raw=b\"\\0\\nA\" env=prod";
     assert_eq!(std::str::from_utf8(&direct_buf).unwrap(), expected);
     assert_eq!(direct_buf, owned_buf);
+
+    let base = RecordBuilder::new().time(SystemTime::UNIX_EPOCH).build();
+    let empty = "";
+    let payload = format_args!("{empty}");
+    for record in [base.to_builder().payload(payload).build(), base] {
+        let mut buf = Vec::new();
+        layout.format(&record, &(), &mut buf).unwrap();
+        assert_eq!(buf, b"0   INFO");
+
+        buf.clear();
+        let record = record.to_builder().key_values(&kvs[..1]).build();
+        layout.format(&record, &diags, &mut buf).unwrap();
+        assert_eq!(buf, b"0   INFO port=8080 env=prod");
+    }
 
     let file_only = RecordBuilder::new()
         .time(SystemTime::UNIX_EPOCH)

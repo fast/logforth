@@ -405,6 +405,7 @@ fn tcp_reconnects_on_next_send_after_write_failure() {
     drop(peer);
     let started = std::time::Instant::now();
     while sender.send(b"discarded").is_ok() {
+        std::thread::yield_now();
         assert!(started.elapsed() < Duration::from_secs(5));
     }
     sender.flush().unwrap();
@@ -565,7 +566,6 @@ mod unix {
 
         let mut options = LogOptions::PID;
         options |= LogOptions::NDELAY;
-        let _: std::ffi::c_int = options.bits();
         assert_eq!(options.bits(), libc::LOG_PID | libc::LOG_NDELAY);
         assert!(options.contains(LogOptions::PID | LogOptions::NDELAY));
         assert!(!options.contains(LogOptions::CONS));

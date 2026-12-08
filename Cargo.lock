@@ -1531,6 +1531,7 @@ dependencies = [
  "logforth-core",
  "opentelemetry_sdk",
  "serde",
+ "serde_json",
  "tempfile",
 ]
 

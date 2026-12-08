@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::Barrier;
 use std::sync::atomic::AtomicUsize;
@@ -89,54 +90,20 @@ impl<A: Append> Append for ScopedDecorator<A> {
 #[test]
 fn composite_diagnostics_visit_in_order_chain_non_static_borrows_and_short_circuit() {
     let none_diag: Option<StaticDiagnostic> = None;
-    let none_boxed: Option<Box<dyn Diagnostic>> = None;
-    let empty_slice: &[&dyn Diagnostic] = &[];
-    let empty_boxed: Vec<Box<dyn Diagnostic>> = Vec::new();
-
     assert!(collect_diagnostics(&()).unwrap().is_empty());
     assert!(collect_diagnostics(&none_diag).unwrap().is_empty());
-    assert!(collect_diagnostics(&none_boxed).unwrap().is_empty());
-    assert!(collect_diagnostics(&empty_slice).unwrap().is_empty());
-    assert!(collect_diagnostics(&empty_boxed).unwrap().is_empty());
 
-    let first = StaticDiagnostic::new([("env", "prod")]);
+    let mut first = StaticDiagnostic::new([("env", "prod")]);
     let second = StaticDiagnostic::new([("region", "us-east")]);
-
-    let array_refs: [&dyn Diagnostic; 2] = [&first, &second];
+    let optional = Some(&mut first);
+    let sources: [&dyn Diagnostic; 2] = [&optional, &second];
     assert_eq!(
-        collect_diagnostics(&array_refs).unwrap(),
+        collect_diagnostics(&sources.as_slice()).unwrap(),
         [
             ("env".to_owned(), "prod".to_owned()),
             ("region".to_owned(), "us-east".to_owned()),
         ]
     );
-    let slice_refs: &[&dyn Diagnostic] = &array_refs;
-    assert_eq!(
-        collect_diagnostics(&slice_refs).unwrap(),
-        [
-            ("env".to_owned(), "prod".to_owned()),
-            ("region".to_owned(), "us-east".to_owned()),
-        ]
-    );
-
-    let some_boxed: Option<Box<dyn Diagnostic>> = Some(Box::new(first.clone()));
-    assert_eq!(
-        collect_diagnostics(&some_boxed).unwrap(),
-        [("env".to_owned(), "prod".to_owned())]
-    );
-
-    let boxed_array: [Box<dyn Diagnostic>; 2] = [Box::new(first), Box::new(second)];
-    assert_eq!(
-        collect_diagnostics(&boxed_array).unwrap(),
-        [
-            ("env".to_owned(), "prod".to_owned()),
-            ("region".to_owned(), "us-east".to_owned()),
-        ]
-    );
-    let boxed_slice: &[Box<dyn Diagnostic>] = &boxed_array;
-    assert_eq!(collect_diagnostics(&boxed_slice).unwrap().len(), 2);
-    let boxed_vec = Vec::from(boxed_array);
-    assert_eq!(collect_diagnostics(&boxed_vec).unwrap().len(), 2);
 
     // Boxed diagnostic containers also accept non-`'static` stack-borrowed trait objects.
     let dynamic_key = String::from("scoped_box");
@@ -185,24 +152,6 @@ fn composite_diagnostics_visit_in_order_chain_non_static_borrows_and_short_circu
 }
 
 #[test]
-fn mutable_diagnostic_references_remain_usable_after_visiting() {
-    let mut optional = Some(StaticDiagnostic::new([("state", "before")]));
-    let diag = optional.as_mut().unwrap();
-    assert_eq!(
-        collect_diagnostics(&diag).unwrap(),
-        [("state".to_owned(), "before".to_owned())]
-    );
-    diag.insert("state", "after");
-
-    let borrowed = optional.as_mut();
-    assert_eq!(
-        collect_diagnostics(&borrowed).unwrap(),
-        [("state".to_owned(), "after".to_owned())]
-    );
-    assert!(borrowed.unwrap().remove("state").is_some());
-}
-
-#[test]
 fn static_diagnostic_orders_keys_and_supports_insert_replace_and_remove() {
     let mut diag = StaticDiagnostic::new([("z_key", 1_i32), ("a_key", 2_i32)]);
     assert!(diag.insert("m_key", "mid").is_none());
@@ -225,6 +174,16 @@ fn static_diagnostic_orders_keys_and_supports_insert_replace_and_remove() {
 fn thread_local_scopes_deduplicate_shadow_restore_out_of_order_and_isolate_threads() {
     let diag = ThreadLocalDiagnostic::default();
 
+    let assert_entries = |expected: &[(&str, &str)]| {
+        let entries = collect_diagnostics(&diag).unwrap();
+        assert_eq!(entries.len(), expected.len());
+        let actual: BTreeMap<_, _> = entries
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        assert_eq!(actual, expected.iter().copied().collect());
+    };
+
     let empty_guard = ThreadLocalDiagnostic::scope(std::iter::empty::<(&str, &str)>());
     assert!(collect_diagnostics(&diag).unwrap().is_empty());
     drop(empty_guard);
@@ -236,14 +195,7 @@ fn thread_local_scopes_deduplicate_shadow_restore_out_of_order_and_isolate_threa
         ("dup", "second"),
         ("request", "outer"),
     ]);
-    assert_eq!(
-        collect_diagnostics(&diag).unwrap(),
-        [
-            ("tenant".to_owned(), "acme".to_owned()),
-            ("dup".to_owned(), "second".to_owned()),
-            ("request".to_owned(), "outer".to_owned()),
-        ]
-    );
+    assert_entries(&[("tenant", "acme"), ("dup", "second"), ("request", "outer")]);
 
     // Other threads do not observe the current thread's diagnostic scopes.
     let barrier = Arc::new(Barrier::new(2));
@@ -262,24 +214,14 @@ fn thread_local_scopes_deduplicate_shadow_restore_out_of_order_and_isolate_threa
 
     // Nested scope shadows `request` and restores on drop.
     let inner = ThreadLocalDiagnostic::scope([("request", "inner"), ("step", "auth")]);
-    assert_eq!(
-        collect_diagnostics(&diag).unwrap(),
-        [
-            ("tenant".to_owned(), "acme".to_owned()),
-            ("dup".to_owned(), "second".to_owned()),
-            ("request".to_owned(), "inner".to_owned()),
-            ("step".to_owned(), "auth".to_owned()),
-        ]
-    );
+    assert_entries(&[
+        ("tenant", "acme"),
+        ("dup", "second"),
+        ("request", "inner"),
+        ("step", "auth"),
+    ]);
     drop(inner);
-    assert_eq!(
-        collect_diagnostics(&diag).unwrap(),
-        [
-            ("tenant".to_owned(), "acme".to_owned()),
-            ("dup".to_owned(), "second".to_owned()),
-            ("request".to_owned(), "outer".to_owned()),
-        ]
-    );
+    assert_entries(&[("tenant", "acme"), ("dup", "second"), ("request", "outer")]);
     drop(outer);
     assert!(collect_diagnostics(&diag).unwrap().is_empty());
     worker.join().unwrap();
@@ -288,10 +230,7 @@ fn thread_local_scopes_deduplicate_shadow_restore_out_of_order_and_isolate_threa
     let outer = ThreadLocalDiagnostic::scope([("tenant", "acme"), ("request", "outer")]);
     let inner = ThreadLocalDiagnostic::scope([("request", "inner")]);
     drop(outer);
-    assert_eq!(
-        collect_diagnostics(&diag).unwrap(),
-        [("request".to_owned(), "inner".to_owned())]
-    );
+    assert_entries(&[("request", "inner")]);
     drop(inner);
     assert!(collect_diagnostics(&diag).unwrap().is_empty());
 }

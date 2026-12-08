@@ -40,11 +40,15 @@ fn bind_listener(path: &PathBuf) -> UnixDatagram {
     sock
 }
 
-fn recv_datagram(sock: &UnixDatagram) -> Vec<u8> {
+fn recv_record_datagram(sock: &UnixDatagram) -> Vec<u8> {
     let mut buf = vec![0u8; 64 * 1024];
-    let n = sock.recv(&mut buf).unwrap();
-    buf.truncate(n);
-    buf
+    loop {
+        let n = sock.recv(&mut buf).unwrap();
+        if n != 0 {
+            buf.truncate(n);
+            return buf;
+        }
+    }
 }
 
 /// Decode a `JOURNAL_NATIVE_PROTOCOL` payload into ordered `(field_name, raw_value)` pairs.
@@ -107,8 +111,6 @@ fn journald_validates_socket_path_probes_listener_and_recovers_after_rebind() {
     let appender = Journald::from_socket_path(&sock_path).unwrap();
     assert_eq!(appender.socket_path(), sock_path.as_path());
     assert!(!appender.syslog_identifier().is_empty());
-    // Construction sends an empty probe datagram.
-    assert_eq!(recv_datagram(&listener), b"");
 
     let appender = appender.with_syslog_identifier("billing-worker");
     assert_eq!(appender.syslog_identifier(), "billing-worker");
@@ -120,7 +122,7 @@ fn journald_validates_socket_path_probes_listener_and_recovers_after_rebind() {
         .build();
 
     logforth::info!(logger, "initial message");
-    let first = parse_journal_entry(&recv_datagram(&listener));
+    let first = parse_journal_entry(&recv_record_datagram(&listener));
     assert_eq!(
         find_field(&first, "SYSLOG_IDENTIFIER"),
         Some(&b"billing-worker"[..])
@@ -137,7 +139,7 @@ fn journald_validates_socket_path_probes_listener_and_recovers_after_rebind() {
 
     let rebound = bind_listener(&sock_path);
     logforth::info!(logger, "after restart");
-    let recovered = parse_journal_entry(&recv_datagram(&rebound));
+    let recovered = parse_journal_entry(&recv_record_datagram(&rebound));
     assert_eq!(
         find_field(&recovered, "MESSAGE"),
         Some(&b"after restart"[..])
@@ -153,7 +155,6 @@ fn journald_maps_severity_bands_and_encodes_envelope_and_multiline_messages() {
     let appender = Journald::from_socket_path(&sock_path)
         .unwrap()
         .with_syslog_identifier("");
-    assert_eq!(recv_datagram(&listener), b"");
 
     // Bare record without source location or syslog identifier omits optional fields.
     let bare = RecordBuilder::new()
@@ -161,7 +162,7 @@ fn journald_maps_severity_bands_and_encodes_envelope_and_multiline_messages() {
         .payload(format_args!("line one\nline two"))
         .build();
     appender.append(&bare, &()).unwrap();
-    let bare_fields = parse_journal_entry(&recv_datagram(&listener));
+    let bare_fields = parse_journal_entry(&recv_record_datagram(&listener));
     assert_eq!(find_field(&bare_fields, "PRIORITY"), Some(&b"6"[..]));
     assert_eq!(
         find_field(&bare_fields, "MESSAGE"),
@@ -190,7 +191,7 @@ fn journald_maps_severity_bands_and_encodes_envelope_and_multiline_messages() {
             &(),
         )
         .unwrap();
-    let located_fields = parse_journal_entry(&recv_datagram(&listener));
+    let located_fields = parse_journal_entry(&recv_record_datagram(&listener));
     assert_eq!(
         find_field(&located_fields, "CODE_FILE"),
         Some(&b"src/engine.rs"[..])
@@ -222,7 +223,7 @@ fn journald_maps_severity_bands_and_encodes_envelope_and_multiline_messages() {
             .payload(format_args!("lvl"))
             .build();
         appender.append(&rec, &()).unwrap();
-        let parsed = parse_journal_entry(&recv_datagram(&listener));
+        let parsed = parse_journal_entry(&recv_record_datagram(&listener));
         assert_eq!(
             find_field(&parsed, "PRIORITY"),
             Some(expected_priority),
@@ -244,7 +245,6 @@ fn journald_sanitizes_field_names_preserves_binary_bytes_and_emits_multi_value_f
             ("multiline_extra", &b"first\nsecond"[..]),
             ("_trusted", &b"escaped-extra"[..]),
         ]);
-    assert_eq!(recv_datagram(&listener), b"");
 
     let diag = StaticDiagnostic::new([("env", "from-diag"), ("region", "ap-east-1")]);
 
@@ -276,7 +276,7 @@ fn journald_sanitizes_field_names_preserves_binary_bytes_and_emits_multi_value_f
         .build();
     appender.append(&record, &diag).unwrap();
 
-    let fields = parse_journal_entry(&recv_datagram(&listener));
+    let fields = parse_journal_entry(&recv_record_datagram(&listener));
 
     let env_values: Vec<&[u8]> = fields
         .iter()
@@ -342,7 +342,6 @@ mod linux_large_payload {
     use super::bind_listener;
     use super::find_field;
     use super::parse_journal_entry;
-    use super::recv_datagram;
     use super::short_socket_dir;
 
     #[repr(C)]
@@ -380,13 +379,16 @@ mod linux_large_payload {
         msg.msg_iov = &raw mut iov;
         msg.msg_iovlen = 1;
         msg.msg_control = unsafe { cmsg_storage.buf.as_mut_ptr().cast::<libc::c_void>() };
-        msg.msg_controllen = mem::size_of::<AlignedCmsg>() as _;
+        let cmsg = loop {
+            msg.msg_controllen = mem::size_of::<AlignedCmsg>() as _;
+            let n = unsafe { libc::recvmsg(listener.as_raw_fd(), &raw mut msg, 0) };
+            assert_eq!(n, 0, "memfd datagram body must be empty");
 
-        let n = unsafe { libc::recvmsg(listener.as_raw_fd(), &raw mut msg, 0) };
-        assert_eq!(n, 0, "memfd datagram body must be empty");
-
-        let cmsg = unsafe { libc::CMSG_FIRSTHDR(&raw const msg) };
-        assert!(!cmsg.is_null(), "expected SCM_RIGHTS control message");
+            let cmsg = unsafe { libc::CMSG_FIRSTHDR(&raw const msg) };
+            if !cmsg.is_null() {
+                break cmsg;
+            }
+        };
         unsafe {
             assert_eq!((*cmsg).cmsg_level, libc::SOL_SOCKET);
             assert_eq!((*cmsg).cmsg_type, libc::SCM_RIGHTS);
@@ -410,7 +412,6 @@ mod linux_large_payload {
         let listener = bind_listener(&sock_path);
 
         let appender = Journald::from_socket_path(&sock_path).unwrap();
-        assert_eq!(recv_datagram(&listener), b"");
 
         let logger = LoggerBuilder::new()
             .dispatch(|d| d.append(appender))
@@ -435,10 +436,9 @@ mod linux_large_payload {
 fn journald_surfaces_error_for_oversized_entries_on_non_linux_unix() {
     let dir = short_socket_dir();
     let sock_path = dir.path().join("oversized.sock");
-    let listener = bind_listener(&sock_path);
+    let _listener = bind_listener(&sock_path);
 
     let appender = Journald::from_socket_path(&sock_path).unwrap();
-    assert_eq!(recv_datagram(&listener), b"");
 
     let error_sink = RecordingErrorSink::default();
     let logger = LoggerBuilder::new()

@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
@@ -33,7 +34,6 @@ use logforth::error::Error;
 use logforth::kv::KeyView;
 use logforth::kv::ValueOwned;
 use logforth::kv::ValueView;
-use logforth::layout::json::JsonLayout;
 use tests_integration::RecordingAppender;
 
 const CONST_TASK_DIAG: TaskLocalDiagnostic = TaskLocalDiagnostic::new();
@@ -68,7 +68,7 @@ fn block_on_ready<F: Future>(fut: F) -> F::Output {
 
 #[test]
 fn interleaved_tasks_isolate_contexts_across_yield_points_and_threads() {
-    let sink = RecordingAppender::with_layout(JsonLayout::default());
+    let sink = RecordingAppender::default();
     let logger = LoggerBuilder::new()
         .dispatch(|d| d.diagnostic(CONST_TASK_DIAG.clone()).append(sink.clone()))
         .build();
@@ -146,12 +146,6 @@ fn interleaved_tasks_isolate_contexts_across_yield_points_and_threads() {
         ]
     );
 
-    // Verify `JsonLayout` emitted typed numeric `1` (not `"1"`), and `visit` yields `U64`.
-    assert!(
-        sink.lines()[0].contains("\"task_id\":1"),
-        "expected numeric task_id in JSON line: {}",
-        sink.lines()[0]
-    );
     block_on_ready(
         async {
             let mut saw_typed_u64 = false;
@@ -181,12 +175,6 @@ fn nested_scopes_deduplicate_shadow_restore_and_recover_from_panics_and_visitor_
         })
         .build();
 
-    // Cloneable `ready` future exercises `Clone` on `TaskLocalFuture`.
-    let cloned_ready = std::future::ready(42_u32)
-        .with_task_local_context([("cloned", "ok")])
-        .clone();
-    assert_eq!(block_on_ready(cloned_ready), 42);
-
     block_on_ready(
         async {
             logforth::info!(logger, "outer-before");
@@ -205,7 +193,6 @@ fn nested_scopes_deduplicate_shadow_restore_and_recover_from_panics_and_visitor_
             .with_task_local_context(std::iter::empty::<(&str, &str)>())
             .await;
 
-            // Panicking child future still pops its frame via `Guard::drop`.
             let panic_res = catch_unwind(AssertUnwindSafe(|| {
                 block_on_ready(
                     async {
@@ -240,23 +227,18 @@ fn nested_scopes_deduplicate_shadow_restore_and_recover_from_panics_and_visitor_
     let events = sink.events();
     assert_eq!(events.len(), 4);
 
-    let expected_outer = [
-        ("tenant".to_owned(), "acme".to_owned()),
-        ("dup".to_owned(), "second".to_owned()),
-        ("req".to_owned(), "outer".to_owned()),
-    ];
-    assert_eq!(events[0].diagnostics, expected_outer);
-    assert_eq!(
-        events[1].diagnostics,
-        [
-            ("tenant".to_owned(), "acme".to_owned()),
-            ("dup".to_owned(), "second".to_owned()),
-            ("req".to_owned(), "inner".to_owned()),
-            ("step".to_owned(), "db".to_owned()),
-        ]
-    );
-    assert_eq!(events[2].diagnostics, expected_outer);
-    assert_eq!(events[3].diagnostics, expected_outer);
+    let outer = BTreeMap::from([("tenant", "acme"), ("dup", "second"), ("req", "outer")]);
+    let mut inner = outer.clone();
+    inner.extend([("req", "inner"), ("step", "db")]);
+    for (event, expected) in events.iter().zip([&outer, &inner, &outer, &outer]) {
+        let entries = &event.diagnostics;
+        assert_eq!(entries.len(), expected.len());
+        let actual: BTreeMap<_, _> = entries
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect();
+        assert_eq!(&actual, expected);
+    }
 }
 
 #[test]

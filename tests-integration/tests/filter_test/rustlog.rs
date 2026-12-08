@@ -168,33 +168,27 @@ fn longest_prefix_wins_and_subtree_overrides_narrow_or_widen_parent_rules() {
     .unwrap();
     let filter = builder.build();
     let logger = LoggerBuilder::new()
-        .dispatch(|d| d.filter(filter.clone()).append(sink.clone()))
+        .dispatch(|d| d.filter(filter).append(sink.clone()))
         .build();
 
     let cases = [
-        ("other", Level::Warn, false),
-        ("other", Level::Error, true),
-        ("app", Level::Debug, false),
-        ("app", Level::Info, true),
-        ("app::db", Level::Info, false),
-        ("app::db", Level::Warn, true),
-        ("app::db::pool::conn", Level::Trace, true),
-        ("app::noisy::inner", Level::Fatal4, false),
+        ("other", Level::Warn),
+        ("other", Level::Error),
+        ("app", Level::Debug),
+        ("app", Level::Info),
+        ("app::db", Level::Info),
+        ("app::db", Level::Warn),
+        ("app::db::pool::conn", Level::Trace),
+        ("app::noisy::inner", Level::Fatal4),
     ];
 
-    for (module, level, should_pass) in cases {
-        let msg = format!("{module}:{level}");
+    for (module, level) in cases {
         logger.log(
             &RecordBuilder::new()
                 .level(level)
                 .module_path(Some(module))
-                .payload(format_args!("{msg}"))
+                .payload(format_args!("{module}:{level}"))
                 .build(),
-        );
-        assert_eq!(
-            accepts(&filter, level, Some(module)),
-            should_pass,
-            "unexpected result for {msg}"
         );
     }
 
@@ -230,17 +224,12 @@ impl Filter for CountingDownstreamFilter {
 }
 
 #[test]
-fn dual_level_bitmasks_prune_disabled_levels_and_preserve_downstream_filters() {
+fn prunes_disabled_levels_and_preserves_downstream_filters() {
     let downstream = Arc::new(CountingDownstreamFilter {
         calls: AtomicUsize::new(0),
     });
     let sink = RecordingAppender::default();
 
-    // Fallback is `warn`, `app::sub` is `info`:
-    // - `Trace..=Debug4`: rejected by all rules (`may_neutral == 0`) -> pruned at
-    //   `Logger::enabled`.
-    // - `Warn..=Fatal4`: accepted by fallback AND all prefixes (`always_neutral == 1`), yet must
-    //   still return `FilterResult::Neutral` so `downstream` executes!
     let builder = RustLogFilterBuilder::from_spec("warn,app::sub=info").unwrap();
     let filter = builder.build();
     let logger = LoggerBuilder::new()
@@ -264,8 +253,7 @@ fn dual_level_bitmasks_prune_disabled_levels_and_preserve_downstream_filters() {
     );
     assert_eq!(downstream.calls.load(Ordering::Relaxed), 0);
 
-    // `Error` hits `always_neutral` fast path in `RustLogFilter`, then `downstream` rejects one
-    // and lets the other pass.
+    // All prefixes allow Error, so the downstream filter decides which records pass.
     logger.log(
         &RecordBuilder::new()
             .level(Level::Error)

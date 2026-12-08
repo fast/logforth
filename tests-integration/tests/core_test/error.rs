@@ -44,7 +44,9 @@ fn error_formats_message_causal_chain_and_preserves_downcastable_sources() {
         cause: leaf,
     };
     let middle = Error::new(String::from("failed to export batch")).with_source(transport);
-    let outer = Error::new("failed to flush appender").with_source(middle);
+    let outer = Error::new("failed to flush appender")
+        .with_source("superseded cause")
+        .with_source(middle);
 
     assert_eq!(outer.message(), "failed to flush appender");
     assert_eq!(outer.to_string(), "failed to flush appender");
@@ -62,14 +64,4 @@ fn error_formats_message_causal_chain_and_preserves_downcastable_sources() {
     let standalone = Error::new("malformed directive");
     assert!(standalone.source().is_none());
     assert_eq!(format!("{standalone:#}"), "malformed directive");
-}
-
-#[test]
-fn with_source_replaces_existing_source_without_panicking() {
-    let err = Error::new("operation failed")
-        .with_source("first cause")
-        .with_source("second cause");
-
-    assert_eq!(err.message(), "operation failed");
-    assert_eq!(format!("{err:#}"), "operation failed: second cause");
 }

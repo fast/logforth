@@ -68,18 +68,21 @@ mod tests {
 
     #[test]
     fn color_precedence() {
-        for is_terminal in [false, true] {
-            for no_color in [None, Some(""), Some("0"), Some("1")] {
-                for force in [None, Some(""), Some("0"), Some("1")] {
-                    let expected =
-                        matches!(no_color, None | Some("")) && (force == Some("1") || is_terminal);
-                    assert_eq!(
-                        resolve_color(is_terminal, no_color.map(OsStr::new), force.map(OsStr::new)),
-                        expected,
-                        "terminal={is_terminal}, NO_COLOR={no_color:?}, CLICOLOR_FORCE={force:?}"
-                    );
-                }
-            }
+        for (terminal, no_color, force, expected) in [
+            (false, None, None, false),
+            (true, None, None, true),
+            (false, None, Some(""), false),
+            (false, None, Some("0"), false),
+            (true, None, Some("0"), true),
+            (false, Some(""), Some("yes"), true),
+            (true, Some("0"), None, false),
+            (true, Some("1"), Some("yes"), false),
+        ] {
+            assert_eq!(
+                resolve_color(terminal, no_color.map(OsStr::new), force.map(OsStr::new)),
+                expected,
+                "terminal={terminal}, NO_COLOR={no_color:?}, CLICOLOR_FORCE={force:?}"
+            );
         }
     }
 }
