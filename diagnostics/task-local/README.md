@@ -36,7 +36,7 @@ async fn run() {
 
 ## Behavior and guarantees
 
-- **Runtime-agnostic scoping**: `FutureExt::with_task_local_context` wraps any `core::future::Future` in a [`TaskLocalFuture`](https://docs.rs/logforth-diagnostic-task-local/0.5.0/logforth_diagnostic_task_local/struct.TaskLocalFuture.html) whose entries are visible while the wrapped future runs and do not leak into other tasks on the same thread, on any executor.
+- **Runtime-agnostic scoping**: `FutureExt::with_task_local_context` wraps any `core::future::Future` in a [`TaskLocalFuture`](https://docs.rs/logforth-diagnostic-task-local/0.5.0/logforth_diagnostic_task_local/struct.TaskLocalFuture.html) whose entries are visible during each poll of the wrapped future. Context follows the dynamic `Future::poll` stack on the current thread: independent tasks polled sequentially on that thread have isolated contexts, whereas an unrelated task synchronously polled inside an active poll on a reentrant executor inherits the enclosing poll's context.
 - **Typed values and shadowing**: Values keep their types. Nested `with_task_local_context` scopes shadow outer entries for the same key and restore them when the inner future finishes; duplicate keys within a single scope resolve with last-entry-wins precedence.
 
 ## Documentation
