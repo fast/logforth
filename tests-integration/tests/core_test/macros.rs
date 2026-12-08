@@ -297,6 +297,33 @@ fn macro_borrows_non_copy_locals_releases_level_guards_and_respects_hygiene() {
 }
 
 #[test]
+fn macro_releases_logger_guard_after_cloning_and_accepts_a_direct_guard() {
+    let sink = RecordingAppender::default();
+    let mutex_logger = Mutex::new(builder().dispatch(|d| d.append(sink.clone())).build());
+    let unlocked = || mutex_logger.try_lock().is_ok();
+
+    logforth_core::info!(
+        mutex_logger.lock().unwrap().clone(),
+        ["unlocked" = unlocked()],
+        "unlocked={}",
+        unlocked(),
+    );
+    logforth_core::info!(mutex_logger.lock().unwrap(), "direct guard");
+
+    let events = sink.events();
+    events[0].record.with(|r| {
+        assert_eq!(
+            r.key_values().get("unlocked").unwrap().to_bool(),
+            Some(true)
+        );
+        assert_eq!(r.payload().to_string(), "unlocked=true");
+    });
+    events[1].record.with(|r| {
+        assert_eq!(r.payload().to_string(), "direct guard");
+    });
+}
+
+#[test]
 fn async_logging_across_await_points_remains_send_with_non_sync_temporaries() {
     async fn ready_val<T>(val: T) -> T {
         std::future::ready(val).await
@@ -306,12 +333,13 @@ fn async_logging_across_await_points_remains_send_with_non_sync_temporaries() {
     let logger = builder().dispatch(|d| d.append(sink.clone())).build();
 
     let fut = async move {
+        let mutex_logger = Mutex::new(logger);
         let mutex_level = Mutex::new(Level::Info);
         let counter = Counter(Cell::new(5));
         let err = io::Error::other("async_err");
 
         logforth_core::log!(
-            ready_val(logger).await,
+            ready_val(&mutex_logger).await.lock().unwrap().clone(),
             *mutex_level.lock().unwrap(),
             [
                 "count" = counter,
