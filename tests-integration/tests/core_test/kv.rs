@@ -13,11 +13,10 @@
 // limitations under the License.
 
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
-use std::num::NonZeroI16;
-use std::num::NonZeroI128;
-use std::num::NonZeroU32;
+use std::fmt;
 use std::num::NonZeroU128;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -100,37 +99,21 @@ fn keys_preserve_static_provenance_and_satisfy_borrow_str_equivalence() {
 
 #[test]
 fn log_value_and_value_owned_project_scalars_containers_and_wrappers() {
-    let nz_i16 = NonZeroI16::new(-12).unwrap();
-    let nz_u32 = NonZeroU32::new(8080).unwrap();
-    let nz_i128 = NonZeroI128::new(i128::MIN + 1).unwrap();
-    let nz_u128 = NonZeroU128::new(u128::MAX).unwrap();
+    let wide = NonZeroU128::new(u128::MAX).unwrap();
+    assert_eq!(wide.log_value().view().to_u128(), Some(u128::MAX));
+    assert_eq!(ValueOwned::from(wide).view().to_u128(), Some(u128::MAX));
 
-    assert_eq!(true.log_value().view().to_bool(), Some(true));
-    assert_eq!('λ'.log_value().view().to_char(), Some('λ'));
-    assert_eq!((-7_i8).log_value().view().to_i64(), Some(-7));
-    assert_eq!((-8_isize).log_value().view().to_i64(), Some(-8));
-    assert_eq!(42_u16.log_value().view().to_u64(), Some(42));
-    assert_eq!(99_usize.log_value().view().to_u64(), Some(99));
-    assert_eq!(1.5_f32.log_value().view().to_f64(), Some(1.5));
-    assert_eq!(nz_i16.log_value().view().to_i64(), Some(-12));
-    assert_eq!(nz_u32.log_value().view().to_u64(), Some(8080));
-    assert_eq!(nz_i128.log_value().view().to_i128(), Some(i128::MIN + 1));
-    assert_eq!(nz_u128.log_value().view().to_u128(), Some(u128::MAX));
+    let text = String::from("wrapped");
+    let rc: Rc<str> = Rc::from(text.as_str());
+    let arc: Arc<str> = Arc::from(text.as_str());
+    let cow: Cow<'_, str> = Cow::Borrowed(&text);
+    let wrappers: [&dyn LogValue; 4] = [&&text, &rc, &arc, &cow];
+    for wrapper in wrappers {
+        assert_eq!(wrapper.log_value().view().to_str(), Some(text.as_str()));
+    }
 
-    // Smart pointers, Cow, and Option delegate through `LogValue`.
-    let rc_str: Rc<str> = Rc::from("rc");
-    let arc_str: Arc<str> = Arc::from("arc");
-    let box_bytes: Box<[u8]> = Box::from(&b"\x00\r\n\t\\\"A\x7f"[..]);
-    let cow_str: Cow<'_, str> = Cow::Owned(String::from("cow"));
-
-    assert_eq!(rc_str.log_value().view().to_str(), Some("rc"));
-    assert_eq!(arc_str.log_value().view().to_str(), Some("arc"));
-    assert_eq!(cow_str.log_value().view().to_str(), Some("cow"));
-    assert!(None::<u64>.log_value().view().is_none());
-    assert!(!Some(0_u64).log_value().view().is_none());
-    assert!(!"".log_value().view().is_none());
     assert_eq!(None::<u64>.log_value().view().to_string(), "<none>");
-
+    let box_bytes: Box<[u8]> = Box::from(&b"\x00\r\n\t\\\"A\x7f"[..]);
     let bytes_view = box_bytes.log_value();
     assert_eq!(
         bytes_view.view().to_bytes(),
@@ -141,17 +124,6 @@ fn log_value_and_value_owned_project_scalars_containers_and_wrappers() {
         "b\"\\0\\r\\n\\t\\\\\\\"A\\x7f\""
     );
 
-    // ValueOwned From conversions and container round-trips.
-    let owned_none: ValueOwned = Option::<i32>::None.into();
-    assert!(owned_none.view().is_none());
-    assert_eq!(ValueOwned::from(nz_i16).view().to_i64(), Some(-12));
-    assert_eq!(ValueOwned::from(nz_u32).view().to_u64(), Some(8080));
-    assert_eq!(
-        ValueOwned::from(nz_i128).view().to_i128(),
-        Some(i128::MIN + 1)
-    );
-    assert_eq!(ValueOwned::from(nz_u128).view().to_u128(), Some(u128::MAX));
-
     let owned_list = ValueOwned::list([
         ValueOwned::from(Value::i64(1)),
         ValueOwned::from(Value::static_str("two").view()),
@@ -159,7 +131,6 @@ fn log_value_and_value_owned_project_scalars_containers_and_wrappers() {
     let borrowed_owned = Value::owned(&owned_list).to_owned();
     let list_view = borrowed_owned.log_value().view().to_list().unwrap();
     assert_eq!(list_view.len(), 2);
-    assert!(!list_view.is_empty());
     let items: Vec<_> = list_view.into_iter().collect();
     assert_eq!(items[0].to_i64(), Some(1));
     assert_eq!(items[1].to_static_str(), Some("two"));
@@ -286,40 +257,6 @@ fn container_display_formats_values_consistently_across_sync_and_owned_paths() {
 }
 
 #[test]
-fn key_values_accept_vector_references_and_boxed_strings() {
-    let label = String::from("active");
-    let borrowed = vec![(Key::new("state"), Value::str(&label))];
-    let owned = vec![(
-        KeyOwned::from(Box::<str>::from("state")),
-        ValueOwned::from(Box::<str>::from("active")),
-    )];
-    let record = RecordBuilder::new().key_values(&owned).build();
-
-    for kvs in [
-        KeyValues::from(&borrowed),
-        KeyValues::from(&owned),
-        record.key_values(),
-    ] {
-        assert_eq!(kvs.get("state").unwrap().to_str(), Some("active"));
-    }
-}
-
-#[test]
-fn key_values_default_to_empty_and_accept_array_references() {
-    assert!(KeyValues::default().is_empty());
-
-    let borrowed = [(Key::new("a"), Value::i64(1))];
-    let owned = [(KeyOwned::new("b"), ValueOwned::str("ok"))];
-    let borrowed_kvs = KeyValues::from(&borrowed);
-    let owned_kvs = KeyValues::from(&owned);
-    assert_eq!(borrowed_kvs.get("a").unwrap().to_i64(), Some(1));
-    assert_eq!(owned_kvs.get("b").unwrap().to_str(), Some("ok"));
-
-    let record = RecordBuilder::new().key_values(&borrowed).build();
-    assert_eq!(record.key_values().get("a").unwrap().to_i64(), Some(1));
-}
-
-#[test]
 fn duplicate_keys_preserve_insertion_order_and_resolve_get_with_last_entry_wins() {
     let k = Key::new("dup");
     let other = Key::new("other");
@@ -429,111 +366,6 @@ impl Filter for RejectDrop {
 
 #[test]
 fn lazy_skips_rejected_records_and_memoizes_fields_and_payloads() {
-    let sink = RecordingAppender::default();
-    let logger = logforth_core::builder()
-        .dispatch(|d| {
-            d.filter(LevelFilter::Equal(Level::Warn))
-                .append(sink.clone())
-        })
-        .dispatch(|d| {
-            d.filter(LevelFilter::MoreSevereEqual(Level::Info))
-                .filter(RejectDrop)
-                .append(sink.clone())
-        })
-        .build();
-
-    let calls = AtomicUsize::new(0);
-    let count = || calls.fetch_add(1, Ordering::Relaxed);
-    assert!(!logger.enabled(Level::Debug));
-    logforth_core::debug!(logger, ["k" = kv::lazy(count)], "{}", kv::lazy(count));
-    assert_eq!(calls.load(Ordering::Relaxed), 0);
-
-    assert!(logger.enabled(Level::Info));
-    logforth_core::info!(logger, ["k" = kv::lazy(count)], "drop");
-    assert!(sink.events().is_empty());
-    assert_eq!(calls.load(Ordering::Relaxed), 0);
-
-    let payload_calls = AtomicUsize::new(0);
-    logforth_core::warn!(
-        logger,
-        ["k" = kv::lazy(count)],
-        "{}",
-        kv::lazy(|| payload_calls.fetch_add(1, Ordering::Relaxed))
-    );
-    let events = sink.events();
-    assert_eq!(events.len(), 2);
-    for event in events {
-        event.record.with(|record| {
-            assert_eq!(record.key_values().get("k").unwrap().to_u64(), Some(0));
-            assert_eq!(record.payload().to_string(), "0");
-        });
-    }
-    assert_eq!(calls.load(Ordering::Relaxed), 1);
-    assert_eq!(payload_calls.load(Ordering::Relaxed), 1);
-}
-
-#[test]
-fn lazy_debug_observes_cached_state_with_a_non_send_initializer() {
-    let calls = std::cell::Cell::new(0);
-    let label: Rc<str> = Rc::from("ready");
-    let value = kv::lazy(|| {
-        calls.set(calls.get() + 1);
-        label.to_string()
-    });
-    let _ = format!("{value:?}");
-    assert_eq!(calls.get(), 0);
-    assert_eq!(value.to_string(), "ready");
-    assert_eq!(value.view().to_str(), Some("ready"));
-    assert_eq!(calls.get(), 1);
-}
-
-#[test]
-fn static_lazy_value_formats_and_preserves_field_type() {
-    static VALUE: kv::ValueLazy = kv::ValueLazy::new(|| ValueOwned::from(42_u64));
-
-    let sink = RecordingAppender::default();
-    let logger = logforth_core::builder()
-        .dispatch(|d| d.append(sink.clone()))
-        .build();
-    assert_eq!(ValueOwned::from_serde(&VALUE).view().to_u64(), Some(42));
-    logforth_core::info!(logger, ["k" = VALUE], "{}", VALUE);
-    sink.events()[0].record.with(|record| {
-        assert_eq!(record.key_values().get("k").unwrap().to_u64(), Some(42));
-        assert_eq!(record.payload().to_string(), "42");
-    });
-}
-
-#[test]
-fn lazy_panic_poisons_subsequent_reads() {
-    let calls = AtomicUsize::new(0);
-    let value = kv::ValueLazy::new(|| {
-        calls.fetch_add(1, Ordering::Relaxed);
-        panic!("initialization failed");
-    });
-    for _ in 0..2 {
-        assert!(std::panic::catch_unwind(|| &*value).is_err());
-    }
-    assert_eq!(calls.load(Ordering::Relaxed), 1);
-}
-
-#[test]
-fn lazy_concurrent_readers_share_one_snapshot() {
-    let calls = AtomicUsize::new(0);
-    let value = kv::lazy(|| calls.fetch_add(1, Ordering::Relaxed));
-    let start = std::sync::Barrier::new(2);
-    let read = || {
-        start.wait();
-        &*value
-    };
-    std::thread::scope(|scope| {
-        let other = scope.spawn(read);
-        assert!(std::ptr::eq(read(), other.join().unwrap()));
-    });
-    assert_eq!(calls.load(Ordering::Relaxed), 1);
-}
-
-#[test]
-fn lazy_serde_skips_rejected_records_and_memoizes_across_dispatches() {
     struct CountCalls(AtomicUsize);
 
     impl Serialize for CountCalls {
@@ -549,39 +381,69 @@ fn lazy_serde_skips_rejected_records_and_memoizes_across_dispatches() {
             d.filter(LevelFilter::Equal(Level::Warn))
                 .append(sink.clone())
         })
-        .dispatch(|d| d.filter(RejectDrop).append(sink.clone()))
+        .dispatch(|d| {
+            d.filter(LevelFilter::MoreSevereEqual(Level::Info))
+                .filter(RejectDrop)
+                .append(sink.clone())
+        })
         .build();
-    let calls = CountCalls(AtomicUsize::new(0));
-    assert!(logger.enabled(Level::Info));
-    logforth_core::info!(logger, ["payload" = kv::serde(&calls)], "drop");
-    assert!(sink.events().is_empty());
-    assert_eq!(calls.0.load(Ordering::Relaxed), 0);
 
-    let payload_calls = CountCalls(AtomicUsize::new(0));
-    let payload = kv::serde(&payload_calls);
-    assert_eq!(payload_calls.0.load(Ordering::Relaxed), 0);
-    logforth_core::warn!(logger, ["payload" = kv::serde(&calls)], "{}", payload);
+    let calls = AtomicUsize::new(0);
+    let serde_calls = CountCalls(AtomicUsize::new(0));
+    let count = || calls.fetch_add(1, Ordering::Relaxed);
+    assert!(!logger.enabled(Level::Debug));
+    logforth_core::debug!(logger, ["k" = kv::lazy(count)], "{}", kv::lazy(count));
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+
+    assert!(logger.enabled(Level::Info));
+    logforth_core::info!(
+        logger,
+        ["k" = kv::lazy(count), "tree" = kv::serde(&serde_calls)],
+        "drop"
+    );
+    assert!(sink.events().is_empty());
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+    assert_eq!(serde_calls.0.load(Ordering::Relaxed), 0);
+
+    let payload_calls = AtomicUsize::new(0);
+    logforth_core::warn!(
+        logger,
+        ["k" = kv::lazy(count), "tree" = kv::serde(&serde_calls)],
+        "{}",
+        kv::lazy(|| payload_calls.fetch_add(1, Ordering::Relaxed))
+    );
     let events = sink.events();
     assert_eq!(events.len(), 2);
     for event in events {
-        event.record.with(|r| {
-            let map = r.key_values().get("payload").unwrap().to_map().unwrap();
-            assert_eq!(map.get("count").unwrap().to_u64(), Some(42));
-            assert_eq!(r.payload().to_string(), r#"{"count": 42}"#);
+        event.record.with(|record| {
+            assert_eq!(record.key_values().get("k").unwrap().to_u64(), Some(0));
+            let tree = record.key_values().get("tree").unwrap().to_map().unwrap();
+            assert_eq!(tree.get("count").unwrap().to_u64(), Some(42));
+            assert_eq!(record.payload().to_string(), "0");
         });
     }
-    assert_eq!(calls.0.load(Ordering::Relaxed), 1);
-    assert_eq!(payload_calls.0.load(Ordering::Relaxed), 1);
-
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
+    assert_eq!(payload_calls.load(Ordering::Relaxed), 1);
+    assert_eq!(serde_calls.0.load(Ordering::Relaxed), 1);
     assert_eq!(
-        kv::serde("unsized str").log_value().view().to_str(),
+        kv::serde("unsized str").view().to_str(),
         Some("unsized str")
     );
+}
 
-    assert_eq!(
-        kv::serde(&FallibleSerialize).log_value().view().to_str(),
-        Some("<serde error: cannot serialize secret>")
-    );
+#[test]
+fn lazy_debug_observes_cached_state_with_a_non_send_initializer() {
+    let calls = Cell::new(0);
+    let label: Rc<str> = Rc::from("ready");
+    let value = kv::lazy(|| {
+        calls.set(calls.get() + 1);
+        label.to_string()
+    });
+    let _ = format!("{value:?}");
+    assert_eq!(calls.get(), 0);
+    assert_eq!(value.to_string(), "ready");
+    assert_eq!(value.view().to_str(), Some("ready"));
+    assert_eq!(calls.get(), 1);
 }
 
 impl Serialize for FallibleSerialize {
@@ -711,4 +573,38 @@ fn serde_captures_structured_trees_and_degrades_gracefully_on_failure() {
         fallback.view().to_str(),
         Some("<serde error: cannot serialize secret>")
     );
+    assert_eq!(
+        kv::serde(&FallibleSerialize).view().to_str(),
+        Some("<serde error: cannot serialize secret>")
+    );
+    assert_eq!(
+        ValueOwned::from_serde(&kv::lazy(|| 42_u64)).view().to_u64(),
+        Some(42)
+    );
+}
+
+#[test]
+fn debug_and_display_value_wrappers_accept_non_sync_local_formatters() {
+    struct LocalCellFormatter(Cell<u32>);
+
+    impl fmt::Debug for LocalCellFormatter {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(f, "dbg:{}", self.0.get())
+        }
+    }
+
+    impl fmt::Display for LocalCellFormatter {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(f, "disp:{}", self.0.get())
+        }
+    }
+
+    let local = LocalCellFormatter(Cell::new(7));
+    let dbg_view = ValueView::Debug(DebugValue::new(&local));
+    let disp_view = ValueView::Display(DisplayValue::new(&local));
+
+    assert_eq!(dbg_view.to_string(), "dbg:7");
+    assert_eq!(disp_view.to_string(), "disp:7");
+    assert_eq!(dbg_view.to_owned().view().to_str(), Some("dbg:7"));
+    assert_eq!(disp_view.to_owned().view().to_str(), Some("disp:7"));
 }

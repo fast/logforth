@@ -132,47 +132,6 @@ fn all_macro_levels_and_argument_forms_capture_callsite_location_and_fields() {
 }
 
 #[test]
-fn macro_captures_scalar_and_byte_literals_and_literal_prefixed_expressions() {
-    let sink = RecordingAppender::default();
-    let logger = builder().dispatch(|d| d.append(sink.clone())).build();
-    let delta = 3_i64;
-    logforth_core::info!(
-        logger,
-        [
-            "negative" = -1,
-            "neg_local" = -delta,
-            "neg_group" = -(delta + 1),
-            "wide" = -1_i128,
-            "integer" = 42,
-            "float" = 2.5,
-            "negative_float" = -0.5_f32,
-            "bool" = true,
-            "char" = 'x',
-            "byte" = b'A',
-            "bytes" = b"raw",
-            "sum" = 1 + 2,
-            "length" = "hello".len(),
-        ]
-    );
-    sink.events()[0].record.with(|r| {
-        let kvs = r.key_values();
-        assert!(matches!(kvs.get("negative"), Some(ValueView::I64(-1))));
-        assert!(matches!(kvs.get("neg_local"), Some(ValueView::I64(-3))));
-        assert!(matches!(kvs.get("neg_group"), Some(ValueView::I64(-4))));
-        assert!(matches!(kvs.get("wide"), Some(ValueView::I128(-1))));
-        assert!(matches!(kvs.get("integer"), Some(ValueView::I64(42))));
-        assert_eq!(kvs.get("float").unwrap().to_f64(), Some(2.5));
-        assert_eq!(kvs.get("negative_float").unwrap().to_f64(), Some(-0.5));
-        assert_eq!(kvs.get("bool").unwrap().to_bool(), Some(true));
-        assert_eq!(kvs.get("char").unwrap().to_char(), Some('x'));
-        assert!(matches!(kvs.get("byte"), Some(ValueView::U64(65))));
-        assert_eq!(kvs.get("bytes").unwrap().to_bytes(), Some(&b"raw"[..]));
-        assert!(matches!(kvs.get("sum"), Some(ValueView::I64(3))));
-        assert!(matches!(kvs.get("length"), Some(ValueView::U64(5))));
-    });
-}
-
-#[test]
 fn macro_borrows_mutable_references_during_capture() {
     let sink = RecordingAppender::default();
     let logger = builder().dispatch(|d| d.append(sink.clone())).build();

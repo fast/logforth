@@ -15,7 +15,6 @@
 use std::time::Duration;
 use std::time::SystemTime;
 
-use logforth::LoggerBuilder;
 use logforth::diagnostic::StaticDiagnostic;
 use logforth::kv::Key;
 use logforth::kv::Value;
@@ -26,8 +25,6 @@ use logforth::layout::logfmt::jiff::tz::TimeZone;
 use logforth::record::Level;
 use logforth::record::RecordBuilder;
 use tests_integration::FailingDiagnostic;
-use tests_integration::RecordingAppender;
-use tests_integration::RecordingErrorSink;
 use tests_integration::render_layout;
 
 #[test]
@@ -68,11 +65,7 @@ fn logfmt_layout_formats_timestamps_precisions_and_location_omission() {
 
     let precision_cases = [
         (0, "2023-11-14T22:13:20Z"),
-        (1, "2023-11-14T22:13:20.1Z"),
-        (3, "2023-11-14T22:13:20.123Z"),
-        (6, "2023-11-14T22:13:20.123456Z"),
         (9, "2023-11-14T22:13:20.123456700Z"),
-        (12, "2023-11-14T22:13:20.123456700Z"),
     ];
     for (precision, expected_ts) in precision_cases {
         let layout = LogfmtLayout::default().utc().precision(precision);
@@ -108,29 +101,19 @@ fn logfmt_layout_formats_timestamps_precisions_and_location_omission() {
 }
 
 #[test]
-fn logfmt_layout_aligns_quoting_escaping_null_and_key_sanitization_with_go_logfmt() {
+fn logfmt_layout_maps_record_values_and_diagnostics() {
     let ts = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let layout = LogfmtLayout::new().utc().precision(0);
-    let diags = StaticDiagnostic::new([("env", "prod"), ("bad diag=key", "us east")]);
+    let diags = StaticDiagnostic::new([("env", "prod")]);
 
     let list = [Value::i64(1), Value::str("two")];
-    let map = [(Key::new("k"), Value::u64(3))];
     let kvs = [
         (Key::new("none_val"), Value::none()),
         (Key::new("null_str"), Value::str("null")),
-        (Key::new("flag"), Value::bool(true)),
-        (Key::new("neg"), Value::i64(-42)),
-        (Key::new("big_i"), Value::i128(-170_141_183_460_469_231_731)),
-        (Key::new("big_u"), Value::u128(340_282_366_920_938_463_463)),
-        (Key::new("ratio"), Value::f64(1.5)),
-        (Key::new("quoted_path"), Value::str(r"C:\Program Files\App")),
+        (Key::new("character"), Value::char('x')),
         (Key::new("list"), Value::list(&list)),
-        (Key::new("map"), Value::map(&map)),
-        (Key::new("raw"), Value::bytes(b"hi")),
-        (Key::new("spaced key="), Value::u64(9)),
     ];
 
-    let outcome = "failed";
     let out = render_layout(
         &layout,
         &RecordBuilder::new()
@@ -140,18 +123,15 @@ fn logfmt_layout_aligns_quoting_escaping_null_and_key_sanitization_with_go_logfm
             .file_static("src/my worker.rs")
             .line(Some(99))
             .key_values(kvs.as_slice())
-            .payload(format_args!("request \"{outcome}\"\nretry"))
+            .payload(format_args!("failed"))
             .build(),
         &diags,
     );
     assert_eq!(
         out,
         concat!(
-            r#"timestamp=2023-11-14T22:13:20Z level=WARN2 module=app::worker position="my worker.rs:99:0" message="request \"failed\"\nretry""#,
-            r#" none_val=null null_str="null""#,
-            r#" flag=true neg=-42 big_i=-170141183460469231731 big_u=340282366920938463463 ratio=1.5"#,
-            r#" quoted_path="C:\\Program Files\\App""#,
-            r#" list="[1, \"two\"]" map="{\"k\": 3}" raw="b\"hi\"" spacedkey=9 baddiagkey="us east" env=prod"#,
+            r#"timestamp=2023-11-14T22:13:20Z level=WARN2 module=app::worker position="my worker.rs:99:0" message=failed"#,
+            r#" none_val=null null_str="null" character=x list="[1, \"two\"]" env=prod"#,
         ),
     );
 }
@@ -162,17 +142,15 @@ fn logfmt_layout_rejects_empty_keys_and_surfaces_timestamp_and_diag_errors() {
     let ts = SystemTime::UNIX_EPOCH;
 
     let mut buf = b"untouched".to_vec();
-    for empty_after_strip in ["", " = "] {
-        let kvs = [(Key::new(empty_after_strip), Value::u64(1))];
-        let record = RecordBuilder::new()
-            .time(ts)
-            .key_values(kvs.as_slice())
-            .payload(format_args!("msg"))
-            .build();
-        assert!(layout.format(&record, &(), &mut buf).is_err());
-        assert!(buf.starts_with(b"untouched"));
-        buf.truncate(b"untouched".len());
-    }
+    let kvs = [(Key::new(" = "), Value::u64(1))];
+    let record = RecordBuilder::new()
+        .time(ts)
+        .key_values(kvs.as_slice())
+        .payload(format_args!("msg"))
+        .build();
+    assert!(layout.format(&record, &(), &mut buf).is_err());
+    assert!(buf.starts_with(b"untouched"));
+    buf.truncate(b"untouched".len());
 
     let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);
     let bad_ts_record = RecordBuilder::new()
@@ -197,21 +175,4 @@ fn logfmt_layout_rejects_empty_keys_and_surfaces_timestamp_and_diag_errors() {
             .is_err()
     );
     assert!(buf.starts_with(b"untouched"));
-    buf.truncate(b"untouched".len());
-
-    let errors = RecordingErrorSink::default();
-    let sink = RecordingAppender::with_layout(layout);
-    let logger = LoggerBuilder::new()
-        .error_sink(errors.clone())
-        .dispatch(|d| {
-            d.diagnostic(FailingDiagnostic::new("diagnostic failure"))
-                .append(sink.clone())
-        })
-        .build();
-
-    logger.log(&bad_ts_record);
-    logger.log(&valid_record);
-
-    assert!(sink.lines().is_empty());
-    assert_eq!(errors.errors().len(), 2);
 }

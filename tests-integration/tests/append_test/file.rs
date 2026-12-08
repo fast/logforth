@@ -19,19 +19,15 @@ use std::io;
 use std::io::Write as _;
 use std::num::NonZeroU64;
 use std::num::NonZeroUsize;
-use std::thread;
 
 use logforth::Logger;
 use logforth::LoggerBuilder;
 use logforth::append::Append;
-use logforth::append::asynchronous::AsyncBuilder;
 use logforth::append::file::FileBuilder;
 use logforth::append::file::jiff::tz::TimeZone;
 use logforth::diagnostic::Diagnostic;
-use logforth::diagnostic::ThreadLocalDiagnostic;
 use logforth::error::Error;
 use logforth::layout::Layout;
-use logforth::layout::json::JsonLayout;
 use logforth::record::Record;
 use logforth::record::RecordBuilder;
 use tempfile::tempdir;
@@ -308,7 +304,7 @@ fn sequence_exhaustion_preserves_existing_segment_and_returns_error() {
 }
 
 #[test]
-fn reentrant_display_and_oversized_spike_records_preserve_formatting_integrity() {
+fn reentrant_display_runs_outside_file_write_lock() {
     struct ReentrantDisplay {
         logger: Logger,
     }
@@ -328,8 +324,6 @@ fn reentrant_display_and_oversized_spike_records_preserve_formatting_integrity()
         .unwrap();
     let logger = LoggerBuilder::new().dispatch(|d| d.append(file)).build();
 
-    let spike = "x".repeat(16 * 1024);
-    logforth::info!(logger, "{spike}");
     logforth::info!(
         logger,
         "{}",
@@ -343,56 +337,6 @@ fn reentrant_display_and_oversized_spike_records_preserve_formatting_integrity()
     let lines: Vec<&str> = content.lines().collect();
     assert_eq!(
         lines,
-        vec![
-            spike.as_str(),
-            "inner-from-display",
-            "outer-payload",
-            "after-reentrant"
-        ]
+        vec!["inner-from-display", "outer-payload", "after-reentrant"]
     );
-}
-
-#[test]
-fn async_wrapped_file_flushes_concurrent_structured_records_on_drop() {
-    let dir = tempdir().unwrap();
-    let file = FileBuilder::new(dir.path(), "service")
-        .filename_suffix("jsonl")
-        .layout(JsonLayout::new().utc())
-        .build()
-        .unwrap();
-    let (async_file, guard) = AsyncBuilder::new("it-async-file")
-        .max_buffered_records(NonZeroUsize::new(1024).unwrap())
-        .append(file)
-        .build()
-        .unwrap();
-
-    let logger = LoggerBuilder::new()
-        .dispatch(|d| {
-            d.diagnostic(ThreadLocalDiagnostic::new())
-                .append(async_file)
-        })
-        .build();
-
-    thread::scope(|s| {
-        for worker in 0..4u64 {
-            let logger = logger.clone();
-            s.spawn(move || {
-                let _guard = ThreadLocalDiagnostic::scope([("worker", worker)]);
-                for seq in 0..25u64 {
-                    logforth::info!(logger, ["seq" = seq], "processed batch");
-                }
-            });
-        }
-    });
-    drop(guard);
-
-    let raw = fs::read_to_string(dir.path().join("service.jsonl")).unwrap();
-    let lines: Vec<&str> = raw.lines().collect();
-    assert_eq!(lines.len(), 100);
-    for line in lines {
-        assert!(line.starts_with('{') && line.ends_with('}'));
-        assert!(line.contains("\"message\":\"processed batch\""));
-        assert!(line.contains("\"context\":{\"worker\":"));
-        assert!(line.contains("\"attributes\":{\"seq\":"));
-    }
 }

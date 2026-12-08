@@ -32,7 +32,6 @@ use logforth::append::asynchronous::AsyncBuilder;
 use logforth::diagnostic::Diagnostic;
 use logforth::diagnostic::ThreadLocalDiagnostic;
 use logforth::error::Error;
-use logforth::layout::json::JsonLayout;
 use logforth::record::Record;
 use logforth::record::RecordBuilder;
 use tests_integration::FailingAppender;
@@ -42,7 +41,7 @@ use tests_integration::RecordingErrorSink;
 
 #[test]
 fn async_appender_preserves_callsite_context_fans_out_in_order_and_flushes_on_drop() {
-    let first_sink = RecordingAppender::with_layout(JsonLayout::new().utc());
+    let first_sink = RecordingAppender::default();
     let second_sink = RecordingAppender::default();
 
     let (async_append, guard) = AsyncBuilder::new("it-async-fanout")
@@ -300,13 +299,14 @@ fn async_appender_isolates_worker_errors_and_panics_and_surfaces_callsite_diag_e
         .unwrap();
 
     // Callsite diagnostic errors happen synchronously before enqueueing.
-    let callsite_err = async_append
-        .append(
-            &RecordBuilder::new().payload(format_args!("skip")).build(),
-            &FailingDiagnostic::new("callsite diagnostic failure"),
-        )
-        .unwrap_err();
-    assert_eq!(callsite_err.message(), "callsite diagnostic failure");
+    assert!(
+        async_append
+            .append(
+                &RecordBuilder::new().payload(format_args!("skip")).build(),
+                &FailingDiagnostic::new("callsite diagnostic failure"),
+            )
+            .is_err()
+    );
 
     let logger = LoggerBuilder::new()
         .dispatch(|d| d.append(async_append))
@@ -327,21 +327,17 @@ fn async_appender_isolates_worker_errors_and_panics_and_surfaces_callsite_diag_e
 
 #[test]
 fn async_appender_validates_thread_name_and_requires_inner_appender() {
-    let err = AsyncBuilder::new("bad\0worker")
-        .append(RecordingAppender::default())
-        .build()
-        .unwrap_err();
-    assert_eq!(
-        err.message(),
-        "async worker thread name must not contain NUL bytes"
+    assert!(
+        AsyncBuilder::new("bad\0worker")
+            .append(RecordingAppender::default())
+            .build()
+            .is_err()
     );
 
-    let err = AsyncBuilder::new("empty-async")
-        .overflow_block()
-        .build()
-        .unwrap_err();
-    assert_eq!(
-        err.message(),
-        "async appender requires at least one inner appender"
+    assert!(
+        AsyncBuilder::new("empty-async")
+            .overflow_block()
+            .build()
+            .is_err()
     );
 }

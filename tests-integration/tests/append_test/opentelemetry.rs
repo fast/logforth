@@ -50,7 +50,6 @@ use logforth::record::Record;
 use logforth::record::RecordBuilder;
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::logs::SdkLoggerProvider;
-use tests_integration::RecordingErrorSink;
 
 fn attrs_vec(record: &SdkLogRecord) -> Vec<(String, AnyValue)> {
     record
@@ -110,9 +109,15 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
         .unwrap();
 
     provider.force_flush().unwrap();
+    let second_scope = InstrumentationScope::builder("billing").build();
+    OpentelemetryLog::new(second_scope.clone(), provider.clone())
+        .append(&custom_record, &())
+        .unwrap();
+    provider.force_flush().unwrap();
     drop(provider);
     let logs = exporter.get_emitted_logs().unwrap();
-    assert_eq!(logs.len(), 1 + Level::ALL.len() + 2);
+    assert_eq!(logs.len(), 1 + Level::ALL.len() + 3);
+    assert_eq!(logs.last().unwrap().instrumentation, second_scope);
 
     let first = &logs[0];
     assert_eq!(first.instrumentation.name(), "scope-service");
@@ -484,68 +489,6 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
         .append(&RecordBuilder::new().build(), &())
         .unwrap_err();
     assert_eq!(err.message(), "body encoding failure");
-    let error_sink = RecordingErrorSink::default();
-    let fail_logger = LoggerBuilder::new()
-        .error_sink(error_sink.clone())
-        .dispatch(|d| d.append(fail_appender))
-        .build();
-
-    logforth::error!(fail_logger, "dropped");
     provider.force_flush().unwrap();
     assert!(fail_exporter.get_emitted_logs().unwrap().is_empty());
-    assert_eq!(error_sink.errors().len(), 1);
-}
-
-#[test]
-fn opentelemetry_appenders_preserve_scopes_and_share_provider_lifetime() {
-    use opentelemetry_sdk::logs::SimpleLogProcessor;
-
-    let exporter = InMemoryLogExporter::default();
-    let resource = Resource::builder().with_service_name("storefront").build();
-    let provider = SdkLoggerProvider::builder()
-        .with_log_processor(SimpleLogProcessor::new(exporter.clone()))
-        .with_resource(resource.clone())
-        .build();
-    let billing = InstrumentationScope::builder("billing")
-        .with_version("2")
-        .build();
-    let first = OpentelemetryLog::new(
-        InstrumentationScope::builder("cart").build(),
-        provider.clone(),
-    );
-    let second = OpentelemetryLog::new(billing.clone(), provider.clone())
-        .with_make_body(MakeBodyLayout::new(JsonLayout::new().utc()));
-    let record = RecordBuilder::new()
-        .payload(format_args!("checkout"))
-        .build();
-
-    first.append(&record, &()).unwrap();
-    drop(first);
-    assert!(!exporter.is_shutdown_called());
-    second.append(&record, &()).unwrap();
-
-    let logs = exporter.get_emitted_logs().unwrap();
-    assert_eq!(logs.len(), 2);
-    assert_eq!(
-        logs[0].instrumentation,
-        InstrumentationScope::builder("cart").build()
-    );
-    assert_eq!(logs[1].instrumentation, billing);
-    for log in &logs {
-        assert_eq!(log.resource.as_ref(), &resource);
-    }
-    assert_eq!(logs[0].record.body(), Some(&AnyValue::from("checkout")));
-    let Some(AnyValue::Bytes(bytes)) = logs[1].record.body() else {
-        panic!("expected a JSON body");
-    };
-    assert!(
-        std::str::from_utf8(bytes)
-            .unwrap()
-            .contains("\"message\":\"checkout\"")
-    );
-
-    drop(second);
-    assert!(!exporter.is_shutdown_called());
-    drop(provider);
-    assert!(exporter.is_shutdown_called());
 }

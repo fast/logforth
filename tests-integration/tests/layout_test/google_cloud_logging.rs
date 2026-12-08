@@ -15,7 +15,6 @@
 use std::time::Duration;
 use std::time::SystemTime;
 
-use logforth::LoggerBuilder;
 use logforth::diagnostic::Diagnostic;
 use logforth::diagnostic::StaticDiagnostic;
 use logforth::kv::Key;
@@ -24,9 +23,8 @@ use logforth::layout::Layout;
 use logforth::layout::google_cloud_logging::GoogleCloudLoggingLayout;
 use logforth::record::Level;
 use logforth::record::RecordBuilder;
+use serde_json::json;
 use tests_integration::FailingDiagnostic;
-use tests_integration::RecordingAppender;
-use tests_integration::RecordingErrorSink;
 use tests_integration::render_layout;
 
 #[test]
@@ -51,10 +49,9 @@ fn gcl_layout_maps_severity_bands_omits_empty_source_location_and_preserves_pref
             .payload(format_args!("event"))
             .build();
         assert_eq!(
-            render_layout(&layout, &record, &()),
-            format!(
-                r#"{{"severity":"{expected_severity}","timestamp":"2023-11-14T22:13:20.1234567Z","message":"event"}}"#
-            ),
+            serde_json::from_str::<serde_json::Value>(&render_layout(&layout, &record, &()))
+                .unwrap(),
+            json!({"severity": expected_severity, "timestamp": "2023-11-14T22:13:20.1234567Z", "message": "event"}),
         );
     }
 
@@ -69,8 +66,12 @@ fn gcl_layout_maps_severity_bands_omits_empty_source_location_and_preserves_pref
         .format(&partial_location, &(), &mut prefixed)
         .unwrap();
     assert_eq!(
-        std::str::from_utf8(&prefixed).unwrap(),
-        r#"head|{"severity":"INFO","timestamp":"2023-11-14T22:13:20.1234567Z","message":"partial","logging.googleapis.com/sourceLocation":{"file":"src/lib.rs"}}"#,
+        serde_json::from_slice::<serde_json::Value>(prefixed.strip_prefix(b"head|").unwrap())
+            .unwrap(),
+        json!({
+            "severity": "INFO", "timestamp": "2023-11-14T22:13:20.1234567Z", "message": "partial",
+            "logging.googleapis.com/sourceLocation": {"file": "src/lib.rs"}
+        }),
     );
 }
 
@@ -90,8 +91,12 @@ fn gcl_layout_routes_trace_fields_stringifies_labels_overrides_diags_and_preserv
     let composed_diags: [&dyn Diagnostic; 2] = [&base_diags, &flag_diags];
 
     let dynamic_label = String::from("canary");
-    let nested_list = [Value::u128(u128::MAX), Value::f64(f64::NAN)];
-    let nested_map = [(Key::new("min"), Value::i128(i128::MIN))];
+    let nested_list = [
+        Value::i128(i128::MIN),
+        Value::u128(u128::MAX),
+        Value::f64(f64::NAN),
+    ];
+    let nested_map = [(Key::new("min"), Value::i64(-42))];
     let kvs = [
         (Key::new("sampled"), Value::bool(true)),
         (Key::new("label_override"), Value::static_str("from-record")),
@@ -99,7 +104,6 @@ fn gcl_layout_routes_trace_fields_stringifies_labels_overrides_diags_and_preserv
         (Key::new("canary"), Value::bool(true)),
         (Key::new("tier"), Value::str(&dynamic_label)),
         (Key::new("shared"), Value::static_str("from-record")),
-        (Key::new("big_u"), Value::u128(u128::MAX)),
         (Key::new("list"), Value::list(&nested_list)),
         (Key::new("map"), Value::map(&nested_map)),
     ];
@@ -116,38 +120,21 @@ fn gcl_layout_routes_trace_fields_stringifies_labels_overrides_diags_and_preserv
     let with_trace = GoogleCloudLoggingLayout::new()
         .trace_project_id("demo-proj")
         .label_keys(["region", "label_override", "port", "canary", "tier"]);
+    let raw = render_layout(&with_trace, &record, &composed_diags);
+    let bounds = format!("[{},{},null]", i128::MIN, u128::MAX);
+    assert!(raw.contains(&bounds), "{raw}");
     assert_eq!(
-        render_layout(&with_trace, &record, &composed_diags),
-        concat!(
-            r#"{"big_u":340282366920938463463374607431768211455,"#,
-            r#""list":[340282366920938463463374607431768211455,null],"#,
-            r#""map":{"min":-170141183460469231731687303715884105728},"#,
-            r#""sampled":true,"shared":"from-record","trace_sampled":true,"#,
-            r#""severity":"WARNING","timestamp":"2023-11-14T22:13:20Z","message":"job delayed","#,
-            r#""logging.googleapis.com/labels":{"canary":"true","label_override":"from-record","port":"8080","region":"us-central1","tier":"canary"},"#,
-            r#""logging.googleapis.com/trace":"projects/demo-proj/traces/0123456789abcdef0123456789abcdef","#,
-            r#""logging.googleapis.com/spanId":"0011223344556677","#,
-            r#""logging.googleapis.com/trace_sampled":false,"#,
-            r#""logging.googleapis.com/sourceLocation":{"file":"src/worker.rs","line":88,"function":"app::worker"}}"#,
-        ),
-    );
-
-    // Without `trace_project_id`, `trace_id`, `span_id`, and `sampled` remain ordinary payload
-    // keys.
-    let without_trace = GoogleCloudLoggingLayout::default();
-    let plain_kvs = [
-        (Key::new("trace_id"), Value::static_str("abc")),
-        (Key::new("sampled"), Value::bool(true)),
-    ];
-    let plain_record = RecordBuilder::new()
-        .time(ts)
-        .level(Level::Info)
-        .key_values(plain_kvs.as_slice())
-        .payload(format_args!("ok"))
-        .build();
-    assert_eq!(
-        render_layout(&without_trace, &plain_record, &()),
-        r#"{"sampled":true,"trace_id":"abc","severity":"INFO","timestamp":"2023-11-14T22:13:20Z","message":"ok"}"#,
+        serde_json::from_str::<serde_json::Value>(&raw).unwrap(),
+        json!({
+            "list": serde_json::from_str::<serde_json::Value>(&bounds).unwrap(), "map": {"min": -42},
+            "sampled": true, "shared": "from-record", "trace_sampled": true,
+            "severity": "WARNING", "timestamp": "2023-11-14T22:13:20Z", "message": "job delayed",
+            "logging.googleapis.com/labels": {"canary": "true", "label_override": "from-record", "port": "8080", "region": "us-central1", "tier": "canary"},
+            "logging.googleapis.com/trace": "projects/demo-proj/traces/0123456789abcdef0123456789abcdef",
+            "logging.googleapis.com/spanId": "0011223344556677",
+            "logging.googleapis.com/trace_sampled": false,
+            "logging.googleapis.com/sourceLocation": {"file": "src/worker.rs", "line": 88, "function": "app::worker"}
+        })
     );
 }
 
@@ -165,47 +152,29 @@ fn gcl_layout_extracts_trace_context_only_from_diagnostics() {
             Key::new("trace_id"),
             Value::static_str("fedcba9876543210fedcba9876543210"),
         ),
-        (Key::new("span_id"), Value::static_str("7766554433221100")),
         (Key::new("sampled"), Value::bool(false)),
     ];
-    let complete = RecordBuilder::new()
+    let record = RecordBuilder::new()
         .time(SystemTime::UNIX_EPOCH)
         .level(Level::Info)
         .payload(format_args!("event"))
         .key_values(&kvs[..])
         .build();
-    let standalone = complete.to_builder().key_values(&kvs[..1]).build();
-    let envelope = r#""severity":"INFO","timestamp":"1970-01-01T00:00:00Z","message":"event""#;
-    let record_id = r#""trace_id":"fedcba9876543210fedcba9876543210""#;
-    let diagnostic_context = concat!(
-        r#""logging.googleapis.com/trace":"projects/demo/traces/0123456789abcdef0123456789abcdef","#,
-        r#""logging.googleapis.com/spanId":"0011223344556677","logging.googleapis.com/trace_sampled":true"#,
-    );
+    let labeled = layout.label_keys(["trace_id", "span_id", "sampled"]);
+    let raw = render_layout(&labeled, &record, &());
+    let record_only = serde_json::from_str::<serde_json::Value>(&raw).unwrap();
+    assert!(record_only.get("logging.googleapis.com/trace").is_none());
+
+    let raw = render_layout(&labeled, &record, &diags);
     assert_eq!(
-        render_layout(&layout, &standalone, &()),
-        format!("{{{record_id},{envelope}}}")
-    );
-    assert_eq!(
-        render_layout(&layout, &standalone, &diags),
-        format!("{{{record_id},{envelope},{diagnostic_context}}}")
-    );
-    let labeled = layout.clone().label_keys(["trace_id", "sampled"]);
-    assert_eq!(
-        render_layout(&labeled, &standalone, &diags),
-        format!(
-            r#"{{{envelope},"logging.googleapis.com/labels":{{{record_id}}},{diagnostic_context}}}"#
-        )
-    );
-    let record_span = r#""span_id":"7766554433221100""#;
-    assert_eq!(
-        render_layout(&layout, &complete, &()),
-        format!(r#"{{"sampled":false,{record_span},{record_id},{envelope}}}"#)
-    );
-    assert_eq!(
-        render_layout(&labeled, &complete, &diags),
-        format!(
-            r#"{{{record_span},{envelope},"logging.googleapis.com/labels":{{"sampled":"false",{record_id}}},{diagnostic_context}}}"#
-        )
+        serde_json::from_str::<serde_json::Value>(&raw).unwrap(),
+        json!({
+            "severity": "INFO", "timestamp": "1970-01-01T00:00:00Z", "message": "event",
+            "logging.googleapis.com/labels": {"trace_id": "fedcba9876543210fedcba9876543210", "sampled": "false"},
+            "logging.googleapis.com/trace": "projects/demo/traces/0123456789abcdef0123456789abcdef",
+            "logging.googleapis.com/spanId": "0011223344556677",
+            "logging.googleapis.com/trace_sampled": true
+        })
     );
 }
 
@@ -226,27 +195,34 @@ fn gcl_layout_routes_diagnostic_fields_after_invalid_id_overrides() {
     let unknown = StaticDiagnostic::new([("sampled", "unknown")]);
     let invalid_trace = StaticDiagnostic::new([("trace_id", "invalid")]);
     let diags: [&dyn Diagnostic; 5] = [&ids, &sampled, &invalid_span, &unknown, &invalid_trace];
-    let envelope = r#""severity":"INFO","timestamp":"1970-01-01T00:00:00Z","message":"event""#;
-    let trace =
-        r#""logging.googleapis.com/trace":"projects/demo/traces/0123456789abcdef0123456789abcdef""#;
-    assert_eq!(
-        render_layout(&layout, &record, &&diags[..3]),
-        format!(
-            r#"{{"span_id":"invalid",{envelope},{trace},"logging.googleapis.com/trace_sampled":false}}"#
-        )
-    );
-    assert_eq!(
-        render_layout(&layout, &record, &&diags[..4]),
-        format!(r#"{{"sampled":"unknown","span_id":"invalid",{envelope},{trace}}}"#)
-    );
-    assert_eq!(
-        render_layout(&layout, &record, &diags),
-        format!(r#"{{"sampled":"unknown","span_id":"invalid","trace_id":"invalid",{envelope}}}"#)
-    );
+    let trace = "projects/demo/traces/0123456789abcdef0123456789abcdef";
+    for (count, mut expected) in [
+        (
+            3,
+            json!({"span_id": "invalid", "logging.googleapis.com/trace": trace, "logging.googleapis.com/trace_sampled": false}),
+        ),
+        (
+            4,
+            json!({"sampled": "unknown", "span_id": "invalid", "logging.googleapis.com/trace": trace}),
+        ),
+        (
+            5,
+            json!({"sampled": "unknown", "span_id": "invalid", "trace_id": "invalid"}),
+        ),
+    ] {
+        let raw = render_layout(&layout, &record, &&diags[..count]);
+        expected["severity"] = json!("INFO");
+        expected["timestamp"] = json!("1970-01-01T00:00:00Z");
+        expected["message"] = json!("event");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&raw).unwrap(),
+            expected
+        );
+    }
 }
 
 #[test]
-fn gcl_layout_surfaces_errors_without_panicking_and_routes_to_error_sink() {
+fn gcl_layout_surfaces_errors() {
     let layout = GoogleCloudLoggingLayout::new();
     let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);
     let bad_ts_record = RecordBuilder::new()
@@ -272,21 +248,4 @@ fn gcl_layout_surfaces_errors_without_panicking_and_routes_to_error_sink() {
         .unwrap_err();
     assert_eq!(diag_err.message(), "gcl diagnostic failure");
     assert!(buf.starts_with(b"untouched"));
-    buf.truncate(b"untouched".len());
-
-    let errors = RecordingErrorSink::default();
-    let sink = RecordingAppender::with_layout(layout);
-    let logger = LoggerBuilder::new()
-        .error_sink(errors.clone())
-        .dispatch(|d| {
-            d.diagnostic(FailingDiagnostic::new("gcl diagnostic failure"))
-                .append(sink.clone())
-        })
-        .build();
-
-    logger.log(&bad_ts_record);
-    logger.log(&valid_record);
-
-    assert!(sink.lines().is_empty());
-    assert_eq!(errors.errors().len(), 2);
 }

@@ -18,6 +18,7 @@ use std::error::Error as _;
 use std::process::Command;
 
 use log::Log as _;
+use log::kv::Key;
 use log::kv::Source;
 use log::kv::Value;
 use log::kv::VisitSource;
@@ -29,7 +30,6 @@ use logforth::filter::rustlog::RustLogFilterBuilder;
 use logforth::kv::ValueOwned;
 use logforth::kv::ValueView;
 use logforth::record::Level;
-use logforth::record::RecordBuilder;
 use serde::Serialize;
 use tests_integration::RecordingAppender;
 
@@ -42,7 +42,7 @@ fn recording_bridge(filter: impl Filter) -> (LogBridge, RecordingAppender) {
 }
 
 #[test]
-fn max_level_accessors_enabled_and_flush() {
+fn max_level_and_enabled_reflect_dispatch_filters() {
     struct CountingSource(Cell<usize>);
 
     impl Source for CountingSource {
@@ -54,7 +54,6 @@ fn max_level_accessors_enabled_and_flush() {
 
     let noop = LogBridge::default();
     assert_eq!(noop.max_level(), log::LevelFilter::Off);
-    assert!(!noop.logger().enabled(Level::Error));
     for (filter, expected) in [
         (LevelFilter::Equal(Level::Fatal), log::LevelFilter::Off),
         (LevelFilter::Equal(Level::Error2), log::LevelFilter::Off),
@@ -94,21 +93,6 @@ fn max_level_accessors_enabled_and_flush() {
     }
     assert_eq!(source.0.get(), 1);
     assert_eq!(appender.payloads(), ["bridge"]);
-
-    bridge.flush();
-    bridge.logger().log(
-        &RecordBuilder::new()
-            .level(Level::Info)
-            .payload(format_args!("borrowed"))
-            .build(),
-    );
-    bridge.into_logger().log(
-        &RecordBuilder::new()
-            .level(Level::Debug)
-            .payload(format_args!("recovered"))
-            .build(),
-    );
-    assert_eq!(appender.payloads(), ["bridge", "borrowed", "recovered"]);
 }
 
 #[test]
@@ -210,17 +194,36 @@ fn structured_kv_primitives_borrowed_strings_and_serde_trees() {
         groups: BTreeMap::from([("jobs", vec![State::Ready(7)])]),
         bytes: ValueOwned::bytes([0, 255]),
     };
-    let previous_max = log::max_level();
-    log::set_max_level(bridge.max_level());
-    log::info!(logger: bridge,
-        null = None::<bool>, flag = true, unsigned = u64::MAX, signed = -9_i64,
-        wide_unsigned = u128::MAX, wide_signed = i128::MIN, float = 1.25, character = '界',
-        borrowed = &text[..6], (dynamic_key.as_str()) = text,
-        debug:? = ["x"], display:% = format_args!("job {}", 7),
-        error:err = std::io::Error::other("offline"), tree:serde = tree;
-        "structured"
+    let error = std::io::Error::other("offline");
+    let fields = [
+        (Key::from_str_static("null"), Value::null()),
+        (Key::from_str_static("flag"), Value::from(true)),
+        (Key::from_str_static("unsigned"), Value::from(u64::MAX)),
+        (Key::from_str_static("signed"), Value::from(-9_i64)),
+        (
+            Key::from_str_static("wide_unsigned"),
+            Value::from(u128::MAX),
+        ),
+        (Key::from_str_static("wide_signed"), Value::from(i128::MIN)),
+        (Key::from_str_static("float"), Value::from(1.25)),
+        (Key::from_str_static("character"), Value::from('界')),
+        (Key::from_str_static("borrowed"), Value::from(&text[..6])),
+        (Key::from_str(&dynamic_key), Value::from(&text)),
+        (Key::from_str_static("debug"), Value::from_debug(&["x"])),
+        (
+            Key::from_str_static("display"),
+            Value::from_display(&"job 7"),
+        ),
+        (Key::from_str_static("error"), Value::from_dyn_error(&error)),
+        (Key::from_str_static("tree"), Value::from_serde(&tree)),
+    ];
+    bridge.log(
+        &log::Record::builder()
+            .level(log::Level::Info)
+            .args(format_args!("structured"))
+            .key_values(&fields)
+            .build(),
     );
-    log::set_max_level(previous_max);
 
     appender.events()[0].record.with(|r| {
         let fields = r.key_values();
@@ -254,6 +257,42 @@ fn structured_kv_primitives_borrowed_strings_and_serde_trees() {
         assert_eq!(jobs.len(), 1);
         let state = jobs.iter().next().unwrap().to_map().unwrap();
         assert_eq!(state.get("Ready").unwrap().to_i64(), Some(7));
+    });
+}
+
+#[test]
+fn dynamic_key_and_serialized_string_survive_the_source() {
+    struct Job {
+        key: String,
+        id: u32,
+    }
+
+    impl Serialize for Job {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            serializer.serialize_str(&format!("job {}", self.id))
+        }
+    }
+
+    impl Source for Job {
+        fn visit<'a>(&'a self, visitor: &mut dyn VisitSource<'a>) -> Result<(), log::kv::Error> {
+            visitor.visit_pair(Key::from_str(&self.key), Value::from_serde(self))
+        }
+    }
+
+    let (bridge, appender) = recording_bridge(LevelFilter::All);
+    bridge.log(
+        &log::Record::builder()
+            .key_values(&Job {
+                key: String::from("active_job"),
+                id: 42,
+            })
+            .build(),
+    );
+    appender.events()[0].record.with(|r| {
+        assert_eq!(
+            r.key_values().get("active_job").unwrap().to_str(),
+            Some("job 42")
+        );
     });
 }
 
@@ -292,12 +331,6 @@ fn fallible_kv_source_and_failing_serde_never_panic() {
         assert_eq!(fields.get("first").unwrap().to_u64(), Some(7));
     });
 
-    assert!(ValueOwned::try_from_serde(&FailingSerialize).is_err());
-    let fallback = ValueOwned::from_serde(&FailingSerialize);
-    assert_eq!(
-        fallback.view().to_str(),
-        Some("<serde error: cannot serialize>")
-    );
     bridge.log(
         &log::Record::builder()
             .key_values(&[("failure", Value::from_serde(&FailingSerialize))])

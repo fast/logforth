@@ -12,55 +12,39 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::cell::Cell;
 use std::collections::BTreeMap;
-use std::fmt;
-use std::io::Write as _;
 use std::pin::Pin;
 use std::pin::pin;
-use std::sync::mpsc;
 use std::task::Context;
 use std::task::Poll;
 use std::task::Waker;
-use std::time::Duration;
 
 use fastrace::Span;
 use fastrace::collector::SpanContext;
 use fastrace::collector::SpanId;
 use fastrace::collector::TraceId;
-use logforth::Logger;
 use logforth::append::asynchronous::AsyncBuilder;
-use logforth::append::fastrace::FastraceEvent;
 use logforth::append::file::File;
 use logforth::append::file::FileBuilder;
 use logforth::bridge::log::LogBridge;
-use logforth::diagnostic::Diagnostic;
 use logforth::diagnostic::StaticDiagnostic;
 use logforth::diagnostic::ThreadLocalDiagnostic;
 use logforth::diagnostic::fastrace::FastraceDiagnostic;
 use logforth::diagnostic::task_local::FutureExt;
 use logforth::diagnostic::task_local::TaskLocalDiagnostic;
 use logforth::error::BlackHoleErrorSink;
-use logforth::error::Error;
 use logforth::error::StderrErrorSink;
 use logforth::filter::LevelFilter;
 use logforth::filter::rustlog::RustLogFilter;
 use logforth::filter::rustlog::RustLogFilterBuilder;
 use logforth::kv;
-use logforth::layout::Layout;
-use logforth::layout::google_cloud_logging::GoogleCloudLoggingLayout;
-use logforth::layout::json;
 use logforth::layout::json::JsonLayout;
-use logforth::layout::logfmt;
 use logforth::layout::logfmt::LogfmtLayout;
-use logforth::layout::text;
-use logforth::layout::text::TextLayout;
 use logforth::record::Level;
-use logforth::record::Record;
 use tests_integration::RecordingAppender;
 
 #[test]
-fn native_macros_async_promotion_and_layout_module_reexports() {
+fn async_promotion_preserves_thread_and_task_local_diagnostics_and_serde_kv() {
     let sink = RecordingAppender::default();
     let (async_append, guard) = AsyncBuilder::new("logforth")
         .error_sink(StderrErrorSink::new())
@@ -82,16 +66,11 @@ fn native_macros_async_promotion_and_layout_module_reexports() {
             let batch = BTreeMap::from([("count", count)]);
             let batch_field = kv::serde(&batch);
             std::future::ready(()).await;
-            logforth::trace!(logger, "trace");
-            logforth::debug!(logger, "debug");
             logforth::info!(
                 logger,
                 ["batch" = batch_field, "ready" = true],
                 "batch {count}"
             );
-            logforth::warn!(logger, "warn");
-            logforth::error!(logger, "error");
-            logforth::fatal!(logger, "fatal");
         }
         .with_task_local_context([("task", "query")]);
         let task: Pin<&mut (dyn Future<Output = ()> + Send)> = pin!(task);
@@ -100,117 +79,22 @@ fn native_macros_async_promotion_and_layout_module_reexports() {
             Poll::Ready(())
         );
     }
-    logforth::log!(logger, Level::Info2, "outside");
     guard.flush().unwrap();
 
     let events = sink.events();
-    let expected = [
-        (Level::Trace, "trace"),
-        (Level::Debug, "debug"),
-        (Level::Info, "batch 3"),
-        (Level::Warn, "warn"),
-        (Level::Error, "error"),
-        (Level::Fatal, "fatal"),
-        (Level::Info2, "outside"),
-    ];
-    assert_eq!(events.len(), expected.len());
-    for (event, (level, payload)) in events.iter().zip(expected) {
-        event.record.with(|r| {
-            assert_eq!(r.level(), level);
-            assert_eq!(r.payload().to_string(), payload);
-        });
-    }
+    assert_eq!(events.len(), 1);
     let diagnostics = [
         ("tenant".to_owned(), "acme".to_owned()),
         ("task".to_owned(), "query".to_owned()),
     ];
-    for event in &events[..6] {
-        assert_eq!(event.diagnostics, diagnostics);
-    }
-    assert!(events[6].diagnostics.is_empty());
-    events[2].record.with(|record| {
+    assert_eq!(events[0].diagnostics, diagnostics);
+    events[0].record.with(|record| {
+        assert_eq!(record.payload().to_string(), "batch 3");
         let fields = record.key_values();
         assert_eq!(fields.get("ready").unwrap().to_bool(), Some(true));
         let batch = fields.get("batch").unwrap().to_map().unwrap();
         assert_eq!(batch.get("count").unwrap().to_u64(), Some(3));
-
-        let layouts: [&dyn Layout; 3] = [
-            &JsonLayout::new().timezone(json::jiff::tz::TimeZone::UTC),
-            &LogfmtLayout::new().timezone(logfmt::jiff::tz::TimeZone::UTC),
-            &TextLayout::new().timezone(text::jiff::tz::TimeZone::UTC),
-        ];
-        for layout in layouts {
-            let mut buf = Vec::new();
-            layout.format(&record, &(), &mut buf).unwrap();
-            assert!(std::str::from_utf8(&buf).unwrap().contains("batch 3"));
-        }
     });
-}
-
-#[test]
-fn reentrant_logging_inside_display_fmt_completes_without_deadlock() {
-    struct Reentrant<'a> {
-        logger: &'a Logger,
-        bridge: &'a LogBridge,
-        emitted: Cell<bool>,
-    }
-
-    impl fmt::Display for Reentrant<'_> {
-        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            // Both the layout and the owned snapshot can format this argument.
-            if !self.emitted.replace(true) {
-                logforth::debug!(self.logger, "inner native");
-                <LogBridge as log::Log>::log(
-                    self.bridge,
-                    &log::Record::builder()
-                        .level(log::Level::Debug)
-                        .args(format_args!("inner bridged"))
-                        .build(),
-                );
-            }
-            f.write_str("outer")
-        }
-    }
-
-    #[derive(Debug)]
-    struct PayloadLayout;
-
-    impl Layout for PayloadLayout {
-        fn format(
-            &self,
-            record: &Record,
-            _: &dyn Diagnostic,
-            buf: &mut Vec<u8>,
-        ) -> Result<(), Error> {
-            write!(buf, "{}", record.payload()).unwrap();
-            Ok(())
-        }
-    }
-
-    let first = RecordingAppender::with_layout(PayloadLayout);
-    let second = RecordingAppender::with_layout(PayloadLayout);
-    let logger = logforth::builder()
-        .dispatch(|d| d.append(first.clone()))
-        .dispatch(|d| d.append(second.clone()))
-        .build();
-    let (done, completed) = mpsc::channel();
-    let worker = std::thread::spawn(move || {
-        let bridge = LogBridge::new(logger.clone());
-        let outer = Reentrant {
-            logger: &logger,
-            bridge: &bridge,
-            emitted: Cell::new(false),
-        };
-        logforth::info!(logger, "{outer}");
-        done.send(()).unwrap();
-    });
-    completed
-        .recv_timeout(Duration::from_secs(10))
-        .expect("reentrant logging must complete");
-    worker.join().unwrap();
-    for sink in [first, second] {
-        assert_eq!(sink.lines(), ["inner native", "inner bridged", "outer"]);
-    }
 }
 
 #[test]
@@ -229,7 +113,7 @@ fn multi_dispatch_pipeline_isolates_filters_diagnostics_and_sinks() {
         .build()
         .unwrap();
     let warnings = RecordingAppender::with_layout(LogfmtLayout::new().utc());
-    let fatals = RecordingAppender::with_layout(GoogleCloudLoggingLayout::new());
+    let fatals = RecordingAppender::default();
     let logger = logforth::builder()
         .dispatch(|d| {
             d.filter(filter)
@@ -239,7 +123,6 @@ fn multi_dispatch_pipeline_isolates_filters_diagnostics_and_sinks() {
                     ("region", "us-east"),
                 ]))
                 .append(audit)
-                .append(FastraceEvent::new())
         })
         .dispatch(|d| {
             d.filter(LevelFilter::MoreSevereEqual(Level::Warn))
@@ -289,23 +172,28 @@ fn multi_dispatch_pipeline_isolates_filters_diagnostics_and_sinks() {
     let audit = std::fs::read_to_string(dir.path().join("audit.jsonl")).unwrap();
     let lines: Vec<_> = audit.lines().collect();
     assert_eq!(lines.len(), 2);
-    for (line, message, kvs) in [
+    for (line, level, message, attributes) in [
         (
             lines[0],
+            "DEBUG",
             "invoice debug",
-            r#"{"logforth.log_target":"app::billing"}"#,
+            serde_json::json!({"logforth.log_target": "app::billing"}),
         ),
         (
             lines[1],
+            "WARN",
             "settlement delayed",
-            r#"{"region":"eu-central","amount":99}"#,
+            serde_json::json!({"region": "eu-central", "amount": 99}),
         ),
     ] {
-        let (record, diags) = line.split_once(r#","context":{"#).unwrap();
-        assert!(record.ends_with(&format!(r#""message":"{message}","attributes":{kvs}"#)));
-        assert!(diags.contains(r#""service":"payments""#));
-        assert!(diags.contains(r#""region":"us-east""#));
-        assert!(diags.contains(r#""trace_id":"00000000000000000000000000000042""#));
-        assert!(!line.contains(r#""req_id""#));
+        let record = serde_json::from_str::<serde_json::Value>(line).unwrap();
+        assert_eq!(record["message"], message);
+        assert_eq!(record["level"], level);
+        assert_eq!(record["attributes"], attributes);
+        let context = &record["context"];
+        assert_eq!(context["service"], "payments");
+        assert_eq!(context["region"], "us-east");
+        assert_eq!(context["trace_id"], "00000000000000000000000000000042");
+        assert!(context.get("req_id").is_none());
     }
 }

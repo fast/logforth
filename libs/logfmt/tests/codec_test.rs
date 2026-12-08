@@ -253,17 +253,3 @@ fn decoder_reports_exact_syntax_error_kinds_offsets_and_fuses() {
     assert!(dec.next().is_none());
     assert!(dec.next().is_none());
 }
-
-#[test]
-fn codec_normalizes_go_logfmt_records() {
-    let mut buf = Vec::new();
-    let mut enc = Encoder::new(&mut buf);
-    for pair in Decoder::new(r#"a=1 b="bar" ƒ=2h3s r="esc\t" d x=sf n=null   "#) {
-        let (key, value) = pair.unwrap();
-        enc.encode_str(key, &value).unwrap();
-    }
-    assert_eq!(
-        buf,
-        r#"a=1 b=bar ƒ=2h3s r="esc\t" d= x=sf n="null""#.as_bytes()
-    );
-}

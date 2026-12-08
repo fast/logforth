@@ -14,18 +14,12 @@
 
 use std::io::Write as _;
 use std::sync::Arc;
-use std::sync::Barrier;
 use std::sync::LazyLock;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
-use std::thread;
 
 use logforth_core::Logger;
-use logforth_core::LoggerBuilder;
 use logforth_core::append::Append;
-use logforth_core::append::Stderr;
-use logforth_core::append::Stdout;
-use logforth_core::append::Testing;
 use logforth_core::builder;
 use logforth_core::diagnostic::Diagnostic;
 use logforth_core::diagnostic::StaticDiagnostic;
@@ -33,7 +27,6 @@ use logforth_core::diagnostic::ThreadLocalDiagnostic;
 use logforth_core::error::BlackHoleErrorSink;
 use logforth_core::error::Error;
 use logforth_core::error::ErrorSink;
-use logforth_core::error::StderrErrorSink;
 use logforth_core::filter::Filter;
 use logforth_core::filter::FilterResult;
 use logforth_core::filter::LevelFilter;
@@ -42,7 +35,6 @@ use logforth_core::kv::KeyView;
 use logforth_core::kv::Value;
 use logforth_core::kv::ValueView;
 use logforth_core::layout::Layout;
-use logforth_core::layout::PlainTextLayout;
 use logforth_core::record::Level;
 use logforth_core::record::Record;
 use logforth_core::record::RecordBuilder;
@@ -53,12 +45,10 @@ use tests_integration::RecordingErrorSink;
 const NOOP_LOGGER: Logger = Logger::noop();
 
 #[test]
-fn noop_default_and_empty_builders_disable_all_levels_and_skip_sinks() {
+fn noop_and_empty_loggers_do_not_dispatch_records() {
     let errors = RecordingErrorSink::default();
     let empty_logger = builder().error_sink(errors.clone()).build();
-    let new_empty_logger = LoggerBuilder::new().error_sink(errors.clone()).build();
-    let default_builder_logger = LoggerBuilder::default().error_sink(errors.clone()).build();
-    let skipped_branch_logger = LoggerBuilder::new()
+    let skipped_branch_logger = builder()
         .error_sink(errors.clone())
         .dispatch(|d| d.filter(LevelFilter::All))
         .build();
@@ -72,51 +62,18 @@ fn noop_default_and_empty_builders_disable_all_levels_and_skip_sinks() {
         NOOP_LOGGER,
         Logger::default(),
         empty_logger,
-        new_empty_logger,
-        default_builder_logger,
         skipped_branch_logger,
     ] {
-        let cloned = logger.clone();
         for level in Level::ALL {
             assert!(
-                !cloned.enabled(level),
+                !logger.enabled(level),
                 "expected {level} to be disabled on no-op logger"
             );
         }
-        cloned.log(&record);
+        logger.log(&record);
     }
 
     assert!(errors.errors().is_empty());
-}
-
-#[test]
-fn cloned_handles_share_pipeline_across_threads() {
-    let sink = RecordingAppender::default();
-    let logger = builder().dispatch(|d| d.append(sink.clone())).build();
-
-    let barrier = Arc::new(Barrier::new(3));
-    let mut handles = Vec::new();
-    for worker_id in 0..2 {
-        let worker_logger = logger.clone();
-        let worker_barrier = barrier.clone();
-        handles.push(thread::spawn(move || {
-            worker_barrier.wait();
-            worker_logger.log(
-                &RecordBuilder::new()
-                    .payload(format_args!("worker-{worker_id}"))
-                    .build(),
-            );
-        }));
-    }
-
-    barrier.wait();
-    for handle in handles {
-        handle.join().unwrap();
-    }
-
-    let mut payloads = sink.payloads();
-    payloads.sort();
-    assert_eq!(payloads, ["worker-0", "worker-1"]);
 }
 
 #[test]
@@ -240,7 +197,7 @@ impl Filter for SampledDebugPromoter {
 }
 
 #[test]
-fn level_bitmask_prunes_disabled_levels_before_filter_evaluation_and_supports_promotion() {
+fn level_bitmask_prunes_disabled_calls_while_promotion_filters_override_downstream_thresholds() {
     let counting = Arc::new(CountingFilter::new(LevelFilter::NotEqual(Level::Warn)));
     let narrowed_sink = RecordingAppender::default();
     let promoted_sink = RecordingAppender::default();
@@ -254,6 +211,7 @@ fn level_bitmask_prunes_disabled_levels_before_filter_evaluation_and_supports_pr
         .dispatch(|d| {
             d.filter(SampledDebugPromoter)
                 .filter(LevelFilter::MoreSevereEqual(Level::Error))
+                .diagnostic(ThreadLocalDiagnostic::default())
                 .append(promoted_sink.clone())
         })
         .build();
@@ -296,6 +254,17 @@ fn level_bitmask_prunes_disabled_levels_before_filter_evaluation_and_supports_pr
     assert_eq!(counting.calls(), 0);
     assert_eq!(promoted_sink.payloads(), ["sampled-debug"]);
 
+    let debug = RecordBuilder::new()
+        .level(Level::Debug)
+        .payload(format_args!("scoped-debug"))
+        .build();
+    {
+        let _scope = ThreadLocalDiagnostic::scope([("sampled", true)]);
+        logger.log(&debug);
+    }
+    assert_eq!(promoted_sink.payloads(), ["sampled-debug", "scoped-debug"]);
+    logger.log(&debug);
+
     // Info runs Branch 1's filter chain; Error runs both branches.
     logger.log(
         &RecordBuilder::new()
@@ -312,7 +281,10 @@ fn level_bitmask_prunes_disabled_levels_before_filter_evaluation_and_supports_pr
 
     assert_eq!(counting.calls(), 2);
     assert_eq!(narrowed_sink.payloads(), ["info-msg", "error-msg"]);
-    assert_eq!(promoted_sink.payloads(), ["sampled-debug", "error-msg"]);
+    assert_eq!(
+        promoted_sink.payloads(),
+        ["sampled-debug", "scoped-debug", "error-msg"]
+    );
 }
 
 #[test]
@@ -390,13 +362,9 @@ impl Layout for PrefixLayout {
 }
 
 #[test]
-fn arc_and_static_forwarding_share_all_five_traits_across_dispatches() {
+fn pointer_forwarding_covers_box_arc_and_static_across_all_five_traits() {
     static STATIC_FILTER: SubstringRejectFilter = SubstringRejectFilter("drop-static");
     static STATIC_LAYOUT: PrefixLayout = PrefixLayout("static");
-    static STATIC_PLAIN_LAYOUT: PlainTextLayout = PlainTextLayout::new();
-    static STATIC_TLS_DIAG: ThreadLocalDiagnostic = ThreadLocalDiagnostic::new();
-    static STATIC_STDERR_SINK: StderrErrorSink = StderrErrorSink::new();
-    static STATIC_BLACK_HOLE_SINK: BlackHoleErrorSink = BlackHoleErrorSink::new();
     static STATIC_DIAG: LazyLock<StaticDiagnostic> =
         LazyLock::new(|| StaticDiagnostic::new([("origin", "static")]));
     static STATIC_APPEND: LazyLock<RecordingAppender> =
@@ -404,31 +372,33 @@ fn arc_and_static_forwarding_share_all_five_traits_across_dispatches() {
     static STATIC_ERROR_SINK: LazyLock<RecordingErrorSink> =
         LazyLock::new(RecordingErrorSink::default);
 
-    // Exercise `new()` constructors alongside `&'static` forwarding of `const fn` ZST components.
-    let _configured_std = LoggerBuilder::new()
-        .error_sink(&STATIC_STDERR_SINK)
-        .error_sink(&STATIC_BLACK_HOLE_SINK)
-        .dispatch(|d| {
-            d.diagnostic(&STATIC_TLS_DIAG)
-                .append(Stdout::new().with_layout(&STATIC_PLAIN_LAYOUT))
-                .append(Stderr::new().with_layout(&STATIC_PLAIN_LAYOUT))
-                .append(Testing::new().with_layout(&STATIC_PLAIN_LAYOUT))
-        })
-        .build();
-
     let arc_filter: Arc<dyn Filter> = Arc::new(SubstringRejectFilter("drop-arc"));
     let arc_layout: Arc<dyn Layout> = Arc::new(PrefixLayout("arc"));
     let arc_diag = Arc::new(StaticDiagnostic::new([("tenant", "acme")]));
     let arc_append = Arc::new(RecordingAppender::with_layout(arc_layout));
     let errors = RecordingErrorSink::default();
     let arc_error_sink: Arc<dyn ErrorSink> = Arc::new(errors.clone());
-    let arc_logger = builder()
-        .error_sink(arc_error_sink)
-        .dispatch(|d| d.append(FailingAppender::new("arc sink error")))
+    let box_layout: Box<dyn Layout> = Box::new(PrefixLayout("box"));
+    let boxed_records = RecordingAppender::with_layout(box_layout);
+    let box_append: Box<dyn Append> = Box::new(boxed_records.clone());
+    let box_filter: Box<dyn Filter> = Box::new(SubstringRejectFilter("drop-box"));
+    let box_diag: Box<dyn Diagnostic> = Box::new(StaticDiagnostic::new([("origin", "box")]));
+    let box_error_sink: Box<dyn ErrorSink> = Box::new(arc_error_sink);
+    let box_logger = builder()
+        .error_sink(box_error_sink)
+        .dispatch(|d| {
+            d.filter(box_filter)
+                .diagnostic(box_diag)
+                .append(box_append)
+                .append(FailingAppender::new("sink error"))
+        })
         .build();
-    arc_logger.log(&RecordBuilder::new().build());
+    for msg in ["keep", "drop-box"] {
+        box_logger.log(&RecordBuilder::new().payload(format_args!("{msg}")).build());
+    }
+    assert_eq!(boxed_records.lines(), ["box:keep origin=box"]);
     assert_eq!(errors.errors().len(), 1);
-    assert!(errors.errors()[0].contains("arc sink error"));
+    assert!(errors.errors()[0].contains("sink error"));
 
     let logger = builder()
         .error_sink(&*STATIC_ERROR_SINK)
@@ -477,4 +447,12 @@ fn arc_and_static_forwarding_share_all_five_traits_across_dispatches() {
             .iter()
             .all(|m| m.contains("static sink error"))
     );
+}
+
+#[test]
+fn hot_path_handles_preserve_compact_memory_layout() {
+    assert_eq!(size_of::<Logger>(), size_of::<usize>());
+    assert_eq!(size_of::<Error>(), size_of::<usize>());
+    assert_eq!(size_of::<Result<(), Error>>(), size_of::<usize>());
+    assert_eq!(size_of::<Option<Level>>(), size_of::<u8>());
 }

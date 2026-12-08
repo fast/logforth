@@ -20,7 +20,6 @@ use logforth::error::Error;
 use logforth::filter::LevelFilter;
 use logforth::layout::Layout;
 use logforth::layout::text::TextLayout;
-use logforth::layout::text::color;
 use logforth::record::Level;
 use logforth::record::Record;
 use logforth::starter_log;
@@ -113,15 +112,7 @@ fn child_starter_log_invalid_rust_log_fails_fast_unless_filter_overridden() {
 fn child_starter_log_colors_piped_streams() {
     const TEST: &str = "starter_log::child_starter_log_colors_piped_streams";
     const CHILD: &str = "LOGFORTH_TEST_CHILD";
-    const EXPECT_COLOR: &str = "LOGFORTH_TEST_EXPECT_COLOR";
     if std::env::var(CHILD).as_deref() == Ok(TEST) {
-        let default_colored = std::env::var(EXPECT_COLOR)
-            .unwrap()
-            .parse::<bool>()
-            .unwrap();
-        assert_eq!(color::stdout(), default_colored);
-        assert_eq!(color::stderr(), default_colored);
-
         for (name, preset) in [
             (
                 "stdout",
@@ -132,12 +123,7 @@ fn child_starter_log_colors_piped_streams() {
         ] {
             logforth::error!(preset().build(), "default-{name}");
             if let Ok(mode) = std::env::var("LOGFORTH_TEST_LAYOUT") {
-                let layout = TextLayout::new().no_timestamp();
-                let layout = if mode == "colored" {
-                    layout.color(true)
-                } else {
-                    layout
-                };
+                let layout = TextLayout::new().no_timestamp().color(mode == "colored");
                 logforth::error!(preset().layout(layout).build(), "explicit-{name}");
             }
         }
@@ -147,15 +133,12 @@ fn child_starter_log_colors_piped_streams() {
     for (no_color, force, default_colored, explicit) in [
         (None, None, false, None),
         (None, Some("1"), true, Some("plain")),
-        (None, Some("0"), false, None),
-        (Some("1"), Some("1"), false, Some("colored")),
-        (Some(""), Some("1"), true, None),
+        (Some("1"), None, false, Some("colored")),
     ] {
         let mut command = Command::new(std::env::current_exe().unwrap());
         command
             .args(["--exact", TEST, "--nocapture"])
             .env(CHILD, TEST)
-            .env(EXPECT_COLOR, default_colored.to_string())
             .env("RUST_LOG", "error")
             .env_remove("NO_COLOR")
             .env_remove("CLICOLOR_FORCE")

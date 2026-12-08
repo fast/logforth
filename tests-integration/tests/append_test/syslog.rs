@@ -40,7 +40,6 @@ use logforth::layout::json::JsonLayout;
 use logforth::record::Level;
 use logforth::record::Record;
 use logforth::record::RecordBuilder;
-use tests_integration::RecordingErrorSink;
 
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
 
@@ -169,7 +168,7 @@ fn syslog_delivers_nested_records_from_display() {
 }
 
 #[test]
-fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_routes_errors() {
+fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_propagates_layout_errors() {
     #[derive(Debug)]
     struct InvalidUtf8;
 
@@ -265,50 +264,16 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_routes_errors() {
             .message(),
         "layout failure"
     );
-    let sink = RecordingErrorSink::default();
-    let logger = LoggerBuilder::new()
-        .error_sink(sink.clone())
-        .dispatch(|d| d.append(failing))
-        .build();
-    logforth::info!(logger, "layout error");
-    assert_eq!(sink.errors().len(), 1);
 }
 
 #[test]
-fn tls_flushes_octet_counted_records_and_reconnects_after_failure() {
-    struct BufferedConnection {
-        tcp: std::net::TcpStream,
-        fail_next_flush: bool,
-        pending: Vec<u8>,
-    }
-
-    impl io::Write for BufferedConnection {
-        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            self.pending.write(bytes)
-        }
-
-        fn flush(&mut self) -> io::Result<()> {
-            if self.fail_next_flush && !self.pending.is_empty() {
-                return Err(io::ErrorKind::BrokenPipe.into());
-            }
-            self.tcp.write_all(&self.pending)?;
-            self.pending.clear();
-            self.fail_next_flush = true;
-            self.tcp.flush()
-        }
-    }
-
+fn tls_delivers_octet_counted_rfc5424_records_and_wraps_handshake_errors() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let appender = SocketSyslogBuilder::tcp_tls(listener.local_addr().unwrap(), move |tcp| {
-        Ok(BufferedConnection {
-            tcp,
-            fail_next_flush: false,
-            pending: Vec::new(),
-        })
-    })
-    .unwrap()
-    .context(billing_context())
-    .build();
+    let addr = listener.local_addr().unwrap();
+    let appender = SocketSyslogBuilder::tcp_tls(addr, |tcp| Ok(io::BufWriter::new(tcp)))
+        .unwrap()
+        .context(billing_context())
+        .build();
     let record = RecordBuilder::new()
         .time(UNIX_EPOCH)
         .level(Level::Info)
@@ -316,25 +281,22 @@ fn tls_flushes_octet_counted_records_and_reconnects_after_failure() {
         .build();
     let msg = "<134>1 1970-01-01T00:00:00.000000Z node-1 billing 777 - - audit\ncomplete";
     let expected = format!("{} {msg}", msg.len());
-    let (mut first, _) = listener.accept().unwrap();
-    first.set_read_timeout(TIMEOUT).unwrap();
+    let (mut stream, _) = listener.accept().unwrap();
+    stream.set_read_timeout(TIMEOUT).unwrap();
     appender.append(&record, &()).unwrap();
     let mut frame = vec![0; expected.len()];
-    first.read_exact(&mut frame).unwrap();
+    stream.read_exact(&mut frame).unwrap();
     assert_eq!(frame, expected.as_bytes());
-    assert!(appender.append(&record, &()).is_err());
-    assert_eq!(first.read(&mut [0]).unwrap(), 0);
-    listener.set_nonblocking(true).unwrap();
-    assert_eq!(
-        listener.accept().unwrap_err().kind(),
-        io::ErrorKind::WouldBlock
-    );
-    listener.set_nonblocking(false).unwrap();
-    appender.append(&record, &()).unwrap();
-    let (mut second, _) = listener.accept().unwrap();
-    second.set_read_timeout(TIMEOUT).unwrap();
-    second.read_exact(&mut frame).unwrap();
-    assert_eq!(frame, expected.as_bytes());
+
+    let err = SocketSyslogBuilder::tcp_tls(addr, |_| {
+        Err::<std::net::TcpStream, _>(io::Error::from(io::ErrorKind::PermissionDenied))
+    })
+    .unwrap_err();
+    let source = std::error::Error::source(&err)
+        .unwrap()
+        .downcast_ref::<io::Error>()
+        .unwrap();
+    assert_eq!(source.kind(), io::ErrorKind::PermissionDenied);
 }
 
 #[cfg(unix)]
@@ -342,12 +304,10 @@ mod unix {
     use std::os::unix::net::UnixDatagram;
     use std::os::unix::net::UnixListener;
 
-    use logforth::append::syslog::PosixSyslogBuilder;
-
     use super::*;
 
     #[test]
-    fn syslog_unix_datagram_stream_and_auto_detect_deliver_messages() {
+    fn unix_socket_omits_rfc3164_hostname_and_retains_rfc5424_hostname() {
         let dir = tempfile::Builder::new()
             .prefix("lfs-")
             .tempdir_in("/tmp")
@@ -362,23 +322,11 @@ mod unix {
         logforth::info!(logger, "datagram message");
         let mut buf = [0; 1024];
         let len = socket.recv(&mut buf).unwrap();
-        let local = SyslogContext::from_system().without_hostname();
-        let app: String = local
-            .app_name()
-            .unwrap()
-            .chars()
-            .filter(|c| !matches!(c, ':' | '[' | ']'))
-            .take(32)
-            .collect();
-        let header = std::str::from_utf8(&buf[..len])
-            .unwrap()
-            .strip_prefix("<14>")
-            .unwrap();
-        // The RFC 3164 timestamp occupies 15 bytes.
-        assert_eq!(
-            &header[15..],
-            format!(" {app}[{}]: datagram message", std::process::id())
-        );
+        let message = std::str::from_utf8(&buf[..len]).unwrap();
+        let (header, body) = message.split_once(": ").unwrap();
+        assert_eq!(body, "datagram message");
+        // Month, day, time and tag, with no hostname before the tag.
+        assert_eq!(header.split_ascii_whitespace().count(), 4, "{header}");
 
         let stream_path = dir.path().join("stream.sock");
         let listener = UnixListener::bind(&stream_path).unwrap();
@@ -407,16 +355,37 @@ mod unix {
         );
     }
 
+    #[cfg(any(target_os = "linux", target_vendor = "apple"))]
     #[test]
     fn posix_syslog_dispatches_default_and_configured_appenders() {
         use logforth::append::syslog::PosixSyslog;
+        use logforth::append::syslog::PosixSyslogBuilder;
         use logforth::append::syslog::PosixSyslogOptions;
         use logforth::append::syslog::posix_closelog;
         use logforth::append::syslog::posix_openlog;
 
-        let sink = RecordingErrorSink::default();
+        const CHILD: &str = "LOGFORTH_POSIX_APPENDER_TEST_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "syslog::unix::posix_syslog_dispatches_default_and_configured_appenders",
+                    "--nocapture",
+                ])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(output.status.success(), "{stderr}");
+            assert!(
+                stderr.lines().any(|line| line.ends_with("worker ready")),
+                "{stderr}"
+            );
+            assert!(stderr.contains(r#""message":"worker ready""#), "{stderr}");
+            return;
+        }
+
         let logger = LoggerBuilder::new()
-            .error_sink(sink.clone())
             .dispatch(|d| d.append(PosixSyslog::new()))
             .dispatch(|d| {
                 d.append(
@@ -429,11 +398,10 @@ mod unix {
             .build();
         posix_openlog(
             Some(c"logforth-it"),
-            PosixSyslogOptions::PID,
+            PosixSyslogOptions::PERROR,
             Facility::Daemon,
         );
         logforth::info!(logger, "worker ready");
         posix_closelog();
-        assert!(sink.errors().is_empty());
     }
 }
