@@ -15,6 +15,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
+use std::fmt;
 use std::num::NonZeroI16;
 use std::num::NonZeroI128;
 use std::num::NonZeroU32;
@@ -273,6 +274,43 @@ fn container_display_formats_values_consistently_across_sync_and_owned_paths() {
 
     verify(&record);
     record.to_owned().with(|owned_record| verify(&owned_record));
+}
+
+#[test]
+fn containers_quote_formatted_values_across_record_snapshots() {
+    let text = "λ's \"line\"\n";
+    let list = [Value::display(&text), Value::debug(&text)];
+    let map = [
+        (Key::new("display"), Value::display(&text)),
+        (Key::new("debug"), Value::debug(&text)),
+    ];
+    let fields = [
+        (Key::new("list"), Value::list(&list)),
+        (Key::new("map"), Value::map(&map)),
+    ];
+    let record = RecordBuilder::new().key_values(fields.as_slice()).build();
+    let borrowed = format!("{:?}", record.key_values());
+    record.to_owned().with(|owned| {
+        assert_eq!(borrowed, format!("{:?}", owned.key_values()));
+    });
+}
+
+#[test]
+fn container_propagates_display_error() {
+    struct FailingDisplay;
+
+    impl fmt::Display for FailingDisplay {
+        fn fmt(&self, _: &mut fmt::Formatter<'_>) -> fmt::Result {
+            Err(fmt::Error)
+        }
+    }
+
+    let items = [Value::display(&FailingDisplay)];
+    let list = Value::list(&items).view();
+    assert_eq!(
+        fmt::write(&mut String::new(), format_args!("{list}")),
+        Err(fmt::Error)
+    );
 }
 
 #[test]

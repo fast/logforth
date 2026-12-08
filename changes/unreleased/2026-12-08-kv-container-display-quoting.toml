@@ -1,0 +1,4 @@
+changes = [
+  { category = "fix", text = "`kv::ListValue`, `kv::MapValue`, and `kv::KeyValues` now quote and escape `kv::display` and `kv::debug` entries consistently with `ValueOwned` snapshots while propagating `fmt::Error`." },
+]
+crates = ["logforth-core"]

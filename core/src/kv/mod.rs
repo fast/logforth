@@ -359,6 +359,11 @@ impl fmt::Debug for ContainerEntry<'_> {
         match self.0 {
             ValueView::BorrowedStr(v) | ValueView::StaticStr(v) => fmt::Debug::fmt(v, f),
             ValueView::Char(v) => fmt::Debug::fmt(&v, f),
+            value @ (ValueView::Debug(_) | ValueView::Display(_)) => {
+                let mut rendered = String::new();
+                fmt::write(&mut rendered, format_args!("{value}"))?;
+                fmt::Debug::fmt(&rendered, f)
+            }
             other => fmt::Display::fmt(&other, f),
         }
     }
