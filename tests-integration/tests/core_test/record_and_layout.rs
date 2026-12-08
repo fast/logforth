@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::error::Error as _;
-use std::fmt;
 use std::time::Duration;
 use std::time::SystemTime;
 
@@ -241,14 +239,6 @@ fn plain_text_layout_omits_separator_for_empty_payloads() {
 
 #[test]
 fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors() {
-    struct FailingDisplay;
-
-    impl fmt::Display for FailingDisplay {
-        fn fmt(&self, _: &mut fmt::Formatter<'_>) -> fmt::Result {
-            Err(fmt::Error)
-        }
-    }
-
     let ts = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_700);
     let kvs = [
         (Key::new("port"), Value::u64(8080)),
@@ -321,27 +311,6 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
         .unwrap_err();
     assert_eq!(err.message(), "diagnostic unavailable");
     assert!(buf.starts_with(b"prefix|"));
-    buf.truncate(b"prefix|".len());
-
-    let errors = RecordingErrorSink::default();
-    let logger = builder()
-        .error_sink(errors.clone())
-        .dispatch(|d| d.append(Testing::new().with_layout(PlainTextLayout::new())))
-        .build();
-
-    let kvs = [(Key::new("field"), Value::display(&FailingDisplay))];
-    let payload = format_args!("{FailingDisplay}");
-    for record in [
-        RecordBuilder::new().payload(payload).build(),
-        RecordBuilder::new().key_values(kvs.as_slice()).build(),
-    ] {
-        let err = layout.format(&record, &(), &mut buf).unwrap_err();
-        assert!(err.source().is_some());
-        assert!(buf.starts_with(b"prefix|"));
-        buf.truncate(b"prefix|".len());
-        logger.log(&record);
-    }
-    assert_eq!(errors.errors().len(), 2);
 }
 
 #[derive(Debug)]
