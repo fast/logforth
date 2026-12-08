@@ -108,13 +108,10 @@ impl Diagnostic for FastraceDiagnostic {
                 encode_hex::<8, 16>(span_id.0.to_be_bytes()),
             );
 
-            #[expect(unsafe_code, reason = "hexadecimal encoding is valid UTF-8")]
-            let (trace_id, span_id) = unsafe {
-                (
-                    str::from_utf8_unchecked(&trace_id),
-                    str::from_utf8_unchecked(&span_id),
-                )
-            };
+            let (trace_id, span_id) = (
+                str::from_utf8(&trace_id).expect("hexadecimal encoding is valid UTF-8"),
+                str::from_utf8(&span_id).expect("hexadecimal encoding is valid UTF-8"),
+            );
 
             visitor.visit(Key::new(KEY_TRACE_ID).view(), Value::str(trace_id).view())?;
             visitor.visit(Key::new(KEY_SPAN_ID).view(), Value::str(span_id).view())?;
