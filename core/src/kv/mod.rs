@@ -609,7 +609,7 @@ impl<'a> Iterator for MapValueIter<'a> {
 }
 
 /// A borrowed value in a key-value pair.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct Value<'a>(ValueState<'a>);
 
 #[derive(Clone, Copy)]
@@ -632,26 +632,9 @@ enum ValueState<'a> {
     LazyOwned(&'a (dyn Deref<Target = ValueOwned> + Sync)),
 }
 
-impl fmt::Debug for ValueState<'_> {
+impl fmt::Debug for Value<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            ValueState::None => write!(f, "<none>"),
-            ValueState::Bool(v) => v.fmt(f),
-            ValueState::I64(v) => v.fmt(f),
-            ValueState::U64(v) => v.fmt(f),
-            ValueState::F64(v) => v.fmt(f),
-            ValueState::I128(v) => v.fmt(f),
-            ValueState::U128(v) => v.fmt(f),
-            ValueState::Char(v) => v.fmt(f),
-            ValueState::Str(v) => v.fmt(f),
-            ValueState::Bytes(v) => v.fmt(f),
-            ValueState::List(v) => v.fmt(f),
-            ValueState::Map(v) => v.fmt(f),
-            ValueState::Debug(v) => fmt::Debug::fmt(v, f),
-            ValueState::Display(v) => fmt::Display::fmt(v, f),
-            ValueState::Owned(v) => v.fmt(f),
-            ValueState::LazyOwned(v) => (**v).fmt(f),
-        }
+        f.debug_tuple("Value").field(&self.view()).finish()
     }
 }
 
@@ -978,10 +961,16 @@ impl LogValue for Vec<(Key<'_>, Value<'_>)> {
 }
 
 /// An owned value in a key-value pair.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ValueOwned(ValueOwnedState);
 
-#[derive(Debug, Clone)]
+impl fmt::Debug for ValueOwned {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("ValueOwned").field(&self.view()).finish()
+    }
+}
+
+#[derive(Clone)]
 enum ValueOwnedState {
     None,
     Bool(bool),
