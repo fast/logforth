@@ -69,17 +69,16 @@
 //!
 //! # Modules
 //!
-//! | Module               | Purpose                                                         |
-//! | :------------------- | :-------------------------------------------------------------- |
-//! | [`record`]           | Log records, metadata, and severity levels.                     |
-//! | [`kv`]               | Structured key-value fields.                                    |
-//! | [`filter`]           | Filters that select records for a dispatch branch.              |
-//! | [`diagnostic`]       | Context attached to records.                                    |
-//! | [`layout`]           | Layouts that format records for output.                         |
-//! | [`append`]           | Appenders that deliver records to destinations.                 |
-//! | [`error`](mod@error) | Internal errors ([`Error`]) and their handlers ([`ErrorSink`]). |
-//! | [`bridge`]           | Adapters for other logging frameworks.                          |
-//! | `starter_log`        | Presets for the `log` facade (requires `starter-log`).          |
+//! | Module               | Purpose                                                                       |
+//! | -------------------- | ----------------------------------------------------------------------------- |
+//! | [`record`]           | Log records, metadata, and severity levels.                                   |
+//! | [`kv`]               | Structured key-value fields.                                                  |
+//! | [`filter`]           | Filters that select records for a dispatch branch.                            |
+//! | [`diagnostic`]       | Context attached to records.                                                  |
+//! | [`layout`]           | Layouts that format records for output.                                       |
+//! | [`append`]           | Appenders that deliver records to destinations.                               |
+//! | [`error`](mod@error) | Internal errors ([`error::Error`]) and their handlers ([`error::ErrorSink`]). |
+//! | [`bridge`]           | Adapters for other logging frameworks.                                        |
 //!
 //! The facade re-exports both the [`error`](mod@error) module and the [`error!`] logging macro.
 //! Use [`error::StderrErrorSink`] to report internal errors or [`error::BlackHoleErrorSink`] to
@@ -87,16 +86,25 @@
 //!
 //! # Feature flags
 //!
-//! | Feature            | Enables                                                                                    |
-//! | :----------------- | :----------------------------------------------------------------------------------------- |
-//! | `append-*`         | Additional log destinations and asynchronous dispatch.                                     |
-//! | `layout-*`         | Additional output formats.                                                                 |
-//! | `diagnostic-*`     | Diagnostic context from traces or task-local values.                                       |
-//! | `filter-rustlog`   | Filtering with `RUST_LOG` directives.                                                      |
-//! | `serde`            | `ValueOwned::from_serde`, `kv::serde`, and `serde::Serialize` for [`kv`].                  |
-//! | `starter-log`      | Starter pack: `starter_log`, `bridge-log`, `filter-rustlog`, text/JSON, and `append-file`. |
-//! | `bridge-log`       | `log` facade adapter (`LogBridge`).                                                        |
-//! | `bridge-log-serde` | Structured `log/kv_serde` value bridging in `bridge-log`.                                  |
+//! | Feature                       | Available APIs                                                                                         |
+//! | ----------------------------- | ------------------------------------------------------------------------------------------------------ |
+//! | `append-async`                | `append::asynchronous` (`Async`, `AsyncGuard`, `AsyncBuilder`)                                         |
+//! | `append-fastrace`             | `append::fastrace` (`FastraceEvent`)                                                                   |
+//! | `append-file`                 | `append::file` (`File`, `FileBuilder`)                                                                 |
+//! | `append-journald`             | `append::journald` (`Journald`) on Unix                                                                |
+//! | `append-opentelemetry`        | `append::opentelemetry` (`OpentelemetryLog`, `MakeBody`, `MakeBodyLayout`)                             |
+//! | `append-syslog`               | `append::syslog` (`SocketSyslog`, `PosixSyslog` on Unix)                                               |
+//! | `layout-json`                 | `layout::json` (`JsonLayout`)                                                                          |
+//! | `layout-logfmt`               | `layout::logfmt` (`LogfmtLayout`)                                                                      |
+//! | `layout-text`                 | `layout::text` (`TextLayout`, `color`)                                                                 |
+//! | `layout-google-cloud-logging` | `layout::google_cloud_logging` (`GoogleCloudLoggingLayout`)                                            |
+//! | `diagnostic-task-local`       | `diagnostic::task_local` (`TaskLocalDiagnostic`, `FutureExt`)                                          |
+//! | `diagnostic-fastrace`         | `diagnostic::fastrace` (`FastraceDiagnostic`)                                                          |
+//! | `filter-rustlog`              | `filter::rustlog` (`RustLogFilter`, `RustLogFilterBuilder`)                                            |
+//! | `bridge-log`                  | `bridge::log` (`LogBridge`)                                                                            |
+//! | `bridge-log-serde`            | `bridge::log` (`LogBridge`) with structured `log/kv_serde` values                                      |
+//! | `serde`                       | `kv::ValueOwned::from_serde`, `kv::serde`, and `serde::Serialize` for [`kv`]                           |
+//! | `starter-log`                 | `starter_log` presets with the `log` bridge, `RUST_LOG` filter, text and JSON layouts, and file output |
 //!
 //! [`log`]: https://docs.rs/log/0.4.31/log/
 
@@ -105,6 +113,7 @@ pub use logforth_core::Logger;
 pub use logforth_core::LoggerBuilder;
 pub use logforth_core::builder;
 pub use logforth_core::debug;
+pub use logforth_core::error;
 pub use logforth_core::fatal;
 pub use logforth_core::info;
 pub use logforth_core::kv;
@@ -117,7 +126,7 @@ pub use logforth_core::warn;
 pub mod append {
     #[cfg(feature = "append-async")]
     pub use logforth_append_async as asynchronous; // `async` is a keyword
-    #[cfg(feature = "append-async")]
+    #[cfg(feature = "append-fastrace")]
     pub use logforth_append_fastrace as fastrace;
     #[cfg(feature = "append-file")]
     pub use logforth_append_file as file;
@@ -132,13 +141,8 @@ pub mod append {
 
 /// Bridge logforth with other logging frameworks.
 pub mod bridge {
-    /// Bridge logforth with [`log`].
-    ///
-    /// [`log`]: https://docs.rs/log/0.4.31/log/
     #[cfg(feature = "bridge-log")]
-    pub mod log {
-        pub use logforth_bridge_log::*;
-    }
+    pub use logforth_bridge_log as log;
 }
 
 /// Mapped Diagnostic Context (MDC).
@@ -150,18 +154,11 @@ pub mod diagnostic {
     pub use logforth_diagnostic_task_local as task_local;
 }
 
-/// Error types and sinks for internal runtime errors produced by the logging pipeline.
-pub mod error {
-    pub use logforth_core::error::*;
-}
-
 /// Filters for log records.
 pub mod filter {
     pub use logforth_core::filter::*;
     #[cfg(feature = "filter-rustlog")]
     pub use logforth_filter_rustlog as rustlog;
-    #[cfg(feature = "filter-rustlog")]
-    pub use logforth_filter_rustlog::RustLogFilter;
 }
 
 /// Layouts for formatting log records.

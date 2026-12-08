@@ -12,10 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::Diagnostic;
-use crate::Error;
-use crate::Layout;
 use crate::append::Append;
+use crate::diagnostic::Diagnostic;
+use crate::error::Error;
+use crate::layout::Layout;
 use crate::layout::PlainTextLayout;
 use crate::record::Record;
 

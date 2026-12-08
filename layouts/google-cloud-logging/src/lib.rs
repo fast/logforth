@@ -58,8 +58,8 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
-use logforth_core::Diagnostic;
-use logforth_core::Error;
+use logforth_core::diagnostic::Diagnostic;
+use logforth_core::error::Error;
 use logforth_core::kv::KeyOwned;
 use logforth_core::kv::KeyView;
 use logforth_core::kv::ValueOwned;

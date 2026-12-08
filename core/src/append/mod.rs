@@ -16,7 +16,7 @@
 //!
 //! [`Append`] receives structured [`Record`] metadata, payload, and [`Diagnostic`] context directly
 //! so protocol-native sinks can encode typed fields without intermediate text serialization, while
-//! byte-stream sinks compose a [`Layout`](crate::Layout) internally and own record framing (such as
+//! byte-stream sinks compose a [`Layout`](crate::layout::Layout) internally and own record framing (such as
 //! a trailing newline).
 //!
 //! `Arc<T>` and `&'static T` forward [`Append`] so multiple dispatch branches or [`Logger`](crate::Logger)
@@ -25,8 +25,8 @@
 use std::fmt;
 use std::sync::Arc;
 
-use crate::Diagnostic;
-use crate::Error;
+use crate::diagnostic::Diagnostic;
+use crate::error::Error;
 use crate::record::Record;
 
 mod stdio;

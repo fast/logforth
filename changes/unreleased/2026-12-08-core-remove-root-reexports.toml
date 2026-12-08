@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "Remove duplicate crate-root re-exports `Append`, `Diagnostic`, `Error`, `ErrorSink`, `Filter`, and `Layout`; import them from their canonical modules (`append::Append`, `diagnostic::Diagnostic`, `error::{Error, ErrorSink}`, `filter::Filter`, and `layout::Layout`)." },
+]
+crates = ["logforth-core"]

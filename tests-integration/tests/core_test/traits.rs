@@ -15,8 +15,8 @@
 use std::cell::Cell;
 use std::fmt;
 
-use logforth_core::Error;
 use logforth_core::Logger;
+use logforth_core::error::Error;
 use logforth_core::kv::DebugValue;
 use logforth_core::kv::DisplayValue;
 use logforth_core::kv::ValueView;

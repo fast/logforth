@@ -49,10 +49,10 @@ Libraries that accept an optional logger from callers can store a `Logger` direc
 
 Applications that depend on `logforth-core` directly compose filters, diagnostics, layouts, and appenders from individual `logforth-*` crates:
 
-- A filter crate exports a type implementing `logforth_core::Filter`; pass it to `DispatchBuilder::filter`.
-- A diagnostic crate exports a type implementing `logforth_core::Diagnostic`; pass it to `DispatchBuilder::diagnostic`.
-- A layout crate exports a type implementing `logforth_core::Layout`; pass it to byte-stream appenders such as `Stdout::with_layout` or `FileBuilder::layout`.
-- An appender crate exports a type implementing `logforth_core::Append`; pass it to `DispatchBuilder::append`.
+- A filter crate exports a type implementing `logforth_core::filter::Filter`; pass it to `DispatchBuilder::filter`.
+- A diagnostic crate exports a type implementing `logforth_core::diagnostic::Diagnostic`; pass it to `DispatchBuilder::diagnostic`.
+- A layout crate exports a type implementing `logforth_core::layout::Layout`; pass it to byte-stream appenders such as `Stdout::with_layout` or `FileBuilder::layout`.
+- An appender crate exports a type implementing `logforth_core::append::Append`; pass it to `DispatchBuilder::append`.
 
 ```shell
 cargo add logforth-core logforth-filter-rustlog logforth-layout-json
@@ -61,10 +61,11 @@ cargo add logforth-core logforth-filter-rustlog logforth-layout-json
 ```rust,ignore
 use logforth_core::Logger;
 use logforth_core::append::Stderr;
+use logforth_core::error::Error;
 use logforth_filter_rustlog::RustLogFilterBuilder;
 use logforth_layout_json::JsonLayout;
 
-fn build_json_logger() -> Result<Logger, logforth_core::Error> {
+fn build_json_logger() -> Result<Logger, Error> {
     let filter = RustLogFilterBuilder::from_default_env_or("info")?.build();
     let appender = Stderr::new().with_layout(JsonLayout::new());
 

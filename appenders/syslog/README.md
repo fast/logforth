@@ -1,8 +1,8 @@
 # Logforth Syslog Appender
 
-`logforth-append-syslog` provides two `logforth_core::Append` implementations backed by [`logforth-syslog`](https://crates.io/crates/logforth-syslog): [`SocketSyslog`](https://docs.rs/logforth-append-syslog/0.5.0/logforth_append_syslog/struct.SocketSyslog.html) for [RFC 3164](https://datatracker.ietf.org/doc/html/rfc3164) and [RFC 5424](https://datatracker.ietf.org/doc/html/rfc5424) messages over UDP, TCP, TCP+TLS ([RFC 5425](https://datatracker.ietf.org/doc/html/rfc5425)), and Unix domain sockets, and [`PosixSyslog`](https://docs.rs/logforth-append-syslog/0.5.0/logforth_append_syslog/struct.PosixSyslog.html) (`cfg(unix)`) for POSIX `<syslog.h>` (`syslog(3)`) via `libc`.
+`logforth-append-syslog` provides two `logforth_core::append::Append` implementations backed by [`logforth-syslog`](https://crates.io/crates/logforth-syslog): [`SocketSyslog`](https://docs.rs/logforth-append-syslog/0.5.0/logforth_append_syslog/struct.SocketSyslog.html) for [RFC 3164](https://datatracker.ietf.org/doc/html/rfc3164) and [RFC 5424](https://datatracker.ietf.org/doc/html/rfc5424) messages over UDP, TCP, TCP+TLS ([RFC 5425](https://datatracker.ietf.org/doc/html/rfc5425)), and Unix domain sockets, and [`PosixSyslog`](https://docs.rs/logforth-append-syslog/0.5.0/logforth_append_syslog/struct.PosixSyslog.html) (`cfg(unix)`) for POSIX `<syslog.h>` (`syslog(3)`) via `libc`.
 
-Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-syslog` feature (exposed as `logforth::append::SocketSyslog`, `logforth::append::PosixSyslog` on Unix, and `logforth::append::syslog`). Depend on `logforth-append-syslog` directly when composing split `logforth-*` crates onto `logforth-core`.
+Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-syslog` feature (exposed under `logforth::append::syslog`). Depend on `logforth-append-syslog` directly when composing split `logforth-*` crates onto `logforth-core`.
 
 ## Quick start
 
@@ -19,7 +19,7 @@ use logforth_core::LoggerBuilder;
 use logforth_core::filter::LevelFilter;
 use logforth_core::record::Level;
 
-fn main() -> Result<(), logforth_core::Error> {
+fn main() -> Result<(), logforth_core::error::Error> {
     let context = SyslogContext::from_system()
         .with_facility(Facility::Daemon)
         .with_app_name("my-service");
@@ -77,9 +77,9 @@ use rustls::ClientConnection;
 use rustls::StreamOwned;
 use rustls::pki_types::ServerName;
 
-fn build_rustls_syslog(tls_config: Arc<ClientConfig>) -> Result<SocketSyslog, logforth_core::Error> {
+fn build_rustls_syslog(tls_config: Arc<ClientConfig>) -> Result<SocketSyslog, logforth_core::error::Error> {
     let server_name = ServerName::try_from("logs.example.com")
-        .map_err(|err| logforth_core::Error::new("invalid TLS server name").with_source(err))?
+        .map_err(|err| logforth_core::error::Error::new("invalid TLS server name").with_source(err))?
         .to_owned();
 
     let syslog = SocketSyslogBuilder::tcp_tls("logs.example.com:6514", move |mut tcp| {
@@ -104,7 +104,7 @@ use logforth_append_syslog::SocketSyslog;
 use logforth_append_syslog::SocketSyslogBuilder;
 use native_tls::TlsConnector;
 
-fn build_native_tls_syslog(connector: TlsConnector) -> Result<SocketSyslog, logforth_core::Error> {
+fn build_native_tls_syslog(connector: TlsConnector) -> Result<SocketSyslog, logforth_core::error::Error> {
     let syslog = SocketSyslogBuilder::tcp_tls("logs.example.com:6514", move |tcp| {
         connector
             .connect("logs.example.com", tcp)

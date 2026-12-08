@@ -43,7 +43,7 @@ use std::rc::Rc;
 use std::slice;
 use std::sync::Arc;
 
-use crate::Error;
+use crate::error::Error;
 use crate::str::RefStr;
 
 mod value_lazy;

@@ -24,7 +24,7 @@ use std::fmt;
 use std::str::FromStr;
 use std::time::SystemTime;
 
-use crate::Error;
+use crate::error::Error;
 use crate::kv;
 use crate::kv::KeyValues;
 use crate::str::RefStr;

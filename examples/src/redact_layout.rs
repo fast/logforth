@@ -20,11 +20,10 @@
 
 use std::collections::BTreeMap;
 
-use logforth::Diagnostic;
-use logforth::Error;
-use logforth::Layout;
 use logforth::append::Stdout;
+use logforth::diagnostic::Diagnostic;
 use logforth::diagnostic::StaticDiagnostic;
+use logforth::error::Error;
 use logforth::kv;
 use logforth::kv::KeyOwned;
 use logforth::kv::KeyValues;
@@ -32,7 +31,8 @@ use logforth::kv::KeyView;
 use logforth::kv::ValueOwned;
 use logforth::kv::ValueView;
 use logforth::kv::Visitor;
-use logforth::layout::JsonLayout;
+use logforth::layout::Layout;
+use logforth::layout::json::JsonLayout;
 use logforth::record::Record;
 
 #[derive(serde::Serialize)]

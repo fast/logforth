@@ -1,6 +1,6 @@
 # Logforth Fastrace Diagnostic
 
-`logforth-diagnostic-fastrace` provides [`FastraceDiagnostic`](https://docs.rs/logforth-diagnostic-fastrace/0.5.0/logforth_diagnostic_fastrace/struct.FastraceDiagnostic.html), implementing `logforth_core::Diagnostic` by reading the active thread-local [`fastrace`](https://crates.io/crates/fastrace) span context.
+`logforth-diagnostic-fastrace` provides [`FastraceDiagnostic`](https://docs.rs/logforth-diagnostic-fastrace/0.5.0/logforth_diagnostic_fastrace/struct.FastraceDiagnostic.html), implementing `logforth_core::diagnostic::Diagnostic` by reading the active thread-local [`fastrace`](https://crates.io/crates/fastrace) span context.
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `diagnostic-fastrace` feature. Depend on `logforth-diagnostic-fastrace` directly when composing split `logforth-*` crates onto `logforth-core`.
 

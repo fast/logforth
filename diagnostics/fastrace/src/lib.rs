@@ -49,8 +49,8 @@
 #![deny(missing_docs)]
 
 use fastrace::collector::SpanContext;
-use logforth_core::Diagnostic;
-use logforth_core::Error;
+use logforth_core::diagnostic::Diagnostic;
+use logforth_core::error::Error;
 use logforth_core::kv::Key;
 use logforth_core::kv::Value;
 use logforth_core::kv::Visitor;

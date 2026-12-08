@@ -23,11 +23,11 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 
-use logforth::Append;
-use logforth::Diagnostic;
-use logforth::Error;
 use logforth::Logger;
+use logforth::append::Append;
+use logforth::diagnostic::Diagnostic;
 use logforth::diagnostic::StaticDiagnostic;
+use logforth::error::Error;
 use logforth::kv::KeyView;
 use logforth::kv::ValueOwned;
 use logforth::kv::ValueView;

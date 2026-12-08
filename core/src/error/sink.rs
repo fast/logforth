@@ -15,7 +15,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use crate::Error;
+use crate::error::Error;
 
 /// A terminal sink that processes internal runtime errors produced by the logging pipeline.
 ///

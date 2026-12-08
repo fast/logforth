@@ -27,11 +27,11 @@ use fastrace::collector::SpanId;
 use fastrace::collector::SpanRecord;
 use fastrace::collector::TraceId;
 use fastrace::local::LocalSpan;
-use logforth::append::FastraceEvent;
 use logforth::append::Stdout;
-use logforth::diagnostic::FastraceDiagnostic;
+use logforth::append::fastrace::FastraceEvent;
+use logforth::diagnostic::fastrace::FastraceDiagnostic;
 use logforth::filter::LevelFilter;
-use logforth::layout::JsonLayout;
+use logforth::layout::json::JsonLayout;
 use logforth::record::Level;
 
 struct StdoutSpanReporter;

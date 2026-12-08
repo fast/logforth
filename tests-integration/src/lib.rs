@@ -17,14 +17,14 @@
 use std::sync::Arc;
 use std::sync::Mutex;
 
-use logforth_core::Append;
-use logforth_core::Diagnostic;
-use logforth_core::Error;
-use logforth_core::ErrorSink;
-use logforth_core::Layout;
+use logforth_core::append::Append;
+use logforth_core::diagnostic::Diagnostic;
+use logforth_core::error::Error;
+use logforth_core::error::ErrorSink;
 use logforth_core::kv::KeyView;
 use logforth_core::kv::ValueView;
 use logforth_core::kv::Visitor;
+use logforth_core::layout::Layout;
 use logforth_core::layout::PlainTextLayout;
 use logforth_core::record::Record;
 use logforth_core::record::RecordOwned;

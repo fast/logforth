@@ -28,26 +28,33 @@ use fastrace::Span;
 use fastrace::collector::SpanContext;
 use fastrace::collector::SpanId;
 use fastrace::collector::TraceId;
-use logforth::Diagnostic;
-use logforth::Error;
-use logforth::Layout;
 use logforth::Logger;
 use logforth::append::asynchronous::AsyncBuilder;
 use logforth::append::fastrace::FastraceEvent;
+use logforth::append::file::File;
 use logforth::append::file::FileBuilder;
 use logforth::bridge::log::LogBridge;
+use logforth::diagnostic::Diagnostic;
 use logforth::diagnostic::StaticDiagnostic;
-use logforth::diagnostic::TaskLocalDiagnostic;
 use logforth::diagnostic::ThreadLocalDiagnostic;
 use logforth::diagnostic::fastrace::FastraceDiagnostic;
 use logforth::diagnostic::task_local::FutureExt;
+use logforth::diagnostic::task_local::TaskLocalDiagnostic;
+use logforth::error::BlackHoleErrorSink;
+use logforth::error::Error;
+use logforth::error::StderrErrorSink;
 use logforth::filter::LevelFilter;
+use logforth::filter::rustlog::RustLogFilter;
 use logforth::filter::rustlog::RustLogFilterBuilder;
 use logforth::kv;
-use logforth::layout::JsonLayout;
-use logforth::layout::LogfmtLayout;
-use logforth::layout::TextLayout;
+use logforth::layout::Layout;
 use logforth::layout::google_cloud_logging::GoogleCloudLoggingLayout;
+use logforth::layout::json;
+use logforth::layout::json::JsonLayout;
+use logforth::layout::logfmt;
+use logforth::layout::logfmt::LogfmtLayout;
+use logforth::layout::text;
+use logforth::layout::text::TextLayout;
 use logforth::record::Level;
 use logforth::record::Record;
 use tests_integration::RecordingAppender;
@@ -56,12 +63,12 @@ use tests_integration::RecordingAppender;
 fn native_macros_async_promotion_and_layout_module_reexports() {
     let sink = RecordingAppender::default();
     let (async_append, guard) = AsyncBuilder::new("logforth")
-        .error_sink(logforth::error::StderrErrorSink::new())
+        .error_sink(StderrErrorSink::new())
         .append(sink.clone())
         .build()
         .unwrap();
     let logger = logforth::builder()
-        .error_sink(logforth::error::BlackHoleErrorSink::new())
+        .error_sink(BlackHoleErrorSink::new())
         .dispatch(|d| {
             d.diagnostic(ThreadLocalDiagnostic::new())
                 .diagnostic(TaskLocalDiagnostic::new())
@@ -128,9 +135,9 @@ fn native_macros_async_promotion_and_layout_module_reexports() {
         assert_eq!(batch.get("count").unwrap().to_u64(), Some(3));
 
         let layouts: [&dyn Layout; 3] = [
-            &JsonLayout::new().timezone(logforth::layout::json::jiff::tz::TimeZone::UTC),
-            &LogfmtLayout::new().timezone(logforth::layout::logfmt::jiff::tz::TimeZone::UTC),
-            &TextLayout::new().timezone(logforth::layout::text::jiff::tz::TimeZone::UTC),
+            &JsonLayout::new().timezone(json::jiff::tz::TimeZone::UTC),
+            &LogfmtLayout::new().timezone(logfmt::jiff::tz::TimeZone::UTC),
+            &TextLayout::new().timezone(text::jiff::tz::TimeZone::UTC),
         ];
         for layout in layouts {
             let mut buf = Vec::new();
@@ -208,15 +215,11 @@ fn reentrant_logging_inside_display_fmt_completes_without_deadlock() {
 
 #[test]
 fn multi_dispatch_pipeline_isolates_filters_diagnostics_and_sinks() {
-    #[cfg(unix)]
-    let _ = logforth::append::journald::Journald::new;
-
     let dir = tempfile::tempdir().unwrap();
-    let filter: logforth::filter::RustLogFilter =
-        RustLogFilterBuilder::from_spec("warn,app::billing=debug")
-            .unwrap()
-            .build();
-    let file: logforth::append::File = FileBuilder::new(dir.path(), "audit")
+    let filter: RustLogFilter = RustLogFilterBuilder::from_spec("warn,app::billing=debug")
+        .unwrap()
+        .build();
+    let file: File = FileBuilder::new(dir.path(), "audit")
         .filename_suffix("jsonl")
         .layout(JsonLayout::new().utc())
         .build()

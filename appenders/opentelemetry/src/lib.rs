@@ -85,12 +85,12 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use logforth_core::Diagnostic;
-use logforth_core::Error;
-use logforth_core::Layout;
 use logforth_core::append::Append;
+use logforth_core::diagnostic::Diagnostic;
+use logforth_core::error::Error;
 use logforth_core::kv::KeyView;
 use logforth_core::kv::ValueView;
+use logforth_core::layout::Layout;
 use logforth_core::record::Level;
 use logforth_core::record::Record;
 use opentelemetry::InstrumentationScope;
@@ -406,9 +406,9 @@ fn log_level_to_otel_severity(level: Level) -> opentelemetry::logs::Severity {
 /// use logforth_append_opentelemetry::MakeBody;
 /// use logforth_append_opentelemetry::OpentelemetryLog;
 /// use logforth_append_opentelemetry::opentelemetry::logs::AnyValue;
-/// use logforth_core::Diagnostic;
-/// use logforth_core::Error;
-/// use logforth_core::Layout;
+/// use logforth_core::diagnostic::Diagnostic;
+/// use logforth_core::error::Error;
+/// use logforth_core::layout::Layout;
 /// use logforth_core::record::Record;
 /// use logforth_layout_json::JsonLayout;
 /// use opentelemetry::InstrumentationScope;

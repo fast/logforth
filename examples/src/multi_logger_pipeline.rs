@@ -18,22 +18,25 @@
 //! `AsyncGuard` to `main`. Dropping the guard when `main` exits drains pending records and joins
 //! the worker thread after all subsystems finish.
 
+use logforth::error::Error;
+
 mod logging {
     use std::sync::Arc;
     use std::sync::OnceLock;
 
-    use logforth::Filter;
     use logforth::Logger;
-    use logforth::append::Async;
-    use logforth::append::AsyncGuard;
     use logforth::append::Stderr;
     use logforth::append::Stdout;
+    use logforth::append::asynchronous::Async;
     use logforth::append::asynchronous::AsyncBuilder;
+    use logforth::append::asynchronous::AsyncGuard;
     use logforth::diagnostic::StaticDiagnostic;
+    use logforth::error::Error;
+    use logforth::filter::Filter;
     use logforth::filter::LevelFilter;
     use logforth::filter::rustlog::RustLogFilterBuilder;
-    use logforth::layout::JsonLayout;
-    use logforth::layout::TextLayout;
+    use logforth::layout::json::JsonLayout;
+    use logforth::layout::text::TextLayout;
     use logforth::record::Level;
 
     struct Loggers {
@@ -61,7 +64,7 @@ mod logging {
             .map_or(&NOOP_LOGGER, |loggers| &loggers.compaction)
     }
 
-    pub fn init() -> Result<AsyncGuard, logforth::Error> {
+    pub fn init() -> Result<AsyncGuard, Error> {
         fn channel_logger(
             channel: &'static str,
             json_filter: impl Into<Box<dyn Filter>>,
@@ -130,7 +133,7 @@ mod compactor {
     }
 }
 
-fn main() -> Result<(), logforth::Error> {
+fn main() -> Result<(), Error> {
     // Safe before `init()`: records are silently discarded.
     query_engine::execute("SELECT 1");
 

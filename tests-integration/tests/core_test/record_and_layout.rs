@@ -17,15 +17,15 @@ use std::fmt;
 use std::time::Duration;
 use std::time::SystemTime;
 
-use logforth_core::Diagnostic;
-use logforth_core::Error;
-use logforth_core::Layout;
 use logforth_core::append::Testing;
 use logforth_core::builder;
+use logforth_core::diagnostic::Diagnostic;
 use logforth_core::diagnostic::StaticDiagnostic;
+use logforth_core::error::Error;
 use logforth_core::filter::LevelFilter;
 use logforth_core::kv::Key;
 use logforth_core::kv::Value;
+use logforth_core::layout::Layout;
 use logforth_core::layout::PlainTextLayout;
 use logforth_core::record::Level;
 use logforth_core::record::Record;

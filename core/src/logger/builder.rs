@@ -12,12 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::Append;
-use crate::Diagnostic;
-use crate::ErrorSink;
-use crate::Filter;
 use crate::Logger;
+use crate::append::Append;
+use crate::diagnostic::Diagnostic;
+use crate::error::ErrorSink;
 use crate::error::StderrErrorSink;
+use crate::filter::Filter;
 use crate::logger::log_impl::Dispatch;
 
 /// Creates an empty [`LoggerBuilder`] for configuring log dispatch branches.

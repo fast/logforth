@@ -20,10 +20,10 @@ use std::net::UdpSocket;
 use std::sync::Mutex;
 
 use jiff::tz::TimeZone;
-use logforth_core::Append;
-use logforth_core::Diagnostic;
-use logforth_core::Error;
-use logforth_core::Layout;
+use logforth_core::append::Append;
+use logforth_core::diagnostic::Diagnostic;
+use logforth_core::error::Error;
+use logforth_core::layout::Layout;
 use logforth_core::record::Level;
 use logforth_core::record::Record;
 use logforth_syslog::Framing;

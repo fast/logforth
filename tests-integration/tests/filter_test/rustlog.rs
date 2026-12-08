@@ -18,13 +18,13 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
-use logforth::Diagnostic;
-use logforth::Filter;
 use logforth::LoggerBuilder;
+use logforth::diagnostic::Diagnostic;
+use logforth::filter::Filter;
 use logforth::filter::FilterResult;
 use logforth::filter::LevelFilter;
-use logforth::filter::RustLogFilter;
 use logforth::filter::rustlog::DEFAULT_FILTER_ENV;
+use logforth::filter::rustlog::RustLogFilter;
 use logforth::filter::rustlog::RustLogFilterBuilder;
 use logforth::kv::Key;
 use logforth::kv::Value;

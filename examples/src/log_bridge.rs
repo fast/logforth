@@ -21,9 +21,10 @@
 
 use logforth::append::Stdout;
 use logforth::bridge::log::LogBridge;
+use logforth::error::Error;
 use logforth::filter::LevelFilter;
 use logforth::filter::rustlog::RustLogFilterBuilder;
-use logforth::layout::LogfmtLayout;
+use logforth::layout::logfmt::LogfmtLayout;
 use logforth::record::Level;
 
 mod http_pool {
@@ -39,7 +40,7 @@ struct QueryStats {
     elapsed_ms: u64,
 }
 
-fn main() -> Result<(), logforth::Error> {
+fn main() -> Result<(), Error> {
     let filter = RustLogFilterBuilder::from_default_env_or("info")?
         .prefix(
             concat!(module_path!(), "::http_pool"),

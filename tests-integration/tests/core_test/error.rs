@@ -16,7 +16,7 @@ use std::error::Error as _;
 use std::fmt;
 use std::io;
 
-use logforth_core::Error;
+use logforth_core::error::Error;
 
 #[derive(Debug)]
 struct TransportError {

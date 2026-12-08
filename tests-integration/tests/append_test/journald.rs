@@ -16,9 +16,9 @@ use std::os::unix::net::UnixDatagram;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use logforth::Append;
 use logforth::LoggerBuilder;
-use logforth::append::Journald;
+use logforth::append::Append;
+use logforth::append::journald::Journald;
 use logforth::diagnostic::StaticDiagnostic;
 use logforth::kv::Key;
 use logforth::kv::Value;
@@ -337,7 +337,7 @@ mod linux_large_payload {
     use std::ptr;
 
     use logforth::LoggerBuilder;
-    use logforth::append::Journald;
+    use logforth::append::journald::Journald;
 
     use super::bind_listener;
     use super::find_field;

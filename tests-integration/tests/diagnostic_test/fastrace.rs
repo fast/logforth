@@ -17,13 +17,13 @@ use fastrace::collector::SpanContext;
 use fastrace::collector::SpanId;
 use fastrace::collector::TraceId;
 use fastrace::local::LocalSpan;
-use logforth::Diagnostic;
-use logforth::Error;
 use logforth::LoggerBuilder;
-use logforth::diagnostic::FastraceDiagnostic;
+use logforth::diagnostic::Diagnostic;
+use logforth::diagnostic::fastrace::FastraceDiagnostic;
+use logforth::error::Error;
 use logforth::kv::KeyView;
 use logforth::kv::ValueView;
-use logforth::layout::GoogleCloudLoggingLayout;
+use logforth::layout::google_cloud_logging::GoogleCloudLoggingLayout;
 use tests_integration::RecordingAppender;
 
 const CONST_FASTRACE_DIAG: FastraceDiagnostic = FastraceDiagnostic::new();

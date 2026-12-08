@@ -14,10 +14,10 @@
 
 use std::io::Write;
 
-use crate::Diagnostic;
-use crate::Error;
-use crate::Layout;
 use crate::append::Append;
+use crate::diagnostic::Diagnostic;
+use crate::error::Error;
+use crate::layout::Layout;
 use crate::layout::PlainTextLayout;
 use crate::record::Record;
 

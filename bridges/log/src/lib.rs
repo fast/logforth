@@ -70,7 +70,7 @@
 //!     .build();
 //! LogBridge::new(logger).try_install()?;
 //! log::info!("listening");
-//! # Ok::<(), logforth_core::Error>(())
+//! # Ok::<(), logforth_core::error::Error>(())
 //! ```
 //!
 //! To use `log::info!(logger: bridge, ...)` without installing a global logger, also raise the
@@ -79,12 +79,13 @@
 
 pub extern crate log;
 
-use logforth_core::Error;
 use logforth_core::Logger;
+use logforth_core::error::Error;
 use logforth_core::kv::Key;
 use logforth_core::kv::KeyValues;
 use logforth_core::kv::Value;
 use logforth_core::record::Level;
+use logforth_core::record::RecordBuilder;
 
 // Keep synchronized with "Appendix: Key-Value Naming Conventions" in DESIGN.md.
 const KEY_LOG_TARGET: &str = "logforth.log_target";
@@ -162,9 +163,7 @@ impl LogBridge {
             (record.target() != record.module_path().unwrap_or("")).then_some(record.target());
 
         // basic fields
-        let mut builder = logforth_core::record::RecordBuilder::new()
-            .level(level)
-            .line(record.line());
+        let mut builder = RecordBuilder::new().level(level).line(record.line());
 
         // optional static fields
         builder = if let Some(module_path) = record.module_path_static() {

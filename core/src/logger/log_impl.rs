@@ -14,11 +14,11 @@
 
 use std::sync::Arc;
 
-use crate::Append;
-use crate::Diagnostic;
-use crate::Error;
-use crate::ErrorSink;
-use crate::Filter;
+use crate::append::Append;
+use crate::diagnostic::Diagnostic;
+use crate::error::Error;
+use crate::error::ErrorSink;
+use crate::filter::Filter;
 use crate::filter::FilterResult;
 use crate::record::Level;
 use crate::record::Record;

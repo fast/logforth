@@ -15,13 +15,13 @@
 use std::time::Duration;
 use std::time::SystemTime;
 
-use logforth::Diagnostic;
-use logforth::Layout;
 use logforth::LoggerBuilder;
+use logforth::diagnostic::Diagnostic;
 use logforth::diagnostic::StaticDiagnostic;
 use logforth::kv::Key;
 use logforth::kv::Value;
-use logforth::layout::GoogleCloudLoggingLayout;
+use logforth::layout::Layout;
+use logforth::layout::google_cloud_logging::GoogleCloudLoggingLayout;
 use logforth::record::Level;
 use logforth::record::RecordBuilder;
 use tests_integration::FailingDiagnostic;

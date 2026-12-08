@@ -1,6 +1,6 @@
 # Logforth JSON Layout
 
-`logforth-layout-json` provides [`JsonLayout`](https://docs.rs/logforth-layout-json/0.5.0/logforth_layout_json/struct.JsonLayout.html), implementing `logforth_core::Layout` as single-line JSON objects (JSON Lines / NDJSON when paired with a newline-delimited appender) with timezone-aware [`jiff`](https://crates.io/crates/jiff) timestamps.
+`logforth-layout-json` provides [`JsonLayout`](https://docs.rs/logforth-layout-json/0.5.0/logforth_layout_json/struct.JsonLayout.html), implementing `logforth_core::layout::Layout` as single-line JSON objects (JSON Lines / NDJSON when paired with a newline-delimited appender) with timezone-aware [`jiff`](https://crates.io/crates/jiff) timestamps.
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `layout-json` feature. Depend on `logforth-layout-json` directly when composing split `logforth-*` crates onto `logforth-core`.
 

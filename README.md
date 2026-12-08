@@ -38,7 +38,7 @@ The native logging macros take a `Logger` directly:
 
 ```rust
 use logforth::append::Stderr;
-use logforth::layout::TextLayout;
+use logforth::layout::text::TextLayout;
 
 fn main() {
     let logger = logforth::builder()
@@ -66,12 +66,13 @@ cargo add logforth --features append-file,layout-json,layout-text
 ```rust
 use logforth::append::Stderr;
 use logforth::append::file::FileBuilder;
+use logforth::error::Error;
 use logforth::filter::LevelFilter;
-use logforth::layout::JsonLayout;
-use logforth::layout::TextLayout;
+use logforth::layout::json::JsonLayout;
+use logforth::layout::text::TextLayout;
 use logforth::record::Level;
 
-fn main() -> Result<(), logforth::Error> {
+fn main() -> Result<(), Error> {
     let json_file = FileBuilder::new("logs", "checkout")
         .filename_suffix("jsonl")
         .layout(JsonLayout::new())
@@ -176,25 +177,25 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 [`Stdout`]: https://docs.rs/logforth/0.31.0/logforth/append/struct.Stdout.html
 [`Stderr`]: https://docs.rs/logforth/0.31.0/logforth/append/struct.Stderr.html
 [`Testing`]: https://docs.rs/logforth/0.31.0/logforth/append/struct.Testing.html
-[`File`]: https://docs.rs/logforth/0.31.0/logforth/append/struct.File.html
-[`Async`]: https://docs.rs/logforth/0.31.0/logforth/append/struct.Async.html
-[`AsyncGuard`]: https://docs.rs/logforth/0.31.0/logforth/append/struct.AsyncGuard.html
-[`Journald`]: https://docs.rs/logforth/0.31.0/logforth/append/struct.Journald.html
-[`SocketSyslog`]: https://docs.rs/logforth/0.31.0/logforth/append/struct.SocketSyslog.html
-[`PosixSyslog`]: https://docs.rs/logforth/0.31.0/logforth/append/struct.PosixSyslog.html
-[`OpentelemetryLog`]: https://docs.rs/logforth/0.31.0/logforth/append/struct.OpentelemetryLog.html
-[`FastraceEvent`]: https://docs.rs/logforth/0.31.0/logforth/append/struct.FastraceEvent.html
+[`File`]: https://docs.rs/logforth-append-file/0.5.0/logforth_append_file/struct.File.html
+[`Async`]: https://docs.rs/logforth-append-async/0.5.0/logforth_append_async/struct.Async.html
+[`AsyncGuard`]: https://docs.rs/logforth-append-async/0.5.0/logforth_append_async/struct.AsyncGuard.html
+[`Journald`]: https://docs.rs/logforth-append-journald/0.5.0/logforth_append_journald/struct.Journald.html
+[`SocketSyslog`]: https://docs.rs/logforth-append-syslog/0.5.0/logforth_append_syslog/struct.SocketSyslog.html
+[`PosixSyslog`]: https://docs.rs/logforth-append-syslog/0.5.0/logforth_append_syslog/struct.PosixSyslog.html
+[`OpentelemetryLog`]: https://docs.rs/logforth-append-opentelemetry/0.5.0/logforth_append_opentelemetry/struct.OpentelemetryLog.html
+[`FastraceEvent`]: https://docs.rs/logforth-append-fastrace/0.5.0/logforth_append_fastrace/struct.FastraceEvent.html
 [`PlainTextLayout`]: https://docs.rs/logforth/0.31.0/logforth/layout/struct.PlainTextLayout.html
-[`TextLayout`]: https://docs.rs/logforth/0.31.0/logforth/layout/struct.TextLayout.html
-[`LogfmtLayout`]: https://docs.rs/logforth/0.31.0/logforth/layout/struct.LogfmtLayout.html
-[`JsonLayout`]: https://docs.rs/logforth/0.31.0/logforth/layout/struct.JsonLayout.html
-[`GoogleCloudLoggingLayout`]: https://docs.rs/logforth/0.31.0/logforth/layout/struct.GoogleCloudLoggingLayout.html
+[`TextLayout`]: https://docs.rs/logforth-layout-text/0.5.0/logforth_layout_text/struct.TextLayout.html
+[`LogfmtLayout`]: https://docs.rs/logforth-layout-logfmt/0.5.0/logforth_layout_logfmt/struct.LogfmtLayout.html
+[`JsonLayout`]: https://docs.rs/logforth-layout-json/0.5.0/logforth_layout_json/struct.JsonLayout.html
+[`GoogleCloudLoggingLayout`]: https://docs.rs/logforth-layout-google-cloud-logging/0.5.0/logforth_layout_google_cloud_logging/struct.GoogleCloudLoggingLayout.html
 [`LevelFilter`]: https://docs.rs/logforth/0.31.0/logforth/filter/enum.LevelFilter.html
-[`RustLogFilter`]: https://docs.rs/logforth/0.31.0/logforth/filter/struct.RustLogFilter.html
+[`RustLogFilter`]: https://docs.rs/logforth-filter-rustlog/0.5.0/logforth_filter_rustlog/struct.RustLogFilter.html
 [`StaticDiagnostic`]: https://docs.rs/logforth/0.31.0/logforth/diagnostic/struct.StaticDiagnostic.html
 [`ThreadLocalDiagnostic`]: https://docs.rs/logforth/0.31.0/logforth/diagnostic/struct.ThreadLocalDiagnostic.html
-[`TaskLocalDiagnostic`]: https://docs.rs/logforth/0.31.0/logforth/diagnostic/struct.TaskLocalDiagnostic.html
-[`FastraceDiagnostic`]: https://docs.rs/logforth/0.31.0/logforth/diagnostic/struct.FastraceDiagnostic.html
+[`TaskLocalDiagnostic`]: https://docs.rs/logforth-diagnostic-task-local/0.5.0/logforth_diagnostic_task_local/struct.TaskLocalDiagnostic.html
+[`FastraceDiagnostic`]: https://docs.rs/logforth-diagnostic-fastrace/0.5.0/logforth_diagnostic_fastrace/struct.FastraceDiagnostic.html
 [`Error`]: https://docs.rs/logforth/0.31.0/logforth/error/struct.Error.html
 [`StderrErrorSink`]: https://docs.rs/logforth/0.31.0/logforth/error/struct.StderrErrorSink.html
 [`BlackHoleErrorSink`]: https://docs.rs/logforth/0.31.0/logforth/error/struct.BlackHoleErrorSink.html

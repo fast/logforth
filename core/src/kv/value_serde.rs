@@ -15,7 +15,7 @@
 use std::fmt;
 use std::fmt::Write as _;
 
-use crate::Error;
+use crate::error::Error;
 use crate::kv::KeyOwned;
 use crate::kv::ValueLazy;
 use crate::kv::ValueOwned;

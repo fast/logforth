@@ -58,8 +58,8 @@ use std::sync::Arc;
 use std::task::Context;
 use std::task::Poll;
 
-use logforth_core::Diagnostic;
-use logforth_core::Error;
+use logforth_core::diagnostic::Diagnostic;
+use logforth_core::error::Error;
 use logforth_core::kv::KeyOwned;
 use logforth_core::kv::ValueOwned;
 use logforth_core::kv::Visitor;

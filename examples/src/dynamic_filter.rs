@@ -20,16 +20,16 @@
 //! is set bypasses the downstream `INFO` filter; returning `FilterResult::Neutral` defers all
 //! other traffic to `LevelFilter`.
 
-use logforth::Diagnostic;
 use logforth::Logger;
 use logforth::append::Stdout;
+use logforth::diagnostic::Diagnostic;
 use logforth::diagnostic::ThreadLocalDiagnostic;
 use logforth::filter::Filter;
 use logforth::filter::FilterResult;
 use logforth::filter::LevelFilter;
 use logforth::kv::KeyView;
 use logforth::kv::ValueView;
-use logforth::layout::TextLayout;
+use logforth::layout::text::TextLayout;
 use logforth::record::Level;
 use logforth::record::Record;
 

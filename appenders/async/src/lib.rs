@@ -51,7 +51,7 @@
 //!     .build();
 //!
 //! logforth_core::info!(logger, ["port" = 8080], "server started");
-//! # Ok::<(), logforth_core::Error>(())
+//! # Ok::<(), logforth_core::error::Error>(())
 //! ```
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
@@ -67,10 +67,10 @@ use std::sync::mpsc;
 use std::thread;
 use std::thread::JoinHandle;
 
-use logforth_core::Append;
-use logforth_core::Diagnostic;
-use logforth_core::Error;
-use logforth_core::ErrorSink;
+use logforth_core::append::Append;
+use logforth_core::diagnostic::Diagnostic;
+use logforth_core::error::Error;
+use logforth_core::error::ErrorSink;
 use logforth_core::error::StderrErrorSink;
 use logforth_core::kv;
 use logforth_core::record::Record;
@@ -97,7 +97,7 @@ use logforth_core::record::RecordOwned;
 ///     .overflow_drop_incoming()
 ///     .append(Stderr::new())
 ///     .build()?;
-/// # Ok::<(), logforth_core::Error>(())
+/// # Ok::<(), logforth_core::error::Error>(())
 /// ```
 #[derive(Clone, Debug)]
 pub struct Async {

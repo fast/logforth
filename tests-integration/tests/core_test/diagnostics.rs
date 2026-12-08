@@ -19,13 +19,14 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::thread;
 
-use logforth_core::Append;
-use logforth_core::Diagnostic;
-use logforth_core::Error;
+use logforth_core::Logger;
+use logforth_core::append::Append;
 use logforth_core::builder;
+use logforth_core::diagnostic::Diagnostic;
 use logforth_core::diagnostic::StaticDiagnostic;
 use logforth_core::diagnostic::ThreadLocalDiagnostic;
 use logforth_core::diagnostic::ThreadLocalDiagnosticGuard;
+use logforth_core::error::Error;
 use logforth_core::kv::Key;
 use logforth_core::kv::Value;
 use logforth_core::kv::Visitor;
@@ -278,7 +279,7 @@ fn thread_local_scopes_deduplicate_shadow_restore_out_of_order_and_isolate_threa
 #[test]
 fn thread_local_diagnostic_degrades_to_empty_during_tls_destructor_teardown() {
     struct TeardownLogger {
-        logger: logforth_core::Logger,
+        logger: Logger,
         held_guard: Option<ThreadLocalDiagnosticGuard>,
         tag: &'static str,
     }

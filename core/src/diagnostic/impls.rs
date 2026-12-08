@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::Diagnostic;
-use crate::Error;
+use crate::diagnostic::Diagnostic;
+use crate::error::Error;
 use crate::kv;
 
 impl Diagnostic for () {
