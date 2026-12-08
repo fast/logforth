@@ -171,14 +171,8 @@ macro_rules! log {
 /// ```
 #[macro_export]
 macro_rules! trace {
-    ($logger:expr, [$($kv:tt)*] $(,)?) => {
-        $crate::log!($logger, $crate::record::Level::Trace, [$($kv)*])
-    };
-    ($logger:expr, [$($kv:tt)*], $($arg:tt)+) => {
-        $crate::log!($logger, $crate::record::Level::Trace, [$($kv)*], $($arg)+)
-    };
-    ($logger:expr, $($arg:tt)+) => {
-        $crate::log!($logger, $crate::record::Level::Trace, $($arg)+)
+    ($logger:expr, $($rest:tt)+) => {
+        $crate::log!($logger, $crate::record::Level::Trace, $($rest)+)
     };
 }
 
@@ -194,14 +188,8 @@ macro_rules! trace {
 /// ```
 #[macro_export]
 macro_rules! debug {
-    ($logger:expr, [$($kv:tt)*] $(,)?) => {
-        $crate::log!($logger, $crate::record::Level::Debug, [$($kv)*])
-    };
-    ($logger:expr, [$($kv:tt)*], $($arg:tt)+) => {
-        $crate::log!($logger, $crate::record::Level::Debug, [$($kv)*], $($arg)+)
-    };
-    ($logger:expr, $($arg:tt)+) => {
-        $crate::log!($logger, $crate::record::Level::Debug, $($arg)+)
+    ($logger:expr, $($rest:tt)+) => {
+        $crate::log!($logger, $crate::record::Level::Debug, $($rest)+)
     };
 }
 
@@ -217,14 +205,8 @@ macro_rules! debug {
 /// ```
 #[macro_export]
 macro_rules! info {
-    ($logger:expr, [$($kv:tt)*] $(,)?) => {
-        $crate::log!($logger, $crate::record::Level::Info, [$($kv)*])
-    };
-    ($logger:expr, [$($kv:tt)*], $($arg:tt)+) => {
-        $crate::log!($logger, $crate::record::Level::Info, [$($kv)*], $($arg)+)
-    };
-    ($logger:expr, $($arg:tt)+) => {
-        $crate::log!($logger, $crate::record::Level::Info, $($arg)+)
+    ($logger:expr, $($rest:tt)+) => {
+        $crate::log!($logger, $crate::record::Level::Info, $($rest)+)
     };
 }
 
@@ -244,14 +226,8 @@ macro_rules! info {
 /// ```
 #[macro_export]
 macro_rules! warn {
-    ($logger:expr, [$($kv:tt)*] $(,)?) => {
-        $crate::log!($logger, $crate::record::Level::Warn, [$($kv)*])
-    };
-    ($logger:expr, [$($kv:tt)*], $($arg:tt)+) => {
-        $crate::log!($logger, $crate::record::Level::Warn, [$($kv)*], $($arg)+)
-    };
-    ($logger:expr, $($arg:tt)+) => {
-        $crate::log!($logger, $crate::record::Level::Warn, $($arg)+)
+    ($logger:expr, $($rest:tt)+) => {
+        $crate::log!($logger, $crate::record::Level::Warn, $($rest)+)
     };
 }
 
@@ -269,14 +245,8 @@ macro_rules! warn {
 /// ```
 #[macro_export]
 macro_rules! error {
-    ($logger:expr, [$($kv:tt)*] $(,)?) => {
-        $crate::log!($logger, $crate::record::Level::Error, [$($kv)*])
-    };
-    ($logger:expr, [$($kv:tt)*], $($arg:tt)+) => {
-        $crate::log!($logger, $crate::record::Level::Error, [$($kv)*], $($arg)+)
-    };
-    ($logger:expr, $($arg:tt)+) => {
-        $crate::log!($logger, $crate::record::Level::Error, $($arg)+)
+    ($logger:expr, $($rest:tt)+) => {
+        $crate::log!($logger, $crate::record::Level::Error, $($rest)+)
     };
 }
 
@@ -298,13 +268,7 @@ macro_rules! error {
 /// ```
 #[macro_export]
 macro_rules! fatal {
-    ($logger:expr, [$($kv:tt)*] $(,)?) => {
-        $crate::log!($logger, $crate::record::Level::Fatal, [$($kv)*])
-    };
-    ($logger:expr, [$($kv:tt)*], $($arg:tt)+) => {
-        $crate::log!($logger, $crate::record::Level::Fatal, [$($kv)*], $($arg)+)
-    };
-    ($logger:expr, $($arg:tt)+) => {
-        $crate::log!($logger, $crate::record::Level::Fatal, $($arg)+)
+    ($logger:expr, $($rest:tt)+) => {
+        $crate::log!($logger, $crate::record::Level::Fatal, $($rest)+)
     };
 }

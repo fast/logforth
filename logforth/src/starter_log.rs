@@ -108,25 +108,25 @@ impl LogStarterExt for LogStarter {
 
 #[derive(Debug)]
 enum StarterSink {
-    Stdout(append::Stdout),
-    Stderr(append::Stderr),
-    Testing(append::Testing),
+    Stdout,
+    Stderr,
+    Testing,
 }
 
 impl StarterSink {
     fn default_color(&self) -> bool {
         match self {
-            Self::Stdout(_) => color::stdout(),
-            Self::Stderr(_) => color::stderr(),
-            Self::Testing(_) => color::stdout() && color::stderr(),
+            Self::Stdout => color::stdout(),
+            Self::Stderr => color::stderr(),
+            Self::Testing => color::stdout() && color::stderr(),
         }
     }
 
     fn append_to(self, d: DispatchBuilder, layout: impl Layout) -> DispatchBuilder {
         match self {
-            Self::Stdout(a) => d.append(a.with_layout(layout)),
-            Self::Stderr(a) => d.append(a.with_layout(layout)),
-            Self::Testing(a) => d.append(a.with_layout(layout)),
+            Self::Stdout => d.append(append::Stdout::default().with_layout(layout)),
+            Self::Stderr => d.append(append::Stderr::default().with_layout(layout)),
+            Self::Testing => d.append(append::Testing::default().with_layout(layout)),
         }
     }
 }
@@ -140,7 +140,7 @@ impl StarterSink {
 /// log::error!("This error will be logged to stdout.");
 /// ```
 pub fn stdout() -> LogStarter {
-    LogStarter::new(StarterSink::Stdout(append::Stdout::default()))
+    LogStarter::new(StarterSink::Stdout)
 }
 
 /// Creates a starter preset writing to [`append::Stderr`] and respecting `RUST_LOG`.
@@ -152,7 +152,7 @@ pub fn stdout() -> LogStarter {
 /// log::error!("This error will be logged to stderr.");
 /// ```
 pub fn stderr() -> LogStarter {
-    LogStarter::new(StarterSink::Stderr(append::Stderr::default()))
+    LogStarter::new(StarterSink::Stderr)
 }
 
 /// Creates a starter preset writing to [`append::Testing`] and respecting `RUST_LOG`.
@@ -164,7 +164,7 @@ pub fn stderr() -> LogStarter {
 /// log::error!("This error will be logged to stderr and respect test output capture.");
 /// ```
 pub fn testing() -> LogStarter {
-    LogStarter::new(StarterSink::Testing(append::Testing::default()))
+    LogStarter::new(StarterSink::Testing)
 }
 
 /// A single-sink preset builder for installing Logforth into the [`log`] facade.
@@ -177,6 +177,7 @@ pub fn testing() -> LogStarter {
 /// requires both streams to be terminals for coloring. [`LogStarter::layout`] replaces this
 /// layout as-is.
 #[derive(Debug)]
+#[must_use = "call `install` or `build` to finalize the starter logger"]
 pub struct LogStarter {
     sink: StarterSink,
     filter: Option<Box<dyn Filter>>,
