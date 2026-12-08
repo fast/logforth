@@ -125,16 +125,22 @@ pub use logforth_core::warn;
 /// Dispatch log records to various targets.
 pub mod append {
     #[cfg(feature = "append-async")]
+    #[doc(inline)]
     pub use logforth_append_async as asynchronous; // `async` is a keyword
     #[cfg(feature = "append-fastrace")]
+    #[doc(inline)]
     pub use logforth_append_fastrace as fastrace;
     #[cfg(feature = "append-file")]
+    #[doc(inline)]
     pub use logforth_append_file as file;
     #[cfg(all(unix, feature = "append-journald"))]
+    #[doc(inline)]
     pub use logforth_append_journald as journald;
     #[cfg(feature = "append-opentelemetry")]
+    #[doc(inline)]
     pub use logforth_append_opentelemetry as opentelemetry;
     #[cfg(feature = "append-syslog")]
+    #[doc(inline)]
     pub use logforth_append_syslog as syslog;
     pub use logforth_core::append::*;
 }
@@ -142,6 +148,7 @@ pub mod append {
 /// Bridge logforth with other logging frameworks.
 pub mod bridge {
     #[cfg(feature = "bridge-log")]
+    #[doc(inline)]
     pub use logforth_bridge_log as log;
 }
 
@@ -149,8 +156,10 @@ pub mod bridge {
 pub mod diagnostic {
     pub use logforth_core::diagnostic::*;
     #[cfg(feature = "diagnostic-fastrace")]
+    #[doc(inline)]
     pub use logforth_diagnostic_fastrace as fastrace;
     #[cfg(feature = "diagnostic-task-local")]
+    #[doc(inline)]
     pub use logforth_diagnostic_task_local as task_local;
 }
 
@@ -158,6 +167,7 @@ pub mod diagnostic {
 pub mod filter {
     pub use logforth_core::filter::*;
     #[cfg(feature = "filter-rustlog")]
+    #[doc(inline)]
     pub use logforth_filter_rustlog as rustlog;
 }
 
@@ -165,12 +175,16 @@ pub mod filter {
 pub mod layout {
     pub use logforth_core::layout::*;
     #[cfg(feature = "layout-google-cloud-logging")]
+    #[doc(inline)]
     pub use logforth_layout_google_cloud_logging as google_cloud_logging;
     #[cfg(feature = "layout-json")]
+    #[doc(inline)]
     pub use logforth_layout_json as json;
     #[cfg(feature = "layout-logfmt")]
+    #[doc(inline)]
     pub use logforth_layout_logfmt as logfmt;
     #[cfg(feature = "layout-text")]
+    #[doc(inline)]
     pub use logforth_layout_text as text;
 }
 

@@ -1,6 +1,6 @@
 # Logforth File Appender
 
-`logforth-append-file` provides [`File`](https://docs.rs/logforth-append-file/0.5.0/logforth_append_file/struct.File.html) and [`FileBuilder`](https://docs.rs/logforth-append-file/0.5.0/logforth_append_file/struct.FileBuilder.html), a `Append` implementation for writing log records to a single append-mode file or time- and size-rotated segment files.
+`logforth-append-file` provides [`File`](https://docs.rs/logforth-append-file/0.5.0/logforth_append_file/struct.File.html) and [`FileBuilder`](https://docs.rs/logforth-append-file/0.5.0/logforth_append_file/struct.FileBuilder.html), an `Append` implementation for writing log records to a single append-mode file or time- and size-rotated segment files.
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-file` feature (exposed under `logforth::append::file`). Depend on `logforth-append-file` directly when composing split `logforth-*` crates onto `logforth-core`.
 

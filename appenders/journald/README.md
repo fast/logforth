@@ -1,6 +1,6 @@
 # Logforth Journald Appender
 
-`logforth-append-journald` provides [`Journald`](https://docs.rs/logforth-append-journald/0.5.0/logforth_append_journald/struct.Journald.html), a `Append` implementation for Unix systems that writes structured log entries directly to `systemd-journald` over its [native Unix datagram protocol](https://systemd.io/JOURNAL_NATIVE_PROTOCOL/) without linking `libsystemd`.
+`logforth-append-journald` provides [`Journald`](https://docs.rs/logforth-append-journald/0.5.0/logforth_append_journald/struct.Journald.html), an `Append` implementation for Unix systems that writes structured log entries directly to `systemd-journald` over its [native Unix datagram protocol](https://systemd.io/JOURNAL_NATIVE_PROTOCOL/) without linking `libsystemd`.
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-journald` feature (exposed on Unix targets under `logforth::append::journald`). Depend on `logforth-append-journald` directly when composing split `logforth-*` crates onto `logforth-core`.
 
