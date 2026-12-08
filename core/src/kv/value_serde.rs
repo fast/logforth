@@ -26,12 +26,22 @@ impl ValueOwned {
     ///
     /// A serialization failure returns the string `"<serde error: {message}>"` instead of
     /// panicking.
+    ///
+    /// Non-string map keys use the [`ValueView`][crate::kv::ValueView] `Display` representation.
+    /// For example, `1` becomes `"1"` and `None` becomes `"<none>"`. This conversion is lossy and
+    /// can collide with string keys of the same spelling.
+    /// [`MapValue::get`][crate::kv::MapValue::get] returns the value of the last matching entry.
     pub fn from_serde(value: &(impl serde::Serialize + ?Sized)) -> Self {
         Self::try_from_serde(value)
             .unwrap_or_else(|err| Self::str(format!("<serde error: {}>", err.message())))
     }
 
     /// Immediately serializes the borrowed value into a [`ValueOwned`] snapshot.
+    ///
+    /// Non-string map keys use the [`ValueView`][crate::kv::ValueView] `Display` representation.
+    /// For example, `1` becomes `"1"` and `None` becomes `"<none>"`. This conversion is lossy and
+    /// can collide with string keys of the same spelling.
+    /// [`MapValue::get`][crate::kv::MapValue::get] returns the value of the last matching entry.
     ///
     /// # Errors
     ///
@@ -56,6 +66,11 @@ impl ValueOwned {
 /// Serialization errors yield the string `"<serde error: {message}>"`. When `T: Sync`, the
 /// result implements [`LogValue`][crate::kv::LogValue] for structured fields. For an eager
 /// snapshot, use [`ValueOwned::from_serde`] or [`ValueOwned::try_from_serde`].
+///
+/// Non-string map keys use the [`ValueView`][crate::kv::ValueView] `Display` representation. For
+/// example, `1` becomes `"1"` and `None` becomes `"<none>"`. This conversion is lossy and can
+/// collide with string keys of the same spelling. [`MapValue::get`][crate::kv::MapValue::get]
+/// returns the value of the last matching entry.
 ///
 /// # Examples
 ///
@@ -89,6 +104,12 @@ impl serde::ser::Error for ValueError {
 }
 
 struct ValueSerializer;
+
+fn cautious_vec<T>(len: usize) -> Vec<T> {
+    const MAX_PREALLOC_BYTES: usize = 4096;
+    let capacity = len.min(MAX_PREALLOC_BYTES / size_of::<T>().max(1));
+    Vec::with_capacity(capacity)
+}
 
 struct ValueSerializeSeq {
     values: Vec<ValueOwned>,
@@ -239,13 +260,13 @@ impl serde::Serializer for ValueSerializer {
 
     fn serialize_seq(self, len: Option<usize>) -> Result<Self::SerializeSeq, Self::Error> {
         Ok(ValueSerializeSeq {
-            values: Vec::with_capacity(len.unwrap_or(0)),
+            values: cautious_vec(len.unwrap_or(0)),
         })
     }
 
     fn serialize_tuple(self, len: usize) -> Result<Self::SerializeTuple, Self::Error> {
         Ok(ValueSerializeSeq {
-            values: Vec::with_capacity(len),
+            values: cautious_vec(len),
         })
     }
 
@@ -255,7 +276,7 @@ impl serde::Serializer for ValueSerializer {
         len: usize,
     ) -> Result<Self::SerializeTupleStruct, Self::Error> {
         Ok(ValueSerializeSeq {
-            values: Vec::with_capacity(len),
+            values: cautious_vec(len),
         })
     }
 
@@ -268,14 +289,14 @@ impl serde::Serializer for ValueSerializer {
     ) -> Result<Self::SerializeTupleVariant, Self::Error> {
         Ok(ValueSerializeTupleVariant {
             variant,
-            values: Vec::with_capacity(len),
+            values: cautious_vec(len),
         })
     }
 
     fn serialize_map(self, len: Option<usize>) -> Result<Self::SerializeMap, Self::Error> {
         Ok(ValueSerializeMap {
             key: None,
-            entries: Vec::with_capacity(len.unwrap_or(0)),
+            entries: cautious_vec(len.unwrap_or(0)),
         })
     }
 
@@ -285,7 +306,7 @@ impl serde::Serializer for ValueSerializer {
         len: usize,
     ) -> Result<Self::SerializeStruct, Self::Error> {
         Ok(ValueSerializeStruct {
-            entries: Vec::with_capacity(len),
+            entries: cautious_vec(len),
         })
     }
 
@@ -298,7 +319,7 @@ impl serde::Serializer for ValueSerializer {
     ) -> Result<Self::SerializeStructVariant, Self::Error> {
         Ok(ValueSerializeStructVariant {
             variant,
-            entries: Vec::with_capacity(len),
+            entries: cautious_vec(len),
         })
     }
 

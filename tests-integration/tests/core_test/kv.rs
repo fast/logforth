@@ -546,6 +546,40 @@ impl Serialize for FallibleSerialize {
 }
 
 #[test]
+fn serde_captures_entries_with_oversized_length_hints() {
+    use serde::ser::SerializeMap as _;
+    use serde::ser::SerializeSeq as _;
+
+    struct Sequence;
+
+    impl Serialize for Sequence {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            let mut seq = serializer.serialize_seq(Some(usize::MAX))?;
+            seq.serialize_element(&1)?;
+            seq.serialize_element(&2)?;
+            seq.end()
+        }
+    }
+
+    struct Map;
+
+    impl Serialize for Map {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            let mut map = serializer.serialize_map(Some(usize::MAX))?;
+            map.serialize_entry("items", &Sequence)?;
+            map.serialize_entry("ready", &true)?;
+            map.end()
+        }
+    }
+
+    let owned = ValueOwned::try_from_serde(&Map).unwrap();
+    let map = owned.view().to_map().unwrap();
+    let items = map.get("items").unwrap().to_list().unwrap();
+    assert!(items.iter().map(|v| v.to_i64()).eq([Some(1), Some(2)]));
+    assert_eq!(map.get("ready").unwrap().to_bool(), Some(true));
+}
+
+#[test]
 fn serde_captures_structured_trees_and_degrades_gracefully_on_failure() {
     let payload = ComplexPayload {
         unit: (),
