@@ -177,7 +177,7 @@ impl Diagnostic for PartialFailingDiag {
 }
 
 #[test]
-fn json_layout_rolls_back_buffer_on_errors_without_panicking_and_routes_to_error_sink() {
+fn json_layout_surfaces_errors_without_panicking_and_routes_to_error_sink() {
     let layout = JsonLayout::new().utc();
     let ts = SystemTime::UNIX_EPOCH;
 
@@ -188,7 +188,8 @@ fn json_layout_rolls_back_buffer_on_errors_without_panicking_and_routes_to_error
         .build();
     let mut buf = b"untouched".to_vec();
     assert!(layout.format(&bad_ts_record, &(), &mut buf).is_err());
-    assert_eq!(buf, b"untouched");
+    assert!(buf.starts_with(b"untouched"));
+    buf.truncate(b"untouched".len());
 
     let valid_record = RecordBuilder::new()
         .time(ts)
@@ -202,13 +203,15 @@ fn json_layout_rolls_back_buffer_on_errors_without_panicking_and_routes_to_error
         )
         .unwrap_err();
     assert_eq!(diag_err.message(), "diagnostic failure");
-    assert_eq!(buf, b"untouched");
+    assert!(buf.starts_with(b"untouched"));
+    buf.truncate(b"untouched".len());
 
     let mid_err = layout
         .format(&valid_record, &PartialFailingDiag, &mut buf)
         .unwrap_err();
     assert_eq!(mid_err.message(), "partial diagnostic failure");
-    assert_eq!(buf, b"untouched");
+    assert!(buf.starts_with(b"untouched"));
+    buf.truncate(b"untouched".len());
 
     let errors = RecordingErrorSink::default();
     let sink = RecordingAppender::with_layout(layout);

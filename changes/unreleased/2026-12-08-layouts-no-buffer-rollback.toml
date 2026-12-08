@@ -1,0 +1,10 @@
+changes = [
+  { category = "breaking", text = "Built-in layouts (`PlainTextLayout`, `TextLayout`, `JsonLayout`, `LogfmtLayout`, and `GoogleCloudLoggingLayout`) no longer roll back partial bytes written to `buf` on `Layout::format` errors; callers reusing `buf` should truncate to its starting length on `Err` per the `Layout` trait contract." },
+]
+crates = [
+  "logforth-core",
+  "logforth-layout-google-cloud-logging",
+  "logforth-layout-json",
+  "logforth-layout-logfmt",
+  "logforth-layout-text",
+]

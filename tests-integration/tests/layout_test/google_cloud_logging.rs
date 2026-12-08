@@ -246,7 +246,7 @@ fn gcl_layout_routes_diagnostic_fields_after_invalid_id_overrides() {
 }
 
 #[test]
-fn gcl_layout_rolls_back_buffer_on_errors_without_panicking_and_routes_to_error_sink() {
+fn gcl_layout_surfaces_errors_without_panicking_and_routes_to_error_sink() {
     let layout = GoogleCloudLoggingLayout::new();
     let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);
     let bad_ts_record = RecordBuilder::new()
@@ -256,7 +256,8 @@ fn gcl_layout_rolls_back_buffer_on_errors_without_panicking_and_routes_to_error_
 
     let mut buf = b"untouched".to_vec();
     assert!(layout.format(&bad_ts_record, &(), &mut buf).is_err());
-    assert_eq!(buf, b"untouched");
+    assert!(buf.starts_with(b"untouched"));
+    buf.truncate(b"untouched".len());
 
     let valid_record = RecordBuilder::new()
         .time(SystemTime::UNIX_EPOCH)
@@ -270,7 +271,8 @@ fn gcl_layout_rolls_back_buffer_on_errors_without_panicking_and_routes_to_error_
         )
         .unwrap_err();
     assert_eq!(diag_err.message(), "gcl diagnostic failure");
-    assert_eq!(buf, b"untouched");
+    assert!(buf.starts_with(b"untouched"));
+    buf.truncate(b"untouched".len());
 
     let errors = RecordingErrorSink::default();
     let sink = RecordingAppender::with_layout(layout);

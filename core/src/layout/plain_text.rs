@@ -45,8 +45,8 @@ use crate::record::Record;
 ///
 /// # Errors
 ///
-/// [`Layout::format`] returns an [`Error`] without modifying `buf` if formatting the record or
-/// visiting key-values or diagnostics fails.
+/// [`Layout::format`] returns an [`Error`] if formatting the record or visiting key-values or
+/// diagnostics fails.
 ///
 /// # Examples
 ///
@@ -64,8 +64,10 @@ impl PlainTextLayout {
     pub const fn new() -> Self {
         Self {}
     }
+}
 
-    fn do_format(
+impl Layout for PlainTextLayout {
+    fn format(
         &self,
         record: &Record,
         diags: &dyn Diagnostic,
@@ -118,21 +120,5 @@ impl PlainTextLayout {
 
         record.key_values().visit(&mut writer)?;
         diags.visit(&mut writer)
-    }
-}
-
-impl Layout for PlainTextLayout {
-    fn format(
-        &self,
-        record: &Record,
-        diags: &dyn Diagnostic,
-        buf: &mut Vec<u8>,
-    ) -> Result<(), Error> {
-        let start_len = buf.len();
-        if let Err(err) = self.do_format(record, diags, buf) {
-            buf.truncate(start_len);
-            return Err(err);
-        }
-        Ok(())
     }
 }

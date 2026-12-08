@@ -95,10 +95,10 @@ use logforth_logfmt::Encoder;
 ///
 /// # Errors
 ///
-/// [`Layout::format`] returns an [`Error`] without modifying `buf` if [`Record::time`] falls
-/// outside [`jiff::Timestamp`]'s representable range, if a structured key is empty after stripping
-/// invalid characters, if a structured value's formatting implementation fails, or if visiting
-/// [`Record::key_values`] or [`Diagnostic`] returns an error.
+/// [`Layout::format`] returns an [`Error`] if [`Record::time`] falls outside [`jiff::Timestamp`]'s
+/// representable range, if a structured key is empty after stripping invalid characters, if a
+/// structured value's formatting implementation fails, or if visiting [`Record::key_values`] or
+/// [`Diagnostic`] returns an error.
 ///
 /// # Examples
 ///
@@ -179,8 +179,10 @@ impl LogfmtLayout {
         self.timezone = None;
         self
     }
+}
 
-    fn do_format(
+impl Layout for LogfmtLayout {
+    fn format(
         &self,
         record: &Record,
         diags: &dyn Diagnostic,
@@ -243,20 +245,4 @@ fn encode_kv(enc: &mut Encoder<'_>, key: &str, value: ValueView<'_>) -> Result<(
         _ => enc.encode(key, value),
     }
     .map_err(|err| encode_error(key, err))
-}
-
-impl Layout for LogfmtLayout {
-    fn format(
-        &self,
-        record: &Record,
-        diags: &dyn Diagnostic,
-        buf: &mut Vec<u8>,
-    ) -> Result<(), Error> {
-        let start = buf.len();
-        if let Err(err) = self.do_format(record, diags, buf) {
-            buf.truncate(start);
-            return Err(err);
-        }
-        Ok(())
-    }
 }

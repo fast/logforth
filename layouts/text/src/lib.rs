@@ -106,9 +106,9 @@ pub mod color;
 ///
 /// # Errors
 ///
-/// [`Layout::format`] returns an [`Error`] without modifying `buf` if timestamps are enabled and
-/// [`Record::time`] is outside the range of [`Timestamp`], if formatting fails, or if visiting
-/// key-values or diagnostics fails.
+/// [`Layout::format`] returns an [`Error`] if timestamps are enabled and [`Record::time`] is
+/// outside the range of [`Timestamp`], if formatting fails, or if visiting key-values or
+/// diagnostics fails.
 ///
 /// # Examples
 ///
@@ -284,8 +284,10 @@ impl TextLayout {
         self.timezone = None;
         self
     }
+}
 
-    fn do_format(
+impl Layout for TextLayout {
+    fn format(
         &self,
         record: &Record,
         diags: &dyn Diagnostic,
@@ -354,22 +356,6 @@ impl TextLayout {
 
         record.key_values().visit(&mut writer)?;
         diags.visit(&mut writer)
-    }
-}
-
-impl Layout for TextLayout {
-    fn format(
-        &self,
-        record: &Record,
-        diags: &dyn Diagnostic,
-        buf: &mut Vec<u8>,
-    ) -> Result<(), Error> {
-        let start_len = buf.len();
-        if let Err(err) = self.do_format(record, diags, buf) {
-            buf.truncate(start_len);
-            return Err(err);
-        }
-        Ok(())
     }
 }
 
