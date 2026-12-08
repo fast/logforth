@@ -43,13 +43,10 @@ use std::ops::Deref;
 use std::rc::Rc;
 use std::slice;
 use std::sync::Arc;
+use std::sync::LazyLock;
 
 use crate::error::Error;
 use crate::str::RefStr;
-
-mod value_lazy;
-pub use self::value_lazy::ValueLazy;
-pub use self::value_lazy::lazy;
 
 #[cfg(feature = "serde")]
 mod value_serde;
@@ -86,6 +83,27 @@ pub const fn debug(d: &(dyn fmt::Debug + Sync)) -> Value<'_> {
 /// ```
 pub const fn display(d: &(dyn fmt::Display + Sync)) -> Value<'_> {
     Value::display(d)
+}
+
+/// Defers computing a structured field or message argument until its first dereference or display.
+///
+/// The result is converted into a [`ValueOwned`] snapshot. Dynamic strings must be owned
+/// (for example, with `.to_string()`) because the snapshot is `'static`.
+///
+/// # Examples
+///
+/// ```
+/// use logforth_core::kv;
+///
+/// let elapsed = kv::lazy(|| 42_u64);
+/// assert_eq!(format!("{elapsed} ms"), "42 ms");
+/// ```
+pub const fn lazy<T, F>(init: F) -> ValueLazy<impl FnOnce() -> ValueOwned>
+where
+    F: FnOnce() -> T,
+    T: Into<ValueOwned>,
+{
+    ValueLazy::new(move || init().into())
 }
 
 /// A visitor that walks structured key-value pairs.
@@ -1148,6 +1166,73 @@ impl ValueOwned {
     /// Creates an owned value from an insertion-ordered sequence of owned key-value pairs.
     pub fn map(m: impl IntoIterator<Item = (KeyOwned, ValueOwned)>) -> ValueOwned {
         ValueOwned(ValueOwnedState::Map(m.into_iter().collect()))
+    }
+}
+
+/// A log value whose first dereference or display computes a snapshot shared across dispatches.
+///
+/// Display formats the snapshot through its [`ValueView`]. Debug formatting
+/// does not invoke the initializer. With a `Send` initializer, the value implements [`LogValue`]
+/// for structured fields.
+///
+/// Appenders that eagerly snapshot accepted records on the calling thread, such as async appenders
+/// using [`Record::to_owned`][crate::record::Record::to_owned], evaluate the value on that thread.
+/// Accessing the same instance from its own initializer through dereference or display may deadlock
+/// or panic.
+///
+/// # Panics
+///
+/// If the initializer panics, the instance is poisoned and subsequent dereferences or displays
+/// panic.
+pub struct ValueLazy<F = fn() -> ValueOwned>(LazyLock<ValueOwned, F>);
+
+impl<F: FnOnce() -> ValueOwned> ValueLazy<F> {
+    /// Creates a value that runs `init` on its first dereference or display.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use logforth_core::kv::ValueLazy;
+    /// use logforth_core::kv::ValueOwned;
+    ///
+    /// static ATTEMPTS: ValueLazy = ValueLazy::new(|| ValueOwned::from(3_u64));
+    /// assert_eq!(ATTEMPTS.view().to_u64(), Some(3));
+    /// ```
+    pub const fn new(init: F) -> Self {
+        Self(LazyLock::new(init))
+    }
+}
+
+impl<F: FnOnce() -> ValueOwned> Deref for ValueLazy<F> {
+    type Target = ValueOwned;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl<F> fmt::Debug for ValueLazy<F> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("ValueLazy").field(&self.0).finish()
+    }
+}
+
+impl<F: FnOnce() -> ValueOwned> fmt::Display for ValueLazy<F> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.view(), f)
+    }
+}
+
+impl<F: FnOnce() -> ValueOwned + Send> LogValue for ValueLazy<F> {
+    fn log_value(&self) -> Value<'_> {
+        Value::lazy_owned(self)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<F: FnOnce() -> ValueOwned> serde::Serialize for ValueLazy<F> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.view().serialize(serializer)
     }
 }
 
