@@ -306,7 +306,17 @@ mod kv {
                 #[cfg(feature = "serde")]
                 let owned = ValueOwned::from_serde(&value);
                 #[cfg(not(feature = "serde"))]
-                let owned = ValueOwned::str(value.to_string());
+                let owned = {
+                    // `value-bag`'s `Display` maps upstream `serde`/`sval` serialization failures
+                    // to `fmt::Error` when a producer enables `log/kv_serde` or `log/kv_sval`
+                    // without enabling `logforth-bridge-log/serde`.
+                    let mut buf = String::new();
+                    if std::fmt::write(&mut buf, format_args!("{value}")).is_ok() {
+                        ValueOwned::str(buf)
+                    } else {
+                        ValueOwned::str("<fmt error>")
+                    }
+                };
                 self.0 = MaybeOwnedValue::Owned(owned);
                 Ok(())
             }
