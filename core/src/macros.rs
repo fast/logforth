@@ -77,12 +77,51 @@ pub mod __private {
     pub fn capture_val<T: LogValue + ?Sized>(v: &T) -> Value<'_> {
         v.log_value()
     }
+
+    pub trait CaptureLiteral {
+        fn capture_literal(self) -> Value<'static>;
+    }
+
+    #[inline]
+    pub fn capture_literal<T: CaptureLiteral>(v: T) -> Value<'static> {
+        v.capture_literal()
+    }
+
+    impl CaptureLiteral for &'static str {
+        fn capture_literal(self) -> Value<'static> {
+            Value::static_str(self)
+        }
+    }
+
+    impl<const N: usize> CaptureLiteral for &'static [u8; N] {
+        fn capture_literal(self) -> Value<'static> {
+            Value::bytes(self.as_slice())
+        }
+    }
+
+    macro_rules! impl_scalar_literal {
+        ($ctor:ident, $($ty:ty),+) => {
+            $(impl CaptureLiteral for $ty {
+                fn capture_literal(self) -> Value<'static> {
+                    Value::$ctor(self as _)
+                }
+            })+
+        };
+    }
+
+    impl_scalar_literal!(bool, bool);
+    impl_scalar_literal!(char, char);
+    impl_scalar_literal!(i64, i8, i16, i32, i64, isize);
+    impl_scalar_literal!(i128, i128);
+    impl_scalar_literal!(u64, u8, u16, u32, u64, usize);
+    impl_scalar_literal!(u128, u128);
+    impl_scalar_literal!(f64, f32, f64);
 }
 
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __log_impl {
-    (@entry $logger:expr, $level:expr, [$($key:literal = $value:expr),* $(,)?], $($arg:tt)+) => {{
+    (@entry $logger:expr, $level:expr, [$($kv:tt)*], $($arg:tt)+) => {{
         let __logforth_logger: &$crate::Logger = &($logger);
         let __logforth_level: $crate::record::Level = $level;
         if __logforth_logger.enabled(__logforth_level) {
@@ -103,14 +142,24 @@ macro_rules! __log_impl {
                         );
                     &LOC
                 },
-                &[$((
-                    $crate::kv::Key::new($key),
-                    $crate::__private::capture_val(&($value)),
-                )),*],
+                $crate::__log_impl!(@kvs [] [$($kv)*]),
                 ::core::format_args!($($arg)+),
             );
         }
     }};
+    (@kvs [$($out:tt)*] []) => { &[$($out)*] };
+    (@kvs [$($out:tt)*] [$key:literal = $val:literal, $($rest:tt)+]) => {
+        $crate::__log_impl!(@kvs [$($out)* ($crate::kv::Key::new($key), $crate::__private::capture_literal($val)),] [$($rest)+])
+    };
+    (@kvs [$($out:tt)*] [$key:literal = $val:literal $(,)?]) => {
+        $crate::__log_impl!(@kvs [$($out)* ($crate::kv::Key::new($key), $crate::__private::capture_literal($val)),] [])
+    };
+    (@kvs [$($out:tt)*] [$key:literal = $val:expr, $($rest:tt)+]) => {
+        $crate::__log_impl!(@kvs [$($out)* ($crate::kv::Key::new($key), $crate::__private::capture_val(&($val))),] [$($rest)+])
+    };
+    (@kvs [$($out:tt)*] [$key:literal = $val:expr $(,)?]) => {
+        $crate::__log_impl!(@kvs [$($out)* ($crate::kv::Key::new($key), $crate::__private::capture_val(&($val))),] [])
+    };
 }
 
 /// Logs a record at the specified [`Level`](crate::record::Level) to a [`Logger`](crate::Logger).
@@ -124,7 +173,9 @@ macro_rules! __log_impl {
 /// `$logger` (any [`Logger`](crate::Logger) or reference/smart pointer dereferencing to one) and
 /// `$level` are evaluated once; structured fields and format arguments are evaluated at most once
 /// and only when enabled. Structured field keys must be string literals, and field values borrow
-/// in place without moving non-`Copy` locals.
+/// in place without moving non-`Copy` locals. Inline string literal values retain their
+/// [`ValueView::StaticStr`](crate::kv::ValueView::StaticStr) provenance and need no heap
+/// allocation for the string when the record is snapshotted.
 ///
 /// # Examples
 ///

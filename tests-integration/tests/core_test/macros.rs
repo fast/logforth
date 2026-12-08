@@ -27,7 +27,10 @@ use std::task::Poll;
 use std::task::Waker;
 
 use logforth_core::Logger;
+use logforth_core::append::Append;
 use logforth_core::builder;
+use logforth_core::diagnostic::Diagnostic;
+use logforth_core::error::Error;
 use logforth_core::filter::LevelFilter;
 use logforth_core::kv;
 use logforth_core::kv::LogValue;
@@ -35,6 +38,7 @@ use logforth_core::kv::Value;
 use logforth_core::kv::ValueOwned;
 use logforth_core::kv::ValueView;
 use logforth_core::record::Level;
+use logforth_core::record::Record;
 use tests_integration::RecordingAppender;
 
 #[no_implicit_prelude]
@@ -128,6 +132,105 @@ fn all_macro_levels_and_argument_forms_capture_callsite_location_and_fields() {
     events[6].record.with(|r| {
         assert_eq!(r.level(), Level::Info3);
         assert_eq!(r.key_values().get("custom").unwrap().to_i64(), Some(3));
+    });
+}
+
+#[test]
+fn macro_preserves_inline_string_literals_across_snapshots() {
+    fn check_strings(record: &Record) {
+        let kvs = record.key_values();
+        assert_eq!(kvs.get("env").unwrap().to_static_str(), Some("prod"));
+        assert_eq!(kvs.get("raw").unwrap().to_static_str(), Some("raw"));
+        let local = kvs.get("local_static").unwrap();
+        assert_eq!(local.to_static_str(), None);
+        assert_eq!(local.to_str(), Some("before"));
+    }
+
+    #[derive(Debug)]
+    struct CheckBeforeSnapshot(RecordingAppender);
+
+    impl Append for CheckBeforeSnapshot {
+        fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
+            check_strings(record);
+            self.0.append(record, diags)
+        }
+    }
+
+    let sink = RecordingAppender::default();
+    let logger = builder()
+        .dispatch(|d| d.append(CheckBeforeSnapshot(sink.clone())))
+        .build();
+    let local_static: &'static str = "before";
+    logforth_core::info!(
+        logger,
+        [
+            "env" = "prod",
+            "local_static" = local_static,
+            "raw" = r"raw"
+        ]
+    );
+    sink.events()[0].record.with(|r| check_strings(&r));
+}
+
+#[test]
+fn macro_captures_scalar_and_byte_literals_and_literal_prefixed_expressions() {
+    let sink = RecordingAppender::default();
+    let logger = builder().dispatch(|d| d.append(sink.clone())).build();
+    logforth_core::info!(
+        logger,
+        [
+            "negative" = -1,
+            "wide" = -1_i128,
+            "integer" = 42,
+            "float" = 2.5,
+            "negative_float" = -0.5_f32,
+            "bool" = true,
+            "char" = 'x',
+            "byte" = b'A',
+            "bytes" = b"raw",
+            "sum" = 1 + 2,
+            "length" = "hello".len(),
+        ]
+    );
+    sink.events()[0].record.with(|r| {
+        let kvs = r.key_values();
+        assert!(matches!(kvs.get("negative"), Some(ValueView::I64(-1))));
+        assert!(matches!(kvs.get("wide"), Some(ValueView::I128(-1))));
+        assert!(matches!(kvs.get("integer"), Some(ValueView::I64(42))));
+        assert_eq!(kvs.get("float").unwrap().to_f64(), Some(2.5));
+        assert_eq!(kvs.get("negative_float").unwrap().to_f64(), Some(-0.5));
+        assert_eq!(kvs.get("bool").unwrap().to_bool(), Some(true));
+        assert_eq!(kvs.get("char").unwrap().to_char(), Some('x'));
+        assert!(matches!(kvs.get("byte"), Some(ValueView::U64(65))));
+        assert_eq!(kvs.get("bytes").unwrap().to_bytes(), Some(&b"raw"[..]));
+        assert!(matches!(kvs.get("sum"), Some(ValueView::I64(3))));
+        assert!(matches!(kvs.get("length"), Some(ValueView::U64(5))));
+    });
+}
+
+#[test]
+fn macro_borrows_mutable_references_during_capture() {
+    let sink = RecordingAppender::default();
+    let logger = builder().dispatch(|d| d.append(sink.clone())).build();
+    let count = &mut 7_u64;
+    let label = &mut String::from("before");
+    let optional = Some(&mut 11_u64);
+
+    logforth_core::info!(
+        logger,
+        ["count" = count, "label" = label, "optional" = optional]
+    );
+    *count += 1;
+    label.clear();
+    if let Some(v) = optional {
+        *v += 1;
+    }
+
+    sink.events()[0].record.with(|r| {
+        let kvs = r.key_values();
+        assert_eq!(kvs.get("count").unwrap().to_u64(), Some(7));
+        assert_eq!(kvs.get("label").unwrap().to_str(), Some("before"));
+        assert_eq!(kvs.get("optional").unwrap().to_u64(), Some(11));
     });
 }
 
@@ -292,7 +395,7 @@ fn macro_borrows_non_copy_locals_releases_level_guards_and_respects_hygiene() {
     events[2].record.with(|r| {
         assert_eq!(r.payload().to_string(), "no prelude kv");
         assert_eq!(r.key_values().get("k").unwrap().to_i64(), Some(1));
-        assert_eq!(r.key_values().get("s").unwrap().to_str(), Some("ok"));
+        assert_eq!(r.key_values().get("s").unwrap().to_static_str(), Some("ok"));
     });
 }
 

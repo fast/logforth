@@ -74,8 +74,8 @@
 //! - **DAG sharing**: [`filter::Filter`], [`diagnostic::Diagnostic`], [`layout::Layout`],
 //!   [`append::Append`], and [`error::ErrorSink`] forward through `Box<T>`. Use `Arc<T>` or
 //!   `&'static T` to share components across branches or loggers. [`diagnostic::Diagnostic`] also
-//!   forwards through `&T`. Implementations of [`append::Append`] and [`error::ErrorSink`] must
-//!   never route log records back into their owning [`Logger`].
+//!   forwards through `&T` and `&mut T`. Implementations of [`append::Append`] and
+//!   [`error::ErrorSink`] must never route log records back into their owning [`Logger`].
 //! - **Non-panicking operational errors**: Runtime formatting and I/O failures return
 //!   [`error::Error`] and route to the active [`error::ErrorSink`] rather than crashing the host
 //!   application.

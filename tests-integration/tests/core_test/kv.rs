@@ -286,6 +286,25 @@ fn container_display_formats_values_consistently_across_sync_and_owned_paths() {
 }
 
 #[test]
+fn key_values_accept_vector_references_and_boxed_strings() {
+    let label = String::from("active");
+    let borrowed = vec![(Key::new("state"), Value::str(&label))];
+    let owned = vec![(
+        KeyOwned::from(Box::<str>::from("state")),
+        ValueOwned::from(Box::<str>::from("active")),
+    )];
+    let record = RecordBuilder::new().key_values(&owned).build();
+
+    for kvs in [
+        KeyValues::from(&borrowed),
+        KeyValues::from(&owned),
+        record.key_values(),
+    ] {
+        assert_eq!(kvs.get("state").unwrap().to_str(), Some("active"));
+    }
+}
+
+#[test]
 fn key_values_default_to_empty_and_accept_array_references() {
     assert!(KeyValues::default().is_empty());
 
