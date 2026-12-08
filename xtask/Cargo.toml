@@ -27,7 +27,7 @@ cargo_metadata = { workspace = true }
 clap = { workspace = true }
 jiff = { workspace = true }
 semver = { workspace = true }
-serde = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
 toml = { workspace = true }
 toml_edit = { workspace = true }
 which = { workspace = true }

@@ -34,7 +34,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 [dependencies]
 jiff = { workspace = true, features = ["serde"] }
 logforth-core = { workspace = true, features = ["serde"] }
-serde = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 
 [lints]

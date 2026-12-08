@@ -187,7 +187,7 @@ impl LogBridge {
         if kvs.is_empty() {
             if let Some(target) = custom_target {
                 let fields = [(Key::new(KEY_LOG_TARGET), Value::str(target))];
-                builder = builder.key_values(KeyValues::from(fields.as_slice()));
+                builder = builder.key_values(KeyValues::from(&fields));
                 self.logger.log(&builder.build());
             } else {
                 self.logger.log(&builder.build());

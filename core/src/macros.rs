@@ -83,36 +83,32 @@ pub mod __private {
 #[macro_export]
 macro_rules! __log_impl {
     (@entry $logger:expr, $level:expr, [$($key:literal = $value:expr),* $(,)?], $($arg:tt)+) => {{
-        match &($logger) {
-            __logforth_logger => {
-                let __logforth_logger: &$crate::Logger = __logforth_logger;
-                let __logforth_level: $crate::record::Level = $level;
-                if __logforth_logger.enabled(__logforth_level) {
-                    $crate::__private::log(
-                        __logforth_logger,
-                        __logforth_level,
-                        {
-                            const SOURCE: $crate::__private::SourceFile =
-                                $crate::__private::SourceFile::new(
-                                    ::core::module_path!(),
-                                    ::core::file!(),
-                                );
-                            static LOC: $crate::__private::Location =
-                                $crate::__private::Location::new(
-                                    &SOURCE,
-                                    ::core::line!(),
-                                    ::core::column!(),
-                                );
-                            &LOC
-                        },
-                        &[$((
-                            $crate::kv::Key::new($key),
-                            $crate::__private::capture_val(&($value)),
-                        )),*],
-                        ::core::format_args!($($arg)+),
-                    );
-                }
-            }
+        let __logforth_logger: &$crate::Logger = &($logger);
+        let __logforth_level: $crate::record::Level = $level;
+        if __logforth_logger.enabled(__logforth_level) {
+            $crate::__private::log(
+                __logforth_logger,
+                __logforth_level,
+                {
+                    const SOURCE: $crate::__private::SourceFile =
+                        $crate::__private::SourceFile::new(
+                            ::core::module_path!(),
+                            ::core::file!(),
+                        );
+                    static LOC: $crate::__private::Location =
+                        $crate::__private::Location::new(
+                            &SOURCE,
+                            ::core::line!(),
+                            ::core::column!(),
+                        );
+                    &LOC
+                },
+                &[$((
+                    $crate::kv::Key::new($key),
+                    $crate::__private::capture_val(&($value)),
+                )),*],
+                ::core::format_args!($($arg)+),
+            );
         }
     }};
 }

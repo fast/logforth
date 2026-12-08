@@ -25,6 +25,11 @@ use crate::record::Record;
 /// `--nocapture` / `--show-output` is passed. Non-UTF-8 bytes produced by the configured [`Layout`]
 /// are replaced lossily before printing.
 ///
+/// # Panics
+///
+/// Outside test capture, `eprintln!` panics if writing to stderr fails. The failure bypasses the
+/// configured [`ErrorSink`][crate::error::ErrorSink].
+///
 /// # Examples
 ///
 /// ```

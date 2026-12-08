@@ -26,12 +26,22 @@ impl ValueOwned {
     ///
     /// A serialization failure returns the string `"<serde error: {message}>"` instead of
     /// panicking.
+    ///
+    /// Non-string map keys use the [`ValueView`][crate::kv::ValueView] `Display` representation.
+    /// For example, `1` becomes `"1"` and `None` becomes `"<none>"`. This conversion is lossy and
+    /// can collide with string keys of the same spelling.
+    /// [`MapValue::get`][crate::kv::MapValue::get] returns the value of the last matching entry.
     pub fn from_serde(value: &(impl serde::Serialize + ?Sized)) -> Self {
         Self::try_from_serde(value)
             .unwrap_or_else(|err| Self::str(format!("<serde error: {}>", err.message())))
     }
 
     /// Immediately serializes the borrowed value into a [`ValueOwned`] snapshot.
+    ///
+    /// Non-string map keys use the [`ValueView`][crate::kv::ValueView] `Display` representation.
+    /// For example, `1` becomes `"1"` and `None` becomes `"<none>"`. This conversion is lossy and
+    /// can collide with string keys of the same spelling.
+    /// [`MapValue::get`][crate::kv::MapValue::get] returns the value of the last matching entry.
     ///
     /// # Errors
     ///
@@ -56,6 +66,11 @@ impl ValueOwned {
 /// Serialization errors yield the string `"<serde error: {message}>"`. When `T: Sync`, the
 /// result implements [`LogValue`][crate::kv::LogValue] for structured fields. For an eager
 /// snapshot, use [`ValueOwned::from_serde`] or [`ValueOwned::try_from_serde`].
+///
+/// Non-string map keys use the [`ValueView`][crate::kv::ValueView] `Display` representation. For
+/// example, `1` becomes `"1"` and `None` becomes `"<none>"`. This conversion is lossy and can
+/// collide with string keys of the same spelling. [`MapValue::get`][crate::kv::MapValue::get]
+/// returns the value of the last matching entry.
 ///
 /// # Examples
 ///

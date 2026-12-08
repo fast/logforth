@@ -106,7 +106,7 @@
 //! | `serde`                       | `kv::ValueOwned::from_serde`, `kv::serde`, and `serde::Serialize` for [`kv`]                           |
 //! | `starter-log`                 | `starter_log` presets with the `log` bridge, `RUST_LOG` filter, text and JSON layouts, and file output |
 //!
-//! [`log`]: https://docs.rs/log/0.4.31/log/
+//! [`log`]: https://docs.rs/log/0.4.35/log/
 
 pub use logforth_core::DispatchBuilder;
 pub use logforth_core::Logger;

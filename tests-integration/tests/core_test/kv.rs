@@ -305,6 +305,21 @@ fn container_propagates_display_error() {
 }
 
 #[test]
+fn key_values_default_to_empty_and_accept_array_references() {
+    assert!(KeyValues::default().is_empty());
+
+    let borrowed = [(Key::new("a"), Value::i64(1))];
+    let owned = [(KeyOwned::new("b"), ValueOwned::str("ok"))];
+    let borrowed_kvs = KeyValues::from(&borrowed);
+    let owned_kvs = KeyValues::from(&owned);
+    assert_eq!(borrowed_kvs.get("a").unwrap().to_i64(), Some(1));
+    assert_eq!(owned_kvs.get("b").unwrap().to_str(), Some("ok"));
+
+    let record = RecordBuilder::new().key_values(&borrowed).build();
+    assert_eq!(record.key_values().get("a").unwrap().to_i64(), Some(1));
+}
+
+#[test]
 fn duplicate_keys_preserve_insertion_order_and_resolve_get_with_last_entry_wins() {
     let k = Key::new("dup");
     let other = Key::new("other");
