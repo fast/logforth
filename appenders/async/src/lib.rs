@@ -88,8 +88,6 @@ use logforth_core::record::RecordOwned;
 /// Subsequent appends return an error, and shutdown waits for the worker to process every
 /// accepted record except those shed by [`AsyncBuilder::overflow_drop_incoming`].
 ///
-/// With no inner appenders, every append is a successful no-op, even after the guard is dropped.
-///
 /// # Examples
 ///
 /// ```
@@ -104,15 +102,11 @@ use logforth_core::record::RecordOwned;
 /// ```
 #[derive(Clone, Debug)]
 pub struct Async {
-    intake: Option<Arc<Intake>>,
+    intake: Arc<Intake>,
 }
 
 impl Append for Async {
     fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
-        let Some(intake) = &self.intake else {
-            return Ok(());
-        };
-
         let mut entries = Vec::new();
         diags.visit(&mut |key: kv::KeyView, value: kv::ValueView| {
             entries.push((key.to_owned(), value.to_owned()));
@@ -123,7 +117,7 @@ impl Append for Async {
             record: record.to_owned(),
             diags: OwnedDiagnostic(entries),
         }));
-        intake.send_log(task)
+        self.intake.send_log(task)
     }
 }
 
@@ -132,7 +126,8 @@ impl Append for Async {
 #[must_use = "dropping the guard immediately shuts down the async worker"]
 #[derive(Debug)]
 pub struct AsyncGuard {
-    worker: Option<Worker>,
+    intake: Arc<Intake>,
+    handle: Option<JoinHandle<()>>,
 }
 
 impl AsyncGuard {
@@ -143,11 +138,8 @@ impl AsyncGuard {
     /// Returns an error if the channel is closed or the worker exits before acknowledging the
     /// flush.
     pub fn flush(&self) -> Result<(), Error> {
-        let Some(worker) = &self.worker else {
-            return Ok(());
-        };
         let (done, done_rx) = mpsc::sync_channel(1);
-        worker.intake.send_flush(done)?;
+        self.intake.send_flush(done)?;
         done_rx
             .recv()
             .map_err(|_| Error::new("async worker exited before completing flush"))
@@ -156,8 +148,8 @@ impl AsyncGuard {
 
 impl Drop for AsyncGuard {
     fn drop(&mut self) {
-        if let Some(Worker { intake, handle }) = self.worker.take() {
-            intake.close();
+        self.intake.close();
+        if let Some(handle) = self.handle.take() {
             let _ = handle.join();
         }
     }
@@ -234,14 +226,10 @@ impl AsyncBuilder {
 
     /// Builds a cloneable appender and the guard that shuts down its worker.
     ///
-    /// If no inner appenders were registered via [`AsyncBuilder::append`], returns an inert
-    /// [`Async`] instance without spawning a thread. Every append is a successful no-op, even
-    /// after the guard is dropped.
-    ///
     /// # Errors
     ///
-    /// Returns an [`Error`] if `thread_name` contains a NUL (`\0`) byte or if spawning the OS
-    /// worker thread fails.
+    /// Returns an [`Error`] if `thread_name` contains a NUL (`\0`) byte, if no inner appenders
+    /// were registered via [`AsyncBuilder::append`], or if spawning the OS worker thread fails.
     pub fn build(self) -> Result<(Async, AsyncGuard), Error> {
         let Self {
             thread_name,
@@ -258,7 +246,9 @@ impl AsyncBuilder {
         }
 
         if appends.is_empty() {
-            return Ok((Async { intake: None }, AsyncGuard { worker: None }));
+            return Err(Error::new(
+                "async appender requires at least one inner appender",
+            ));
         }
 
         let (sender, receiver) = match (max_buffered_records, overflow) {
@@ -284,10 +274,11 @@ impl AsyncBuilder {
         let intake = Arc::new(Intake::new(sender));
         Ok((
             Async {
-                intake: Some(intake.clone()),
+                intake: intake.clone(),
             },
             AsyncGuard {
-                worker: Some(Worker { intake, handle }),
+                intake,
+                handle: Some(handle),
             },
         ))
     }
@@ -297,12 +288,6 @@ impl AsyncBuilder {
 enum Overflow {
     Block,
     DropIncoming,
-}
-
-#[derive(Debug)]
-struct Worker {
-    intake: Arc<Intake>,
-    handle: JoinHandle<()>,
 }
 
 #[derive(Debug)]

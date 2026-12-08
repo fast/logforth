@@ -326,21 +326,22 @@ fn async_appender_isolates_worker_errors_and_panics_and_surfaces_callsite_diag_e
 }
 
 #[test]
-fn async_appender_validates_thread_name_and_skips_empty_worker() {
-    assert!(AsyncBuilder::new("bad\0worker").build().is_err());
+fn async_appender_validates_thread_name_and_requires_inner_appender() {
+    let err = AsyncBuilder::new("bad\0worker")
+        .append(RecordingAppender::default())
+        .build()
+        .unwrap_err();
+    assert_eq!(
+        err.message(),
+        "async worker thread name must not contain NUL bytes"
+    );
 
-    // Appender-less `Async` acts as a no-op without spawning a thread.
-    let (inert, inert_guard) = AsyncBuilder::new("inert-async")
+    let err = AsyncBuilder::new("empty-async")
         .overflow_block()
         .build()
-        .unwrap();
-    inert
-        .append(
-            &RecordBuilder::new()
-                .payload(format_args!("ignored"))
-                .build(),
-            &(),
-        )
-        .unwrap();
-    inert_guard.flush().unwrap();
+        .unwrap_err();
+    assert_eq!(
+        err.message(),
+        "async appender requires at least one inner appender"
+    );
 }
