@@ -1,0 +1,4 @@
+changes = [
+  { category = "fix", text = "`StderrErrorSink` now formats error chains before acquiring the standard error lock, avoiding holding the stderr lock across user `Display` implementations." },
+]
+crates = ["logforth-core"]

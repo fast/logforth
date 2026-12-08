@@ -34,6 +34,7 @@ impl StderrErrorSink {
 
 impl ErrorSink for StderrErrorSink {
     fn sink(&self, err: &Error) {
-        let _ = writeln!(io::stderr().lock(), "logforth: {err:#}");
+        let line = format!("logforth: {err:#}\n");
+        let _ = io::stderr().lock().write_all(line.as_bytes());
     }
 }
