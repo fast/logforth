@@ -133,9 +133,10 @@ impl UnixStreamSender {
         self.framing
     }
 
-    /// Sets the framing for subsequent messages.
-    pub fn set_framing(&mut self, framing: Framing) {
+    /// Configures the framing used for subsequent messages.
+    pub fn with_framing(mut self, framing: Framing) -> Self {
         self.framing = framing;
+        self
     }
 
     /// Writes one frame, reconnecting first if the previous stream failed.

@@ -225,9 +225,10 @@ impl TcpSender {
         self.framing
     }
 
-    /// Sets the framing for subsequent messages.
-    pub fn set_framing(&mut self, framing: Framing) {
+    /// Configures the framing used for subsequent messages.
+    pub fn with_framing(mut self, framing: Framing) -> Self {
         self.framing = framing;
+        self
     }
 
     /// Writes one frame, reconnecting first if the previous stream failed.
@@ -387,9 +388,10 @@ impl TcpTlsSender {
         self.framing
     }
 
-    /// Sets the framing for subsequent messages.
-    pub fn set_framing(&mut self, framing: Framing) {
+    /// Configures the framing used for subsequent messages.
+    pub fn with_framing(mut self, framing: Framing) -> Self {
         self.framing = framing;
+        self
     }
 
     /// Writes and flushes one frame, reconnecting first if the previous stream failed.
@@ -489,16 +491,29 @@ impl Sender {
         }
     }
 
-    /// Sets stream framing. Datagram transports retain their native message boundaries.
-    pub fn set_framing(&mut self, framing: Framing) {
+    /// Returns the stream framing, or `None` for datagram transports.
+    pub const fn framing(&self) -> Option<Framing> {
         match self {
-            Self::Udp(_) => (),
-            Self::Tcp(s) => s.set_framing(framing),
-            Self::TcpTls(s) => s.set_framing(framing),
+            Self::Udp(_) => None,
+            Self::Tcp(s) => Some(s.framing()),
+            Self::TcpTls(s) => Some(s.framing()),
             #[cfg(unix)]
-            Self::UnixDatagram(_) => (),
+            Self::UnixDatagram(_) => None,
             #[cfg(unix)]
-            Self::UnixStream(s) => s.set_framing(framing),
+            Self::UnixStream(s) => Some(s.framing()),
+        }
+    }
+
+    /// Configures stream framing. Datagram transports retain their native message boundaries.
+    pub fn with_framing(self, framing: Framing) -> Self {
+        match self {
+            Self::Udp(s) => Self::Udp(s),
+            Self::Tcp(s) => Self::Tcp(s.with_framing(framing)),
+            Self::TcpTls(s) => Self::TcpTls(s.with_framing(framing)),
+            #[cfg(unix)]
+            Self::UnixDatagram(s) => Self::UnixDatagram(s),
+            #[cfg(unix)]
+            Self::UnixStream(s) => Self::UnixStream(s.with_framing(framing)),
         }
     }
 }

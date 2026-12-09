@@ -490,7 +490,8 @@ fn tcp_reconnects_on_next_send_after_write_failure() {
         io::ErrorKind::WouldBlock
     );
     listener.set_nonblocking(false).unwrap();
-    sender.set_framing(Framing::OctetCounting);
+    sender = sender.with_framing(Framing::OctetCounting);
+    assert_eq!(sender.framing(), Framing::OctetCounting);
     sender.send(b"next").unwrap();
     drop(sender);
     let (mut peer, _) = listener.accept().unwrap();
@@ -666,7 +667,9 @@ mod unix {
         receiver.set_read_timeout(TIMEOUT).unwrap();
         let sender = UnixDatagramSender::connect(&path).unwrap();
         assert_eq!(sender.path(), Some(path.as_path()));
-        Sender::unix(&path).unwrap().send(b"first").unwrap();
+        let mut datagram_sender = Sender::unix(&path).unwrap().with_framing(Framing::LineFeed);
+        assert_eq!(datagram_sender.framing(), None);
+        datagram_sender.send(b"first").unwrap();
         let mut buf = [0; 32];
         let n = receiver.recv(&mut buf).unwrap();
         assert_eq!(&buf[..n], b"first");
@@ -681,6 +684,7 @@ mod unix {
         let path = dir.path().join("stream");
         let listener = UnixListener::bind(&path).unwrap();
         let mut stream_sender = Sender::unix(&path).unwrap();
+        assert_eq!(stream_sender.framing(), Some(Framing::Nul));
         stream_sender.send(b"stream").unwrap();
         let (mut stream, _) = listener.accept().unwrap();
         stream.set_read_timeout(TIMEOUT).unwrap();

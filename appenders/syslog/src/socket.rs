@@ -195,7 +195,7 @@ impl SocketSyslogBuilder {
 
     /// Sets the framing for stream transports.
     pub fn framing(mut self, framing: Framing) -> Self {
-        self.sender.set_framing(framing);
+        self.sender = self.sender.with_framing(framing);
         self
     }
 
