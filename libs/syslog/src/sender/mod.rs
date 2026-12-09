@@ -21,7 +21,6 @@ use std::net::SocketAddr;
 use std::net::TcpStream;
 use std::net::ToSocketAddrs;
 use std::net::UdpSocket;
-use std::panic::AssertUnwindSafe;
 
 #[cfg(unix)]
 mod unix;
@@ -161,12 +160,10 @@ pub(super) fn encode_frame(buf: &mut Vec<u8>, framing: Framing, message: &[u8]) 
     }
 }
 
-type TcpDial = Box<dyn FnMut() -> io::Result<TcpStream> + Send + Sync>;
-
 /// A framed TCP stream sender.
 pub struct TcpSender {
     stream: Option<TcpStream>,
-    dial: Option<AssertUnwindSafe<TcpDial>>,
+    dial: Option<Box<dyn FnMut() -> io::Result<TcpStream> + Send>>,
     framing: Framing,
     frame_buf: Vec<u8>,
 }
@@ -204,11 +201,11 @@ impl TcpSender {
     /// Returns the initial dial error.
     pub fn connect_with<F>(framing: Framing, mut dial: F) -> io::Result<Self>
     where
-        F: FnMut() -> io::Result<TcpStream> + Send + Sync + 'static,
+        F: FnMut() -> io::Result<TcpStream> + Send + 'static,
     {
         let stream = dial()?;
         Ok(Self {
-            dial: Some(AssertUnwindSafe(Box::new(dial))),
+            dial: Some(Box::new(dial)),
             ..Self::from_stream(stream, framing)
         })
     }
@@ -246,7 +243,7 @@ impl TcpSender {
                 let dial = self.dial.as_mut().ok_or_else(|| {
                     io::Error::new(io::ErrorKind::BrokenPipe, "stream disconnected")
                 })?;
-                slot.insert(dial.0()?)
+                slot.insert(dial()?)
             }
         };
         encode_frame(&mut self.frame_buf, self.framing, message);
