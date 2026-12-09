@@ -157,6 +157,7 @@ changes = [
   { category = "feature", text = "Add `Sender::framing(&self) -> Option<Framing>` returning `Some(framing)` for stream transports and `None` for datagram transports." },
   { category = "fix", text = "`Framing::OctetCounting` now rejects empty messages with `io::ErrorKind::InvalidInput` per RFC 6587 / RFC 5425 without dialing or dropping an active stream." },
 ]
+date = "2026-12-09"
 
 [logforth-syslog."0.1.1"]
 changes = [
