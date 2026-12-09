@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "`Sender::unix` now uses `Framing::Nul` instead of `Framing::LineFeed` when falling back to a Unix stream socket on `EPROTOTYPE`, matching `glibc` `syslog(3)` and standard `/dev/log` stream receivers." },
+]
+crates = ["logforth-syslog"]

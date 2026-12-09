@@ -1,0 +1,5 @@
+changes = [
+  { category = "breaking", text = "Replace `set_framing(&mut self, Framing)` with consuming `with_framing(self, Framing) -> Self` across `TcpSender`, `TcpTlsSender`, `UnixStreamSender`, and `Sender`." },
+  { category = "feature", text = "Add `Sender::framing(&self) -> Option<Framing>` returning `Some(framing)` for stream transports and `None` for datagram transports." },
+]
+crates = ["logforth-syslog"]

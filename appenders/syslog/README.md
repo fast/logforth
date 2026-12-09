@@ -43,13 +43,13 @@ fn main() -> Result<(), logforth_core::error::Error> {
 
 `SocketSyslogBuilder` constructs `SocketSyslog` appenders across datagram and stream sockets:
 
-| Constructor                                                    | Transport, default format, and framing                                                                                   |
-| :------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------- |
-| `udp(remote)` / `udp_bind(local, remote)` / `udp_socket(sock)` | UDP datagrams (`Rfc5424`; `udp` auto-binds `0.0.0.0:0` or `[::]:0` to match `remote`).                                   |
-| `broadcast(port)`                                              | IPv4 broadcast UDP datagrams to `255.255.255.255:{port}` (`Rfc5424`).                                                    |
-| `tcp(addr)`                                                    | Reconnectable TCP stream (`Rfc5424`, `Framing::LineFeed`).                                                               |
-| `tcp_tls(addr, handshake)`                                     | Reconnectable TCP+TLS stream wrapping each connected `TcpStream` via `handshake` (`Rfc5424`, `Framing::OctetCounting`).  |
-| `unix(path)` / `unix_datagram(path)` / `unix_stream(path)`     | Unix socket (`cfg(unix)`, `Rfc3164` in system local time, hostname omitted). `unix` tries datagram, then stream.         |
+| Constructor                                                    | Transport, default format, and framing                                                                                                                                     |
+| :------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `udp(remote)` / `udp_bind(local, remote)` / `udp_socket(sock)` | UDP datagrams (`Rfc5424`; `udp` auto-binds `0.0.0.0:0` or `[::]:0` to match `remote`).                                                                                     |
+| `broadcast(port)`                                              | IPv4 broadcast UDP datagrams to `255.255.255.255:{port}` (`Rfc5424`).                                                                                                      |
+| `tcp(addr)`                                                    | Reconnectable TCP stream (`Rfc5424`, `Framing::LineFeed`).                                                                                                                 |
+| `tcp_tls(addr, handshake)`                                     | Reconnectable TCP+TLS stream wrapping each connected `TcpStream` via `handshake` (`Rfc5424`, `Framing::OctetCounting`).                                                    |
+| `unix(path)` / `unix_datagram(path)` / `unix_stream(path)`     | Unix socket (`cfg(unix)`, `Rfc3164` in system local time, hostname omitted). `unix` tries datagram, then NUL-framed stream; `unix_stream` defaults to `Framing::LineFeed`. |
 
 | `SocketSyslogBuilder` method | Effect                                                                                                                                                     |
 | :--------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |

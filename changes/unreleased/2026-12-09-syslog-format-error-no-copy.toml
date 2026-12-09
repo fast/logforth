@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "Remove `Copy` from `FormatError` (keeping `Copy` on `FormatErrorKind`) so future releases can attach diagnostic context without breaking SemVer." },
+]
+crates = ["logforth-syslog"]
