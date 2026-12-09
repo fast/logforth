@@ -44,8 +44,6 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(missing_docs)]
 
-pub extern crate jiff;
-
 #[cfg(unix)]
 #[expect(
     unsafe_code,
@@ -59,6 +57,7 @@ pub use self::format::FormatErrorKind;
 pub use self::format::SdElement;
 pub use self::format::SdParam;
 pub use self::format::SyslogContext;
+pub use self::format::UtcOffset;
 pub use self::format::format_rfc3164;
 pub use self::format::format_rfc5424;
 

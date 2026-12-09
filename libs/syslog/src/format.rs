@@ -13,11 +13,9 @@
 // limitations under the License.
 
 use std::fmt;
+use std::io::Write as _;
 use std::time::SystemTime;
-
-use jiff::Timestamp;
-use jiff::fmt::temporal::DateTimePrinter;
-use jiff::tz::TimeZone;
+use std::time::UNIX_EPOCH;
 
 use crate::Facility;
 use crate::Severity;
@@ -277,37 +275,119 @@ fn append_priority(buf: &mut Vec<u8>, context: &SyslogContext, severity: Severit
     buf.extend_from_slice(&[b'0' + priority % 10, b'>']);
 }
 
-/// Appends an RFC 3164 message using local time in the supplied time zone.
+/// A fixed offset from UTC in seconds (`-86_399..=86_399`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub struct UtcOffset(i32);
+
+impl UtcOffset {
+    /// The zero offset.
+    pub const UTC: Self = Self(0);
+
+    /// Returns an offset for the given seconds east of UTC, or `None` outside the range.
+    pub const fn from_seconds(seconds: i32) -> Option<Self> {
+        if seconds >= -86_399 && seconds <= 86_399 {
+            Some(Self(seconds))
+        } else {
+            None
+        }
+    }
+
+    /// Returns the number of seconds east of UTC.
+    pub const fn seconds(self) -> i32 {
+        self.0
+    }
+}
+
+struct CivilTime {
+    year: i64,
+    month: u8,
+    day: u8,
+    hour: u8,
+    minute: u8,
+    second: u8,
+    nanos: u32,
+}
+
+impl CivilTime {
+    fn from_system_time(time: SystemTime, offset: UtcOffset) -> Result<Self, FormatError> {
+        let out_of_range = FormatError(FormatErrorKind::TimestampOutOfRange);
+        let (unix_secs, nanos) = match time.duration_since(UNIX_EPOCH) {
+            Ok(d) => (i128::from(d.as_secs()), d.subsec_nanos()),
+            Err(err) => {
+                let d = err.duration();
+                let secs = -i128::from(d.as_secs());
+                match d.subsec_nanos() {
+                    0 => (secs, 0),
+                    sub => (secs - 1, 1_000_000_000 - sub),
+                }
+            }
+        };
+        let unix_secs = i64::try_from(unix_secs).map_err(|_| out_of_range)?;
+        let total_secs = unix_secs
+            .checked_add(i64::from(offset.seconds()))
+            .ok_or(out_of_range)?;
+        let days = total_secs.div_euclid(86_400);
+        let seconds_of_day = total_secs.rem_euclid(86_400);
+
+        // Hinnant's civil_from_days counts 400-year eras starting on March 1 of year zero.
+        let days = days + 719_468;
+        let era = days.div_euclid(146_097);
+        let day_of_era = days.rem_euclid(146_097);
+        let year_of_era =
+            (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+        let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+        let march_month = (5 * day_of_year + 2) / 153;
+        let day = day_of_year - (153 * march_month + 2) / 5 + 1;
+        let month = if march_month < 10 {
+            march_month + 3
+        } else {
+            march_month - 9
+        };
+        let year = era * 400 + year_of_era + i64::from(month <= 2);
+        if !(0..=9999).contains(&year) {
+            return Err(out_of_range);
+        }
+        Ok(Self {
+            year,
+            month: month as u8,
+            day: day as u8,
+            hour: (seconds_of_day / 3600) as u8,
+            minute: (seconds_of_day / 60 % 60) as u8,
+            second: (seconds_of_day % 60) as u8,
+            nanos,
+        })
+    }
+}
+
+/// Appends an RFC 3164 message using local time at the supplied UTC offset.
 ///
 /// An absent hostname is omitted for local socket delivery.
 ///
 /// # Errors
 ///
-/// Returns an error if the timestamp is out of range, preserving the buffer.
+/// Returns an error if the local year is outside `0..=9999`, preserving the buffer.
 pub fn format_rfc3164(
     buf: &mut Vec<u8>,
     context: &SyslogContext,
     severity: Severity,
     time: SystemTime,
-    tz: &TimeZone,
+    offset: UtcOffset,
     message: &[u8],
 ) -> Result<(), FormatError> {
     const MONTHS: [&[u8; 3]; 12] = [
         b"Jan", b"Feb", b"Mar", b"Apr", b"May", b"Jun", b"Jul", b"Aug", b"Sep", b"Oct", b"Nov",
         b"Dec",
     ];
-    let ts =
-        Timestamp::try_from(time).map_err(|_| FormatError(FormatErrorKind::TimestampOutOfRange))?;
-    let dt = tz.to_datetime(ts);
-    if dt.year() < 0 {
-        return Err(FormatError(FormatErrorKind::TimestampOutOfRange));
-    }
-    let day = dt.day() as u8;
-    let hour = dt.hour() as u8;
-    let minute = dt.minute() as u8;
-    let second = dt.second() as u8;
+    let CivilTime {
+        month,
+        day,
+        hour,
+        minute,
+        second,
+        ..
+    } = CivilTime::from_system_time(time, offset)?;
     append_priority(buf, context, severity);
-    buf.extend_from_slice(MONTHS[dt.month() as usize - 1]);
+    buf.extend_from_slice(MONTHS[month as usize - 1]);
     buf.extend_from_slice(&[
         b' ',
         if day < 10 { b' ' } else { b'0' + day / 10 },
@@ -372,28 +452,25 @@ pub fn format_rfc5424(
     sd: &[SdElement<'_>],
     message: &[u8],
 ) -> Result<(), FormatError> {
-    let ts =
-        Timestamp::try_from(time).map_err(|_| FormatError(FormatErrorKind::TimestampOutOfRange))?;
-    // Compare at full precision against 0000-01-01T00:00:00Z.
-    if ts.as_nanosecond() < -62_167_219_200_000_000_000 {
-        return Err(FormatError(FormatErrorKind::TimestampOutOfRange));
-    }
+    let dt = CivilTime::from_system_time(time, UtcOffset::UTC)?;
     for (i, elem) in sd.iter().enumerate() {
         if sd[..i].iter().any(|prev| prev.id() == elem.id()) {
             return Err(FormatError(FormatErrorKind::DuplicateSdId));
         }
     }
-    let start = buf.len();
     append_priority(buf, context, severity);
-    buf.extend_from_slice(b"1 ");
-    if DateTimePrinter::new()
-        .precision(Some(6))
-        .print_timestamp(&ts, &mut *buf)
-        .is_err()
-    {
-        buf.truncate(start);
-        return Err(FormatError(FormatErrorKind::TimestampOutOfRange));
-    }
+    write!(
+        buf,
+        "1 {:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:06}Z",
+        dt.year,
+        dt.month,
+        dt.day,
+        dt.hour,
+        dt.minute,
+        dt.second,
+        dt.nanos / 1_000
+    )
+    .expect("writing to a Vec cannot fail");
     for field in [context.hostname(), context.app_name(), context.proc_id()] {
         buf.push(b' ');
         buf.extend_from_slice(field.unwrap_or("-").as_bytes());

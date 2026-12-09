@@ -31,9 +31,6 @@ rust-version.workspace = true
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
-[dependencies]
-jiff = { workspace = true }
-
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
 

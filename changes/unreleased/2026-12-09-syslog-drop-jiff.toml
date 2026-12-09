@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "Remove the `jiff` dependency and crate-root `pub extern crate jiff` re-export, add `UtcOffset`, and change `format_rfc3164` to accept `UtcOffset` instead of `&jiff::tz::TimeZone` (pass `UtcOffset::UTC` or `UtcOffset::from_seconds(...)` from your time library)." },
+]
+crates = ["logforth-syslog"]
