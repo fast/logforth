@@ -617,6 +617,89 @@ fn render_entries(
     }
 }
 
+fn list(fragments: &Fragments, archive: &ArchiveMap) -> String {
+    let mut out = String::new();
+    if fragments.is_empty() {
+        out.push_str("Unreleased: none\n");
+    } else {
+        let count = fragments.len();
+        let unit = if count == 1 { "fragment" } else { "fragments" };
+        if fragments.values().any(|fragment| fragment.workspace) {
+            writeln!(out, "Unreleased: {count} {unit} (workspace)").unwrap();
+        } else {
+            let names: BTreeSet<&str> = fragments
+                .values()
+                .flat_map(|f| f.crates.iter().map(String::as_str))
+                .collect();
+            let names = names.into_iter().collect::<Vec<_>>().join(", ");
+            writeln!(out, "Unreleased: {count} {unit} ({names})").unwrap();
+        }
+    }
+
+    out.push('\n');
+    if archive.is_empty() {
+        out.push_str("No archived releases.\n");
+    } else {
+        struct Row<'a> {
+            name: &'a str,
+            latest_date: Option<&'a str>,
+            latest: &'a str,
+            versions: String,
+        }
+
+        let mut rows = Vec::new();
+        for (name, versions) in archive {
+            let (_, latest_block) = versions
+                .last_key_value()
+                .expect("validated archive crate has versions");
+            let latest_date = latest_block.date.as_deref();
+            rows.push(Row {
+                name,
+                latest_date,
+                latest: latest_date.unwrap_or("staged"),
+                versions: versions
+                    .keys()
+                    .rev()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            });
+        }
+        rows.sort_by_key(|r| {
+            (
+                r.latest_date.is_some(),
+                std::cmp::Reverse(r.latest_date),
+                r.name,
+            )
+        });
+        let nw = rows
+            .iter()
+            .map(|r| r.name.len())
+            .max()
+            .unwrap_or(0)
+            .max("Crate".len());
+        let dw = rows
+            .iter()
+            .map(|r| r.latest.len())
+            .max()
+            .unwrap_or(0)
+            .max("Latest".len());
+        writeln!(out, "{:<nw$}  {:<dw$}  Versions", "Crate", "Latest").unwrap();
+        for row in rows {
+            writeln!(
+                out,
+                "{:<nw$}  {:<dw$}  {}",
+                row.name, row.latest, row.versions
+            )
+            .unwrap();
+        }
+    }
+
+    out.push_str("\nBrowse:\n  cargo x changelog unreleased\n  cargo x changelog crate <crate> [--from <version>] [--to <version>]\n");
+    out.push_str(FOOTER);
+    out
+}
+
 fn unreleased(fragments: &Fragments, crates: &BTreeMap<String, Version>) -> String {
     let mut out = String::from("# Unreleased\n");
     if fragments.is_empty() {
@@ -779,6 +862,8 @@ pub struct CommandChangelog {
 
 #[derive(Subcommand)]
 enum ChangelogSubcommand {
+    /// List available changelogs.
+    List,
     /// Validate unreleased fragments and the changelog archive.
     Check,
     /// Browse pending changes.
@@ -809,7 +894,11 @@ impl CommandChangelog {
     fn execute(self, root: &Path) -> Result<String, String> {
         let crates = Workspace::load(root)?;
         let fragments = load_fragments(root, &crates.versions)?;
-        match self.sub.unwrap_or(ChangelogSubcommand::Unreleased) {
+        match self.sub.unwrap_or(ChangelogSubcommand::List) {
+            ChangelogSubcommand::List => {
+                let archive = load_archive(&root.join("changes/archive.toml"), &crates.versions)?;
+                Ok(list(&fragments, &archive))
+            }
             ChangelogSubcommand::Check => {
                 load_archive(&root.join("changes/archive.toml"), &crates.versions)?;
                 Ok(String::new())
