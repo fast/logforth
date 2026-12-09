@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -642,34 +643,28 @@ fn list(fragments: &Fragments, archive: &ArchiveMap) -> String {
     } else {
         struct Row<'a> {
             name: &'a str,
-            latest_date: Option<&'a str>,
-            latest: &'a str,
-            versions: String,
+            version: &'a Version,
+            version_str: String,
+            date: Option<&'a str>,
         }
 
         let mut rows = Vec::new();
         for (name, versions) in archive {
-            let (_, latest_block) = versions
-                .last_key_value()
-                .expect("validated archive crate has versions");
-            let latest_date = latest_block.date.as_deref();
-            rows.push(Row {
-                name,
-                latest_date,
-                latest: latest_date.unwrap_or("staged"),
-                versions: versions
-                    .keys()
-                    .rev()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join(", "),
-            });
+            for (version, block) in versions {
+                rows.push(Row {
+                    name,
+                    version,
+                    version_str: version.to_string(),
+                    date: block.date.as_deref(),
+                });
+            }
         }
         rows.sort_by_key(|r| {
             (
-                r.latest_date.is_some(),
-                std::cmp::Reverse(r.latest_date),
+                r.date.is_some(),
+                Reverse(r.date),
                 r.name,
+                Reverse(r.version),
             )
         });
         let nw = rows
@@ -678,18 +673,20 @@ fn list(fragments: &Fragments, archive: &ArchiveMap) -> String {
             .max()
             .unwrap_or(0)
             .max("Crate".len());
-        let dw = rows
+        let vw = rows
             .iter()
-            .map(|r| r.latest.len())
+            .map(|r| r.version_str.len())
             .max()
             .unwrap_or(0)
-            .max("Latest".len());
-        writeln!(out, "{:<nw$}  {:<dw$}  Versions", "Crate", "Latest").unwrap();
+            .max("Version".len());
+        writeln!(out, "{:<nw$}  {:<vw$}  Date", "Crate", "Version").unwrap();
         for row in rows {
             writeln!(
                 out,
-                "{:<nw$}  {:<dw$}  {}",
-                row.name, row.latest, row.versions
+                "{:<nw$}  {:<vw$}  {}",
+                row.name,
+                row.version_str,
+                row.date.unwrap_or("staged")
             )
             .unwrap();
         }
@@ -857,7 +854,7 @@ fn crate_history(
 #[derive(Parser)]
 pub struct CommandChangelog {
     #[command(subcommand)]
-    sub: Option<ChangelogSubcommand>,
+    sub: ChangelogSubcommand,
 }
 
 #[derive(Subcommand)]
@@ -894,7 +891,7 @@ impl CommandChangelog {
     fn execute(self, root: &Path) -> Result<String, String> {
         let crates = Workspace::load(root)?;
         let fragments = load_fragments(root, &crates.versions)?;
-        match self.sub.unwrap_or(ChangelogSubcommand::List) {
+        match self.sub {
             ChangelogSubcommand::List => {
                 let archive = load_archive(&root.join("changes/archive.toml"), &crates.versions)?;
                 Ok(list(&fragments, &archive))
