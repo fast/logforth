@@ -403,9 +403,9 @@ fn lazy_tcp_senders_dial_only_for_the_first_valid_frame() {
         let (tx, rx) = mpsc::channel::<std::net::SocketAddr>();
         let dial = move || TcpStream::connect(rx.try_recv().expect("unexpected dial"));
         let mut sender = if tls {
-            Sender::from(TcpTlsSender::lazy_with(Framing::OctetCounting, dial))
+            Sender::from(TcpTlsSender::from_dialer(Framing::OctetCounting, dial))
         } else {
-            Sender::from(TcpSender::lazy_with(Framing::OctetCounting, dial))
+            Sender::from(TcpSender::from_dialer(Framing::OctetCounting, dial))
         };
         assert_eq!(
             sender.send(b"").unwrap_err().kind(),
@@ -625,7 +625,7 @@ mod unix {
         use logforth_syslog::UnixStreamSender;
 
         let (tx, rx) = mpsc::channel();
-        let mut sender = UnixStreamSender::lazy_with(Framing::OctetCounting, move || {
+        let mut sender = UnixStreamSender::from_dialer(Framing::OctetCounting, move || {
             Ok(rx.try_recv().expect("unexpected dial"))
         });
         assert_eq!(

@@ -220,7 +220,7 @@ impl TcpSender {
     /// Creates a TCP sender that calls `dial` on the first send and on reconnects after errors.
     ///
     /// Unlike [`Self::connect_with`], this does not open a connection during construction.
-    pub fn lazy_with<F>(framing: Framing, dial: F) -> Self
+    pub fn from_dialer<F>(framing: Framing, dial: F) -> Self
     where
         F: FnMut() -> io::Result<TcpStream> + Send + 'static,
     {
@@ -404,7 +404,7 @@ impl TcpTlsSender {
     /// Creates a TLS sender that calls `dial` on the first send and on reconnects after errors.
     ///
     /// Unlike [`Self::connect_with`], this does not open a connection during construction.
-    pub fn lazy_with<S, F>(framing: Framing, mut dial: F) -> Self
+    pub fn from_dialer<S, F>(framing: Framing, mut dial: F) -> Self
     where
         S: Write + Send + 'static,
         F: FnMut() -> io::Result<S> + Send + 'static,

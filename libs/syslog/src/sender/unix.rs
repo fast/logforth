@@ -122,7 +122,7 @@ impl UnixStreamSender {
     /// errors.
     ///
     /// Unlike [`Self::connect_with`], this does not open a connection during construction.
-    pub fn lazy_with<F>(framing: Framing, dial: F) -> Self
+    pub fn from_dialer<F>(framing: Framing, dial: F) -> Self
     where
         F: FnMut() -> io::Result<UnixStream> + Send + 'static,
     {
