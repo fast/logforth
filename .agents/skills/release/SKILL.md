@@ -23,7 +23,7 @@ Sync `origin/main` and tags, then inspect current release state, pending fragmen
 git fetch origin main --tags
 git status --short --branch
 cargo x release
-cargo x changelog
+cargo x changelog unreleased
 ```
 
 When nothing is staged yet, `cargo x release` prints a `Suggested release:` summary combining `changes/unreleased/*.toml`, per-crate commit counts since each crate's latest `<crate>-v<prev>` tag, and four-tier DAG propagation using pre-`1.0` SemVer (`0.x` minor for breaking changes, patch for compatible features or fixes) and Rust [RFC 1105](https://rust-lang.github.io/rfcs/1105-api-evolution.html) public-dependency rules, along with a ready-to-edit `cargo x release prepare ...` command:

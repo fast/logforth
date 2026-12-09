@@ -5,7 +5,8 @@ Changes after `v0.31.0` are maintained as structured TOML records under [`change
 Browse the changelog locally with `cargo x changelog`:
 
 ```shell
-cargo x changelog                                               # View pending unreleased changes
+cargo x changelog                                               # List available changelogs
+cargo x changelog unreleased                                    # View pending unreleased changes
 cargo x changelog crate <crate>                                 # View unreleased and latest release for <crate>
 cargo x changelog crate <crate> --from <version>                # View changes for <crate> after <version>
 cargo x changelog crate <crate> --from <version> --to <version> # View changes for <crate> in (<from>, <to>]
