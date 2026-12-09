@@ -682,14 +682,22 @@ mod unix {
         let first = UnixListener::bind(&paths[0]).unwrap();
         let second = UnixListener::bind(&paths[1]).unwrap();
         let mut paths = paths.into_iter();
+        let (tx, rx) = mpsc::channel();
         let mut sender = UnixStreamSender::connect_with(Framing::Nul, move || {
-            UnixStream::connect(paths.next().unwrap())
+            let stream = UnixStream::connect(paths.next().unwrap())?;
+            tx.send(stream.try_clone()?).unwrap();
+            Ok(stream)
         })
         .unwrap();
 
+        let initial = rx.try_recv().unwrap();
         let (peer, _) = first.accept().unwrap();
+        initial.shutdown(std::net::Shutdown::Write).unwrap();
         drop(peer);
-        sender.send(b"lost").unwrap_err();
+        assert_eq!(
+            sender.send(b"lost").unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
         second.set_nonblocking(true).unwrap();
         assert_eq!(
             second.accept().unwrap_err().kind(),
@@ -697,6 +705,7 @@ mod unix {
         );
         second.set_nonblocking(false).unwrap();
         sender.send(b"again").unwrap();
+        drop(rx);
         drop(sender);
         let (mut peer, _) = second.accept().unwrap();
         let mut frame = Vec::new();

@@ -1,5 +1,5 @@
 changes = [
-  { category = "breaking", text = "Change `UnixDatagramSender::path` to return `Option<&Path>` and add `UnixDatagramSender::from_socket` for pre-configured or pre-connected `UnixDatagram` sockets." },
+  { category = "breaking", text = "Change `UnixDatagramSender::path` to return `Option<&Path>` and add `UnixDatagramSender::from_socket` for connected (optionally pre-configured) `UnixDatagram` sockets." },
   { category = "breaking", text = "Add `UnixStreamSender::connect_with` taking a `Send + 'static` dialer and replace `#[derive(Debug)]` with a redacted `fmt::Debug` matching `TcpSender` (`UnixStreamSender` is no longer `Sync`, `UnwindSafe`, or `RefUnwindSafe`; wrap it in `Mutex` when sharing across threads)." },
 ]
 crates = ["logforth-syslog"]

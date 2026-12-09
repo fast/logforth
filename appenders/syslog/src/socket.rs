@@ -243,6 +243,7 @@ mod unix {
 
     impl SocketSyslogBuilder {
         /// Connects to a local syslog socket, trying datagram delivery first.
+        /// If the path is a stream socket, it uses NUL framing.
         ///
         /// Defaults to RFC 3164 with system local timestamps.
         ///
