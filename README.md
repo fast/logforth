@@ -221,7 +221,7 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 [`ErrorSink`]: https://docs.rs/logforth-core/0.6.0/logforth_core/error/trait.ErrorSink.html
 [`logforth-core`]: https://docs.rs/logforth-core/0.6.0/logforth_core/
 [`logforth-logfmt`]: https://docs.rs/logforth-logfmt/0.1.0/logforth_logfmt/
-[`logforth-syslog`]: https://docs.rs/logforth-syslog/0.1.1/logforth_syslog/
+[`logforth-syslog`]: https://docs.rs/logforth-syslog/0.2.0/logforth_syslog/
 
 ## Minimum Rust version policy
 

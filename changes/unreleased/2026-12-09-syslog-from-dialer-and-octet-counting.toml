@@ -1,5 +1,0 @@
-changes = [
-  { category = "feature", text = "Add `from_dialer(framing, dial)` deferred-connect constructors to `TcpSender`, `TcpTlsSender`, and `UnixStreamSender`." },
-  { category = "fix", text = "`Framing::OctetCounting` now rejects empty messages with `io::ErrorKind::InvalidInput` per RFC 6587 / RFC 5425 without dialing or dropping an active stream." },
-]
-crates = ["logforth-syslog"]

@@ -135,7 +135,7 @@ Each `Level` maps to one of the 8 syslog severities following the OpenTelemetry 
 ## Documentation
 
 - [Rust API documentation](https://docs.rs/logforth-append-syslog/0.6.0/logforth_append_syslog/)
-- [`logforth-syslog`](https://docs.rs/logforth-syslog/0.1.1/logforth_syslog/)
+- [`logforth-syslog`](https://docs.rs/logforth-syslog/0.2.0/logforth_syslog/)
 - [Logforth facade crate](https://docs.rs/logforth/0.32.0/logforth/)
 
 ## License

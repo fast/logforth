@@ -143,6 +143,21 @@ changes = [
 date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
+[logforth-syslog."0.2.0"]
+changes = [
+  { category = "breaking", text = "Remove the `jiff` dependency and crate-root `pub extern crate jiff` re-export, add `UtcOffset`, and change `format_rfc3164` to accept `UtcOffset` instead of `&jiff::tz::TimeZone` (pass `UtcOffset::UTC` or `UtcOffset::from_seconds(...)` from your time library)." },
+  { category = "breaking", text = "Remove `Copy` from `FormatError` (keeping `Copy` on `FormatErrorKind`) so future releases can attach diagnostic context without breaking SemVer." },
+  { category = "breaking", text = "Change `posix::syslog` to accept `impl AsRef<[u8]>` instead of `&str` so byte-oriented callers avoid lossy UTF-8 allocation while `&str` and `&String` call sites keep compiling." },
+  { category = "breaking", text = "Relax `TcpSender::connect_with`'s dialer bound from `Send + Sync + 'static` to `Send + 'static` and remove the internal `AssertUnwindSafe` wrapper, matching `TcpTlsSender::connect_with` (`TcpSender` is no longer `Sync`, `UnwindSafe`, or `RefUnwindSafe`; wrap it in `Mutex` when sharing across threads)." },
+  { category = "breaking", text = "`Sender::unix` now uses `Framing::Nul` instead of `Framing::LineFeed` when falling back to a Unix stream socket on `EPROTOTYPE`, matching `glibc` `syslog(3)` and standard `/dev/log` stream receivers." },
+  { category = "breaking", text = "Change `UnixDatagramSender::path` to return `Option<&Path>` and add `UnixDatagramSender::from_socket` for connected (optionally pre-configured) `UnixDatagram` sockets." },
+  { category = "breaking", text = "Add `UnixStreamSender::connect_with` taking a `Send + 'static` dialer and replace `#[derive(Debug)]` with a redacted `fmt::Debug` matching `TcpSender` (`UnixStreamSender` is no longer `Sync`, `UnwindSafe`, or `RefUnwindSafe`; wrap it in `Mutex` when sharing across threads)." },
+  { category = "breaking", text = "Replace `set_framing(&mut self, Framing)` with consuming `with_framing(self, Framing) -> Self` across `TcpSender`, `TcpTlsSender`, `UnixStreamSender`, and `Sender`." },
+  { category = "feature", text = "Add `from_dialer(framing, dial)` deferred-connect constructors to `TcpSender`, `TcpTlsSender`, and `UnixStreamSender`." },
+  { category = "feature", text = "Add `Sender::framing(&self) -> Option<Framing>` returning `Some(framing)` for stream transports and `None` for datagram transports." },
+  { category = "fix", text = "`Framing::OctetCounting` now rejects empty messages with `io::ErrorKind::InvalidInput` per RFC 6587 / RFC 5425 without dialing or dropping an active stream." },
+]
+
 [logforth-syslog."0.1.1"]
 changes = [
   { category = "feature", text = "Add `TcpSender::connect_with` and `TcpTlsSender::connect_with` for custom dialers with timeouts, socket options, or per-reconnect DNS resolution." },
