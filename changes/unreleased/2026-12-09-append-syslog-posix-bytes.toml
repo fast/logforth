@@ -1,0 +1,4 @@
+changes = [
+  { category = "improvement", text = "`PosixSyslog` now passes custom `Layout` output bytes directly to `posix::syslog` without lossy UTF-8 conversion." },
+]
+crates = ["logforth-append-syslog"]

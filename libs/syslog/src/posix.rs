@@ -195,7 +195,11 @@ pub fn closelog() {
 /// Logs a message through `syslog(3)`, replacing interior NULs with spaces.
 ///
 /// Zero facility bits select the process default set by `openlog(3)`, initially LOG_USER.
-pub fn syslog(facility: Option<Facility>, severity: Severity, message: &str) {
+pub fn syslog(facility: Option<Facility>, severity: Severity, message: impl AsRef<[u8]>) {
+    syslog_bytes(facility, severity, message.as_ref());
+}
+
+fn syslog_bytes(facility: Option<Facility>, severity: Severity, message: &[u8]) {
     let priority = facility.map_or(0, native_facility)
         | match severity {
             Severity::Emergency => libc::LOG_EMERG,
@@ -215,7 +219,7 @@ pub fn syslog(facility: Option<Facility>, severity: Severity, message: &str) {
         heap = vec![0u8; message.len() + 1];
         &mut heap[..]
     };
-    for (dest, b) in buf.iter_mut().zip(message.bytes()) {
+    for (dest, b) in buf.iter_mut().zip(message.iter().copied()) {
         *dest = if b == 0 { b' ' } else { b };
     }
     let ptr = buf.as_ptr().cast::<libc::c_char>();

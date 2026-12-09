@@ -25,7 +25,9 @@
 //!
 //! # Transports, framing, and TLS
 //!
-//! Datagrams carry one message per packet. Plain TCP and Unix streams default to line-feed framing.
+//! Datagrams carry one message per packet. Plain TCP and `SocketSyslogBuilder::unix_stream`
+//! default to line-feed framing. The stream fallback in `SocketSyslogBuilder::unix` uses NUL
+//! framing.
 //!
 //! [`SocketSyslogBuilder::tcp_tls`] resolves the address once and connects over TCP. Its closure
 //! wraps each connected [`TcpStream`](std::net::TcpStream) in a TLS session and can set socket options first.

@@ -338,18 +338,21 @@ mod unix {
             .dispatch(|d| d.append(appender))
             .build();
         logforth::info!(logger, "stream message");
-        let mut line = String::new();
-        BufReader::new(stream).read_line(&mut line).unwrap();
+        let mut bytes = Vec::new();
+        BufReader::new(stream)
+            .read_until(b'\0', &mut bytes)
+            .unwrap();
+        let message = std::str::from_utf8(&bytes).unwrap();
         let context = SyslogContext::from_system();
         let suffix = format!(
-            " {} {} {} - - stream message\n",
+            " {} {} {} - - stream message\0",
             context.hostname().unwrap_or("-"),
             context.app_name().unwrap_or("-"),
             context.proc_id().unwrap_or("-")
         );
         assert!(
-            line.starts_with("<14>1 ") && line.ends_with(&suffix),
-            "{line}"
+            message.starts_with("<14>1 ") && message.ends_with(&suffix),
+            "{message}"
         );
     }
 

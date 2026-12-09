@@ -126,7 +126,13 @@ pub(super) fn check_datagram(written: usize, len: usize) -> io::Result<()> {
     }
 }
 
-pub(super) fn encode_frame(buf: &mut Vec<u8>, framing: Framing, message: &[u8]) {
+pub(super) fn encode_frame(buf: &mut Vec<u8>, framing: Framing, message: &[u8]) -> io::Result<()> {
+    if framing == Framing::OctetCounting && message.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "octet-counting framing requires a non-empty message",
+        ));
+    }
     buf.clear();
     match framing {
         Framing::OctetCounting => {
@@ -158,6 +164,7 @@ pub(super) fn encode_frame(buf: &mut Vec<u8>, framing: Framing, message: &[u8]) 
             buf.push(b'\n');
         }
     }
+    Ok(())
 }
 
 /// A framed TCP stream sender.
@@ -210,6 +217,21 @@ impl TcpSender {
         })
     }
 
+    /// Creates a TCP sender that calls `dial` on the first send and on reconnects after errors.
+    ///
+    /// Unlike [`Self::connect_with`], this does not open a connection during construction.
+    pub fn from_dialer<F>(framing: Framing, dial: F) -> Self
+    where
+        F: FnMut() -> io::Result<TcpStream> + Send + 'static,
+    {
+        Self {
+            stream: None,
+            dial: Some(Box::new(dial)),
+            framing,
+            frame_buf: Vec::new(),
+        }
+    }
+
     /// Wraps an open stream for framed delivery without reconnection.
     pub const fn from_stream(stream: TcpStream, framing: Framing) -> Self {
         Self {
@@ -225,18 +247,21 @@ impl TcpSender {
         self.framing
     }
 
-    /// Sets the framing for subsequent messages.
-    pub fn set_framing(&mut self, framing: Framing) {
+    /// Configures the framing used for subsequent messages.
+    pub fn with_framing(mut self, framing: Framing) -> Self {
         self.framing = framing;
+        self
     }
 
     /// Writes one frame, reconnecting first if the previous stream failed.
     ///
     /// # Errors
     ///
+    /// Returns [`io::ErrorKind::InvalidInput`] for an empty octet-counting message.
     /// Returns connection or write errors, or a broken-pipe error if reconnection is unavailable.
     /// A failed write drops the stream without replaying the possibly partial frame.
     pub fn send(&mut self, message: &[u8]) -> io::Result<()> {
+        encode_frame(&mut self.frame_buf, self.framing, message)?;
         let stream = match &mut self.stream {
             Some(stream) => stream,
             slot @ None => {
@@ -246,7 +271,6 @@ impl TcpSender {
                 slot.insert(dial()?)
             }
         };
-        encode_frame(&mut self.frame_buf, self.framing, message);
         if let Err(err) = stream.write_all(&self.frame_buf) {
             self.stream = None;
             return Err(err);
@@ -273,6 +297,11 @@ impl TcpSender {
 type Writer = Box<dyn Write + Send>;
 
 /// A framed syslog sender for TLS over TCP.
+///
+/// RFC 5425 §4.4 requires sending a TLS `close_notify` alert before closing the session.
+/// This sender stores a type-erased [`Write`] stream. If the stream does not send the alert on
+/// drop (for example, `rustls::StreamOwned`), wrap it in a type whose [`Drop`] implementation
+/// sends `close_notify`.
 pub struct TcpTlsSender {
     stream: Option<Writer>,
     dial: Option<Box<dyn FnMut() -> io::Result<Writer> + Send>>,
@@ -372,6 +401,22 @@ impl TcpTlsSender {
         })
     }
 
+    /// Creates a TLS sender that calls `dial` on the first send and on reconnects after errors.
+    ///
+    /// Unlike [`Self::connect_with`], this does not open a connection during construction.
+    pub fn from_dialer<S, F>(framing: Framing, mut dial: F) -> Self
+    where
+        S: Write + Send + 'static,
+        F: FnMut() -> io::Result<S> + Send + 'static,
+    {
+        Self {
+            stream: None,
+            dial: Some(Box::new(move || Ok(Box::new(dial()?)))),
+            framing,
+            frame_buf: Vec::new(),
+        }
+    }
+
     /// Wraps an open TLS stream for framed delivery without reconnection.
     pub fn from_stream<S: Write + Send + 'static>(stream: S, framing: Framing) -> Self {
         Self {
@@ -387,19 +432,22 @@ impl TcpTlsSender {
         self.framing
     }
 
-    /// Sets the framing for subsequent messages.
-    pub fn set_framing(&mut self, framing: Framing) {
+    /// Configures the framing used for subsequent messages.
+    pub fn with_framing(mut self, framing: Framing) -> Self {
         self.framing = framing;
+        self
     }
 
     /// Writes and flushes one frame, reconnecting first if the previous stream failed.
     ///
     /// # Errors
     ///
+    /// Returns [`io::ErrorKind::InvalidInput`] for an empty octet-counting message.
     /// Returns a connection, handshake, write, or flush error, or a broken-pipe error if
     /// reconnection is unavailable. A failed write or flush drops the stream without replaying
     /// the message.
     pub fn send(&mut self, message: &[u8]) -> io::Result<()> {
+        encode_frame(&mut self.frame_buf, self.framing, message)?;
         let stream = match &mut self.stream {
             Some(stream) => stream,
             slot @ None => {
@@ -409,7 +457,6 @@ impl TcpTlsSender {
                 slot.insert(dial()?)
             }
         };
-        encode_frame(&mut self.frame_buf, self.framing, message);
         if let Err(err) = stream
             .write_all(&self.frame_buf)
             .and_then(|()| stream.flush())
@@ -489,16 +536,29 @@ impl Sender {
         }
     }
 
-    /// Sets stream framing. Datagram transports retain their native message boundaries.
-    pub fn set_framing(&mut self, framing: Framing) {
+    /// Returns the stream framing, or `None` for datagram transports.
+    pub const fn framing(&self) -> Option<Framing> {
         match self {
-            Self::Udp(_) => (),
-            Self::Tcp(s) => s.set_framing(framing),
-            Self::TcpTls(s) => s.set_framing(framing),
+            Self::Udp(_) => None,
+            Self::Tcp(s) => Some(s.framing()),
+            Self::TcpTls(s) => Some(s.framing()),
             #[cfg(unix)]
-            Self::UnixDatagram(_) => (),
+            Self::UnixDatagram(_) => None,
             #[cfg(unix)]
-            Self::UnixStream(s) => s.set_framing(framing),
+            Self::UnixStream(s) => Some(s.framing()),
+        }
+    }
+
+    /// Configures stream framing. Datagram transports retain their native message boundaries.
+    pub fn with_framing(self, framing: Framing) -> Self {
+        match self {
+            Self::Udp(s) => Self::Udp(s),
+            Self::Tcp(s) => Self::Tcp(s.with_framing(framing)),
+            Self::TcpTls(s) => Self::TcpTls(s.with_framing(framing)),
+            #[cfg(unix)]
+            Self::UnixDatagram(s) => Self::UnixDatagram(s),
+            #[cfg(unix)]
+            Self::UnixStream(s) => Self::UnixStream(s.with_framing(framing)),
         }
     }
 }

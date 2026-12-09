@@ -391,6 +391,46 @@ fn stream_framing_preserves_only_non_delimiters() {
 }
 
 #[test]
+fn lazy_tcp_senders_dial_only_for_the_first_valid_frame() {
+    use std::io::Read;
+    use std::net::TcpListener;
+    use std::net::TcpStream;
+
+    use logforth_syslog::Sender;
+    use logforth_syslog::TcpSender;
+
+    for tls in [false, true] {
+        let (tx, rx) = mpsc::channel::<std::net::SocketAddr>();
+        let dial = move || TcpStream::connect(rx.try_recv().expect("unexpected dial"));
+        let mut sender = if tls {
+            Sender::from(TcpTlsSender::from_dialer(Framing::OctetCounting, dial))
+        } else {
+            Sender::from(TcpSender::from_dialer(Framing::OctetCounting, dial))
+        };
+        assert_eq!(
+            sender.send(b"").unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        tx.send(listener.local_addr().unwrap()).unwrap();
+        sender.send(b"first").unwrap();
+        let (mut peer, _) = listener.accept().unwrap();
+        peer.set_read_timeout(TIMEOUT).unwrap();
+        assert_eq!(
+            sender.send(b"").unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+        sender.send(b"ok").unwrap();
+        drop(sender);
+
+        let mut frames = Vec::new();
+        peer.read_to_end(&mut frames).unwrap();
+        assert_eq!(frames, b"5 first2 ok");
+    }
+}
+
+#[test]
 fn tcp_tls_reconnects_on_next_send_after_write_or_flush_failure() {
     use std::io::Read;
     use std::net::TcpListener;
@@ -490,7 +530,8 @@ fn tcp_reconnects_on_next_send_after_write_failure() {
         io::ErrorKind::WouldBlock
     );
     listener.set_nonblocking(false).unwrap();
-    sender.set_framing(Framing::OctetCounting);
+    sender = sender.with_framing(Framing::OctetCounting);
+    assert_eq!(sender.framing(), Framing::OctetCounting);
     sender.send(b"next").unwrap();
     drop(sender);
     let (mut peer, _) = listener.accept().unwrap();
@@ -577,6 +618,102 @@ mod unix {
     use super::*;
 
     #[test]
+    fn lazy_unix_sender_dials_only_for_the_first_valid_frame() {
+        use std::io::Read;
+        use std::os::unix::net::UnixStream;
+
+        use logforth_syslog::UnixStreamSender;
+
+        let (tx, rx) = mpsc::channel();
+        let mut sender = UnixStreamSender::from_dialer(Framing::OctetCounting, move || {
+            Ok(rx.try_recv().expect("unexpected dial"))
+        });
+        assert_eq!(
+            sender.send(b"").unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+
+        let (stream, mut peer) = UnixStream::pair().unwrap();
+        peer.set_read_timeout(TIMEOUT).unwrap();
+        tx.send(stream).unwrap();
+        sender.send(b"first").unwrap();
+        assert_eq!(
+            sender.send(b"").unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+        sender.send(b"ok").unwrap();
+        drop(sender);
+
+        let mut frames = Vec::new();
+        peer.read_to_end(&mut frames).unwrap();
+        assert_eq!(frames, b"5 first2 ok");
+    }
+
+    #[test]
+    fn supplied_unix_datagram_delivers_to_its_connected_peer() {
+        use std::os::unix::net::UnixDatagram;
+
+        use logforth_syslog::UnixDatagramSender;
+
+        let dir = tempfile::tempdir_in("/tmp").unwrap();
+        let path = dir.path().join("collector");
+        let receiver = UnixDatagram::bind(&path).unwrap();
+        receiver.set_read_timeout(TIMEOUT).unwrap();
+        let socket = UnixDatagram::unbound().unwrap();
+        socket.connect(&path).unwrap();
+        let sender = UnixDatagramSender::from_socket(socket);
+        assert!(sender.path().is_none());
+        sender.send(b"event").unwrap();
+        let mut buf = [0; 32];
+        let n = receiver.recv(&mut buf).unwrap();
+        assert_eq!(&buf[..n], b"event");
+    }
+
+    #[test]
+    fn unix_custom_dialer_reconnects_to_a_new_path() {
+        use std::io::Read;
+        use std::os::unix::net::UnixListener;
+        use std::os::unix::net::UnixStream;
+
+        use logforth_syslog::UnixStreamSender;
+
+        let dir = tempfile::tempdir_in("/tmp").unwrap();
+        let paths = [dir.path().join("first"), dir.path().join("second")];
+        let first = UnixListener::bind(&paths[0]).unwrap();
+        let second = UnixListener::bind(&paths[1]).unwrap();
+        let mut paths = paths.into_iter();
+        let (tx, rx) = mpsc::channel();
+        let mut sender = UnixStreamSender::connect_with(Framing::Nul, move || {
+            let stream = UnixStream::connect(paths.next().unwrap())?;
+            tx.send(stream.try_clone()?).unwrap();
+            Ok(stream)
+        })
+        .unwrap();
+
+        let initial = rx.try_recv().unwrap();
+        let (peer, _) = first.accept().unwrap();
+        initial.shutdown(std::net::Shutdown::Write).unwrap();
+        drop(peer);
+        assert_eq!(
+            sender.send(b"lost").unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
+        second.set_nonblocking(true).unwrap();
+        assert_eq!(
+            second.accept().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        second.set_nonblocking(false).unwrap();
+        sender.send(b"again").unwrap();
+        drop(rx);
+        drop(sender);
+        let (mut peer, _) = second.accept().unwrap();
+        let mut frame = Vec::new();
+        peer.read_to_end(&mut frame).unwrap();
+        assert_eq!(frame, b"again\0");
+    }
+
+    #[test]
     fn supplied_unix_stream_stays_disconnected_after_failure() {
         use std::os::unix::net::UnixStream;
 
@@ -610,7 +747,10 @@ mod unix {
         let receiver = UnixDatagram::bind(&path).unwrap();
         receiver.set_read_timeout(TIMEOUT).unwrap();
         let sender = UnixDatagramSender::connect(&path).unwrap();
-        Sender::unix(&path).unwrap().send(b"first").unwrap();
+        assert_eq!(sender.path(), Some(path.as_path()));
+        let mut datagram_sender = Sender::unix(&path).unwrap().with_framing(Framing::LineFeed);
+        assert_eq!(datagram_sender.framing(), None);
+        datagram_sender.send(b"first").unwrap();
         let mut buf = [0; 32];
         let n = receiver.recv(&mut buf).unwrap();
         assert_eq!(&buf[..n], b"first");
@@ -625,13 +765,14 @@ mod unix {
         let path = dir.path().join("stream");
         let listener = UnixListener::bind(&path).unwrap();
         let mut stream_sender = Sender::unix(&path).unwrap();
+        assert_eq!(stream_sender.framing(), Some(Framing::Nul));
         stream_sender.send(b"stream").unwrap();
         let (mut stream, _) = listener.accept().unwrap();
         stream.set_read_timeout(TIMEOUT).unwrap();
         drop(stream_sender);
         let mut bytes = Vec::new();
         stream.read_to_end(&mut bytes).unwrap();
-        assert_eq!(bytes, b"stream\n");
+        assert_eq!(bytes, b"stream\0");
     }
 
     #[test]
@@ -660,6 +801,7 @@ mod unix {
                     .unwrap();
                 let stderr = String::from_utf8_lossy(&output.stderr);
                 assert!(output.status.success(), "{stderr}");
+                assert!(stderr.contains("byte msg"), "{stderr}");
                 for size in [511, 512] {
                     assert!(
                         stderr.contains(&format!("size={size}{} end", "x".repeat(size - 12))),
@@ -671,6 +813,7 @@ mod unix {
             options |= LogOptions::PERROR;
         }
         posix::openlog(Some(c"syslog-test"), options, Facility::Daemon);
+        posix::syslog(None, Severity::Notice, b"byte\0msg".as_slice());
         std::thread::scope(|scope| {
             for size in [511, 512] {
                 scope.spawn(move || {

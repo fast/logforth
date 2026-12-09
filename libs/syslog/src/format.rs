@@ -21,7 +21,7 @@ use crate::Facility;
 use crate::Severity;
 
 /// A failure to encode a syslog message or structured-data field.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FormatError(FormatErrorKind);
 
 impl FormatError {
@@ -310,7 +310,7 @@ struct CivilTime {
 
 impl CivilTime {
     fn from_system_time(time: SystemTime, offset: UtcOffset) -> Result<Self, FormatError> {
-        let out_of_range = FormatError(FormatErrorKind::TimestampOutOfRange);
+        let out_of_range = || FormatError(FormatErrorKind::TimestampOutOfRange);
         let (unix_secs, nanos) = match time.duration_since(UNIX_EPOCH) {
             Ok(d) => (i128::from(d.as_secs()), d.subsec_nanos()),
             Err(err) => {
@@ -322,10 +322,10 @@ impl CivilTime {
                 }
             }
         };
-        let unix_secs = i64::try_from(unix_secs).map_err(|_| out_of_range)?;
+        let unix_secs = i64::try_from(unix_secs).map_err(|_| out_of_range())?;
         let total_secs = unix_secs
             .checked_add(i64::from(offset.seconds()))
-            .ok_or(out_of_range)?;
+            .ok_or_else(out_of_range)?;
         let days = total_secs.div_euclid(86_400);
         let seconds_of_day = total_secs.rem_euclid(86_400);
 
@@ -345,7 +345,7 @@ impl CivilTime {
         };
         let year = era * 400 + year_of_era + i64::from(month <= 2);
         if !(0..=9999).contains(&year) {
-            return Err(out_of_range);
+            return Err(out_of_range());
         }
         Ok(Self {
             year,

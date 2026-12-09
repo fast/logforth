@@ -195,7 +195,7 @@ impl SocketSyslogBuilder {
 
     /// Sets the framing for stream transports.
     pub fn framing(mut self, framing: Framing) -> Self {
-        self.sender.set_framing(framing);
+        self.sender = self.sender.with_framing(framing);
         self
     }
 
@@ -243,6 +243,7 @@ mod unix {
 
     impl SocketSyslogBuilder {
         /// Connects to a local syslog socket, trying datagram delivery first.
+        /// If the path is a stream socket, it uses NUL framing.
         ///
         /// Defaults to RFC 3164 with system local timestamps.
         ///
