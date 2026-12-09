@@ -14,7 +14,6 @@ cargo add logforth-core logforth-append-syslog
 use logforth_append_syslog::Facility;
 use logforth_append_syslog::SocketSyslogBuilder;
 use logforth_append_syslog::SyslogContext;
-use logforth_append_syslog::SyslogFormat;
 use logforth_core::LoggerBuilder;
 use logforth_core::filter::LevelFilter;
 use logforth_core::record::Level;
@@ -25,7 +24,6 @@ fn main() -> Result<(), logforth_core::error::Error> {
         .with_app_name("my-service");
 
     let syslog = SocketSyslogBuilder::udp("127.0.0.1:514")?
-        .format(SyslogFormat::Rfc5424)
         .context(context)
         .build();
 
@@ -47,18 +45,17 @@ fn main() -> Result<(), logforth_core::error::Error> {
 
 | Constructor                                                    | Transport, default format, and framing                                                                                   |
 | :------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------- |
-| `udp(remote)` / `udp_bind(local, remote)` / `udp_socket(sock)` | UDP datagrams (`Rfc3164`; `udp` auto-binds `0.0.0.0:0` or `[::]:0` to match `remote`).                                   |
-| `broadcast(port)`                                              | IPv4 broadcast UDP datagrams to `255.255.255.255:{port}` (`Rfc3164`).                                                    |
-| `tcp(addr)`                                                    | Reconnectable TCP stream (`Rfc3164`, `Framing::LineFeed`).                                                               |
+| `udp(remote)` / `udp_bind(local, remote)` / `udp_socket(sock)` | UDP datagrams (`Rfc5424`; `udp` auto-binds `0.0.0.0:0` or `[::]:0` to match `remote`).                                   |
+| `broadcast(port)`                                              | IPv4 broadcast UDP datagrams to `255.255.255.255:{port}` (`Rfc5424`).                                                    |
+| `tcp(addr)`                                                    | Reconnectable TCP stream (`Rfc5424`, `Framing::LineFeed`).                                                               |
 | `tcp_tls(addr, handshake)`                                     | Reconnectable TCP+TLS stream wrapping each connected `TcpStream` via `handshake` (`Rfc5424`, `Framing::OctetCounting`).  |
-| `unix(path)` / `unix_datagram(path)` / `unix_stream(path)`     | Unix socket (`cfg(unix)`). `unix` tries datagram, then stream. RFC 3164 omits the hostname by default.                   |
+| `unix(path)` / `unix_datagram(path)` / `unix_stream(path)`     | Unix socket (`cfg(unix)`, `Rfc3164` in system local time, hostname omitted). `unix` tries datagram, then stream.         |
 
 | `SocketSyslogBuilder` method | Effect                                                                                                                                                     |
 | :--------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `format(fmt)`                | Selects `SyslogFormat::Rfc3164` or `SyslogFormat::Rfc5424`.                                                                                                |
+| `format(fmt)`                | Selects `SyslogFormat::Rfc5424`, `SyslogFormat::rfc3164()` (system local time), or `SyslogFormat::Rfc3164(TimeZone)` (`logforth_append_syslog::jiff`).     |
 | `context(ctx)`               | Sets the `SyslogContext` (`Facility`, hostname, app name, proc ID; defaults to `SyslogContext::from_system()`, except Unix RFC 3164 omits the hostname).   |
 | `framing(framing)`           | Overrides stream `Framing` (`LineFeed`, `CarriageReturnLineFeed`, `Nul`, or `OctetCounting`).                                                              |
-| `timezone(tz)`               | Sets the `jiff::tz::TimeZone` for RFC 3164 header timestamps (re-exported at `logforth_append_syslog::jiff`).                                              |
 | `layout(layout)`             | Formats `MSG` with a `Layout` instead of emitting only `Record::payload()`.                                                                                |
 
 `tcp_tls(addr, handshake)` resolves the address and connects and reconnects TCP for you; your `handshake` closure wraps each new `TcpStream` with the TLS library of your choice. It defaults to `SyslogFormat::Rfc5424` with `Framing::OctetCounting`.

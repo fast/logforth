@@ -64,7 +64,7 @@ fn syslog_udp_formats_rfc3164_and_rfc5424_across_severity_bands() {
     let addr = socket.local_addr().unwrap();
     let appender: SocketSyslog = SocketSyslogBuilder::udp(addr)
         .unwrap()
-        .timezone(TimeZone::UTC)
+        .format(SyslogFormat::Rfc3164(TimeZone::UTC))
         .context(billing_context())
         .build();
 
@@ -110,7 +110,6 @@ fn syslog_udp_formats_rfc3164_and_rfc5424_across_severity_bands() {
         let client = UdpSocket::bind("127.0.0.1:0").unwrap();
         client.connect(addr).unwrap();
         let appender = SocketSyslogBuilder::udp_socket(client)
-            .format(SyslogFormat::Rfc5424)
             .context(context)
             .build();
         appender
@@ -162,7 +161,7 @@ fn syslog_delivers_nested_records_from_display() {
     let mut lines = BufReader::new(reader).lines();
     for body in ["inner", "outer"] {
         let message = lines.next().unwrap().unwrap();
-        assert_eq!(message.split_once("billing[777]: ").unwrap().1, body);
+        assert_eq!(message.split_once("billing 777 - - ").unwrap().1, body);
     }
     assert!(lines.next().is_none());
 }
@@ -191,7 +190,6 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_propagates_layout_error
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let appender = SocketSyslogBuilder::tcp(listener.local_addr().unwrap())
         .unwrap()
-        .format(SyslogFormat::Rfc5424)
         .context(billing_context())
         .layout(JsonLayout::new().utc())
         .build();
@@ -232,7 +230,7 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_propagates_layout_error
     let addr = listener.local_addr().unwrap();
     for (format, suffix) in [
         (
-            SyslogFormat::Rfc3164,
+            SyslogFormat::rfc3164(),
             "billing[777]: bad-\u{fffd}-utf8\n".as_bytes(),
         ),
         (SyslogFormat::Rfc5424, b"billing 777 - - bad-\xff-utf8\n"),

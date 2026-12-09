@@ -15,9 +15,10 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(missing_docs)]
 
-//! [`SocketSyslog`] formats log records as [RFC 3164] (default) or [RFC 5424] syslog messages and
-//! sends them over UDP, TCP, TLS over TCP, or Unix domain sockets. On Unix,
-//! `PosixSyslog` delivers records through the process-wide POSIX `syslog(3)` facility.
+//! [`SocketSyslog`] defaults to [RFC 5424] over UDP (including broadcast), TCP, and TLS over TCP.
+//! Unix domain sockets default to [RFC 3164] with timestamps in the system local time zone and
+//! the hostname omitted. On Unix, `PosixSyslog` delivers records through the process-wide
+//! POSIX `syslog(3)` facility.
 //!
 //! [RFC 3164]: https://datatracker.ietf.org/doc/html/rfc3164
 //! [RFC 5424]: https://datatracker.ietf.org/doc/html/rfc5424
