@@ -143,6 +143,12 @@ changes = [
 date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
+[logforth-syslog."0.2.0"]
+changes = [
+  { category = "breaking", text = "Remove the `jiff` dependency and crate-root `pub extern crate jiff` re-export, add `UtcOffset`, and change `format_rfc3164` to accept `UtcOffset` instead of `&jiff::tz::TimeZone` (pass `UtcOffset::UTC` or `UtcOffset::from_seconds(...)` from your time library)." },
+  { category = "breaking", text = "Relax `TcpSender::connect_with`'s dialer bound from `Send + Sync + 'static` to `Send + 'static` and remove the internal `AssertUnwindSafe` wrapper, matching `TcpTlsSender::connect_with` (`TcpSender` is no longer `Sync`, `UnwindSafe`, or `RefUnwindSafe`; wrap it in `Mutex` when sharing across threads)." },
+]
+
 [logforth-syslog."0.1.1"]
 changes = [
   { category = "feature", text = "Add `TcpSender::connect_with` and `TcpTlsSender::connect_with` for custom dialers with timeouts, socket options, or per-reconnect DNS resolution." },

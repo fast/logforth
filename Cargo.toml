@@ -55,7 +55,7 @@ logforth-layout-json = { version = "0.6.0", path = "layouts/json" }
 logforth-layout-logfmt = { version = "0.6.0", path = "layouts/logfmt" }
 logforth-layout-text = { version = "0.6.0", path = "layouts/text" }
 logforth-logfmt = { version = "0.1.0", path = "libs/logfmt" }
-logforth-syslog = { version = "0.1.1", path = "libs/syslog" }
+logforth-syslog = { version = "0.2.0", path = "libs/syslog" }
 
 # Crates.io dependencies
 anstyle = { version = "1.0.15" }

@@ -1,6 +1,6 @@
 # Logforth Syslog
 
-`logforth-syslog` provides [`SyslogContext`](https://docs.rs/logforth-syslog/0.1.1/logforth_syslog/struct.SyslogContext.html), [`format_rfc3164`](https://docs.rs/logforth-syslog/0.1.1/logforth_syslog/fn.format_rfc3164.html), [`format_rfc5424`](https://docs.rs/logforth-syslog/0.1.1/logforth_syslog/fn.format_rfc5424.html), [`Sender`](https://docs.rs/logforth-syslog/0.1.1/logforth_syslog/enum.Sender.html), and a Unix `posix` module for [RFC 3164](https://datatracker.ietf.org/doc/html/rfc3164) and [RFC 5424](https://datatracker.ietf.org/doc/html/rfc5424) message formatting, socket delivery ([RFC 6587](https://datatracker.ietf.org/doc/html/rfc6587) / [RFC 5425](https://datatracker.ietf.org/doc/html/rfc5425)), and POSIX `<syslog.h>` via `libc`.
+`logforth-syslog` provides [`SyslogContext`](https://docs.rs/logforth-syslog/0.2.0/logforth_syslog/struct.SyslogContext.html), [`format_rfc3164`](https://docs.rs/logforth-syslog/0.2.0/logforth_syslog/fn.format_rfc3164.html), [`format_rfc5424`](https://docs.rs/logforth-syslog/0.2.0/logforth_syslog/fn.format_rfc5424.html), [`Sender`](https://docs.rs/logforth-syslog/0.2.0/logforth_syslog/enum.Sender.html), and a Unix `posix` module for [RFC 3164](https://datatracker.ietf.org/doc/html/rfc3164) and [RFC 5424](https://datatracker.ietf.org/doc/html/rfc5424) message formatting, socket delivery ([RFC 6587](https://datatracker.ietf.org/doc/html/rfc6587) / [RFC 5425](https://datatracker.ietf.org/doc/html/rfc5425)), and POSIX `<syslog.h>` via `libc`.
 
 This crate does not depend on `logforth-core` and can be used independently by any application or logging integration. Applications using Logforth pipelines should enable [`logforth-append-syslog`](https://crates.io/crates/logforth-append-syslog) (or the `append-syslog` feature on [`logforth`](https://crates.io/crates/logforth)).
 
@@ -109,7 +109,7 @@ fn connect_native_tls(connector: TlsConnector) -> io::Result<TcpTlsSender> {
 
 ## Documentation
 
-- [Rust API documentation](https://docs.rs/logforth-syslog/0.1.1/logforth_syslog/)
+- [Rust API documentation](https://docs.rs/logforth-syslog/0.2.0/logforth_syslog/)
 - [`logforth-append-syslog`](https://docs.rs/logforth-append-syslog/0.6.0/logforth_append_syslog/) (`Append` integration for `logforth-core`)
 
 ## License
