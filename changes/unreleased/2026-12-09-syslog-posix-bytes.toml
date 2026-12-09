@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "Change `posix::syslog` to accept `impl AsRef<[u8]>` instead of `&str` so byte-oriented callers avoid lossy UTF-8 allocation while `&str` and `&String` call sites keep compiling." },
+]
+crates = ["logforth-syslog"]

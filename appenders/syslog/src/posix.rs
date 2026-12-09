@@ -100,7 +100,7 @@ impl Append for PosixSyslog {
         if let Some(layout) = &self.layout {
             let mut buf = Vec::new();
             layout.format(record, diags, &mut buf)?;
-            logforth_syslog::posix::syslog(self.facility, severity, &String::from_utf8_lossy(&buf));
+            logforth_syslog::posix::syslog(self.facility, severity, &buf);
         } else if let Some(payload) = record.payload_static() {
             logforth_syslog::posix::syslog(self.facility, severity, payload);
         } else {

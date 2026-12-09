@@ -660,6 +660,7 @@ mod unix {
                     .unwrap();
                 let stderr = String::from_utf8_lossy(&output.stderr);
                 assert!(output.status.success(), "{stderr}");
+                assert!(stderr.contains("byte msg"), "{stderr}");
                 for size in [511, 512] {
                     assert!(
                         stderr.contains(&format!("size={size}{} end", "x".repeat(size - 12))),
@@ -671,6 +672,7 @@ mod unix {
             options |= LogOptions::PERROR;
         }
         posix::openlog(Some(c"syslog-test"), options, Facility::Daemon);
+        posix::syslog(None, Severity::Notice, b"byte\0msg".as_slice());
         std::thread::scope(|scope| {
             for size in [511, 512] {
                 scope.spawn(move || {
