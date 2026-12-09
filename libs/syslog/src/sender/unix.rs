@@ -118,6 +118,22 @@ impl UnixStreamSender {
         })
     }
 
+    /// Creates a Unix stream sender that calls `dial` on the first send and on reconnects after
+    /// errors.
+    ///
+    /// Unlike [`Self::connect_with`], this does not open a connection during construction.
+    pub fn lazy_with<F>(framing: Framing, dial: F) -> Self
+    where
+        F: FnMut() -> io::Result<UnixStream> + Send + 'static,
+    {
+        Self {
+            stream: None,
+            dial: Some(Box::new(dial)),
+            framing,
+            frame_buf: Vec::new(),
+        }
+    }
+
     /// Wraps an open stream for framed delivery without reconnection.
     pub const fn from_stream(stream: UnixStream, framing: Framing) -> Self {
         Self {
@@ -143,9 +159,11 @@ impl UnixStreamSender {
     ///
     /// # Errors
     ///
+    /// Returns [`io::ErrorKind::InvalidInput`] for an empty octet-counting message.
     /// Returns connection or write errors, or a broken-pipe error if reconnection is unavailable.
     /// A failed write drops the stream without replaying the possibly partial frame.
     pub fn send(&mut self, message: &[u8]) -> io::Result<()> {
+        encode_frame(&mut self.frame_buf, self.framing, message)?;
         let stream = match &mut self.stream {
             Some(stream) => stream,
             slot @ None => {
@@ -155,7 +173,6 @@ impl UnixStreamSender {
                 slot.insert(dial()?)
             }
         };
-        encode_frame(&mut self.frame_buf, self.framing, message);
         if let Err(err) = stream.write_all(&self.frame_buf) {
             self.stream = None;
             return Err(err);
