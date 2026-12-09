@@ -687,7 +687,7 @@ mod unix {
         drop(stream_sender);
         let mut bytes = Vec::new();
         stream.read_to_end(&mut bytes).unwrap();
-        assert_eq!(bytes, b"stream\n");
+        assert_eq!(bytes, b"stream\0");
     }
 
     #[test]

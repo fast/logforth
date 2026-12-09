@@ -179,7 +179,7 @@ impl UnixStreamSender {
 }
 
 impl Sender {
-    /// Connects to a Unix socket, using LF framing when the receiver requires a stream.
+    /// Connects to a Unix socket, using NUL framing when the receiver requires a stream.
     ///
     /// Common local paths include `/dev/log` (Linux) and `/var/run/log` (BSD).
     ///
@@ -190,7 +190,7 @@ impl Sender {
         match UnixDatagramSender::connect(&path) {
             Ok(sender) => Ok(Self::UnixDatagram(sender)),
             Err(err) if err.raw_os_error() == Some(libc::EPROTOTYPE) => {
-                UnixStreamSender::connect(path, Framing::LineFeed).map(Self::UnixStream)
+                UnixStreamSender::connect(path, Framing::Nul).map(Self::UnixStream)
             }
             Err(err) => Err(err),
         }
