@@ -577,6 +577,61 @@ mod unix {
     use super::*;
 
     #[test]
+    fn supplied_unix_datagram_delivers_to_its_connected_peer() {
+        use std::os::unix::net::UnixDatagram;
+
+        use logforth_syslog::UnixDatagramSender;
+
+        let dir = tempfile::tempdir_in("/tmp").unwrap();
+        let path = dir.path().join("collector");
+        let receiver = UnixDatagram::bind(&path).unwrap();
+        receiver.set_read_timeout(TIMEOUT).unwrap();
+        let socket = UnixDatagram::unbound().unwrap();
+        socket.connect(&path).unwrap();
+        let sender = UnixDatagramSender::from_socket(socket);
+        assert!(sender.path().is_none());
+        sender.send(b"event").unwrap();
+        let mut buf = [0; 32];
+        let n = receiver.recv(&mut buf).unwrap();
+        assert_eq!(&buf[..n], b"event");
+    }
+
+    #[test]
+    fn unix_custom_dialer_reconnects_to_a_new_path() {
+        use std::io::Read;
+        use std::os::unix::net::UnixListener;
+        use std::os::unix::net::UnixStream;
+
+        use logforth_syslog::UnixStreamSender;
+
+        let dir = tempfile::tempdir_in("/tmp").unwrap();
+        let paths = [dir.path().join("first"), dir.path().join("second")];
+        let first = UnixListener::bind(&paths[0]).unwrap();
+        let second = UnixListener::bind(&paths[1]).unwrap();
+        let mut paths = paths.into_iter();
+        let mut sender = UnixStreamSender::connect_with(Framing::Nul, move || {
+            UnixStream::connect(paths.next().unwrap())
+        })
+        .unwrap();
+
+        first.set_nonblocking(true).unwrap();
+        let (peer, _) = first.accept().unwrap();
+        drop(peer);
+        sender.send(b"lost").unwrap_err();
+        second.set_nonblocking(true).unwrap();
+        assert_eq!(
+            second.accept().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        sender.send(b"again").unwrap();
+        drop(sender);
+        let (mut peer, _) = second.accept().unwrap();
+        let mut frame = Vec::new();
+        peer.read_to_end(&mut frame).unwrap();
+        assert_eq!(frame, b"again\0");
+    }
+
+    #[test]
     fn supplied_unix_stream_stays_disconnected_after_failure() {
         use std::os::unix::net::UnixStream;
 
@@ -610,6 +665,7 @@ mod unix {
         let receiver = UnixDatagram::bind(&path).unwrap();
         receiver.set_read_timeout(TIMEOUT).unwrap();
         let sender = UnixDatagramSender::connect(&path).unwrap();
+        assert_eq!(sender.path(), Some(path.as_path()));
         Sender::unix(&path).unwrap().send(b"first").unwrap();
         let mut buf = [0; 32];
         let n = receiver.recv(&mut buf).unwrap();

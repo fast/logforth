@@ -66,9 +66,9 @@ Runnable scenarios live in [`examples/rfc5424.rs`](examples/rfc5424.rs) and [`ex
 ## Transports, framing, and TLS
 
 - **Framing (`Framing`)**: Supports `LineFeed` (default), `CarriageReturnLineFeed`, `Nul`, and `OctetCounting` (RFC 6587 / RFC 5425, default for `TcpTlsSender::connect`). Trailer modes replace interior delimiter bytes with spaces; `OctetCounting` preserves newlines verbatim.
-- **Socket senders**: `UdpSender`, `TcpSender`, `UnixDatagramSender`, and `UnixStreamSender` operate directly on `std` sockets. `UnixDatagramSender` sends by path so daemon restarts recover automatically.
+- **Socket senders**: `UdpSender`, `TcpSender`, `UnixDatagramSender`, and `UnixStreamSender` operate directly on `std` sockets (each with `from_socket` / `from_stream` for caller-configured sockets). `UnixDatagramSender::connect` sends by path so daemon restarts recover automatically.
 - **Local Unix sockets**: `Sender::unix(path)` connects by datagram or falls back to a `LineFeed`-framed stream (common paths: `/dev/log` on Linux, `/var/run/log` on BSD). On macOS, prefer `posix` when process-global `syslog(3)` suffices.
-- **Custom dialers**: Use `TcpSender::connect_with` or `TcpTlsSender::connect_with` when you need custom timeouts, socket options, or per-reconnect DNS resolution.
+- **Custom dialers**: Use `TcpSender::connect_with`, `TcpTlsSender::connect_with`, or `UnixStreamSender::connect_with` when you need custom timeouts, socket options, or per-reconnect DNS resolution.
 - **TCP over TLS (`TcpTlsSender::connect`)**: Resolves `addr`, manages TCP connect/reconnect, and passes each `TcpStream` to your `handshake` closure so you bring your own TLS library without extra Cargo features:
 
 ```rust,ignore
