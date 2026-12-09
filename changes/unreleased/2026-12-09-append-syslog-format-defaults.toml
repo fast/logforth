@@ -1,0 +1,5 @@
+changes = [
+  { category = "breaking", text = "`SocketSyslogBuilder` network constructors (`udp`, `udp_bind`, `udp_socket`, `broadcast`, `tcp`) now default to `SyslogFormat::Rfc5424` (matching `tcp_tls`), while Unix socket constructors (`unix`, `unix_datagram`, `unix_stream`) continue defaulting to RFC 3164 in the system local time zone; pass `.format(SyslogFormat::rfc3164())` on network transports to keep RFC 3164." },
+  { category = "breaking", text = "Move the RFC 3164 `jiff::tz::TimeZone` into `SyslogFormat::Rfc3164(TimeZone)` (adding `SyslogFormat::rfc3164()` for `TimeZone::system()`, setting `SyslogFormat::default()` to `Rfc5424`, and removing `Copy` and `Hash` derives) and remove `SocketSyslogBuilder::timezone`; pass `SyslogFormat::Rfc3164(tz)` for RFC 3164 callers and remove any unused `.timezone(tz)` call on RFC 5424 builders." },
+]
+crates = ["logforth-append-syslog"]

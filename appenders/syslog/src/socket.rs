@@ -37,14 +37,21 @@ use logforth_syslog::UdpSender;
 use logforth_syslog::UtcOffset;
 
 /// Wire format of emitted syslog messages.
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum SyslogFormat {
-    /// The BSD Syslog Protocol.
+    /// The BSD Syslog Protocol (RFC 3164), formatting header timestamps in the given time zone.
+    Rfc3164(TimeZone),
+    /// The Syslog Protocol (RFC 5424) with UTC microsecond timestamps.
     #[default]
-    Rfc3164,
-    /// The Syslog Protocol with structured headers.
     Rfc5424,
+}
+
+impl SyslogFormat {
+    /// Creates an RFC 3164 format using the system local time zone.
+    pub fn rfc3164() -> Self {
+        Self::Rfc3164(TimeZone::system())
+    }
 }
 
 /// A builder for a wire syslog appender.
@@ -53,18 +60,16 @@ pub struct SocketSyslogBuilder {
     sender: Sender,
     format: SyslogFormat,
     context: Option<SyslogContext>,
-    timezone: TimeZone,
     layout: Option<Box<dyn Layout>>,
 }
 
 impl SocketSyslogBuilder {
-    /// Wraps a sender with RFC 3164 formatting and system header fields.
+    /// Wraps a sender with RFC 5424 formatting and system header fields.
     fn new(sender: impl Into<Sender>) -> Self {
         Self {
             sender: sender.into(),
-            format: SyslogFormat::Rfc3164,
+            format: SyslogFormat::Rfc5424,
             context: None,
-            timezone: TimeZone::system(),
             layout: None,
         }
     }
@@ -172,7 +177,7 @@ impl SocketSyslogBuilder {
         F: FnMut(TcpStream) -> io::Result<S> + Send + 'static,
     {
         TcpTlsSender::connect(addr, handshake)
-            .map(|sender| Self::new(sender).format(SyslogFormat::Rfc5424))
+            .map(Self::new)
             .map_err(|err| Error::new("failed to establish TLS syslog connection").with_source(err))
     }
 
@@ -194,12 +199,6 @@ impl SocketSyslogBuilder {
         self
     }
 
-    /// Sets the time zone for RFC 3164 timestamps.
-    pub fn timezone(mut self, tz: TimeZone) -> Self {
-        self.timezone = tz;
-        self
-    }
-
     /// Sets the layout used to format the message body.
     ///
     /// By default, `MSG` contains only [`Record::payload`]. Key-values,
@@ -215,11 +214,10 @@ impl SocketSyslogBuilder {
             sender,
             format,
             context,
-            timezone,
             layout,
         } = self;
         let context = context.unwrap_or_else(|| {
-            if is_unix_sender(&sender) && format == SyslogFormat::Rfc3164 {
+            if is_unix_sender(&sender) && matches!(format, SyslogFormat::Rfc3164(_)) {
                 SyslogContext::from_system().without_hostname()
             } else {
                 SyslogContext::from_system()
@@ -229,7 +227,6 @@ impl SocketSyslogBuilder {
             sender: Mutex::new(sender),
             format,
             context,
-            timezone,
             layout,
         }
     }
@@ -247,32 +244,40 @@ mod unix {
     impl SocketSyslogBuilder {
         /// Connects to a local syslog socket, trying datagram delivery first.
         ///
+        /// Defaults to RFC 3164 with system local timestamps.
+        ///
         /// # Errors
         ///
         /// Returns an error if the socket cannot be established.
         pub fn unix(path: impl AsRef<Path>) -> Result<Self, Error> {
-            Sender::unix(path).map(Self::new).map_err(make_sender_error)
+            Sender::unix(path)
+                .map(|sender| Self::new(sender).format(SyslogFormat::rfc3164()))
+                .map_err(make_sender_error)
         }
 
         /// Connects to a local Unix datagram socket.
+        ///
+        /// Defaults to RFC 3164 with system local timestamps.
         ///
         /// # Errors
         ///
         /// Returns an error if the socket cannot be established.
         pub fn unix_datagram(path: impl AsRef<Path>) -> Result<Self, Error> {
             UnixDatagramSender::connect(path)
-                .map(Self::new)
+                .map(|sender| Self::new(sender).format(SyslogFormat::rfc3164()))
                 .map_err(make_sender_error)
         }
 
         /// Connects to a local Unix stream socket with line-feed framing.
+        ///
+        /// Defaults to RFC 3164 with system local timestamps.
         ///
         /// # Errors
         ///
         /// Returns an error if the socket cannot be established.
         pub fn unix_stream(path: impl AsRef<Path>) -> Result<Self, Error> {
             UnixStreamSender::connect(path, Framing::LineFeed)
-                .map(Self::new)
+                .map(|sender| Self::new(sender).format(SyslogFormat::rfc3164()))
                 .map_err(make_sender_error)
         }
     }
@@ -298,7 +303,6 @@ pub struct SocketSyslog {
     sender: Mutex<Sender>,
     format: SyslogFormat,
     context: SyslogContext,
-    timezone: TimeZone,
     layout: Option<Box<dyn Layout>>,
 }
 
@@ -308,7 +312,7 @@ impl Append for SocketSyslog {
         let text;
         let message = if let Some(layout) = &self.layout {
             layout.format(record, diags, &mut msg_buf)?;
-            if self.format == SyslogFormat::Rfc3164 {
+            if matches!(self.format, SyslogFormat::Rfc3164(_)) {
                 text = String::from_utf8_lossy(&msg_buf);
                 text.as_bytes()
             } else {
@@ -324,13 +328,13 @@ impl Append for SocketSyslog {
 
         let severity = log_level_to_syslog_severity(record.level());
         let mut wire_buf = Vec::with_capacity(256);
-        match self.format {
-            SyslogFormat::Rfc3164 => {
+        match &self.format {
+            SyslogFormat::Rfc3164(timezone) => {
                 let time = record.time();
                 let ts = Timestamp::try_from(time).map_err(|err| {
                     Error::new("failed to format syslog message").with_source(err)
                 })?;
-                let offset = UtcOffset::from_seconds(self.timezone.to_offset(ts).seconds())
+                let offset = UtcOffset::from_seconds(timezone.to_offset(ts).seconds())
                     .ok_or_else(|| Error::new("syslog timezone offset out of range"))?;
                 logforth_syslog::format_rfc3164(
                     &mut wire_buf,
