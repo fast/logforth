@@ -20,6 +20,9 @@
 //!   the appender observes the event.
 //! - `severity_number` and `severity_text` carry the OpenTelemetry severity and name for each of
 //!   the 24 [`Level`] variants.
+//! - `EventName` comes from `"event.name"` in [`Record::metadata`] when the value is a `&'static
+//!   str`. String literals and `kv::static_str(...)` retain this provenance through `Async` and
+//!   `RecordOwned`. Other values leave `EventName` unset and the record is emitted normally.
 //! - `body` contains the formatted [`Record::payload`] as a string when nonempty. A custom
 //!   [`MakeBody`] supplies its own [`AnyValue`], such as the bytes produced by [`MakeBodyLayout`].
 //! - `trace_context` comes from [`Diagnostic`] entries when both `trace_id` and `span_id` are
@@ -104,6 +107,9 @@ use opentelemetry_sdk::logs::SdkLogRecord;
 use opentelemetry_sdk::logs::SdkLogger;
 use opentelemetry_sdk::logs::SdkLoggerProvider;
 
+// Record::metadata() key for the native OpenTelemetry event name, defined in DESIGN.md.
+const META_EVENT_NAME: &str = "event.name";
+
 // Rust compile-time callsites expose only `module_path!()` without a function name.
 // `code.module.name` is proposed in https://github.com/open-telemetry/semantic-conventions/issues/4440.
 const ATTR_CODE_MODULE_NAME: &str = "code.module.name";
@@ -117,6 +123,10 @@ const KEY_SPAN_ID: &str = "span_id";
 const KEY_SAMPLED: &str = "sampled";
 
 /// An appender that sends log records to OpenTelemetry.
+///
+/// Use `metadata: ["event.name" = "order.created"]` or `kv::static_str(...)` to set `EventName`
+/// from [`Record::metadata`]. Static strings survive `Async` and `RecordOwned` snapshots.
+/// Dynamic strings and non-string values leave the name unset while the record is emitted normally.
 ///
 /// Retain a provider clone and call [`SdkLoggerProvider::shutdown`] before exit to flush pending
 /// records, especially when the [`Logger`][logforth_core::Logger] is stored in a `static`.
@@ -234,6 +244,14 @@ impl Append for OpentelemetryLog {
         log_record.set_observed_timestamp(SystemTime::now());
         log_record.set_severity_number(log_level_to_otel_severity(record.level()));
         log_record.set_severity_text(record.level().name());
+
+        if let Some(event_name) = record
+            .metadata()
+            .get(META_EVENT_NAME)
+            .and_then(|v| v.to_static_str())
+        {
+            log_record.set_event_name(event_name);
+        }
 
         if let Some(make_body) = self.make_body.as_ref() {
             log_record.set_body(make_body.create(record, diags)?);

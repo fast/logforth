@@ -170,23 +170,18 @@ fn multi_appender_pipeline_isolates_filters_diagnostics_and_sinks() {
     let lines: Vec<_> = audit.lines().collect();
     assert_eq!(lines.len(), 2);
     for (line, level, message, attributes) in [
-        (
-            lines[0],
-            "DEBUG",
-            "invoice debug",
-            serde_json::json!({"logforth.log_target": "app::billing"}),
-        ),
+        (lines[0], "DEBUG", "invoice debug", None),
         (
             lines[1],
             "WARN",
             "settlement delayed",
-            serde_json::json!({"region": "eu-central", "amount": 99}),
+            Some(serde_json::json!({"region": "eu-central", "amount": 99})),
         ),
     ] {
         let record = serde_json::from_str::<serde_json::Value>(line).unwrap();
         assert_eq!(record["message"], message);
         assert_eq!(record["level"], level);
-        assert_eq!(record["attributes"], attributes);
+        assert_eq!(record.get("attributes"), attributes.as_ref());
         let context = &record["context"];
         assert_eq!(context["service"], "payments");
         assert_eq!(context["region"], "us-east");

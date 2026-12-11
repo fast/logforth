@@ -48,8 +48,9 @@
 //!   pipeline evaluates module/target prefixes and diagnostic context when processing the record.
 //! - **Flushing**. [`log::Log::flush`] does nothing. Use the configured sink or its guard to flush.
 //! - **Target overrides**. When `record.target()` differs from `record.module_path()`,
-//!   [`LogBridge`] prepends the `"logforth.log_target"` field so `logforth-filter-rustlog` matches
-//!   explicit `target: "..."` overrides while preserving `Record::module_path()`.
+//!   [`LogBridge`] stores the explicit target under `"log.target"` in
+//!   [`Record::metadata()`][logforth_core::record::Record::metadata]. Application fields remain in
+//!   [`Record::key_values()`][logforth_core::record::Record::key_values].
 //! - **Source location**. [`log::Record`] carries `module_path`, `file`, and `line` without a
 //!   column number, so [`Record::column()`](logforth_core::record::Record::column) returns `None`
 //!   for bridged records. `PlainTextLayout`, `TextLayout`, and `LogfmtLayout` render the missing
@@ -85,8 +86,8 @@ use logforth_core::kv::Value;
 use logforth_core::record::Level;
 use logforth_core::record::RecordBuilder;
 
-// Keep synchronized with "Appendix: Key-Value Naming Conventions" in DESIGN.md.
-const KEY_LOG_TARGET: &str = "logforth.log_target";
+// Record::metadata() target override defined in DESIGN.md.
+const KEY_LOG_TARGET: &str = "log.target";
 
 /// Adapter to use a [`Logger`] instance as a `log` crate logger.
 #[derive(Debug, Clone, Default)]
@@ -178,20 +179,16 @@ impl LogBridge {
         // payload
         builder = builder.payload(*record.args());
 
-        let collector = kv::KvCollector::collect(record.key_values(), custom_target);
+        let meta_entries;
+        if let Some(target) = custom_target {
+            meta_entries = [(Key::new(KEY_LOG_TARGET), Value::str(target))];
+            builder = builder.metadata(&meta_entries);
+        }
+
+        let collector = kv::KvCollector::collect(record.key_values());
         let owned_keys = collector.owned_keys;
         let owned_values = collector.owned_values;
         let mut kvs = collector.kvs;
-        if kvs.is_empty() {
-            if let Some(target) = custom_target {
-                let fields = [(Key::new(KEY_LOG_TARGET), Value::str(target))];
-                builder = builder.key_values(KeyValues::from(&fields));
-                self.logger.log(&builder.build());
-            } else {
-                self.logger.log(&builder.build());
-            }
-            return;
-        }
 
         for (idx, key) in &owned_keys {
             kvs[*idx].0 = Key::borrowed(key.as_str());
@@ -237,19 +234,15 @@ mod kv {
     use logforth_core::kv::Value;
     use logforth_core::kv::ValueOwned;
 
-    use crate::KEY_LOG_TARGET;
-
     pub struct KvCollector<'a> {
-        custom_target: Option<&'a str>,
         pub kvs: Vec<(Key<'a>, Value<'a>)>,
         pub owned_keys: Vec<(usize, String)>,
         pub owned_values: Vec<(usize, ValueOwned)>,
     }
 
     impl<'a> KvCollector<'a> {
-        pub fn collect(source: &'a dyn log::kv::Source, custom_target: Option<&'a str>) -> Self {
+        pub fn collect(source: &'a dyn log::kv::Source) -> Self {
             let mut collector = Self {
-                custom_target,
                 kvs: Vec::new(),
                 owned_keys: Vec::new(),
                 owned_values: Vec::new(),
@@ -265,11 +258,6 @@ mod kv {
             key: log::kv::Key<'a>,
             value: log::kv::Value<'a>,
         ) -> Result<(), log::kv::Error> {
-            if let Some(target) = self.custom_target.take() {
-                self.kvs
-                    .push((Key::new(KEY_LOG_TARGET), Value::str(target)));
-            }
-
             let idx = self.kvs.len();
             let key = if let Some(k) = key.to_static_str() {
                 Key::new(k)

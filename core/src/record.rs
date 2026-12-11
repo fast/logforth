@@ -43,6 +43,7 @@ pub struct Record<'a> {
     file: Option<RefStr<'a>>,
     line: Option<u32>,
     column: Option<u32>,
+    metadata: KeyValues<'a>,
 
     // the payload
     payload: fmt::Arguments<'a>,
@@ -112,6 +113,13 @@ impl<'a> Record<'a> {
         self.column
     }
 
+    /// Returns extensible out-of-band metadata, such as `"event.name"` or bridge routing keys.
+    ///
+    /// Application-domain fields are available through [`Record::key_values`].
+    pub const fn metadata(&self) -> KeyValues<'a> {
+        self.metadata
+    }
+
     /// Returns the formatted message arguments of the record.
     pub const fn payload(&self) -> fmt::Arguments<'a> {
         self.payload
@@ -138,6 +146,7 @@ impl<'a> Record<'a> {
                 file: self.file,
                 line: self.line,
                 column: self.column,
+                metadata: self.metadata,
                 payload: self.payload,
                 kvs: self.kvs,
             },
@@ -156,6 +165,11 @@ impl<'a> Record<'a> {
             file: self.file.map(|f| f.into_cow_static()),
             line: self.line,
             column: self.column,
+            metadata: self
+                .metadata
+                .iter()
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                .collect(),
             payload: if let Some(s) = self.payload.as_str() {
                 Cow::Borrowed(s)
             } else {
@@ -183,8 +197,8 @@ impl Default for RecordBuilder<'_> {
 }
 
 impl<'a> RecordBuilder<'a> {
-    /// Creates a new [`RecordBuilder`] with default metadata (`SystemTime::now()`, [`Level::Info`],
-    /// empty payload, and empty key-values).
+    /// Creates a builder with the current time, [`Level::Info`], and empty metadata, payload,
+    /// and application key-values.
     pub fn new() -> Self {
         RecordBuilder {
             record: Record {
@@ -194,6 +208,7 @@ impl<'a> RecordBuilder<'a> {
                 file: None,
                 line: None,
                 column: None,
+                metadata: KeyValues::empty(),
                 payload: format_args!(""),
                 kvs: KeyValues::empty(),
             },
@@ -253,6 +268,12 @@ impl<'a> RecordBuilder<'a> {
         self
     }
 
+    /// Sets [`Record::metadata`].
+    pub fn metadata(mut self, metadata: impl Into<KeyValues<'a>>) -> Self {
+        self.record.metadata = metadata.into();
+        self
+    }
+
     /// Sets [`Record::key_values`].
     pub fn key_values(mut self, kvs: impl Into<KeyValues<'a>>) -> Self {
         self.record.kvs = kvs.into();
@@ -277,6 +298,7 @@ pub struct RecordOwned {
     file: Option<Cow<'static, str>>,
     line: Option<u32>,
     column: Option<u32>,
+    metadata: Vec<(kv::KeyOwned, kv::ValueOwned)>,
 
     // the payload
     payload: Cow<'static, str>,
@@ -296,6 +318,7 @@ impl RecordOwned {
             file: self.file.as_ref().map(RefStr::from),
             line: self.line,
             column: self.column,
+            metadata: KeyValues::from(self.metadata.as_slice()),
             payload: format_args!("{}", self.payload),
             kvs: KeyValues::from(self.kvs.as_slice()),
         })

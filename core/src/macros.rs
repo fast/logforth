@@ -58,6 +58,7 @@ pub mod __private {
         logger: &Logger,
         level: Level,
         loc: &'static Location,
+        metadata: &[(Key<'_>, Value<'_>)],
         kvs: &[(Key<'_>, Value<'_>)],
         payload: fmt::Arguments<'_>,
     ) {
@@ -67,10 +68,21 @@ pub mod __private {
             .file_static(loc.source.file)
             .line(Some(loc.line))
             .column(Some(loc.column))
+            .metadata(KeyValues::from(metadata))
             .key_values(KeyValues::from(kvs))
             .payload(payload)
             .build();
         logger.log(&record);
+    }
+
+    #[inline]
+    pub fn capture_lit<T: LogValue + ?Sized>(v: &'static T) -> Value<'static> {
+        let value = v.log_value();
+        if let Some(s) = value.view().to_str() {
+            Value::static_str(s)
+        } else {
+            value
+        }
     }
 
     #[inline]
@@ -82,7 +94,19 @@ pub mod __private {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __log_impl {
-    (@entry $logger:expr, $level:expr, [$($key:literal = $value:expr),* $(,)?], $($arg:tt)+) => {{
+    (@capture $lit:literal) => {
+        $crate::__private::capture_lit(&($lit))
+    };
+    (@capture $expr:expr) => {
+        $crate::__private::capture_val(&($expr))
+    };
+    (@fields [$($key:literal = $value:expr),* $(,)?]) => {
+        &[$((
+            $crate::kv::Key::new($key),
+            $crate::__log_impl!(@capture $value),
+        )),*]
+    };
+    (@entry $logger:expr, $level:expr, $meta:tt, $kv:tt, $($arg:tt)+) => {{
         let __logforth_logger: &$crate::Logger = &($logger);
         let __logforth_level: $crate::record::Level = $level;
         if __logforth_logger.enabled(__logforth_level) {
@@ -103,10 +127,8 @@ macro_rules! __log_impl {
                         );
                     &LOC
                 },
-                &[$((
-                    $crate::kv::Key::new($key),
-                    $crate::__private::capture_val(&($value)),
-                )),*],
+                $crate::__log_impl!(@fields $meta),
+                $crate::__log_impl!(@fields $kv),
                 ::core::format_args!($($arg)+),
             );
         }
@@ -115,16 +137,14 @@ macro_rules! __log_impl {
 
 /// Logs a record at the specified [`Level`](crate::record::Level) to a [`Logger`](crate::Logger).
 ///
-/// Supports three call forms:
-/// - `log!(logger, level, "format {}", arg)` for a formatted message;
-/// - `log!(logger, level, ["key" = value, ...], "format {}", arg)` for structured fields plus a
-///   formatted message;
-/// - `log!(logger, level, ["key" = value, ...])` for structured fields with an empty message body.
+/// After the level, an optional `metadata: ["key" = value, ...]` clause supplies
+/// [`Record::metadata`][crate::record::Record::metadata]. An optional list of application fields
+/// and a formatted message may follow. Omitting the message leaves the body empty.
 ///
 /// `$logger` (any [`Logger`](crate::Logger) or reference/smart pointer dereferencing to one) and
-/// `$level` are evaluated once; structured fields and format arguments are evaluated at most once
-/// and only when enabled. Structured field keys must be string literals, and field values borrow
-/// in place without moving non-`Copy` locals.
+/// `$level` are evaluated once. Metadata, application fields, and format arguments are evaluated
+/// at most once and only when enabled. Both lists require string literal keys. String literal
+/// values retain their static provenance, and other expressions borrow non-`Copy` locals in place.
 ///
 /// # Examples
 ///
@@ -141,21 +161,35 @@ macro_rules! __log_impl {
 /// logforth_core::log!(
 ///     logger,
 ///     Level::Info2,
+///     metadata: ["event.name" = "server.started"],
 ///     ["port" = 8080, "tls" = true],
 ///     "server started"
 /// );
+/// logforth_core::log!(logger, Level::Info, metadata: ["event.name" = "server.ready"]);
 /// logforth_core::log!(logger, Level::Warn, ["error" = kv::display(&err)]);
 /// ```
 #[macro_export]
 macro_rules! log {
+    ($logger:expr, $level:expr, metadata: [$($meta:tt)*], [$($kv:tt)*] $(,)?) => {
+        $crate::__log_impl!(@entry $logger, $level, [$($meta)*], [$($kv)*], "")
+    };
+    ($logger:expr, $level:expr, metadata: [$($meta:tt)*], [$($kv:tt)*], $($arg:tt)+) => {
+        $crate::__log_impl!(@entry $logger, $level, [$($meta)*], [$($kv)*], $($arg)+)
+    };
+    ($logger:expr, $level:expr, metadata: [$($meta:tt)*] $(,)?) => {
+        $crate::__log_impl!(@entry $logger, $level, [$($meta)*], [], "")
+    };
+    ($logger:expr, $level:expr, metadata: [$($meta:tt)*], $($arg:tt)+) => {
+        $crate::__log_impl!(@entry $logger, $level, [$($meta)*], [], $($arg)+)
+    };
     ($logger:expr, $level:expr, [$($kv:tt)*] $(,)?) => {
-        $crate::__log_impl!(@entry $logger, $level, [$($kv)*], "")
+        $crate::__log_impl!(@entry $logger, $level, [], [$($kv)*], "")
     };
     ($logger:expr, $level:expr, [$($kv:tt)*], $($arg:tt)+) => {
-        $crate::__log_impl!(@entry $logger, $level, [$($kv)*], $($arg)+)
+        $crate::__log_impl!(@entry $logger, $level, [], [$($kv)*], $($arg)+)
     };
     ($logger:expr, $level:expr, $($arg:tt)+) => {
-        $crate::__log_impl!(@entry $logger, $level, [], $($arg)+)
+        $crate::__log_impl!(@entry $logger, $level, [], [], $($arg)+)
     };
 }
 

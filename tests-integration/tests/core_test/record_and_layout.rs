@@ -16,6 +16,7 @@ use std::cmp::Ordering;
 use std::time::Duration;
 use std::time::SystemTime;
 
+use logforth::layout::json::JsonLayout;
 use logforth_core::append::Testing;
 use logforth_core::builder;
 use logforth_core::diagnostic::Diagnostic;
@@ -31,6 +32,7 @@ use logforth_core::record::Record;
 use logforth_core::record::RecordBuilder;
 use tests_integration::FailingDiagnostic;
 use tests_integration::RecordingErrorSink;
+use tests_integration::render_layout;
 
 #[derive(Debug, PartialEq, Eq)]
 struct RecordSnapshot {
@@ -114,6 +116,36 @@ fn level_filter_predicates_partition_severity_space_consistently() {
             }
         }
     }
+}
+
+#[test]
+fn metadata_round_trips_independently_of_layout_fields() {
+    let metadata = [
+        (Key::new("internal"), Value::u64(42)),
+        (Key::new("shared"), Value::static_str("first")),
+        (Key::new("shared"), Value::static_str("last")),
+    ];
+    let fields = [(Key::new("shared"), Value::static_str("application"))];
+    let record = RecordBuilder::new()
+        .metadata(&metadata)
+        .key_values(&fields)
+        .build();
+    let rebuilt = record.to_builder().build();
+
+    let check = |r: &Record<'_>| {
+        assert_eq!(
+            r.metadata().get("shared").unwrap().to_static_str(),
+            Some("last")
+        );
+        let rendered = render_layout(&JsonLayout::default(), r, &());
+        let json = serde_json::from_str::<serde_json::Value>(&rendered).unwrap();
+        assert_eq!(
+            json["attributes"],
+            serde_json::json!({"shared": "application"})
+        );
+    };
+    check(&rebuilt);
+    rebuilt.to_owned().with(|r| check(&r));
 }
 
 #[test]

@@ -132,6 +132,80 @@ fn all_macro_levels_and_argument_forms_capture_callsite_location_and_fields() {
 }
 
 #[test]
+fn macro_captures_string_provenance_and_mixed_expressions() {
+    const CONST_STR: &str = "constant";
+    let sink = RecordingAppender::default();
+    let logger = builder().append(sink.clone()).build();
+    let label = String::from("local");
+    let borrowed = label.as_str();
+    let n = 5;
+
+    logforth_core::info!(
+        logger,
+        [
+            "literal" = "lit",
+            "raw" = r#"raw"#,
+            "borrowed" = borrowed,
+            "constant" = kv::static_str(CONST_STR),
+            "neg" = -n,
+            "neg_sum" = -(n + 1),
+            "minus_one" = -1,
+            "min_i8" = -128i8,
+            "bytes" = b"hi",
+            "block" = const { 3 },
+            "bool" = true,
+        ]
+    );
+
+    sink.events()[0].record.with(|r| {
+        let fields = r.key_values();
+        for (key, expected) in [("literal", "lit"), ("raw", "raw"), ("constant", CONST_STR)] {
+            assert_eq!(fields.get(key).unwrap().to_static_str(), Some(expected));
+        }
+        let local = fields.get("borrowed").unwrap();
+        assert_eq!(local.to_str(), Some("local"));
+        assert_eq!(local.to_static_str(), None);
+        for (key, expected) in [
+            ("neg", -5),
+            ("neg_sum", -6),
+            ("minus_one", -1),
+            ("min_i8", -128),
+            ("block", 3),
+        ] {
+            assert_eq!(fields.get(key).unwrap().to_i64(), Some(expected));
+        }
+        assert_eq!(fields.get("bytes").unwrap().to_bytes(), Some(&b"hi"[..]));
+        assert_eq!(fields.get("bool").unwrap().to_bool(), Some(true));
+    });
+}
+
+#[test]
+fn metadata_clause_supports_optional_fields_and_message() {
+    let sink = RecordingAppender::default();
+    let logger = builder().append(sink.clone()).build();
+    logforth_core::info!(logger, metadata: ["id" = 1], ["id" = 10], "item {}", 1);
+    logforth_core::info!(logger, metadata: ["id" = 2], ["id" = 20]);
+    logforth_core::info!(logger, metadata: ["id" = 3], "item {}", 3);
+    logforth_core::info!(logger, metadata: ["id" = 4]);
+
+    let events = sink.events();
+    let expected = [
+        (1, Some(10), "item 1"),
+        (2, Some(20), ""),
+        (3, None, "item 3"),
+        (4, None, ""),
+    ];
+    assert_eq!(events.len(), expected.len());
+    for (event, (id, field, message)) in events.iter().zip(expected) {
+        event.record.with(|r| {
+            assert_eq!(r.metadata().get("id").unwrap().to_i64(), Some(id));
+            assert_eq!(r.key_values().get("id").and_then(|v| v.to_i64()), field);
+            assert_eq!(r.payload().to_string(), message);
+        });
+    }
+}
+
+#[test]
 fn macro_borrows_mutable_references_during_capture() {
     let sink = RecordingAppender::default();
     let logger = builder().append(sink.clone()).build();
@@ -179,6 +253,10 @@ fn macro_evaluates_logger_and_level_once_and_skips_disabled_arguments() {
     logforth_core::log!(
         get_logger("disabled_logger"),
         get_level("disabled_level", Level::Debug),
+        metadata: ["meta" = {
+            steps.borrow_mut().push("disabled_meta");
+            0
+        }],
         ["kv" = {
             steps.borrow_mut().push("disabled_kv");
             1

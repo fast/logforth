@@ -92,7 +92,7 @@ fn max_level_and_enabled_reflect_appender_filters() {
 }
 
 #[test]
-fn record_metadata_and_logforth_log_target_precedence() {
+fn bridge_preserves_source_location_and_isolates_target_overrides() {
     let filter = RustLogFilterBuilder::from_spec("info,my_app::query=warn")
         .unwrap()
         .build();
@@ -111,16 +111,21 @@ fn record_metadata_and_logforth_log_target_precedence() {
         assert_eq!(r.file_static(), Some("src/main.rs"));
         assert_eq!(r.line(), Some(42));
         assert!(r.key_values().is_empty());
+        assert!(r.metadata().is_empty());
     });
 
     let module = String::from("my_app::query");
     let file = String::from("src/query.rs");
-    let fields = [("target", "my_app::query")];
-    for (module, target, extra) in [
-        (Some(module.as_str()), "app", false),
-        (Some(module.as_str()), "app", true),
-        (Some(module.as_str()), "", false),
-        (None, "app", false),
+    let fields = [
+        ("log.target", "my_app::query"),
+        ("logforth.log_target", "my_app::query"),
+    ];
+    for (module, target, extra, expected_target) in [
+        (Some(module.as_str()), "app", false, Some("app")),
+        (Some(module.as_str()), "app", true, Some("app")),
+        (Some(module.as_str()), "", false, Some("")),
+        (None, "app", false, Some("app")),
+        (None, "", false, None),
     ] {
         let mut record = log::Record::builder();
         record
@@ -142,10 +147,15 @@ fn record_metadata_and_logforth_log_target_precedence() {
             assert_eq!(r.file(), Some(file.as_str()));
             assert_eq!(r.file_static(), None);
             assert_eq!(r.line(), Some(8));
+            assert_eq!(
+                r.metadata().get("log.target").and_then(|v| v.to_str()),
+                expected_target
+            );
             let mut pairs = r.key_values().iter().map(|(k, v)| (k.as_str(), v.to_str()));
-            assert_eq!(pairs.next(), Some(("logforth.log_target", Some(target))));
             if extra {
-                assert_eq!(pairs.next(), Some(("target", Some("my_app::query"))));
+                for (key, value) in fields {
+                    assert_eq!(pairs.next(), Some((key, Some(value))));
+                }
             }
             assert_eq!(pairs.next(), None);
         });
@@ -157,7 +167,7 @@ fn record_metadata_and_logforth_log_target_precedence() {
         .module_path_static(Some("app"))
         .target("my_app::query")
         .args(format_args!("quiet target"))
-        .key_values(&[("target", "app")]);
+        .key_values(&[("log.target", "app"), ("logforth.log_target", "app")]);
     let before = appender.events().len();
     assert!(bridge.enabled(quiet.build().metadata()));
     bridge.log(&quiet.build());
@@ -321,7 +331,7 @@ fn fallible_kv_source_and_failing_serde_never_panic() {
     appender.events()[0].record.with(|r| {
         let fields = r.key_values();
         assert_eq!(
-            fields.get("logforth.log_target").unwrap().to_str(),
+            r.metadata().get("log.target").unwrap().to_str(),
             Some("audit")
         );
         assert_eq!(fields.get("first").unwrap().to_u64(), Some(7));
