@@ -76,6 +76,30 @@ fn gcl_layout_maps_severity_bands_omits_empty_source_location_and_preserves_pref
 }
 
 #[test]
+fn gcl_layout_serializes_named_events_with_and_without_payload() {
+    let layout = GoogleCloudLoggingLayout::new();
+    let request = RecordBuilder::new()
+        .event_name(Some("http.request"))
+        .payload(format_args!("GET /health"))
+        .build();
+    let raw = render_layout(&layout, &request, &());
+    let request = serde_json::from_str::<serde_json::Value>(&raw).unwrap();
+    assert_eq!(request["event_name"], "http.request");
+    assert_eq!(request["message"], "GET /health");
+
+    let fields = [(Key::new("port"), Value::u64(8080))];
+    let ready = RecordBuilder::new()
+        .event_name(Some("server.ready"))
+        .key_values(fields.as_slice())
+        .build();
+    let raw = render_layout(&layout, &ready, &());
+    let ready = serde_json::from_str::<serde_json::Value>(&raw).unwrap();
+    assert_eq!(ready["event_name"], "server.ready");
+    assert_eq!(ready["message"], "");
+    assert_eq!(ready["port"], 8080);
+}
+
+#[test]
 fn gcl_layout_routes_trace_fields_stringifies_labels_overrides_diags_and_preserves_128bit_numbers()
 {
     let ts = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);

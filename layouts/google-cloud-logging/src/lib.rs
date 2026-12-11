@@ -15,11 +15,11 @@
 //! Single-line JSON layout for [Google Cloud Structured Logging].
 //!
 //! [`GoogleCloudLoggingLayout`] implements [`Layout`] by serializing each [`Record`] and its
-//! [`Diagnostic`] context as a single-line JSON object whose top-level keys match Google Cloud
-//! Logging's special payload fields:
+//! [`Diagnostic`] context as a single-line JSON object with the following top-level fields:
 //! - `severity`: [`Record::level`] maps to one of eight Google Cloud `LogSeverity` values: `DEBUG`,
 //!   `INFO`, `NOTICE`, `WARNING`, `ERROR`, `CRITICAL`, `ALERT`, or `EMERGENCY`;
 //! - `timestamp`: UTC RFC 3339 timestamp derived from [`Record::time`];
+//! - `event_name`: [`Record::event_name`] (omitted when unset);
 //! - `message`: [`Record::payload`];
 //! - `logging.googleapis.com/labels`: indexed string labels selected via
 //!   [`GoogleCloudLoggingLayout::label_keys`] (omitted when empty);
@@ -106,8 +106,8 @@ const KEY_SAMPLED: &str = "sampled";
 /// top-level `jsonPayload` by default, or routed to `logging.googleapis.com/labels` as JSON strings
 /// when their keys are registered via [`GoogleCloudLoggingLayout::label_keys`]. Explicit
 /// [`Record::key_values`] override colliding [`Diagnostic`] entries. Avoid reusing special
-/// top-level keys (`severity`, `timestamp`, `message`, or `logging.googleapis.com/*`) for custom
-/// payload fields.
+/// top-level keys (`severity`, `timestamp`, `event_name`, `message`, or `logging.googleapis.com/*`)
+/// for custom payload fields.
 ///
 /// # Errors
 ///
@@ -239,6 +239,8 @@ struct RecordLine<'a> {
     extra_fields: BTreeMap<KeyOwned, ValueOwned>,
     severity: &'a str,
     timestamp: jiff::Timestamp,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    event_name: Option<&'a str>,
     message: std::fmt::Arguments<'a>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     #[serde(rename = "logging.googleapis.com/labels")]
@@ -340,6 +342,7 @@ impl Layout for GoogleCloudLoggingLayout {
             extra_fields: payload_fields,
             timestamp,
             severity: level_to_gcp_severity(record.level()),
+            event_name: record.event_name(),
             message: record.payload(),
             labels,
             trace,
