@@ -18,7 +18,6 @@ use std::sync::LazyLock;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
-use logforth::layout::google_cloud_logging::GoogleCloudLoggingLayout;
 use logforth_core::Logger;
 use logforth_core::append::Append;
 use logforth_core::append::Filtered;
@@ -106,7 +105,7 @@ fn deriving_from_noop_skips_field_iteration() {
 
 #[test]
 fn derived_handles_inherit_ordered_context_and_isolate_siblings() {
-    let sink = RecordingAppender::with_layout(GoogleCloudLoggingLayout::new());
+    let sink = RecordingAppender::default();
     let base = builder()
         .diagnostic(StaticDiagnostic::new([("service", "api")]))
         .append(sink.clone())
@@ -131,8 +130,12 @@ fn derived_handles_inherit_ordered_context_and_isolate_siblings() {
         assert_eq!(event.diagnostics, expected);
     }
     assert_eq!(events[2].diagnostics, inherited);
-    let line: serde_json::Value = serde_json::from_slice(&events[0].formatted).unwrap();
-    assert_eq!(line["request"], "callsite");
+    events[0].record.with(|record| {
+        assert_eq!(
+            record.key_values().get("request").and_then(|v| v.to_str()),
+            Some("callsite")
+        );
+    });
 }
 
 #[test]

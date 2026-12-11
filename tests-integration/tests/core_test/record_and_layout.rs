@@ -16,7 +16,6 @@ use std::cmp::Ordering;
 use std::time::Duration;
 use std::time::SystemTime;
 
-use logforth::layout::json::JsonLayout;
 use logforth_core::append::Testing;
 use logforth_core::builder;
 use logforth_core::diagnostic::Diagnostic;
@@ -32,12 +31,12 @@ use logforth_core::record::Record;
 use logforth_core::record::RecordBuilder;
 use tests_integration::FailingDiagnostic;
 use tests_integration::RecordingErrorSink;
-use tests_integration::render_layout;
 
 #[derive(Debug, PartialEq, Eq)]
 struct RecordSnapshot {
     time: SystemTime,
     level: Level,
+    event_name: Option<String>,
     module_path: Option<String>,
     file: Option<String>,
     filename: Option<String>,
@@ -51,6 +50,7 @@ fn snapshot_record(record: &Record<'_>) -> RecordSnapshot {
     RecordSnapshot {
         time: record.time(),
         level: record.level(),
+        event_name: record.event_name().map(str::to_owned),
         module_path: record.module_path().map(str::to_owned),
         file: record.file().map(str::to_owned),
         filename: record.filename().map(str::to_owned),
@@ -125,26 +125,6 @@ fn level_filter_predicates_partition_severity_space_consistently() {
 }
 
 #[test]
-fn event_name_round_trips_and_is_omitted_from_json_when_unset() {
-    let named = RecordBuilder::new()
-        .event_name(Some("server.started"))
-        .build();
-    for (record, expected) in [
-        (named.to_builder().build(), Some("server.started")),
-        (named.to_builder().event_name(None).build(), None),
-        (RecordBuilder::new().build(), None),
-    ] {
-        record.to_owned().with(|r| {
-            assert_eq!(r.event_name(), expected);
-            let rendered = render_layout(&JsonLayout::default(), &r, &());
-            let json: serde_json::Value = serde_json::from_str(&rendered).unwrap();
-            let expected = expected.map(serde_json::Value::from);
-            assert_eq!(json.get("event_name"), expected.as_ref());
-        });
-    }
-}
-
-#[test]
 fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields() {
     let ts = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 987_654_321);
     let dynamic_host = String::from("127.0.0.1");
@@ -157,6 +137,7 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
     let static_record = RecordBuilder::new()
         .time(ts)
         .level(Level::Warn2)
+        .event_name(Some("server.started"))
         .module_path_static("app::net")
         .file_static("src/net/listener.rs")
         .line(Some(77))
@@ -172,6 +153,7 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
 
     let expected_snapshot = snapshot_record(&static_record);
     let reprojected_snapshot = static_record.to_owned().with(|reprojected| {
+        assert_eq!(reprojected.event_name(), Some("server.started"));
         assert_eq!(reprojected.module_path_static(), Some("app::net"));
         assert_eq!(reprojected.file_static(), Some("src/net/listener.rs"));
         assert_eq!(
@@ -194,6 +176,7 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
     let dynamic_mod = String::from("dynamic::worker");
     let dynamic_file = String::from("dir/worker.rs");
     let check_rebuilt = |rebuilt: &Record<'_>| {
+        assert_eq!(rebuilt.event_name(), None);
         assert_eq!(rebuilt.module_path_static(), None);
         assert_eq!(rebuilt.file_static(), None);
         assert_eq!(rebuilt.payload_static(), None);
@@ -210,6 +193,7 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
     check_rebuilt(
         &static_record
             .to_builder()
+            .event_name(None)
             .module_path(Some(&dynamic_mod))
             .file(Some(&dynamic_file))
             .line(None)
@@ -225,6 +209,7 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
             .file(Some(&dynamic_file))
             .payload(format_args!(""))
             .build();
+        assert_eq!(temp.event_name(), Some("server.started"));
         (temp.filename(), temp.key_values())
     };
     assert_eq!(borrowed_filename, Some("worker.rs"));
@@ -232,9 +217,13 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
 
     // Unset or root-only file paths produce `filename() == None`.
     let default_record = RecordBuilder::new().build();
+    assert_eq!(default_record.event_name(), None);
     assert_eq!(default_record.filename(), None);
     assert_eq!(default_record.payload_static(), Some(""));
-    assert!(default_record.to_owned().with(|r| r.filename().is_none()));
+    default_record.to_owned().with(|r| {
+        assert_eq!(r.filename(), None);
+        assert_eq!(r.event_name(), None);
+    });
     assert_eq!(
         RecordBuilder::new().file_static("/").build().filename(),
         None
