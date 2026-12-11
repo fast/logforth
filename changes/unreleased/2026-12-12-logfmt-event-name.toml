@@ -1,0 +1,4 @@
+changes = [
+  { category = "feature", text = "Emit `Record::event_name()` as an optional `event_name` field after `level` in `LogfmtLayout`." },
+]
+crates = ["logforth-layout-logfmt"]

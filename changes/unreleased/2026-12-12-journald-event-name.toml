@@ -1,0 +1,4 @@
+changes = [
+  { category = "feature", text = "Emit `Record::event_name()` as the `EVENT_NAME` journal field in `Journald` when present." },
+]
+crates = ["logforth-append-journald"]

@@ -1,0 +1,4 @@
+changes = [
+  { category = "feature", text = "Serialize `Record::event_name()` as an optional top-level `\"event_name\"` field in `GoogleCloudLoggingLayout`." },
+]
+crates = ["logforth-layout-google-cloud-logging"]

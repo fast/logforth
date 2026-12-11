@@ -1,0 +1,4 @@
+changes = [
+  { category = "feature", text = "Map `Record::event_name()` to RFC 5424 `MSGID` in `SocketSyslog` (`-` when unset)." },
+]
+crates = ["logforth-append-syslog"]

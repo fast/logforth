@@ -1,0 +1,4 @@
+changes = [
+  { category = "feature", text = "Render `Record::event_name()` as optional `event_name=<name>` in `TextLayout`." },
+]
+crates = ["logforth-layout-text"]

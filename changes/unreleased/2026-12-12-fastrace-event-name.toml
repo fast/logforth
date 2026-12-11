@@ -1,0 +1,4 @@
+changes = [
+  { category = "feature", text = "Use `Record::event_name()` as the `fastrace::Event` name in `FastraceEvent` when present, attaching non-empty payloads as a `\"message\"` property." },
+]
+crates = ["logforth-append-fastrace"]
