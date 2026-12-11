@@ -158,7 +158,7 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 |             | [`JsonLayout`]                                                        | `layout-json`                    | Single-line JSON output.                                                         |
 |             | [`GoogleCloudLoggingLayout`]                                          | `layout-google-cloud-logging`    | Structured JSON output for Google Cloud Logging.                                 |
 | Filters     | [`LevelFilter`]                                                       | *built-in*                       | Filter records by severity threshold.                                            |
-|             | [`RustLogFilter`]                                                     | `filter-rustlog`                 | Filter by module or target prefix using `RUST_LOG` directives.                   |
+|             | [`RustLogFilter`]                                                     | `filter-rustlog`                 | Filter by module path prefix using `RUST_LOG` directives.                        |
 | Diagnostics | [`StaticDiagnostic`]                                                  | *built-in*                       | Attach fixed key-value fields such as service name or version.                   |
 |             | [`ThreadLocalDiagnostic`]                                             | *built-in*                       | Attach scoped key-value fields on the current thread.                            |
 |             | [`TaskLocalDiagnostic`]                                               | `diagnostic-task-local`          | Attach scoped key-value fields to an async `Future`.                             |
