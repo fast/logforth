@@ -275,6 +275,17 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
     assert_eq!(direct_buf, owned_buf);
 
     let base = RecordBuilder::new().time(SystemTime::UNIX_EPOCH).build();
+    let named = base
+        .to_builder()
+        .event_name(Some("http.listen"))
+        .key_values(&kvs[..1])
+        .payload(format_args!("listening on 0.0.0.0"))
+        .build();
+    assert_eq!(
+        render_layout(&layout, &named, &diags),
+        "0   INFO listening on 0.0.0.0 event_name=http.listen port=8080 env=prod"
+    );
+
     let empty = "";
     let payload = format_args!("{empty}");
     for record in [base.to_builder().payload(payload).build(), base] {
@@ -286,6 +297,12 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
         let record = record.to_builder().key_values(&kvs[..1]).build();
         layout.format(&record, &diags, &mut buf).unwrap();
         assert_eq!(buf, b"0   INFO port=8080 env=prod");
+
+        let named = record.to_builder().event_name(Some("server.ready")).build();
+        assert_eq!(
+            render_layout(&layout, &named, &diags),
+            "0   INFO event_name=server.ready port=8080 env=prod"
+        );
     }
 
     let file_only = RecordBuilder::new()

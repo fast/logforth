@@ -31,9 +31,9 @@ use crate::record::Record;
 ///
 /// Timestamps are rendered as signed nanoseconds relative to [`SystemTime::UNIX_EPOCH`], followed
 /// by the right-aligned 6-character severity name, module path, source location, message payload,
-/// [`Record::key_values`], and [`Diagnostic`] entries. The source location is
-/// `filename:line:column` when [`Record::filename`] is set, defaulting an unset line or column to
-/// `0`. The location is omitted when the filename is unset.
+/// optional `event_name=<name>`, [`Record::key_values`], and [`Diagnostic`] entries. The source
+/// location is `filename:line:column` when [`Record::filename`] is set, defaulting an unset line or
+/// column to `0`. The location is omitted when the filename is unset.
 ///
 /// ```text
 /// 1760092868730397000  ERROR simple: simple.rs:24:5 Hello error!
@@ -118,6 +118,9 @@ impl Layout for PlainTextLayout {
             writer.0.pop();
         }
 
+        if let Some(event_name) = record.event_name() {
+            write!(writer, " event_name={event_name}").map_err(make_error)?;
+        }
         record.key_values().visit(&mut writer)?;
         diags.visit(&mut writer)
     }
