@@ -173,9 +173,21 @@ fn journald_maps_severity_bands_and_encodes_envelope_and_multiline_messages() {
         Some(std::process::id().to_string().as_bytes())
     );
     assert_eq!(find_field(&bare_fields, "SYSLOG_IDENTIFIER"), None);
+    assert_eq!(find_field(&bare_fields, "EVENT_NAME"), None);
     assert_eq!(find_field(&bare_fields, "CODE_FILE"), None);
     assert_eq!(find_field(&bare_fields, "CODE_MODULE"), None);
     assert_eq!(find_field(&bare_fields, "CODE_LINE"), None);
+
+    let named = RecordBuilder::new()
+        .event_name(Some("order.created"))
+        .build();
+    appender.append(&named, &()).unwrap();
+    let fields = parse_journal_entry(&recv_record_datagram(&listener));
+    assert_eq!(
+        find_field(&fields, "EVENT_NAME"),
+        Some(&b"order.created"[..])
+    );
+    assert_eq!(find_field(&fields, "MESSAGE"), Some(&b""[..]));
 
     // Full source location fields.
     let code = 42;

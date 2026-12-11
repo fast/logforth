@@ -120,7 +120,8 @@ fn validate_socket_path(path: &Path) -> Result<(), Error> {
 /// - `CODE_FILE`: [`Record::file`], when present.
 /// - `CODE_LINE`: [`Record::line`], when present.
 ///
-/// It also emits `CODE_MODULE` from [`Record::module_path`] when present.
+/// It also emits `CODE_MODULE` from [`Record::module_path`] and `EVENT_NAME` from
+/// [`Record::event_name`] when their respective values are present.
 ///
 /// [standard journal fields]: https://www.freedesktop.org/software/systemd/man/systemd.journal-fields.html
 ///
@@ -342,6 +343,13 @@ impl Append for Journald {
             FieldName::WellFormed("MESSAGE"),
             record.payload(),
         );
+        if let Some(event_name) = record.event_name() {
+            put_field_bytes(
+                &mut buffer,
+                FieldName::WellFormed("EVENT_NAME"),
+                event_name.as_bytes(),
+            );
+        }
 
         writeln!(&mut buffer, "SYSLOG_PID={}", std::process::id()).unwrap();
         if !self.syslog_identifier.is_empty() {

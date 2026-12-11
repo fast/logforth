@@ -41,6 +41,7 @@ Inspect structured fields with `journalctl -t my-service -o verbose` or `journal
 | :------------------------ | :----------------------------------------------------------------------------------------------------------------------------------------- |
 | `PRIORITY`                | Decimal syslog priority `"0"`..=`"7"` mapped from `Record::level()` (see table below).                                                     |
 | `MESSAGE`                 | Formatted `Record::payload()`; multiline messages are preserved.                                                                           |
+| `EVENT_NAME`              | `Record::event_name()`, emitted when present.                                                                                              |
 | `SYSLOG_PID`              | Current process ID (`std::process::id()`).                                                                                                 |
 | `SYSLOG_IDENTIFIER`       | Defaults to the current executable file name; override via `with_syslog_identifier(...)` or pass `""` to omit.                             |
 | `CODE_FILE` / `CODE_LINE` | `Record::file()` and `Record::line()`, emitted when present.                                                                               |
