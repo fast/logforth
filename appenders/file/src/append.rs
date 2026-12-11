@@ -16,7 +16,6 @@ use std::num::NonZeroU64;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::MutexGuard;
 
 use jiff::tz::TimeZone;
 use logforth_core::append::Append;
@@ -26,8 +25,9 @@ use logforth_core::layout::Layout;
 use logforth_core::layout::PlainTextLayout;
 use logforth_core::record::Record;
 
+use crate::rolling::RollingFileConfig;
 use crate::rolling::RollingFileWriter;
-use crate::rolling::RollingFileWriterBuilder;
+use crate::rolling::SegmentFiles;
 use crate::rotation::Rotation;
 
 /// Builder for creating [`File`] appenders.
@@ -36,7 +36,9 @@ use crate::rotation::Rotation;
 /// and retention settings, and finalize with [`build`](Self::build).
 #[derive(Debug)]
 pub struct FileBuilder {
-    builder: RollingFileWriterBuilder,
+    files: SegmentFiles,
+    max_files: Option<NonZeroUsize>,
+    timezone: TimeZone,
     layout: Box<dyn Layout>,
 }
 
@@ -48,7 +50,15 @@ impl FileBuilder {
     /// the extension (for example, `FileBuilder::new(dir, "my_app").filename_suffix("log")`).
     pub fn new(basedir: impl Into<PathBuf>, filename: impl Into<String>) -> Self {
         Self {
-            builder: RollingFileWriterBuilder::new(basedir, filename),
+            files: SegmentFiles {
+                basedir: basedir.into(),
+                filename: filename.into(),
+                filename_suffix: None,
+                rotation: Rotation::Never,
+                max_size: None,
+            },
+            max_files: None,
+            timezone: TimeZone::system(),
             layout: Box::new(PlainTextLayout::default()),
         }
     }
@@ -65,35 +75,40 @@ impl FileBuilder {
     /// At most one leading `.` is stripped, and an empty string clears a previously configured
     /// suffix.
     pub fn filename_suffix(mut self, suffix: impl Into<String>) -> Self {
-        self.builder = self.builder.filename_suffix(suffix);
+        let suffix = suffix.into();
+        self.files.filename_suffix = if suffix.is_empty() {
+            None
+        } else {
+            Some(suffix.strip_prefix('.').unwrap_or(&suffix).to_owned())
+        };
         self
     }
 
     /// Configures time-based rotation at the start of each minute in the configured
     /// [`timezone`](Self::timezone).
     pub fn rollover_minutely(mut self) -> Self {
-        self.builder = self.builder.rotation(Rotation::Minutely);
+        self.files.rotation = Rotation::Minutely;
         self
     }
 
     /// Configures time-based rotation at the start of each hour in the configured
     /// [`timezone`](Self::timezone).
     pub fn rollover_hourly(mut self) -> Self {
-        self.builder = self.builder.rotation(Rotation::Hourly);
+        self.files.rotation = Rotation::Hourly;
         self
     }
 
     /// Configures time-based rotation at the start of each calendar day (`00:00`) in the
     /// configured [`timezone`](Self::timezone).
     pub fn rollover_daily(mut self) -> Self {
-        self.builder = self.builder.rotation(Rotation::Daily);
+        self.files.rotation = Rotation::Daily;
         self
     }
 
     /// Sets the timezone used for time-based rotation boundaries and period filenames
     /// (default: [`TimeZone::system()`]).
     pub fn timezone(mut self, tz: TimeZone) -> Self {
-        self.builder = self.builder.timezone(tz);
+        self.timezone = tz;
         self
     }
 
@@ -104,7 +119,7 @@ impl FileBuilder {
     /// again beforehand. Segments are numbered in ascending order starting from `1` within each
     /// rotation period.
     pub fn rollover_size(mut self, n: NonZeroU64) -> Self {
-        self.builder = self.builder.max_file_size(n);
+        self.files.max_size = Some(n);
         self
     }
 
@@ -115,7 +130,7 @@ impl FileBuilder {
     /// removed on a best-effort basis during [`build`](Self::build) and pruned on each rollover;
     /// the active segment is never removed.
     pub fn max_log_files(mut self, n: NonZeroUsize) -> Self {
-        self.builder = self.builder.max_log_files(n);
+        self.max_files = Some(n);
         self
     }
 
@@ -136,9 +151,15 @@ impl FileBuilder {
     /// * Creating or resolving `basedir`, scanning existing segments, or opening the initial
     ///   segment file fails.
     pub fn build(self) -> Result<File, Error> {
-        let FileBuilder { builder, layout } = self;
-        let writer = builder.build()?;
-        Ok(File::new(writer, layout))
+        let writer = RollingFileWriter::open(RollingFileConfig {
+            files: self.files,
+            max_files: self.max_files,
+            timezone: self.timezone,
+        })?;
+        Ok(File {
+            writer: Mutex::new(writer),
+            layout: self.layout,
+        })
     }
 }
 
@@ -153,23 +174,12 @@ pub struct File {
     layout: Box<dyn Layout>,
 }
 
-impl File {
-    fn new(writer: RollingFileWriter, layout: Box<dyn Layout>) -> Self {
-        let writer = Mutex::new(writer);
-        Self { writer, layout }
-    }
-
-    fn writer(&self) -> MutexGuard<'_, RollingFileWriter> {
-        self.writer.lock().unwrap_or_else(|e| e.into_inner())
-    }
-}
-
 impl Append for File {
     fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
         let mut bytes = Vec::with_capacity(256);
         self.layout.format(record, diags, &mut bytes)?;
         bytes.push(b'\n');
-        let mut writer = self.writer();
+        let mut writer = self.writer.lock().unwrap_or_else(|e| e.into_inner());
         writer.write_all(&bytes)
     }
 }
