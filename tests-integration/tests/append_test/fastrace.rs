@@ -130,6 +130,48 @@ fn fastrace_event_records_payloads_structured_fields_and_nested_spans_on_flush()
 }
 
 #[test]
+fn fastrace_event_records_named_events_with_optional_messages() {
+    let _ = global_spans();
+    let trace_id = TraceId(0x1004);
+    let logger = LoggerBuilder::new().append(FastraceEvent::new()).build();
+
+    {
+        let root = Span::root("orders", SpanContext::new(trace_id, SpanId(0)));
+        let _guard = root.set_local_parent();
+        logforth::info!(
+            logger,
+            event_name = "order.created",
+            ["id" = 42u64],
+            "created order"
+        );
+        logforth::info!(logger, event_name = "order.closed", ["id" = 42u64]);
+    }
+    fastrace::flush();
+
+    let spans = spans_for_trace(trace_id);
+    let [created, closed] = spans[0].events.as_slice() else {
+        panic!("expected two order events");
+    };
+    assert_eq!(created.name, "order.created");
+    assert_eq!(
+        created.properties,
+        [
+            (Cow::Borrowed("level"), Cow::Borrowed("INFO")),
+            (Cow::Borrowed("message"), Cow::Borrowed("created order")),
+            (Cow::Borrowed("id"), Cow::Borrowed("42")),
+        ]
+    );
+    assert_eq!(closed.name, "order.closed");
+    assert_eq!(
+        closed.properties,
+        [
+            (Cow::Borrowed("level"), Cow::Borrowed("INFO")),
+            (Cow::Borrowed("id"), Cow::Borrowed("42")),
+        ]
+    );
+}
+
+#[test]
 fn fastrace_event_skips_untraced_and_unsampled_logs_and_propagates_sampled_visitor_errors() {
     let _ = global_spans();
     let appender = FastraceEvent::new();

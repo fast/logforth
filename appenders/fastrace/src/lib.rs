@@ -16,11 +16,13 @@
 //!
 //! [`FastraceEvent`] records log events onto the active thread-local [`fastrace`] span via
 //! [`LocalSpan::add_event`]:
-//! - Event name: formatted [`Record::payload`];
+//! - [`Event::new`] uses [`Record::event_name`] when set and falls back to the formatted
+//!   [`Record::payload`] otherwise.
 //! - Event timestamp: recorded natively by `fastrace` in
 //!   [`EventRecord::timestamp_unix_ns`](fastrace::collector::EventRecord::timestamp_unix_ns);
-//! - Event properties: `("level", record.level().name())`, followed by [`Record::key_values`] and
-//!   active [`Diagnostic`] entries formatted as strings.
+//! - Event properties start with `("level", record.level().name())`. Named events include the
+//!   non-empty payload as a `"message"` property. [`Record::key_values`] and active [`Diagnostic`]
+//!   entries follow as strings.
 //!
 //! [`FastraceEvent::append`] only records events when the current thread has a sampled local parent
 //! span (`sampled == true`) and the `fastrace/enable` Cargo feature is active in the final binary.
@@ -105,8 +107,19 @@ impl Append for FastraceEvent {
             None => Cow::Owned(record.payload().to_string()),
         };
 
-        let mut properties = Vec::with_capacity(1 + record.key_values().len());
+        let (event_name, message_prop) = match record.event_name() {
+            Some(name) => (
+                Cow::Borrowed(name),
+                (!message.is_empty()).then_some(message),
+            ),
+            None => (message, None),
+        };
+        let mut properties =
+            Vec::with_capacity(1 + usize::from(message_prop.is_some()) + record.key_values().len());
         properties.push((Cow::Borrowed("level"), Cow::Borrowed(record.level().name())));
+        if let Some(message) = message_prop {
+            properties.push((Cow::Borrowed("message"), message));
+        }
 
         let mut collect = |key: KeyView, value: ValueView| {
             let k = key.to_cow();
@@ -120,7 +133,7 @@ impl Append for FastraceEvent {
         record.key_values().visit(&mut collect)?;
         diags.visit(&mut collect)?;
 
-        LocalSpan::add_event(Event::new(message).with_properties(|| properties));
+        LocalSpan::add_event(Event::new(event_name).with_properties(|| properties));
         Ok(())
     }
 }
