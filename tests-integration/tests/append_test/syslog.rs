@@ -99,12 +99,34 @@ fn syslog_udp_formats_rfc3164_and_rfc5424_across_severity_bands() {
         );
     }
 
-    for (context, prefix, suffix) in [
-        (SyslogContext::empty(), "<14>1 ", " - - - - - rfc5424-body"),
+    for (context, event_name, payload, prefix, suffix) in [
+        (
+            SyslogContext::empty(),
+            None,
+            "rfc5424-body",
+            "<14>1 ",
+            " - - - - - rfc5424-body",
+        ),
         (
             billing_context(),
+            None,
+            "rfc5424-body",
             "<134>1 ",
             " node-1 billing 777 - - rfc5424-body",
+        ),
+        (
+            billing_context(),
+            Some("order.created"),
+            "rfc5424-body",
+            "<134>1 ",
+            " node-1 billing 777 order.created - rfc5424-body",
+        ),
+        (
+            billing_context(),
+            Some("order.created"),
+            "",
+            "<134>1 ",
+            " node-1 billing 777 order.created -",
         ),
     ] {
         let client = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -117,7 +139,8 @@ fn syslog_udp_formats_rfc3164_and_rfc5424_across_severity_bands() {
                 &RecordBuilder::new()
                     .time(UNIX_EPOCH + Duration::from_micros(123456))
                     .level(Level::Info)
-                    .payload(format_args!("rfc5424-body"))
+                    .event_name(event_name)
+                    .payload(format_args!("{payload}"))
                     .build(),
                 &(),
             )

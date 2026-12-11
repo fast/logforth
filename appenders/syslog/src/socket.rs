@@ -351,7 +351,7 @@ impl Append for SocketSyslog {
                 &self.context,
                 severity,
                 record.time(),
-                None,
+                record.event_name(),
                 &[],
                 message,
             ),

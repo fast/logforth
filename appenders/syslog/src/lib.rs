@@ -75,7 +75,9 @@
 //!
 //! [`SocketSyslog`] formats the RFC 3164 or RFC 5424 header in Rust using
 //! [`Record::time`](logforth_core::record::Record::time) and [`SyslogContext`].
-//! With [`SyslogFormat::Rfc5424`], both `MSGID` and `STRUCTURED-DATA` are emitted as `-`.
+//! With [`SyslogFormat::Rfc5424`], `MSGID` comes from
+//! [`Record::event_name`](logforth_core::record::Record::event_name) or is `-` when unset.
+//! `STRUCTURED-DATA` is `-`.
 //! On Unix, `PosixSyslog` passes only the priority and message body to libc's `syslog(3)`.
 //! The C library prepends `<PRI>`, a timestamp from the OS clock, and the ident and optional
 //! `[pid]` configured through `posix_openlog`. When wrapped in `Async`, this timestamp
