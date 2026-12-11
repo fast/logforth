@@ -22,8 +22,9 @@
 //! - the module path (unless unset or hidden with [`TextLayout::no_module_path`]);
 //! - the source location as `filename:line:column`, defaulting an unset line or column to `0`
 //!   (omitted when the filename is unset or [`TextLayout::no_file`] is set);
-//! - the message payload, followed by [`Record::key_values`] and [`Diagnostic`] entries as
-//!   `key=value` pairs.
+//! - the message payload;
+//! - `event_name=<name>` when [`Record::event_name`] is set;
+//! - [`Record::key_values`] and [`Diagnostic`] entries as `key=value` pairs.
 //!
 //! [`color::stdout`] and [`color::stderr`] compute the color setting from the environment and
 //! the target stream.
@@ -79,7 +80,7 @@ pub mod color;
 /// ```text
 /// 2024-08-11T22:44:57.172105+08:00  ERROR file: file.rs:51:5 Hello error!
 /// 2024-08-11T22:44:57.172219+08:00   WARN file: file.rs:52:5 Hello warn!
-/// 2024-08-11T22:44:57.172276+08:00   INFO file: file.rs:53:5 Hello info!
+/// 2024-08-11T22:44:57.172276+08:00   INFO file: file.rs:53:5 Server started event_name=server.started port=8080
 /// 2024-08-11T22:44:57.172329+08:00  DEBUG file: file.rs:54:5 Hello debug!
 /// 2024-08-11T22:44:57.172382+08:00  TRACE file: file.rs:55:5 Hello trace!
 /// ```
@@ -354,6 +355,9 @@ impl Layout for TextLayout {
             writer.0.pop();
         }
 
+        if let Some(event_name) = record.event_name() {
+            write!(writer, " event_name={event_name}").map_err(make_error)?;
+        }
         record.key_values().visit(&mut writer)?;
         diags.visit(&mut writer)
     }

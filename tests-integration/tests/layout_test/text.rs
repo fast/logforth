@@ -53,6 +53,11 @@ fn text_layout_omits_separator_for_empty_payloads() {
             render_layout(&no_ts, &fields, &diags),
             "  INFO app::http: http.rs:42:0 port=8080 env=prod"
         );
+        let named = fields.to_builder().event_name(Some("server.ready")).build();
+        assert_eq!(
+            render_layout(&no_ts, &named, &diags),
+            "  INFO app::http: http.rs:42:0 event_name=server.ready port=8080 env=prod"
+        );
     }
 }
 
@@ -117,6 +122,11 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
     assert_eq!(
         render_layout(&no_ts, &full, &()),
         "  INFO server started port=8080"
+    );
+    let named = full.to_builder().event_name(Some("server.started")).build();
+    assert_eq!(
+        render_layout(&no_ts, &named, &diags),
+        "  INFO server started event_name=server.started port=8080 env=prod"
     );
     assert_eq!(
         render_layout(&no_ts, &full.to_builder().level(Level::Fatal2).build(), &()),
