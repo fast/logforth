@@ -90,8 +90,10 @@ fn all_twenty_four_levels_preserve_severity_order_discriminants_and_parsing() {
 #[test]
 fn level_filter_predicates_partition_severity_space_consistently() {
     for level in Level::ALL {
-        assert!(!LevelFilter::Off.test(level));
-        assert!(LevelFilter::All.test(level));
+        for (filter, expected) in [(LevelFilter::Off, false), (LevelFilter::All, true)] {
+            assert_eq!(filter.test(level), expected);
+            assert_eq!(filter.level_mask().contains(level), filter.test(level));
+        }
     }
 
     for pivot in Level::ALL {
@@ -108,6 +110,10 @@ fn level_filter_predicates_partition_severity_space_consistently() {
                     order != Ordering::Greater,
                 ),
             ] {
+                assert_eq!(
+                    filter.level_mask().contains(candidate),
+                    filter.test(candidate)
+                );
                 assert_eq!(
                     filter.test(candidate),
                     expected,
