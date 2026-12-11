@@ -81,7 +81,6 @@
 //! - **Non-panicking operational errors**: Runtime formatting and I/O failures return
 //!   [`error::Error`] and route to the active [`error::ErrorSink`] rather than crashing the host
 //!   application.
-//! - **Reserved key namespace**: Keys prefixed with `logforth.` in [`kv`] are reserved by Logforth.
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(missing_docs)]

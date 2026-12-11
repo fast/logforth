@@ -204,7 +204,7 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 [`log`]: https://docs.rs/log/0.4.35/log/
 
 * Stream-based appenders such as `Stdout` and `File` format records through a `Layout`, whereas structured appenders such as `Journald` and `OpentelemetryLog` encode record fields directly.
-* Keys prefixed with `logforth.` are reserved by Logforth, and well-known keys such as `trace_id` and `span_id` propagate trace context across diagnostics, layouts, and appenders; see [DESIGN.md](DESIGN.md#appendix-key-value-naming-conventions) for the full naming conventions.
+* Well-known keys such as `trace_id` and `span_id` propagate trace context across diagnostics, layouts, and appenders; see [DESIGN.md](DESIGN.md#appendix-key-value-naming-conventions) for the full naming conventions.
 
 ## Extending Logforth
 

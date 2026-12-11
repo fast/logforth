@@ -63,10 +63,6 @@ Logforth handles runtime operational failures such as I/O, rotation, serializati
 
 ## Appendix: Key-Value Naming Conventions
 
-### Reserved Prefix (`logforth.*`)
-
-- Keys prefixed with `logforth.` in `kv` are reserved by Logforth. Adding new `logforth.*` keys in minor releases is SemVer-compatible; application code must not emit `logforth.*` keys for domain fields unless intentionally invoking a documented behavior.
-
 ### Well-Known Shared Keys
 
 - Unprefixed well-known keys preserve standard field names in external log outputs while coordinating typed context between diagnostics, layouts, and appenders:

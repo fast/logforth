@@ -32,8 +32,6 @@
 //!
 //! Iteration over [`KeyValues`] and [`MapValue`] preserves insertion order, while point lookups via
 //! [`KeyValues::get`] and [`MapValue::get`] resolve duplicate keys using last-entry-wins order.
-//!
-//! Do not use the `logforth.` prefix for application fields.
 
 use std::borrow::Borrow;
 use std::borrow::Cow;
