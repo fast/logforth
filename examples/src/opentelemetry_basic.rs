@@ -15,7 +15,7 @@
 //! How to export structured logs and active trace context to OpenTelemetry?
 //!
 //! Build an `SdkLoggerProvider` with a batch exporter and a service resource. Pass the payment
-//! scope and provider to `OpentelemetryLog::new`, then add `FastraceDiagnostic` to the dispatch
+//! scope and provider to `OpentelemetryLog::new`, then add `FastraceDiagnostic` to the logger
 //! to attach the active span's trace context.
 //! Retain a `provider` clone and call `provider.shutdown()` before exit to flush the batch and
 //! shut down the exporter.
@@ -74,13 +74,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_resource(Resource::builder().with_service_name("checkout").build())
         .build();
     let logger = logforth::builder()
-        .dispatch(|d| {
-            d.diagnostic(FastraceDiagnostic::new())
-                .append(OpentelemetryLog::new(
-                    InstrumentationScope::builder("payment").build(),
-                    provider.clone(),
-                ))
-        })
+        .diagnostic(FastraceDiagnostic::new())
+        .append(OpentelemetryLog::new(
+            InstrumentationScope::builder("payment").build(),
+            provider.clone(),
+        ))
         .build();
 
     {

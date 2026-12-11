@@ -35,10 +35,8 @@ use logforth_core::record::Level;
 
 fn main() -> Result<(), logforth_core::error::Error> {
     let logger = LoggerBuilder::new()
-        .dispatch(|d| {
-            d.filter(LevelFilter::MoreSevereEqual(Level::Info))
-                .append(Stderr::default())
-        })
+        .filter(LevelFilter::MoreSevereEqual(Level::Info))
+        .append(Stderr::default())
         .build();
 
     LogBridge::new(logger).try_install()?;
@@ -63,7 +61,7 @@ Each `log::Level` maps 1-to-1 to the corresponding `logforth_core::record::Level
 | `Debug`      | `Level::Debug`                 |
 | `Trace`      | `Level::Trace`                 |
 
-- **Level pre-check**: `Log::enabled` checks `Logger::enabled(level)`; target-prefix and diagnostic filters still run per dispatch.
+- **Level pre-check**: `Log::enabled` checks `Logger::enabled(level)`; target-prefix and diagnostic filters still run on the pipeline and per-appender `Filtered` wrappers.
 - **Explicit target overrides (`"logforth.log_target"`)**: When a `log` call sets an explicit `target:` that differs from `module_path`, `LogBridge` adds `"logforth.log_target"` so `logforth-filter-rustlog` matches it while keeping `Record::module_path()` intact.
 - **Source location (`column` absent in `log`)**: `log::Record` carries `module_path`, `file`, and `line`, with no column number. Bridged records leave `Record::column()` as `None`, which renders as `:0` (`filename:line:0`) in `PlainTextLayout`, `TextLayout`, and `LogfmtLayout`, omits `"column"` in `JsonLayout`, and omits `"code.column.number"` in `OpentelemetryLog`.
 - **Structured `log::kv` pairs and `serde` feature**: Primitives (`null`, `bool`, integers, floats, `char`) and borrowed strings are forwarded directly. Enable the optional `serde` Cargo feature to preserve nested maps, lists, byte buffers (such as `serde_bytes`), and enum variants captured with `:serde`; without `serde`, complex values (`:?`, `:%`, and `:err` when `log/kv_std` is enabled) format into strings via `Display`.

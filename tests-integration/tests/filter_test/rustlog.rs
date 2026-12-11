@@ -168,7 +168,8 @@ fn longest_prefix_wins_and_subtree_overrides_narrow_or_widen_parent_rules() {
     .unwrap();
     let filter = builder.build();
     let logger = LoggerBuilder::new()
-        .dispatch(|d| d.filter(filter).append(sink.clone()))
+        .filter(filter)
+        .append(sink.clone())
         .build();
 
     let cases = [
@@ -233,11 +234,9 @@ fn prunes_disabled_levels_and_preserves_downstream_filters() {
     let builder = RustLogFilterBuilder::from_spec("warn,app::sub=info").unwrap();
     let filter = builder.build();
     let logger = LoggerBuilder::new()
-        .dispatch(|d| {
-            d.filter(filter)
-                .filter(downstream.clone())
-                .append(sink.clone())
-        })
+        .filter(filter)
+        .filter(downstream.clone())
+        .append(sink.clone())
         .build();
 
     assert!(!logger.enabled(Level::Debug4));

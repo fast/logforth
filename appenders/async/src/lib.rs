@@ -14,9 +14,10 @@
 
 //! Composable asynchronous [`Append`] decorator backed by a dedicated worker thread.
 //!
-//! [`Async`] decouples log producers from slow or blocking
-//! downstream sinks by snapshotting each [`Record`] and its [`Diagnostic`] context on the calling
-//! thread and delivering them in FIFO order on a single background worker thread:
+//! [`Async`] skips records whose level is disabled by every downstream sink. For other records,
+//! it snapshots the [`Record`] and its [`Diagnostic`] context on the calling thread. A single
+//! background worker delivers queued records in FIFO order to sinks that enable their level.
+//!
 //! - **Callsite context preservation**: payload formatting, key-values, and diagnostics are
 //!   captured on the calling thread, so thread-local and task-local context is preserved.
 //! - **Configurable backpressure**: buffering is unbounded by default, or bounded via
@@ -46,9 +47,7 @@
 //!     .append(Testing::new())
 //!     .build()?;
 //!
-//! let logger = LoggerBuilder::new()
-//!     .dispatch(|d| d.append(async_append))
-//!     .build();
+//! let logger = LoggerBuilder::new().append(async_append).build();
 //!
 //! logforth_core::info!(logger, ["port" = 8080], "server started");
 //! # Ok::<(), logforth_core::error::Error>(())
@@ -74,10 +73,11 @@ use logforth_core::error::Error;
 use logforth_core::error::ErrorSink;
 use logforth_core::error::StderrErrorSink;
 use logforth_core::kv;
+use logforth_core::record::LevelMask;
 use logforth_core::record::Record;
 use logforth_core::record::RecordOwned;
 
-/// An asynchronous [`Append`] decorator that dispatches records on a background worker thread.
+/// An asynchronous [`Append`] decorator that delivers records on a background worker thread.
 ///
 /// Construct an instance with [`AsyncBuilder`].
 ///
@@ -85,8 +85,8 @@ use logforth_core::record::RecordOwned;
 ///
 /// [`AsyncGuard::flush`] waits for the worker to process all previously queued records.
 /// Dropping the associated [`AsyncGuard`] closes intake on all clones that share its worker.
-/// Subsequent appends return an error, and shutdown waits for the worker to process every
-/// accepted record except those shed by [`AsyncBuilder::overflow_drop_incoming`].
+/// Subsequent appends at enabled levels return an error. Shutdown waits for the worker to process
+/// every accepted record except those shed by [`AsyncBuilder::overflow_drop_incoming`].
 ///
 /// # Examples
 ///
@@ -102,11 +102,20 @@ use logforth_core::record::RecordOwned;
 /// ```
 #[derive(Clone, Debug)]
 pub struct Async {
+    level_mask: LevelMask,
     intake: Arc<Intake>,
 }
 
 impl Append for Async {
+    fn level_mask(&self) -> LevelMask {
+        self.level_mask
+    }
+
     fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
+        if !self.level_mask.contains(record.level()) {
+            return Ok(());
+        }
+
         let mut entries = Vec::new();
         diags.visit(&mut |key: kv::KeyView, value: kv::ValueView| {
             entries.push((key.to_owned(), value.to_owned()));
@@ -251,6 +260,17 @@ impl AsyncBuilder {
             ));
         }
 
+        let mut level_mask = LevelMask::EMPTY;
+        let mut worker_appends = Vec::with_capacity(appends.len());
+        for append in appends {
+            let mask = append.level_mask();
+            level_mask |= mask;
+            worker_appends.push(WorkerAppend {
+                level_mask: mask,
+                append,
+            });
+        }
+
         let (sender, receiver) = match (max_buffered_records, overflow) {
             (None, _) => {
                 let (tx, rx) = mpsc::channel();
@@ -268,12 +288,13 @@ impl AsyncBuilder {
 
         let handle = thread::Builder::new()
             .name(thread_name)
-            .spawn(move || run_worker(receiver, appends, error_sink))
+            .spawn(move || run_worker(receiver, worker_appends, error_sink))
             .map_err(|err| Error::new("failed to spawn async worker thread").with_source(err))?;
 
         let intake = Arc::new(Intake::new(sender));
         Ok((
             Async {
+                level_mask,
                 intake: intake.clone(),
             },
             AsyncGuard {
@@ -381,9 +402,14 @@ impl Diagnostic for OwnedDiagnostic {
     }
 }
 
+struct WorkerAppend {
+    level_mask: LevelMask,
+    append: Box<dyn Append>,
+}
+
 fn run_worker(
     receiver: mpsc::Receiver<Task>,
-    appends: Vec<Box<dyn Append>>,
+    appends: Vec<WorkerAppend>,
     error_sink: Box<dyn ErrorSink>,
 ) {
     while let Ok(task) = receiver.recv() {
@@ -391,8 +417,11 @@ fn run_worker(
             Task::Log(log_task) => {
                 let LogTask { record, diags } = *log_task;
                 record.with(|record| {
-                    for append in &appends {
-                        if let Err(err) = catch_panic(|| append.append(&record, &diags)) {
+                    for entry in &appends {
+                        if !entry.level_mask.contains(record.level()) {
+                            continue;
+                        }
+                        if let Err(err) = catch_panic(|| entry.append.append(&record, &diags)) {
                             let err = Error::new("failed to append record").with_source(err);
                             error_sink.sink(&err);
                         }

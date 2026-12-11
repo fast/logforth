@@ -25,7 +25,7 @@ fn main() -> Result<(), logforth_core::error::Error> {
         .build()?;
 
     let logger = LoggerBuilder::new()
-        .dispatch(|d| d.append(async_append))
+        .append(async_append)
         .build();
 
     logforth_core::info!(logger, ["port" = 8080], "server listening");
@@ -35,7 +35,7 @@ fn main() -> Result<(), logforth_core::error::Error> {
 
 ## Semantics and options
 
-On each `Append::append` call, `Async` snapshots the record payload, structured key-values, and active `Diagnostic` entries on the calling thread, then enqueues the owned snapshot onto a single dedicated worker thread that fans records out to registered inner appenders in FIFO order.
+On each `Append::append` call at a level accepted by its inner appenders, `Async` snapshots the record payload, structured key-values, and active `Diagnostic` entries on the calling thread, then enqueues the owned snapshot onto a single dedicated worker thread that fans records out to matching inner appenders in FIFO order. Disabled levels return `Ok(())` immediately without visiting diagnostics or enqueueing.
 
 | `AsyncBuilder` method      | Effect                                                                                                                                                    |
 | :------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -47,9 +47,9 @@ On each `Append::append` call, `Async` snapshots the record payload, structured 
 
 ## Flushing and shutdown
 
-- `Async` is cheaply `Clone`able so multiple dispatch branches or channel loggers can share one worker queue without wrapping `Async` in an `Arc`.
+- `Async` is cheaply `Clone`able so multiple channel loggers or pipelines can share one worker queue without wrapping `Async` in an `Arc`.
 - `AsyncGuard::flush` blocks until every previously queued record has been processed, even under `overflow_drop_incoming`.
-- Bind the guard to a named variable such as `_guard` in `main`. Dropping it closes intake on all clones sharing the worker (subsequent appends return an error) and waits for the worker to drain every accepted record except those shed by `overflow_drop_incoming`, even when `Logger` handles live in `static` items.
+- Bind the guard to a named variable such as `_guard` in `main`. Dropping it closes intake on all clones sharing the worker (subsequent appends at enabled levels return an error) and waits for the worker to drain every accepted record except those shed by `overflow_drop_incoming`, even when `Logger` handles live in `static` items.
 
 The single-worker queue design is adapted from [`spdlog-rs`'s `AsyncPoolSink`](https://docs.rs/spdlog-rs/0.5.3/spdlog/sink/struct.AsyncPoolSink.html), simplified to a single ordered drain thread with synchronous `flush` barriers.
 

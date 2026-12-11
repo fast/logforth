@@ -19,15 +19,20 @@
 //! byte-stream sinks compose a [`Layout`](crate::layout::Layout) internally and own record framing (such as
 //! a trailing newline).
 //!
-//! `Box<T>`, `Arc<T>`, and `&'static T` forward [`Append`]. The latter two let multiple dispatch
-//! branches or [`Logger`](crate::Logger) instances share a single stateful appender.
+//! `Box<T>`, `Arc<T>`, and `&'static T` forward [`Append`]. The latter two let pipelines share a
+//! stateful appender. Wrap a sink in [`Filtered`] to select records or [`WithDiagnostic`] to add
+//! context.
 
 use std::fmt;
 use std::sync::Arc;
 
 use crate::diagnostic::Diagnostic;
 use crate::error::Error;
+use crate::record::LevelMask;
 use crate::record::Record;
+
+mod filtered;
+pub use self::filtered::Filtered;
 
 mod stdio;
 pub use self::stdio::Stderr;
@@ -36,11 +41,21 @@ pub use self::stdio::Stdout;
 mod testing;
 pub use self::testing::Testing;
 
+mod with_diagnostic;
+pub use self::with_diagnostic::WithDiagnostic;
+
 /// A sink that processes and delivers log records.
 ///
 /// Implementations must remain thread-safe (`Send + Sync`) and must never route log records back
 /// into their owning [`Logger`](crate::Logger).
 pub trait Append: fmt::Debug + Send + Sync + 'static {
+    /// Returns the levels this appender may process.
+    ///
+    /// Pipelines cache this mask during configuration and skip records at excluded levels.
+    fn level_mask(&self) -> LevelMask {
+        LevelMask::ALL
+    }
+
     /// Delivers `record` and its associated `diags` context to the target sink.
     ///
     /// # Errors
@@ -50,18 +65,30 @@ pub trait Append: fmt::Debug + Send + Sync + 'static {
 }
 
 impl<T: Append + ?Sized> Append for Box<T> {
+    fn level_mask(&self) -> LevelMask {
+        (**self).level_mask()
+    }
+
     fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
         (**self).append(record, diags)
     }
 }
 
 impl<T: Append + ?Sized> Append for Arc<T> {
+    fn level_mask(&self) -> LevelMask {
+        (**self).level_mask()
+    }
+
     fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
         (**self).append(record, diags)
     }
 }
 
 impl<T: Append + ?Sized> Append for &'static T {
+    fn level_mask(&self) -> LevelMask {
+        (**self).level_mask()
+    }
+
     fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
         (**self).append(record, diags)
     }

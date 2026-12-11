@@ -117,14 +117,12 @@ fn composite_diagnostics_visit_in_order_chain_non_static_borrows_and_short_circu
         [("scoped_box".to_owned(), "local".to_owned())]
     );
 
-    // Decorator chains stack-borrowed non-'static diagnostics onto dispatch diagnostics.
+    // Decorator chains stack-borrowed non-'static diagnostics onto pipeline diagnostics.
     let sink = RecordingAppender::default();
     let logger = builder()
-        .dispatch(|d| {
-            d.diagnostic(StaticDiagnostic::new([("service", "billing")]))
-                .append(ScopedDecorator {
-                    inner: sink.clone(),
-                })
+        .diagnostic(StaticDiagnostic::new([("service", "billing")]))
+        .append(ScopedDecorator {
+            inner: sink.clone(),
         })
         .build();
     logger.log(&RecordBuilder::new().payload(format_args!("42")).build());
@@ -262,10 +260,8 @@ fn thread_local_diagnostic_degrades_to_empty_during_tls_destructor_teardown() {
 
     let sink = RecordingAppender::default();
     let logger = builder()
-        .dispatch(|d| {
-            d.diagnostic(ThreadLocalDiagnostic::default())
-                .append(sink.clone())
-        })
+        .diagnostic(ThreadLocalDiagnostic::default())
+        .append(sink.clone())
         .build();
 
     let thread_logger = logger.clone();

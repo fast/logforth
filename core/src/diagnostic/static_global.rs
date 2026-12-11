@@ -53,6 +53,16 @@ impl StaticDiagnostic {
         }
     }
 
+    /// Returns whether the context contains no fields.
+    pub fn is_empty(&self) -> bool {
+        self.kvs.is_empty()
+    }
+
+    /// Returns the number of distinct keys in the context.
+    pub fn len(&self) -> usize {
+        self.kvs.len()
+    }
+
     /// Inserts a key-value pair, returning the previous value if the key was already present.
     pub fn insert<K, V>(&mut self, key: K, value: V) -> Option<ValueOwned>
     where

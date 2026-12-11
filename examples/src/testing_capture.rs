@@ -93,13 +93,11 @@ fn reconcile_invoice(logger: &Logger, invoice_id: &str, amount_cents: i64, retry
 fn main() {
     let captured = CapturedLogs::default();
     let logger = logforth::builder()
-        .dispatch(|d| {
-            d.diagnostic(StaticDiagnostic::new([
-                ("service", "billing"),
-                ("env", "staging"),
-            ]))
-            .append(captured.clone())
-        })
+        .diagnostic(StaticDiagnostic::new([
+            ("service", "billing"),
+            ("env", "staging"),
+        ]))
+        .append(captured.clone())
         .build();
     reconcile_invoice(&logger, "inv-42", 12500, 2);
 

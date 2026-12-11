@@ -12,43 +12,38 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Filters for selecting or promoting log records within a dispatch branch.
+//! Filters for selecting or promoting log records in a pipeline or a [`Filtered`](crate::append::Filtered) appender.
 //!
-//! Each dispatch evaluates its [`Filter`] chain in registration order:
-//! - [`FilterResult::Reject`] drops the record immediately from the current dispatch.
-//! - [`FilterResult::Accept`] accepts the record immediately, bypassing remaining filters in the
-//!   current dispatch.
-//! - [`FilterResult::Neutral`] passes control to the next filter; the dispatch accepts the record
-//!   if every filter finishes [`FilterResult::Neutral`].
-//!
-//! When a dispatch is added, it evaluates [`Filter::filter_level`] across
-//! [`Level::ALL`](crate::record::Level::ALL) so [`Logger`](crate::Logger) skips levels no dispatch
-//! can accept before a record is built.
+//! Each chain evaluates its filters in registration order until one accepts or rejects the record.
+//! An empty chain or a chain of neutral decisions accepts the record. Pipelines and filtered
+//! appenders also evaluate [`Filter::filter_level`] across [`Level::ALL`] during configuration
+//! to skip disabled levels before a record is built.
 
 use std::fmt;
 use std::sync::Arc;
 
 use crate::diagnostic::Diagnostic;
 use crate::record::Level;
+use crate::record::LevelMask;
 use crate::record::Record;
 
 /// The decision produced by evaluating a [`Filter`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FilterResult {
-    /// Accepts the record immediately and bypasses remaining filters in the current dispatch.
+    /// Accepts the record immediately and bypasses remaining filters in the current chain.
     Accept,
-    /// Drops the record immediately from the current dispatch.
+    /// Drops the record immediately from the current chain.
     Reject,
-    /// Expresses no final decision and passes control to the next filter in the dispatch.
+    /// Expresses no final decision and passes control to the next filter in the chain.
     Neutral,
 }
 
-/// A filter applied to log records within a dispatch branch.
+/// A filter applied to log records in a pipeline or a [`Filtered`](crate::append::Filtered) appender.
 pub trait Filter: fmt::Debug + Send + Sync + 'static {
     /// Returns the most permissive result (`Accept > Neutral > Reject`) that [`Self::filter`] may
     /// return for any record at `level`.
     ///
-    /// Evaluated per severity level when adding a dispatch so [`Logger`](crate::Logger) skips
+    /// Evaluated per severity level when configuring the filter chain so [`Logger`](crate::Logger) skips
     /// disabled levels before a record is built. Narrowing filters that never promote records
     /// return [`FilterResult::Neutral`] (or [`FilterResult::Reject`] for disabled levels); filters
     /// that may dynamically promote records ahead of downstream thresholds return
@@ -56,8 +51,44 @@ pub trait Filter: fmt::Debug + Send + Sync + 'static {
     fn filter_level(&self, level: Level) -> FilterResult;
 
     /// Evaluates whether `record` should be accepted, rejected, or passed to subsequent filters
-    /// in the dispatch.
+    /// in the chain.
     fn filter(&self, record: &Record, diags: &dyn Diagnostic) -> FilterResult;
+}
+
+pub(crate) fn filter_chain_accepts_level(filters: &[Box<dyn Filter>], level: Level) -> bool {
+    for filter in filters {
+        match filter.filter_level(level) {
+            FilterResult::Reject => return false,
+            FilterResult::Accept => return true,
+            FilterResult::Neutral => {}
+        }
+    }
+    true
+}
+
+pub(crate) fn filter_chain_mask(filters: &[Box<dyn Filter>]) -> LevelMask {
+    let mut mask = LevelMask::EMPTY;
+    for level in Level::ALL {
+        if filter_chain_accepts_level(filters, level) {
+            mask = mask.with(level);
+        }
+    }
+    mask
+}
+
+pub(crate) fn eval_filter_chain(
+    filters: &[Box<dyn Filter>],
+    record: &Record,
+    diags: &dyn Diagnostic,
+) -> bool {
+    for filter in filters {
+        match filter.filter(record, diags) {
+            FilterResult::Reject => return false,
+            FilterResult::Accept => return true,
+            FilterResult::Neutral => {}
+        }
+    }
+    true
 }
 
 /// A severity predicate over [`Level`] values.

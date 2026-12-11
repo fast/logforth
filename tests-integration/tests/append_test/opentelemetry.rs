@@ -180,7 +180,8 @@ fn opentelemetry_appender_encodes_typed_attributes_and_diagnostics() {
     let diag = StaticDiagnostic::new([("env", "from-diag"), ("region", "us-east-1")]);
 
     let logger = LoggerBuilder::new()
-        .dispatch(|d| d.diagnostic(diag).append(appender))
+        .diagnostic(diag)
+        .append(appender)
         .build();
 
     let nested_list = ValueOwned::list([ValueOwned::from(1i64), ValueOwned::from("two")]);
@@ -459,9 +460,7 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
         provider.clone(),
     )
     .with_make_body(MakeBodyLayout::new(JsonLayout::new().utc()));
-    let logger = LoggerBuilder::new()
-        .dispatch(|d| d.append(appender))
-        .build();
+    let logger = LoggerBuilder::new().append(appender).build();
 
     logforth::info!(logger, ["port" = 8080u64], "json body line");
     provider.force_flush().unwrap();

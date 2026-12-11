@@ -61,9 +61,7 @@
 //!     .build();
 //! let scope = InstrumentationScope::builder("my_service").build();
 //! let appender = OpentelemetryLog::new(scope, provider.clone());
-//! let logger = LoggerBuilder::new()
-//!     .dispatch(|d| d.append(appender))
-//!     .build();
+//! let logger = LoggerBuilder::new().append(appender).build();
 //!
 //! logforth_core::info!(logger, "service started");
 //! // Retaining the provider lets main flush and shut down the batch exporter before exit,
@@ -139,9 +137,7 @@ const KEY_SAMPLED: &str = "sampled";
 ///     .build();
 /// let scope = InstrumentationScope::builder("my_service").build();
 /// let appender = OpentelemetryLog::new(scope, provider.clone());
-/// let logger = LoggerBuilder::new()
-///     .dispatch(|d| d.append(appender))
-///     .build();
+/// let logger = LoggerBuilder::new().append(appender).build();
 ///
 /// logforth_core::info!(logger, "service started");
 /// provider.shutdown()?;

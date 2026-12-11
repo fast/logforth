@@ -1,10 +1,9 @@
 # Logforth Core
 
-`logforth-core` provides the core logging pipeline, structured [`Record`] and [`kv`] model, native logging macros, operational [`Error`] handling, and extension traits. Build pipelines with [`Logger`], [`LoggerBuilder`], and [`DispatchBuilder`], and extend them through [`Append`], [`Layout`], [`Filter`], [`Diagnostic`], and [`ErrorSink`].
+`logforth-core` provides the core logging pipeline, structured [`Record`] and [`kv`] model, native logging macros, operational [`Error`] handling, and extension traits. Build pipelines with [`Logger`] and [`LoggerBuilder`], compose per-output policies with `append::Filtered` and `append::WithDiagnostic`, and extend them through [`Append`], [`Layout`], [`Filter`], [`Diagnostic`], and [`ErrorSink`].
 
 [`Logger`]: https://docs.rs/logforth-core/0.6.0/logforth_core/struct.Logger.html
 [`LoggerBuilder`]: https://docs.rs/logforth-core/0.6.0/logforth_core/struct.LoggerBuilder.html
-[`DispatchBuilder`]: https://docs.rs/logforth-core/0.6.0/logforth_core/struct.DispatchBuilder.html
 [`Record`]: https://docs.rs/logforth-core/0.6.0/logforth_core/record/struct.Record.html
 [`kv`]: https://docs.rs/logforth-core/0.6.0/logforth_core/kv/index.html
 [`Error`]: https://docs.rs/logforth-core/0.6.0/logforth_core/error/struct.Error.html
@@ -32,10 +31,8 @@ use logforth_core::record::Level;
 
 fn build_logger() -> Logger {
     logforth_core::builder()
-        .dispatch(|d| {
-            d.filter(LevelFilter::MoreSevereEqual(Level::Info))
-                .append(append::Stdout::default())
-        })
+        .filter(LevelFilter::MoreSevereEqual(Level::Info))
+        .append(append::Stdout::default())
         .build()
 }
 
@@ -49,10 +46,10 @@ Libraries that accept an optional logger from callers can store a `Logger` direc
 
 Applications that depend on `logforth-core` directly compose filters, diagnostics, layouts, and appenders from individual `logforth-*` crates:
 
-- A filter crate exports a type implementing `logforth_core::filter::Filter`; pass it to `DispatchBuilder::filter`.
-- A diagnostic crate exports a type implementing `logforth_core::diagnostic::Diagnostic`; pass it to `DispatchBuilder::diagnostic`.
+- A filter crate exports a type implementing `logforth_core::filter::Filter`; pass it to `LoggerBuilder::filter` or `append::Filtered::filter`.
+- A diagnostic crate exports a type implementing `logforth_core::diagnostic::Diagnostic`; pass it to `LoggerBuilder::diagnostic`, `Logger::with_diagnostic`, or `append::WithDiagnostic::diagnostic`.
 - A layout crate exports a type implementing `logforth_core::layout::Layout`; pass it to byte-stream appenders such as `Stdout::with_layout` or `FileBuilder::layout`.
-- An appender crate exports a type implementing `logforth_core::append::Append`; pass it to `DispatchBuilder::append`.
+- An appender crate exports a type implementing `logforth_core::append::Append`; pass it to `LoggerBuilder::append`.
 
 ```shell
 cargo add logforth-core logforth-filter-rustlog logforth-layout-json
@@ -70,7 +67,8 @@ fn build_json_logger() -> Result<Logger, Error> {
     let appender = Stderr::new().with_layout(JsonLayout::new());
 
     Ok(logforth_core::builder()
-        .dispatch(|d| d.filter(filter).append(appender))
+        .filter(filter)
+        .append(appender)
         .build())
 }
 ```

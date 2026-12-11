@@ -23,6 +23,8 @@ use fastrace::Span;
 use fastrace::collector::SpanContext;
 use fastrace::collector::SpanId;
 use fastrace::collector::TraceId;
+use logforth::append::Filtered;
+use logforth::append::WithDiagnostic;
 use logforth::append::asynchronous::AsyncBuilder;
 use logforth::append::file::File;
 use logforth::append::file::FileBuilder;
@@ -53,11 +55,9 @@ fn async_promotion_preserves_thread_and_task_local_diagnostics_and_serde_kv() {
         .unwrap();
     let logger = logforth::builder()
         .error_sink(BlackHoleErrorSink::new())
-        .dispatch(|d| {
-            d.diagnostic(ThreadLocalDiagnostic::new())
-                .diagnostic(TaskLocalDiagnostic::new())
-                .append(async_append)
-        })
+        .diagnostic(ThreadLocalDiagnostic::new())
+        .diagnostic(TaskLocalDiagnostic::new())
+        .append(async_append)
         .build();
     {
         let _scope = ThreadLocalDiagnostic::scope([("tenant", "acme")]);
@@ -98,7 +98,7 @@ fn async_promotion_preserves_thread_and_task_local_diagnostics_and_serde_kv() {
 }
 
 #[test]
-fn multi_dispatch_pipeline_isolates_filters_diagnostics_and_sinks() {
+fn multi_appender_pipeline_isolates_filters_diagnostics_and_sinks() {
     let dir = tempfile::tempdir().unwrap();
     let filter: RustLogFilter = RustLogFilterBuilder::from_spec("warn,app::billing=debug")
         .unwrap()
@@ -115,24 +115,21 @@ fn multi_dispatch_pipeline_isolates_filters_diagnostics_and_sinks() {
     let warnings = RecordingAppender::with_layout(LogfmtLayout::new().utc());
     let fatals = RecordingAppender::default();
     let logger = logforth::builder()
-        .dispatch(|d| {
-            d.filter(filter)
+        .append(
+            WithDiagnostic::new(Filtered::new(audit).filter(filter))
                 .diagnostic(FastraceDiagnostic::new())
                 .diagnostic(StaticDiagnostic::new([
                     ("service", "payments"),
                     ("region", "us-east"),
-                ]))
-                .append(audit)
-        })
-        .dispatch(|d| {
-            d.filter(LevelFilter::MoreSevereEqual(Level::Warn))
-                .diagnostic(ThreadLocalDiagnostic::new())
-                .append(warnings.clone())
-        })
-        .dispatch(|d| {
-            d.filter(LevelFilter::MoreSevereEqual(Level::Fatal))
-                .append(fatals.clone())
-        })
+                ])),
+        )
+        .append(
+            WithDiagnostic::new(
+                Filtered::new(warnings.clone()).filter(LevelFilter::MoreSevereEqual(Level::Warn)),
+            )
+            .diagnostic(ThreadLocalDiagnostic::new()),
+        )
+        .append(Filtered::new(fatals.clone()).filter(LevelFilter::MoreSevereEqual(Level::Fatal)))
         .build();
     {
         let root = Span::root("settle", SpanContext::new(TraceId(0x42), SpanId(0)));

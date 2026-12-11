@@ -73,10 +73,8 @@ fn fastrace_event_records_payloads_structured_fields_and_nested_spans_on_flush()
     let trace_id = TraceId(0x1001);
 
     let logger = LoggerBuilder::new()
-        .dispatch(|d| {
-            d.diagnostic(ThreadLocalDiagnostic::new())
-                .append(FastraceEvent::new())
-        })
+        .diagnostic(ThreadLocalDiagnostic::new())
+        .append(FastraceEvent::new())
         .build();
 
     {

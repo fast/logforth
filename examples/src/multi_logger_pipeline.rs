@@ -25,6 +25,7 @@ mod logging {
     use std::sync::OnceLock;
 
     use logforth::Logger;
+    use logforth::append::Filtered;
     use logforth::append::Stderr;
     use logforth::append::Stdout;
     use logforth::append::asynchronous::Async;
@@ -73,16 +74,12 @@ mod logging {
         ) -> Logger {
             let context = StaticDiagnostic::new([("service", "warehouse"), ("channel", channel)]);
             logforth::builder()
-                .dispatch(|d| {
-                    d.filter(json_filter)
-                        .diagnostic(context.clone())
-                        .append(json_sink.clone())
-                })
-                .dispatch(|d| {
-                    d.filter(LevelFilter::MoreSevereEqual(Level::Warn))
-                        .diagnostic(context)
-                        .append(alert_sink.clone())
-                })
+                .diagnostic(context)
+                .append(Filtered::new(json_sink.clone()).filter(json_filter))
+                .append(
+                    Filtered::new(alert_sink.clone())
+                        .filter(LevelFilter::MoreSevereEqual(Level::Warn)),
+                )
                 .build()
         }
 
@@ -120,8 +117,8 @@ mod logging {
 mod query_engine {
     use crate::logging::query_logger;
 
-    pub fn execute(sql: &str) {
-        let logger = query_logger();
+    pub fn execute(query_id: u64, sql: &str) {
+        let logger = query_logger().with_fields([("query_id", query_id)]);
         logforth::debug!(logger, ["sql" = sql], "planning query");
         logforth::warn!(logger, ["sql" = sql, "elapsed_ms" = 1250], "slow query");
     }
@@ -141,11 +138,11 @@ mod compactor {
 
 fn main() -> Result<(), Error> {
     // Safe before `init()`: records are silently discarded.
-    query_engine::execute("SELECT 1");
+    query_engine::execute(0, "SELECT 1");
 
     let _guard = logging::init()?;
     logforth::info!(logging::general_logger(), "warehouse started");
-    query_engine::execute("SELECT count(*) FROM orders");
+    query_engine::execute(1, "SELECT count(*) FROM orders");
     compactor::run_cycle("orders");
     Ok(())
 }

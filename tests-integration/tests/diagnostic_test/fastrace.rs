@@ -32,10 +32,8 @@ const CONST_FASTRACE_DIAG: FastraceDiagnostic = FastraceDiagnostic::new();
 fn fastrace_diagnostic_formats_zero_padded_hex_ids_tracks_nested_spans_and_handles_unsampled() {
     let sink = RecordingAppender::default();
     let logger = LoggerBuilder::new()
-        .dispatch(|d| {
-            d.diagnostic(CONST_FASTRACE_DIAG.clone())
-                .append(sink.clone())
-        })
+        .diagnostic(CONST_FASTRACE_DIAG.clone())
+        .append(sink.clone())
         .build();
 
     // Outside any local parent span: zero diagnostic entries.
@@ -155,7 +153,8 @@ fn fastrace_diagnostic_integrates_with_google_cloud_logging_trace_fields() {
     let gcl_layout = GoogleCloudLoggingLayout::new().trace_project_id("my-gcp-project");
     let sink = RecordingAppender::with_layout(gcl_layout);
     let logger = LoggerBuilder::new()
-        .dispatch(|d| d.diagnostic(FastraceDiagnostic::new()).append(sink.clone()))
+        .diagnostic(FastraceDiagnostic::new())
+        .append(sink.clone())
         .build();
 
     let root = Span::root(

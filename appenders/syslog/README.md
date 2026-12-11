@@ -28,10 +28,8 @@ fn main() -> Result<(), logforth_core::error::Error> {
         .build();
 
     let logger = LoggerBuilder::new()
-        .dispatch(|d| {
-            d.filter(LevelFilter::MoreSevereEqual(Level::Info))
-                .append(syslog)
-        })
+        .filter(LevelFilter::MoreSevereEqual(Level::Info))
+        .append(syslog)
         .build();
 
     logforth_core::info!(logger, "service started");

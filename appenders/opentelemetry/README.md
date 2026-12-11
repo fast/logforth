@@ -37,10 +37,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let scope = InstrumentationScope::builder("my_service").build();
 
     let logger = LoggerBuilder::new()
-        .dispatch(|d| {
-            d.filter(LevelFilter::MoreSevereEqual(Level::Info))
-                .append(OpentelemetryLog::new(scope, provider.clone()))
-        })
+        .filter(LevelFilter::MoreSevereEqual(Level::Info))
+        .append(OpentelemetryLog::new(scope, provider.clone()))
         .build();
 
     logforth_core::info!(logger, ["port" = 8080], "server listening");

@@ -45,7 +45,7 @@
 //!     .trace_project_id("my-gcp-project")
 //!     .label_keys(["env"]);
 //! let logger = LoggerBuilder::new()
-//!     .dispatch(|d| d.append(Testing::new().with_layout(layout)))
+//!     .append(Testing::new().with_layout(layout))
 //!     .build();
 //!
 //! logforth_core::info!(logger, ["env" = "prod", "port" = 8080], "server started");

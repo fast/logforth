@@ -16,7 +16,7 @@ use logforth_core::append::Stderr;
 use logforth_layout_logfmt::LogfmtLayout;
 
 let logger = LoggerBuilder::new()
-    .dispatch(|d| d.append(Stderr::new().with_layout(LogfmtLayout::new().utc())))
+    .append(Stderr::new().with_layout(LogfmtLayout::new().utc()))
     .build();
 
 logforth_core::info!(logger, ["port" = 8080], "server listening");

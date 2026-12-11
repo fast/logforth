@@ -49,10 +49,8 @@ fn main() -> Result<(), Error> {
         .prefix("sql.query", LevelFilter::MoreSevereEqual(Level::Debug))
         .build();
     let logger = logforth::builder()
-        .dispatch(|d| {
-            d.filter(filter)
-                .append(Stdout::new().with_layout(LogfmtLayout::new().utc()))
-        })
+        .filter(filter)
+        .append(Stdout::new().with_layout(LogfmtLayout::new().utc()))
         .build();
     LogBridge::new(logger.clone()).try_install()?;
 

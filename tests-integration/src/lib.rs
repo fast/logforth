@@ -34,7 +34,7 @@ use logforth_core::record::RecordOwned;
 pub struct CapturedEvent {
     /// Owned snapshot of the emitted record.
     pub record: RecordOwned,
-    /// `Record::payload_static()` observed on the synchronous dispatch path.
+    /// `Record::payload_static()` observed by the appender before taking the snapshot.
     pub payload_static: Option<&'static str>,
     /// Formatted bytes produced by the configured [`Layout`].
     pub formatted: Vec<u8>,

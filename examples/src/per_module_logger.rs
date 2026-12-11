@@ -47,7 +47,8 @@ mod logging {
                 .build(),
         };
         logforth::builder()
-            .dispatch(|d| d.filter(filter).append(Arc::clone(&SINK)))
+            .filter(filter)
+            .append(Arc::clone(&SINK))
             .build()
     }
 }

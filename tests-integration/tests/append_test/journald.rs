@@ -118,7 +118,7 @@ fn journald_validates_socket_path_probes_listener_and_recovers_after_rebind() {
     let error_sink = RecordingErrorSink::default();
     let logger = LoggerBuilder::new()
         .error_sink(error_sink.clone())
-        .dispatch(|d| d.append(appender))
+        .append(appender)
         .build();
 
     logforth::info!(logger, "initial message");
@@ -413,9 +413,7 @@ mod linux_large_payload {
 
         let appender = Journald::from_socket_path(&sock_path).unwrap();
 
-        let logger = LoggerBuilder::new()
-            .dispatch(|d| d.append(appender))
-            .build();
+        let logger = LoggerBuilder::new().append(appender).build();
 
         let large_msg = "X".repeat(default_sndbuf_size() + 8192);
         logforth::info!(logger, ["blob_tag" = "huge"], "{large_msg}");
@@ -443,7 +441,7 @@ fn journald_surfaces_error_for_oversized_entries_on_non_linux_unix() {
     let error_sink = RecordingErrorSink::default();
     let logger = LoggerBuilder::new()
         .error_sink(error_sink.clone())
-        .dispatch(|d| d.append(appender))
+        .append(appender)
         .build();
 
     let huge_msg = "Y".repeat(512 * 1024);

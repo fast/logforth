@@ -22,10 +22,8 @@ async fn handle_request(logger: &logforth_core::Logger) {
 
 async fn run() {
     let logger = LoggerBuilder::new()
-        .dispatch(|d| {
-            d.diagnostic(TaskLocalDiagnostic::new())
-                .append(Stderr::new())
-        })
+        .diagnostic(TaskLocalDiagnostic::new())
+        .append(Stderr::new())
         .build();
 
     handle_request(&logger)
