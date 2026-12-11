@@ -91,7 +91,7 @@ fn all_macro_levels_and_argument_forms_capture_callsite_location_and_fields() {
     let expected_line = line!() + 1;
     logforth_core::trace!(logger, "trace {}", 1,);
     logforth_core::debug!(&logger, ["k" = "v",], "debug");
-    logforth_core::info!(wrapped, ["only_kv" = 42],);
+    logforth_core::info!(wrapped, ["id" = 20],);
     logforth_core::warn!(logger, [], "empty kvs");
     logforth_core::error!(logger, []);
     logforth_core::fatal!(logger, ["fatal" = true], "fatal event");
@@ -115,8 +115,8 @@ fn all_macro_levels_and_argument_forms_capture_callsite_location_and_fields() {
         assert_eq!(r.level(), Level::Info);
         assert_eq!(r.payload().to_string(), "");
         let (k, v) = r.key_values().iter().next().unwrap();
-        assert_eq!(k.to_static_str(), Some("only_kv"));
-        assert_eq!(v.to_i64(), Some(42));
+        assert_eq!(k.to_static_str(), Some("id"));
+        assert_eq!(v.to_i64(), Some(20));
     });
 
     events[5].record.with(|r| {
@@ -180,37 +180,6 @@ fn macro_captures_string_provenance_and_mixed_expressions() {
 }
 
 #[test]
-fn event_name_supports_optional_fields_and_message() {
-    let sink = RecordingAppender::default();
-    let logger = builder().append(sink.clone()).build();
-    let count = 3;
-    logforth_core::info!(logger, event_name = "item.one", ["id" = 10], "item {}", 1);
-    logforth_core::info!(logger, event_name = "item.two", ["id" = 20]);
-    logforth_core::info!(logger, event_name = "item.three", "item {count}");
-    logforth_core::info!(logger, event_name = "item.four",);
-    logforth_core::info!(logger, ["id" = 50], event_name = "item.five", "item five");
-    logforth_core::info!(logger, ["id" = 60], event_name = "item.six");
-
-    let events = sink.events();
-    let expected = [
-        ("item.one", Some(10), "item 1"),
-        ("item.two", Some(20), ""),
-        ("item.three", None, "item 3"),
-        ("item.four", None, ""),
-        ("item.five", Some(50), "item five"),
-        ("item.six", Some(60), ""),
-    ];
-    assert_eq!(events.len(), expected.len());
-    for (event, (name, field, message)) in events.iter().zip(expected) {
-        event.record.with(|r| {
-            assert_eq!(r.event_name(), Some(name));
-            assert_eq!(r.key_values().get("id").and_then(|v| v.to_i64()), field);
-            assert_eq!(r.payload().to_string(), message);
-        });
-    }
-}
-
-#[test]
 fn macro_borrows_mutable_references_during_capture() {
     let sink = RecordingAppender::default();
     let logger = builder().append(sink.clone()).build();
@@ -258,10 +227,6 @@ fn macro_evaluates_logger_and_level_once_and_skips_disabled_arguments() {
     logforth_core::log!(
         get_logger("disabled_logger"),
         get_level("disabled_level", Level::Debug),
-        event_name = {
-            steps.borrow_mut().push("disabled_name");
-            "disabled"
-        },
         ["kv" = {
             steps.borrow_mut().push("disabled_kv");
             1
@@ -279,10 +244,6 @@ fn macro_evaluates_logger_and_level_once_and_skips_disabled_arguments() {
     logforth_core::log!(
         get_logger("enabled_logger"),
         get_level("enabled_level", Level::Info),
-        event_name = {
-            steps.borrow_mut().push("enabled_name");
-            "enabled"
-        },
         [
             "first" = {
                 steps.borrow_mut().push("kv_1");
@@ -308,7 +269,6 @@ fn macro_evaluates_logger_and_level_once_and_skips_disabled_arguments() {
         [
             "enabled_logger",
             "enabled_level",
-            "enabled_name",
             "kv_1",
             "kv_2",
             "arg_1",

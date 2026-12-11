@@ -169,7 +169,7 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
 }
 
 #[test]
-fn event_name_survives_async_delivery_and_is_independent_of_attributes() {
+fn event_name_key_extracts_static_strings_across_async_and_preserves_other_values() {
     let exporter = InMemoryLogExporter::default();
     let provider = SdkLoggerProvider::builder()
         .with_simple_exporter(exporter.clone())
@@ -179,25 +179,24 @@ fn event_name_survives_async_delivery_and_is_independent_of_attributes() {
         .append(OpentelemetryLog::new(scope.clone(), provider.clone()))
         .build();
     let (appender, guard) = AsyncBuilder::new("orders")
-        .append(OpentelemetryLog::new(scope, provider.clone()))
+        .append(OpentelemetryLog::new(scope, provider.clone()).allow_duplicate_keys())
         .build()
         .unwrap();
     let queued = LoggerBuilder::new().append(appender).build();
 
-    logforth::info!(logger, event_name = "order.created");
-    logforth::info!(logger, ["event.name" = "attribute only"]);
-    logforth::info!(
-        queued,
-        event_name = "order.created",
-        ["event.name" = "application"]
-    );
+    logforth::info!(logger, ["event_name" = "order.created"]);
+    logforth::info!(queued, ["event_name" = "order.created", "order_id" = 42u64]);
     guard.flush().unwrap();
+    let dyn_name = String::from("order.dynamic");
+    logforth::info!(logger, ["event_name" = dyn_name]);
+    logforth::info!(logger, ["event_name" = ""]);
 
     let logs = exporter.get_emitted_logs().unwrap();
     let expected = [
         (Some("order.created"), None),
-        (None, Some(AnyValue::from("attribute only"))),
-        (Some("order.created"), Some(AnyValue::from("application"))),
+        (Some("order.created"), None),
+        (None, Some(AnyValue::from("order.dynamic"))),
+        (None, Some(AnyValue::from(""))),
     ];
     assert_eq!(logs.len(), expected.len());
     for (log, (name, attribute)) in logs.iter().zip(expected) {
@@ -205,11 +204,17 @@ fn event_name_survives_async_delivery_and_is_independent_of_attributes() {
         let mut values = log
             .record
             .attributes_iter()
-            .filter(|(key, _)| key.as_str() == "event.name")
+            .filter(|(key, _)| key.as_str() == "event_name")
             .map(|(_, value)| value);
         assert_eq!(values.next(), attribute.as_ref());
         assert_eq!(values.next(), None);
     }
+    assert!(
+        logs[1]
+            .record
+            .attributes_iter()
+            .any(|(key, value)| key.as_str() == "order_id" && *value == AnyValue::Int(42))
+    );
 }
 
 #[test]
