@@ -92,18 +92,19 @@ fn max_level_and_enabled_reflect_appender_filters() {
 }
 
 #[test]
-fn bridge_preserves_source_location_and_isolates_target_overrides() {
+fn bridge_maps_target_to_module_path_and_preserves_file_and_line() {
     let filter = RustLogFilterBuilder::from_spec("info,my_app::query=warn")
         .unwrap()
         .build();
     let (bridge, appender) = recording_bridge(filter);
+    let target = String::from("app");
     bridge.log(
         &log::Record::builder()
             .level(log::Level::Info)
             .module_path_static(Some("app"))
             .file_static(Some("src/main.rs"))
             .line(Some(42))
-            .target("app")
+            .target(&target)
             .build(),
     );
     appender.events()[0].record.with(|r| {
@@ -111,7 +112,6 @@ fn bridge_preserves_source_location_and_isolates_target_overrides() {
         assert_eq!(r.file_static(), Some("src/main.rs"));
         assert_eq!(r.line(), Some(42));
         assert!(r.key_values().is_empty());
-        assert!(r.metadata().is_empty());
     });
 
     let module = String::from("my_app::query");
@@ -123,7 +123,7 @@ fn bridge_preserves_source_location_and_isolates_target_overrides() {
     for (module, target, extra, expected_target) in [
         (Some(module.as_str()), "app", false, Some("app")),
         (Some(module.as_str()), "app", true, Some("app")),
-        (Some(module.as_str()), "", false, Some("")),
+        (Some(module.as_str()), "", false, None),
         (None, "app", false, Some("app")),
         (None, "", false, None),
     ] {
@@ -142,15 +142,11 @@ fn bridge_preserves_source_location_and_isolates_target_overrides() {
         let events = appender.events();
         assert_eq!(events.len(), before + 1);
         events[before].record.with(|r| {
-            assert_eq!(r.module_path(), module);
+            assert_eq!(r.module_path(), expected_target);
             assert_eq!(r.module_path_static(), None);
             assert_eq!(r.file(), Some(file.as_str()));
             assert_eq!(r.file_static(), None);
             assert_eq!(r.line(), Some(8));
-            assert_eq!(
-                r.metadata().get("log.target").and_then(|v| v.to_str()),
-                expected_target
-            );
             let mut pairs = r.key_values().iter().map(|(k, v)| (k.as_str(), v.to_str()));
             if extra {
                 for (key, value) in fields {
@@ -330,10 +326,7 @@ fn fallible_kv_source_and_failing_serde_never_panic() {
     );
     appender.events()[0].record.with(|r| {
         let fields = r.key_values();
-        assert_eq!(
-            r.metadata().get("log.target").unwrap().to_str(),
-            Some("audit")
-        );
+        assert_eq!(r.module_path(), Some("audit"));
         assert_eq!(fields.get("first").unwrap().to_u64(), Some(7));
     });
 

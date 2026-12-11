@@ -47,14 +47,14 @@
 //! - **Filtering**. `Log::enabled` performs a conservative [`Logger::enabled`] level check. The
 //!   pipeline evaluates module/target prefixes and diagnostic context when processing the record.
 //! - **Flushing**. [`log::Log::flush`] does nothing. Use the configured sink or its guard to flush.
-//! - **Target overrides**. When `record.target()` differs from `record.module_path()`,
-//!   [`LogBridge`] stores the explicit target under `"log.target"` in
-//!   [`Record::metadata()`][logforth_core::record::Record::metadata]. Application fields remain in
-//!   [`Record::key_values()`][logforth_core::record::Record::key_values].
-//! - **Source location**. [`log::Record`] carries `module_path`, `file`, and `line` without a
-//!   column number, so [`Record::column()`](logforth_core::record::Record::column) returns `None`
-//!   for bridged records. `PlainTextLayout`, `TextLayout`, and `LogfmtLayout` render the missing
-//!   column as `:0` when displaying the file location. `JsonLayout` omits `"column"`, and
+//! - **Target routing**. [`LogBridge`] maps [`log::Record::target`] onto
+//!   [`Record::module_path`][logforth_core::record::Record::module_path]. An empty target maps to
+//!   `None`. A target equal to [`log::Record::module_path_static`]'s path retains its static
+//!   provenance. Only application fields are forwarded as key-values.
+//! - **Source location**. The physical file and line are preserved. [`log::Record`] has no column
+//!   number, so [`Record::column()`](logforth_core::record::Record::column) returns `None` for
+//!   bridged records. `PlainTextLayout`, `TextLayout`, and `LogfmtLayout` render the missing column
+//!   as `:0` when displaying the file location. `JsonLayout` omits `"column"`, and
 //!   `OpentelemetryLog` omits `"code.column.number"`.
 //! - **Structured [`log::kv`]**. Primitives and borrowed strings are forwarded directly. The
 //!   optional `serde` Cargo feature preserves nested maps, lists, byte buffers, and enum variants
@@ -85,9 +85,6 @@ use logforth_core::kv::KeyValues;
 use logforth_core::kv::Value;
 use logforth_core::record::Level;
 use logforth_core::record::RecordBuilder;
-
-// Record::metadata() target override defined in DESIGN.md.
-const KEY_LOG_TARGET: &str = "log.target";
 
 /// Adapter to use a [`Logger`] instance as a `log` crate logger.
 #[derive(Debug, Clone, Default)]
@@ -158,17 +155,15 @@ impl LogBridge {
             return;
         }
 
-        let custom_target =
-            (record.target() != record.module_path().unwrap_or("")).then_some(record.target());
-
-        // basic fields
         let mut builder = RecordBuilder::new().level(level).line(record.line());
 
-        // optional static fields
-        builder = if let Some(module_path) = record.module_path_static() {
-            builder.module_path_static(module_path)
+        let target = record.target();
+        builder = if target.is_empty() {
+            builder.module_path(None)
+        } else if let Some(path) = record.module_path_static().filter(|path| *path == target) {
+            builder.module_path_static(path)
         } else {
-            builder.module_path(record.module_path())
+            builder.module_path(Some(target))
         };
         builder = if let Some(file) = record.file_static() {
             builder.file_static(file)
@@ -178,12 +173,6 @@ impl LogBridge {
 
         // payload
         builder = builder.payload(*record.args());
-
-        let meta_entries;
-        if let Some(target) = custom_target {
-            meta_entries = [(Key::new(KEY_LOG_TARGET), Value::str(target))];
-            builder = builder.metadata(&meta_entries);
-        }
 
         let collector = kv::KvCollector::collect(record.key_values());
         let owned_keys = collector.owned_keys;

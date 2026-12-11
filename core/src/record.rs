@@ -43,7 +43,7 @@ pub struct Record<'a> {
     file: Option<RefStr<'a>>,
     line: Option<u32>,
     column: Option<u32>,
-    metadata: KeyValues<'a>,
+    event_name: Option<&'static str>,
 
     // the payload
     payload: fmt::Arguments<'a>,
@@ -63,7 +63,7 @@ impl<'a> Record<'a> {
         self.level
     }
 
-    /// Returns the Rust module path where the record was emitted, if set.
+    /// Returns the module path used for routing, if set. Native macros use the Rust module path.
     pub const fn module_path(&self) -> Option<&'a str> {
         match self.module_path {
             Some(s) => Some(s.get()),
@@ -71,7 +71,7 @@ impl<'a> Record<'a> {
         }
     }
 
-    /// Returns the Rust module path if it was supplied with `'static` provenance.
+    /// Returns the module path if it was supplied with `'static` provenance.
     pub const fn module_path_static(&self) -> Option<&'static str> {
         match self.module_path {
             Some(s) => s.get_static(),
@@ -113,11 +113,10 @@ impl<'a> Record<'a> {
         self.column
     }
 
-    /// Returns extensible out-of-band metadata, such as `"event.name"` or bridge routing keys.
-    ///
-    /// Application-domain fields are available through [`Record::key_values`].
-    pub const fn metadata(&self) -> KeyValues<'a> {
-        self.metadata
+    /// Returns the OpenTelemetry `EventName` identifying the kind of structured event.
+    /// Ordinary log records have no event name.
+    pub const fn event_name(&self) -> Option<&'static str> {
+        self.event_name
     }
 
     /// Returns the formatted message arguments of the record.
@@ -146,7 +145,7 @@ impl<'a> Record<'a> {
                 file: self.file,
                 line: self.line,
                 column: self.column,
-                metadata: self.metadata,
+                event_name: self.event_name,
                 payload: self.payload,
                 kvs: self.kvs,
             },
@@ -165,11 +164,7 @@ impl<'a> Record<'a> {
             file: self.file.map(|f| f.into_cow_static()),
             line: self.line,
             column: self.column,
-            metadata: self
-                .metadata
-                .iter()
-                .map(|(k, v)| (k.to_owned(), v.to_owned()))
-                .collect(),
+            event_name: self.event_name,
             payload: if let Some(s) = self.payload.as_str() {
                 Cow::Borrowed(s)
             } else {
@@ -197,8 +192,8 @@ impl Default for RecordBuilder<'_> {
 }
 
 impl<'a> RecordBuilder<'a> {
-    /// Creates a builder with the current time, [`Level::Info`], and empty metadata, payload,
-    /// and application key-values.
+    /// Creates a builder with the current time, [`Level::Info`], an empty payload, and no event
+    /// name, source location, or application key-values.
     pub fn new() -> Self {
         RecordBuilder {
             record: Record {
@@ -208,7 +203,7 @@ impl<'a> RecordBuilder<'a> {
                 file: None,
                 line: None,
                 column: None,
-                metadata: KeyValues::empty(),
+                event_name: None,
                 payload: format_args!(""),
                 kvs: KeyValues::empty(),
             },
@@ -268,9 +263,9 @@ impl<'a> RecordBuilder<'a> {
         self
     }
 
-    /// Sets [`Record::metadata`].
-    pub fn metadata(mut self, metadata: impl Into<KeyValues<'a>>) -> Self {
-        self.record.metadata = metadata.into();
+    /// Sets [`Record::event_name`].
+    pub fn event_name(mut self, event_name: Option<&'static str>) -> Self {
+        self.record.event_name = event_name;
         self
     }
 
@@ -298,7 +293,7 @@ pub struct RecordOwned {
     file: Option<Cow<'static, str>>,
     line: Option<u32>,
     column: Option<u32>,
-    metadata: Vec<(kv::KeyOwned, kv::ValueOwned)>,
+    event_name: Option<&'static str>,
 
     // the payload
     payload: Cow<'static, str>,
@@ -318,7 +313,7 @@ impl RecordOwned {
             file: self.file.as_ref().map(RefStr::from),
             line: self.line,
             column: self.column,
-            metadata: KeyValues::from(self.metadata.as_slice()),
+            event_name: self.event_name,
             payload: format_args!("{}", self.payload),
             kvs: KeyValues::from(self.kvs.as_slice()),
         })

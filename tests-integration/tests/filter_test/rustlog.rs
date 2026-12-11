@@ -273,60 +273,32 @@ fn prunes_disabled_levels_and_preserves_downstream_filters() {
 }
 
 #[test]
-fn target_metadata_overrides_module_path_and_ignores_application_fields() {
+fn prefixes_use_module_path_and_ignore_application_target_fields() {
     let filter = RustLogFilterBuilder::from_spec("info,custom::audit=trace,app::quiet=error")
         .unwrap()
         .build();
-
-    let audit = [(Key::new("log.target"), Value::static_str("custom::audit"))];
-    let audit_record = RecordBuilder::new()
-        .level(Level::Trace)
-        .module_path_static("app::quiet")
-        .metadata(&audit)
-        .build();
-    assert_eq!(filter.filter(&audit_record, &()), FilterResult::Neutral);
-
-    let audit_no_mod = RecordBuilder::new()
-        .level(Level::Debug)
-        .metadata(&audit)
-        .build();
-    assert_eq!(filter.filter(&audit_no_mod, &()), FilterResult::Neutral);
-
-    // Explicit empty `"log.target"` still overrides `module_path` and routes to `fallback`
-    // rather than falling back to `module_path`.
-    let empty_target = [(Key::new("log.target"), Value::static_str(""))];
-    let empty_target_record = RecordBuilder::new()
-        .level(Level::Info)
-        .module_path_static("app::quiet")
-        .metadata(&empty_target)
-        .build();
-    assert_eq!(
-        filter.filter(&empty_target_record, &()),
-        FilterResult::Neutral
-    );
-
-    // Non-string `"log.target"` falls back to `Record::module_path`.
-    let numeric_target = [(Key::new("log.target"), Value::u64(42))];
-    let fallback_to_mod = RecordBuilder::new()
-        .level(Level::Warn)
-        .module_path_static("app::quiet")
-        .metadata(&numeric_target)
-        .build();
-    assert_eq!(filter.filter(&fallback_to_mod, &()), FilterResult::Reject);
-
-    let app_target_kvs = [
-        (Key::new("log.target"), Value::static_str("app::quiet")),
-        (
-            Key::new("logforth.log_target"),
-            Value::static_str("app::quiet"),
-        ),
-    ];
-    let app_record = RecordBuilder::new()
-        .level(Level::Info)
-        .module_path_static("app::service")
-        .key_values(app_target_kvs.as_slice())
-        .build();
-    assert_eq!(filter.filter(&app_record, &()), FilterResult::Neutral);
+    for key in ["target", "log.target", "logforth.log_target"] {
+        let fields = [(Key::new(key), Value::static_str("custom::audit"))];
+        for (module, level, expected) in [
+            (
+                Some("custom::audit::db"),
+                Level::Trace,
+                FilterResult::Neutral,
+            ),
+            (Some("app::quiet"), Level::Warn, FilterResult::Reject),
+            (None, Level::Info, FilterResult::Neutral),
+            (None, Level::Debug, FilterResult::Reject),
+            (Some(""), Level::Info, FilterResult::Neutral),
+            (Some(""), Level::Debug, FilterResult::Reject),
+        ] {
+            let record = RecordBuilder::new()
+                .level(level)
+                .module_path(module)
+                .key_values(&fields)
+                .build();
+            assert_eq!(filter.filter(&record, &()), expected);
+        }
+    }
 }
 
 #[test]

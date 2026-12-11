@@ -95,7 +95,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     logforth::info!(
         logger,
-        metadata: ["event.name" = "payment.queued"],
+        event_name = "payment.queued",
         ["order_id" = 42u64],
         "payment queued for settlement"
     );

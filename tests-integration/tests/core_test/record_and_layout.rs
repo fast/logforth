@@ -119,33 +119,23 @@ fn level_filter_predicates_partition_severity_space_consistently() {
 }
 
 #[test]
-fn metadata_round_trips_independently_of_layout_fields() {
-    let metadata = [
-        (Key::new("internal"), Value::u64(42)),
-        (Key::new("shared"), Value::static_str("first")),
-        (Key::new("shared"), Value::static_str("last")),
-    ];
-    let fields = [(Key::new("shared"), Value::static_str("application"))];
-    let record = RecordBuilder::new()
-        .metadata(&metadata)
-        .key_values(&fields)
+fn event_name_round_trips_and_is_omitted_from_json_when_unset() {
+    let named = RecordBuilder::new()
+        .event_name(Some("server.started"))
         .build();
-    let rebuilt = record.to_builder().build();
-
-    let check = |r: &Record<'_>| {
-        assert_eq!(
-            r.metadata().get("shared").unwrap().to_static_str(),
-            Some("last")
-        );
-        let rendered = render_layout(&JsonLayout::default(), r, &());
-        let json = serde_json::from_str::<serde_json::Value>(&rendered).unwrap();
-        assert_eq!(
-            json["attributes"],
-            serde_json::json!({"shared": "application"})
-        );
-    };
-    check(&rebuilt);
-    rebuilt.to_owned().with(|r| check(&r));
+    for (record, expected) in [
+        (named.to_builder().build(), Some("server.started")),
+        (named.to_builder().event_name(None).build(), None),
+        (RecordBuilder::new().build(), None),
+    ] {
+        record.to_owned().with(|r| {
+            assert_eq!(r.event_name(), expected);
+            let rendered = render_layout(&JsonLayout::default(), &r, &());
+            let json: serde_json::Value = serde_json::from_str(&rendered).unwrap();
+            let expected = expected.map(serde_json::Value::from);
+            assert_eq!(json.get("event_name"), expected.as_ref());
+        });
+    }
 }
 
 #[test]

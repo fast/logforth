@@ -169,7 +169,7 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
 }
 
 #[test]
-fn event_name_metadata_survives_async_delivery_and_is_independent_of_attributes() {
+fn event_name_survives_async_delivery_and_is_independent_of_attributes() {
     let exporter = InMemoryLogExporter::default();
     let provider = SdkLoggerProvider::builder()
         .with_simple_exporter(exporter.clone())
@@ -184,13 +184,11 @@ fn event_name_metadata_survives_async_delivery_and_is_independent_of_attributes(
         .unwrap();
     let queued = LoggerBuilder::new().append(appender).build();
 
-    logforth::info!(logger, metadata: ["event.name" = "order.created"]);
-    let name = String::from("dynamic");
-    logforth::info!(logger, metadata: ["event.name" = name.as_str()]);
-    logforth::info!(logger, metadata: ["event.name" = 42]);
+    logforth::info!(logger, event_name = "order.created");
+    logforth::info!(logger, ["event.name" = "attribute only"]);
     logforth::info!(
         queued,
-        metadata: ["event.name" = "order.created"],
+        event_name = "order.created",
         ["event.name" = "application"]
     );
     guard.flush().unwrap();
@@ -198,8 +196,7 @@ fn event_name_metadata_survives_async_delivery_and_is_independent_of_attributes(
     let logs = exporter.get_emitted_logs().unwrap();
     let expected = [
         (Some("order.created"), None),
-        (None, None),
-        (None, None),
+        (None, Some(AnyValue::from("attribute only"))),
         (Some("order.created"), Some(AnyValue::from("application"))),
     ];
     assert_eq!(logs.len(), expected.len());
