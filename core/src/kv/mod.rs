@@ -1197,7 +1197,7 @@ impl ValueOwned {
     }
 }
 
-/// A log value whose snapshot is shared across dispatches.
+/// A log value whose snapshot is shared across appenders.
 ///
 /// Dereferencing, displaying, or serializing via `serde::Serialize` (with the `serde` feature)
 /// initializes the snapshot on first access and reuses it thereafter. Display formats the snapshot
