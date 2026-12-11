@@ -92,10 +92,16 @@ fn deriving_from_noop_skips_field_iteration() {
         }
     }
 
-    let logger = Logger::noop()
-        .with_diagnostic(ThreadLocalDiagnostic::default())
-        .with_fields(UnusedFields);
-    assert!(Level::ALL.into_iter().all(|level| !logger.enabled(level)));
+    let disabled = builder()
+        .filter(LevelFilter::Off)
+        .append(RecordingAppender::default())
+        .build();
+    for logger in [Logger::noop(), disabled] {
+        let logger = logger
+            .with_diagnostic(ThreadLocalDiagnostic::default())
+            .with_fields(UnusedFields);
+        assert!(Level::ALL.into_iter().all(|level| !logger.enabled(level)));
+    }
 }
 
 #[test]

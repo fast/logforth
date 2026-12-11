@@ -38,8 +38,9 @@ pub struct Logger {
 
 #[derive(Debug)]
 struct LoggerState {
+    level_mask: LevelMask,
     pipeline: Arc<Pipeline>,
-    diagnostics: Vec<Arc<dyn Diagnostic>>,
+    diagnostics: Box<[Arc<dyn Diagnostic>]>,
 }
 
 #[derive(Debug)]
@@ -50,10 +51,8 @@ struct AppendEntry {
 
 #[derive(Debug)]
 struct Pipeline {
-    level_mask: LevelMask,
-    filters: Vec<Box<dyn Filter>>,
-    diagnostics: Vec<Box<dyn Diagnostic>>,
-    appends: Vec<AppendEntry>,
+    filters: Box<[Box<dyn Filter>]>,
+    appends: Box<[AppendEntry]>,
     error_sink: Box<dyn ErrorSink>,
 }
 
@@ -96,7 +95,7 @@ impl Logger {
 
     pub(crate) fn new(
         filters: Vec<Box<dyn Filter>>,
-        diagnostics: Vec<Box<dyn Diagnostic>>,
+        diagnostics: Vec<Arc<dyn Diagnostic>>,
         appends: Vec<Box<dyn Append>>,
         error_sink: Box<dyn ErrorSink>,
     ) -> Self {
@@ -108,21 +107,28 @@ impl Logger {
         let mut appends_mask = LevelMask::EMPTY;
         for append in appends {
             let level_mask = append.level_mask();
+            if level_mask.is_empty() {
+                continue;
+            }
             appends_mask |= level_mask;
             entries.push(AppendEntry { level_mask, append });
         }
 
+        let level_mask = filter_chain_mask(&filters).intersection(appends_mask);
+        if entries.is_empty() || level_mask.is_empty() {
+            return Self::noop();
+        }
+
         let pipeline = Pipeline {
-            level_mask: filter_chain_mask(&filters).intersection(appends_mask),
-            filters,
-            diagnostics,
-            appends: entries,
+            filters: filters.into_boxed_slice(),
+            appends: entries.into_boxed_slice(),
             error_sink,
         };
         Self {
             state: Some(Arc::new(LoggerState {
+                level_mask,
                 pipeline: Arc::new(pipeline),
-                diagnostics: Vec::new(),
+                diagnostics: diagnostics.into_boxed_slice(),
             })),
         }
     }
@@ -131,7 +137,7 @@ impl Logger {
     pub fn enabled(&self, level: Level) -> bool {
         self.state
             .as_deref()
-            .is_some_and(|state| state.pipeline.level_mask.contains(level))
+            .is_some_and(|state| state.level_mask.contains(level))
     }
 
     /// Delivers accepted records to eligible appenders in registration order.
@@ -142,16 +148,10 @@ impl Logger {
         let Some(state) = self.state.as_deref() else {
             return;
         };
-        let pipeline = &state.pipeline;
-        if !pipeline.level_mask.contains(record.level()) {
+        if !state.level_mask.contains(record.level()) {
             return;
         }
-        if state.diagnostics.is_empty() {
-            pipeline.log(record, &pipeline.diagnostics);
-        } else {
-            let diags: [&dyn Diagnostic; 2] = [&pipeline.diagnostics, &state.diagnostics];
-            pipeline.log(record, &diags);
-        }
+        state.pipeline.log(record, &state.diagnostics);
     }
 
     /// Derives a handle that visits `diagnostic` after all context inherited from this handle.
@@ -180,8 +180,9 @@ impl Logger {
         diagnostics.push(Arc::new(diagnostic));
         Self {
             state: Some(Arc::new(LoggerState {
+                level_mask: state.level_mask,
                 pipeline: Arc::clone(&state.pipeline),
-                diagnostics,
+                diagnostics: diagnostics.into_boxed_slice(),
             })),
         }
     }
