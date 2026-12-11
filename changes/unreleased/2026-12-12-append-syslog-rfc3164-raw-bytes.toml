@@ -1,0 +1,4 @@
+changes = [
+  { category = "improvement", text = "`SocketSyslog` with `SyslogFormat::Rfc3164` now passes custom `Layout` output bytes directly without lossy UTF-8 conversion, matching `SyslogFormat::Rfc5424` and `PosixSyslog`." },
+]
+crates = ["logforth-append-syslog"]
