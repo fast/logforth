@@ -20,6 +20,7 @@
 //! - `timestamp`: an RFC 3339 timestamp with configurable fractional-second
 //!   [`LogfmtLayout::precision`] and timezone offset or UTC `Z` suffix;
 //! - `level`: the severity name (`TRACE`..=`FATAL4`);
+//! - `event_name`: [`Record::event_name`] (omitted when unset);
 //! - `module`: [`Record::module_path`] (omitted when unset);
 //! - `position`: `{filename}:{line}:{column}` from [`Record::filename`], [`Record::line`], and
 //!   [`Record::column`], defaulting an unset line or column to `0` (omitted when the filename is
@@ -70,7 +71,7 @@ use logforth_logfmt::Encoder;
 /// ```text
 /// timestamp=2025-03-31T21:04:28.986032+08:00 level=TRACE module=rs_log position=main.rs:22:5 message="Hello trace!"
 /// timestamp=2025-03-31T21:04:28.991233+08:00 level=DEBUG module=rs_log position=main.rs:23:5 message="Hello debug!"
-/// timestamp=2025-03-31T21:04:28.991239+08:00 level=INFO module=rs_log position=main.rs:24:5 message="Hello info!"
+/// timestamp=2025-03-31T21:04:28.991239+08:00 level=INFO event_name=http.ready module=rs_log position=main.rs:24:5 message="Hello info!"
 /// timestamp=2025-03-31T21:04:28.991273+08:00 level=WARN module=rs_log position=main.rs:25:5 message="Hello warn!"
 /// timestamp=2025-03-31T21:04:28.991277+08:00 level=ERROR module=rs_log position=main.rs:26:5 message="Hello err!"
 /// ```
@@ -86,7 +87,7 @@ use logforth_logfmt::Encoder;
 /// - Formatted values containing whitespace, `'='`, `'"'`, or control characters are enclosed in
 ///   double quotes with `\"`, `\\`, `\n`, `\r`, `\t`, and `\u00XX` escapes. Other values are
 ///   emitted unquoted except for the literal string `"null"`.
-/// - `module` and `position` are omitted automatically when unset on [`Record`].
+/// - `event_name`, `module`, and `position` are omitted automatically when unset on [`Record`].
 ///
 /// # Timestamps
 ///
@@ -202,6 +203,11 @@ impl Layout for LogfmtLayout {
         let mut enc = Encoder::new(buf);
         enc.encode_str("level", record.level().name())
             .map_err(|err| encode_error("level", err))?;
+
+        if let Some(event_name) = record.event_name() {
+            enc.encode_str("event_name", event_name)
+                .map_err(|err| encode_error("event_name", err))?;
+        }
 
         if let Some(module) = record.module_path() {
             enc.encode_str("module", module)

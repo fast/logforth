@@ -28,6 +28,7 @@ By default, `LogfmtLayout` renders each record as space-separated `key=value` pa
 
 - `timestamp`: RFC 3339 timestamp with microsecond precision and timezone offset.
 - `level`: Severity name (`TRACE`..=`FATAL4`).
+- `event_name`: Event name (`Record::event_name()`), omitted when unset.
 - `module`: Module path, omitted when unset.
 - `position`: `{filename}:{line}:{column}`, omitted when filename is unset; unset line or column numbers default to `0`.
 - `message`: Formatted message payload, followed by structured key-value and diagnostic entries.

@@ -52,6 +52,28 @@ fn logfmt_layout_formats_timestamps_precisions_and_location_omission() {
         "timestamp=2023-11-14T22:13:20.123456Z level=INFO module=app::http position=http.rs:42:7 message=ready",
     );
 
+    let named = record.to_builder().event_name(Some("http.ready")).build();
+    assert_eq!(
+        render_layout(&zulu, &named, &()),
+        "timestamp=2023-11-14T22:13:20.123456Z level=INFO event_name=http.ready module=app::http position=http.rs:42:7 message=ready",
+    );
+
+    let kvs = [(Key::new("port"), Value::u64(8080))];
+    let fields = RecordBuilder::new()
+        .time(ts)
+        .level(Level::Info)
+        .key_values(kvs.as_slice())
+        .build();
+    let named = fields.to_builder().event_name(Some("server.ready")).build();
+    assert_eq!(
+        render_layout(&zulu, &named, &()),
+        "timestamp=2023-11-14T22:13:20.123456Z level=INFO event_name=server.ready message= port=8080",
+    );
+    assert_eq!(
+        render_layout(&zulu, &fields, &()),
+        "timestamp=2023-11-14T22:13:20.123456Z level=INFO message= port=8080",
+    );
+
     let minus_five = zulu
         .clone()
         .timezone(tz::offset(-5).to_time_zone())
