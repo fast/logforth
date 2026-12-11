@@ -106,6 +106,23 @@ where
     ValueLazy::new(move || init().into())
 }
 
+/// Captures a `'static` string slice while preserving its static provenance across owned
+/// snapshots.
+///
+/// Equivalent to [`Value::static_str`].
+///
+/// # Examples
+///
+/// ```
+/// use logforth_core::kv;
+///
+/// let name = kv::static_str("order.created");
+/// assert_eq!(name.view().to_static_str(), Some("order.created"));
+/// ```
+pub const fn static_str(s: &'static str) -> Value<'static> {
+    Value::static_str(s)
+}
+
 /// A visitor that walks structured key-value pairs.
 ///
 /// Implemented automatically for closures of type `FnMut(KeyView, ValueView) -> Result<(), Error>`.

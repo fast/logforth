@@ -144,6 +144,7 @@ fn multi_appender_pipeline_isolates_filters_diagnostics_and_sinks() {
                 &bridge,
                 &log::Record::builder()
                     .level(level)
+                    .module_path_static(Some("app::transport"))
                     .target(target)
                     .args(format_args!("{message}"))
                     .build(),
@@ -169,24 +170,21 @@ fn multi_appender_pipeline_isolates_filters_diagnostics_and_sinks() {
     let audit = std::fs::read_to_string(dir.path().join("audit.jsonl")).unwrap();
     let lines: Vec<_> = audit.lines().collect();
     assert_eq!(lines.len(), 2);
-    for (line, level, message, attributes) in [
-        (
-            lines[0],
-            "DEBUG",
-            "invoice debug",
-            serde_json::json!({"logforth.log_target": "app::billing"}),
-        ),
+    for (line, level, module, message, attributes) in [
+        (lines[0], "DEBUG", "app::billing", "invoice debug", None),
         (
             lines[1],
             "WARN",
+            module_path!(),
             "settlement delayed",
-            serde_json::json!({"region": "eu-central", "amount": 99}),
+            Some(serde_json::json!({"region": "eu-central", "amount": 99})),
         ),
     ] {
         let record = serde_json::from_str::<serde_json::Value>(line).unwrap();
+        assert_eq!(record["module_path"], module);
         assert_eq!(record["message"], message);
         assert_eq!(record["level"], level);
-        assert_eq!(record["attributes"], attributes);
+        assert_eq!(record.get("attributes"), attributes.as_ref());
         let context = &record["context"];
         assert_eq!(context["service"], "payments");
         assert_eq!(context["region"], "us-east");

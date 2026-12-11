@@ -61,7 +61,7 @@ Specifications consist of comma-separated directives evaluated case-insensitivel
 | `my_crate=`     | Equivalent to `my_crate` (enables all levels for targets starting with `my_crate`). |
 
 - **Longest prefix wins**: When multiple prefix directives match a record, the longest matching prefix determines the threshold.
-- **Target resolution**: Prefix directives match an explicit `"logforth.log_target"` string key-value entry on the record when present (for example, custom targets forwarded by `logforth-bridge-log`), falling back to `Record::module_path`.
+- **Target resolution**: Prefix directives match against `Record::module_path()` (which `logforth-bridge-log` populates from `log::Record::target()`). Empty or unset `Record::module_path()` routes to the unmatched fallback, and application `Record::key_values()` never override prefix routing.
 - **Fail-fast validation**: Malformed directives and non-UTF-8 environment variables return `Error` immediately instead of printing warnings to standard error.
 
 ## Acknowledgments

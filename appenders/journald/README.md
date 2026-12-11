@@ -68,7 +68,7 @@ Logforth's 24 `Level` variants map to syslog/journal priority numbers following 
 | `Info`                                                                       | `6`        | `info`         |
 | `Debug`, `Debug2`, `Debug3`, `Debug4`, `Trace`, `Trace2`, `Trace3`, `Trace4` | `7`        | `debug`        |
 
-`systemd-journald` restricts client field names to ASCII `A`..=`Z`, `0`..=`9`, and `_`, reserves leading `_` names for daemon-trusted fields (such as `_PID` and `_SYSTEMD_UNIT`), and caps names at 64 bytes. Structured and extra field keys are sanitized automatically: empty keys become `EMPTY`; ASCII lowercase letters are uppercased and disallowed characters become `_`; leading `_` or `0`..=`9` characters are prefixed with `ESCAPED_` (for example, `_pid` becomes `ESCAPED__PID` and `logforth.log_target` becomes `LOGFORTH_LOG_TARGET`); and names are truncated to 64 bytes.
+`systemd-journald` restricts client field names to ASCII `A`..=`Z`, `0`..=`9`, and `_`, reserves leading `_` names for daemon-trusted fields (such as `_PID` and `_SYSTEMD_UNIT`), and caps names at 64 bytes. Structured and extra field keys are sanitized automatically: empty keys become `EMPTY`; ASCII lowercase letters are uppercased and disallowed characters become `_`; leading `_` or `0`..=`9` characters are prefixed with `ESCAPED_` (for example, `_pid` becomes `ESCAPED__PID` and `http.method` becomes `HTTP_METHOD`); and names are truncated to 64 bytes.
 
 ## Operational notes
 

@@ -16,6 +16,7 @@ use std::cmp::Ordering;
 use std::time::Duration;
 use std::time::SystemTime;
 
+use logforth::layout::json::JsonLayout;
 use logforth_core::append::Testing;
 use logforth_core::builder;
 use logforth_core::diagnostic::Diagnostic;
@@ -31,6 +32,7 @@ use logforth_core::record::Record;
 use logforth_core::record::RecordBuilder;
 use tests_integration::FailingDiagnostic;
 use tests_integration::RecordingErrorSink;
+use tests_integration::render_layout;
 
 #[derive(Debug, PartialEq, Eq)]
 struct RecordSnapshot {
@@ -113,6 +115,26 @@ fn level_filter_predicates_partition_severity_space_consistently() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn event_name_round_trips_and_is_omitted_from_json_when_unset() {
+    let named = RecordBuilder::new()
+        .event_name(Some("server.started"))
+        .build();
+    for (record, expected) in [
+        (named.to_builder().build(), Some("server.started")),
+        (named.to_builder().event_name(None).build(), None),
+        (RecordBuilder::new().build(), None),
+    ] {
+        record.to_owned().with(|r| {
+            assert_eq!(r.event_name(), expected);
+            let rendered = render_layout(&JsonLayout::default(), &r, &());
+            let json: serde_json::Value = serde_json::from_str(&rendered).unwrap();
+            let expected = expected.map(serde_json::Value::from);
+            assert_eq!(json.get("event_name"), expected.as_ref());
+        });
     }
 }
 

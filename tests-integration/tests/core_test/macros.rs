@@ -132,6 +132,85 @@ fn all_macro_levels_and_argument_forms_capture_callsite_location_and_fields() {
 }
 
 #[test]
+fn macro_captures_string_provenance_and_mixed_expressions() {
+    const CONST_STR: &str = "constant";
+    let sink = RecordingAppender::default();
+    let logger = builder().append(sink.clone()).build();
+    let label = String::from("local");
+    let borrowed = label.as_str();
+    let n = 5;
+
+    logforth_core::info!(
+        logger,
+        [
+            "literal" = "lit",
+            "raw" = r#"raw"#,
+            "borrowed" = borrowed,
+            "constant" = kv::static_str(CONST_STR),
+            "neg" = -n,
+            "neg_sum" = -(n + 1),
+            "minus_one" = -1,
+            "min_i8" = -128i8,
+            "bytes" = b"hi",
+            "block" = const { 3 },
+            "bool" = true,
+        ]
+    );
+
+    sink.events()[0].record.with(|r| {
+        let fields = r.key_values();
+        for (key, expected) in [("literal", "lit"), ("raw", "raw"), ("constant", CONST_STR)] {
+            assert_eq!(fields.get(key).unwrap().to_static_str(), Some(expected));
+        }
+        let local = fields.get("borrowed").unwrap();
+        assert_eq!(local.to_str(), Some("local"));
+        assert_eq!(local.to_static_str(), None);
+        for (key, expected) in [
+            ("neg", -5),
+            ("neg_sum", -6),
+            ("minus_one", -1),
+            ("min_i8", -128),
+            ("block", 3),
+        ] {
+            assert_eq!(fields.get(key).unwrap().to_i64(), Some(expected));
+        }
+        assert_eq!(fields.get("bytes").unwrap().to_bytes(), Some(&b"hi"[..]));
+        assert_eq!(fields.get("bool").unwrap().to_bool(), Some(true));
+    });
+}
+
+#[test]
+fn event_name_supports_optional_fields_and_message() {
+    let sink = RecordingAppender::default();
+    let logger = builder().append(sink.clone()).build();
+    let count = 3;
+    logforth_core::info!(logger, event_name = "item.one", ["id" = 10], "item {}", 1);
+    logforth_core::info!(logger, event_name = "item.two", ["id" = 20]);
+    logforth_core::info!(logger, event_name = "item.three", "item {count}");
+    logforth_core::info!(logger, event_name = "item.four",);
+    logforth_core::info!(logger, ["id" = 50], event_name = "item.five", "item five");
+    logforth_core::info!(logger, ["id" = 60], event_name = "item.six");
+
+    let events = sink.events();
+    let expected = [
+        ("item.one", Some(10), "item 1"),
+        ("item.two", Some(20), ""),
+        ("item.three", None, "item 3"),
+        ("item.four", None, ""),
+        ("item.five", Some(50), "item five"),
+        ("item.six", Some(60), ""),
+    ];
+    assert_eq!(events.len(), expected.len());
+    for (event, (name, field, message)) in events.iter().zip(expected) {
+        event.record.with(|r| {
+            assert_eq!(r.event_name(), Some(name));
+            assert_eq!(r.key_values().get("id").and_then(|v| v.to_i64()), field);
+            assert_eq!(r.payload().to_string(), message);
+        });
+    }
+}
+
+#[test]
 fn macro_borrows_mutable_references_during_capture() {
     let sink = RecordingAppender::default();
     let logger = builder().append(sink.clone()).build();
@@ -179,6 +258,10 @@ fn macro_evaluates_logger_and_level_once_and_skips_disabled_arguments() {
     logforth_core::log!(
         get_logger("disabled_logger"),
         get_level("disabled_level", Level::Debug),
+        event_name = {
+            steps.borrow_mut().push("disabled_name");
+            "disabled"
+        },
         ["kv" = {
             steps.borrow_mut().push("disabled_kv");
             1
@@ -196,6 +279,10 @@ fn macro_evaluates_logger_and_level_once_and_skips_disabled_arguments() {
     logforth_core::log!(
         get_logger("enabled_logger"),
         get_level("enabled_level", Level::Info),
+        event_name = {
+            steps.borrow_mut().push("enabled_name");
+            "enabled"
+        },
         [
             "first" = {
                 steps.borrow_mut().push("kv_1");
@@ -221,6 +308,7 @@ fn macro_evaluates_logger_and_level_once_and_skips_disabled_arguments() {
         [
             "enabled_logger",
             "enabled_level",
+            "enabled_name",
             "kv_1",
             "kv_2",
             "arg_1",

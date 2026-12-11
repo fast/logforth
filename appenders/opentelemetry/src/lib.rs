@@ -20,6 +20,7 @@
 //!   the appender observes the event.
 //! - `severity_number` and `severity_text` carry the OpenTelemetry severity and name for each of
 //!   the 24 [`Level`] variants.
+//! - [`Record::event_name`] supplies the native `EventName` via [`LogRecord::set_event_name`].
 //! - `body` contains the formatted [`Record::payload`] as a string when nonempty. A custom
 //!   [`MakeBody`] supplies its own [`AnyValue`], such as the bytes produced by [`MakeBodyLayout`].
 //! - `trace_context` comes from [`Diagnostic`] entries when both `trace_id` and `span_id` are
@@ -117,6 +118,9 @@ const KEY_SPAN_ID: &str = "span_id";
 const KEY_SAMPLED: &str = "sampled";
 
 /// An appender that sends log records to OpenTelemetry.
+///
+/// Use `event_name = "order.created"` to set [`Record::event_name`]. The appender forwards the
+/// name via [`LogRecord::set_event_name`], including after asynchronous delivery.
 ///
 /// Retain a provider clone and call [`SdkLoggerProvider::shutdown`] before exit to flush pending
 /// records, especially when the [`Logger`][logforth_core::Logger] is stored in a `static`.
@@ -234,6 +238,10 @@ impl Append for OpentelemetryLog {
         log_record.set_observed_timestamp(SystemTime::now());
         log_record.set_severity_number(log_level_to_otel_severity(record.level()));
         log_record.set_severity_text(record.level().name());
+
+        if let Some(event_name) = record.event_name() {
+            log_record.set_event_name(event_name);
+        }
 
         if let Some(make_body) = self.make_body.as_ref() {
             log_record.set_body(make_body.create(record, diags)?);

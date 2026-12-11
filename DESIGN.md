@@ -32,7 +32,8 @@ Logforth separates three concerns into distinct primitives:
 ## Structured Key-Values, Diagnostics, and Macros
 
 - Synchronous paths borrow records, keys, and values on the caller stack while preserving `'static` string provenance to avoid copies; across asynchronous boundaries, records promote into `'static + Send + Sync` owned snapshots that preserve field insertion order and last-entry-wins duplicate-key lookup semantics.
-- Native logging macros place bracketed `"key" = value` assignments ahead of `format_args!` as valid Rust expressions projected through `kv::LogValue`. Logger and level expressions evaluate once; enabled structured fields and format arguments evaluate at most once while borrowing non-`Copy` locals in place. Eager projection into `Send + Sync` borrowed values avoids holding `&T` across `.await` for `!Sync` locals (such as `Cell`), whereas `!Send` temporaries created inline in a field expression (such as `Rc::new(...)`) still live until the end of the macro statement and must be extracted or awaited separately inside `Send` futures.
+- Logforth keeps structured data strictly in two namespaces alongside strongly-typed `Record` header fields (`time`, `level`, `event_name`, `module_path`, `file`, `line`, `column`): `Record::key_values()` carries application-domain event fields rendered by all layouts and structured sinks, and `Diagnostic` carries logger-bound and execution-scoped context (`Logger::with_fields`, thread-local, task-local, and trace spans). `Record::event_name()` (`Option<&'static str>`) aligns with the OpenTelemetry top-level `EventName` field to distinguish named structured events from ordinary log messages without adding an untyped third metadata map.
+- Native logging macros accept optional typed metadata assignments (such as `event_name = "..."`) in any order ahead of bracketed `"key" = value` domain fields and `format_args!`. String literals in macro fields preserve `'static` provenance automatically across owned snapshots (use `kv::static_str` for named `&'static str` constants). Logger and level expressions evaluate once; enabled metadata, structured fields, and format arguments evaluate at most once while borrowing non-`Copy` locals in place. Eager projection into `Send + Sync` borrowed values avoids holding `&T` across `.await` for `!Sync` locals (such as `Cell`), whereas `!Send` temporaries created inline in a field expression (such as `Rc::new(...)`) still live until the end of the macro statement and must be extracted or awaited separately inside `Send` futures.
 - Diagnostic traversal may run multiple times per record and must remain side-effect-free. Scoped thread-local and task-local diagnostics shadow outer entries for the same key and restore them automatically when exiting the scope.
 - `Fatal` severities record event importance metadata only and neither flush buffers nor terminate the process.
 
@@ -64,11 +65,7 @@ Logforth handles runtime operational failures such as I/O, rotation, serializati
 
 ### Reserved Prefix (`logforth.*`)
 
-- Keys prefixed with `logforth.` are reserved by Logforth. Adding new `logforth.*` keys in minor releases is SemVer-compatible; application code must not emit `logforth.*` keys for domain fields unless intentionally invoking a documented behavior.
-
-| Key                     | Value Type | Producers                                  | Consumers and Semantics                                                 |
-| :---------------------- | :--------- | :----------------------------------------- | :---------------------------------------------------------------------- |
-| `"logforth.log_target"` | `str`      | `LogBridge` (when `target != module_path`) | Matched by `RustLogFilter` before falling back to `Record::module_path` |
+- Keys prefixed with `logforth.` in `kv` are reserved by Logforth. Adding new `logforth.*` keys in minor releases is SemVer-compatible; application code must not emit `logforth.*` keys for domain fields unless intentionally invoking a documented behavior.
 
 ### Well-Known Shared Keys
 
@@ -83,4 +80,4 @@ Logforth handles runtime operational failures such as I/O, rotation, serializati
 ### Precedence and Reserved Top-Level Fields
 
 - Structured key-values and diagnostic entries are visited in source order: targets that enforce unique keys in a shared namespace (such as `GoogleCloudLoggingLayout` and `OpentelemetryLog` by default) resolve collisions using last-entry-wins precedence with explicit `Record::key_values()` overriding `Diagnostic` entries, whereas stream layouts and multi-value sinks (such as `TextLayout`, `LogfmtLayout`, `JsonLayout`, and `Journald`) emit entries without cross-source deduplication.
-- Nested layouts isolate structured entries under dedicated sub-objects (`attributes` and `context`), whereas flat layouts and protocol sinks emit record metadata and key-values in a single flat namespace; avoid reusing reserved top-level field names such as `timestamp`, `level`, `severity`, `message`, `module`, `module_path`, `file`, `line`, `column`, `position`, or `code.*` when targeting flat sinks.
+- Nested layouts isolate structured entries under dedicated sub-objects (`attributes` and `context`), whereas flat layouts and protocol sinks emit record metadata and key-values in a single flat namespace; avoid reusing reserved top-level field names such as `timestamp`, `level`, `severity`, `event_name`, `message`, `module`, `module_path`, `file`, `line`, `column`, `position`, or `code.*` when targeting flat sinks.

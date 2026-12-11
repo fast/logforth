@@ -53,6 +53,9 @@ impl LogExporter for ConsoleLogExporter {
                 record.severity_text().unwrap_or(""),
                 record.body()
             );
+            if let Some(name) = record.event_name() {
+                println!("  event.name={name}");
+            }
             if let Some(context) = record.trace_context() {
                 println!(
                     "  trace_id={} span_id={}",
@@ -90,6 +93,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "payment authorized"
         );
     }
+    logforth::info!(
+        logger,
+        event_name = "payment.queued",
+        ["order_id" = 42u64],
+        "payment queued for settlement"
+    );
     logforth::info!(logger, ["queue_depth" = 7u64]);
     provider.shutdown()?;
     Ok(())
