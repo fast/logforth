@@ -111,9 +111,7 @@
 //!
 //! let server = UdpSocket::bind("127.0.0.1:0")?;
 //! let append = SocketSyslogBuilder::udp(server.local_addr()?)?.build();
-//! let logger = logforth_core::builder()
-//!     .dispatch(|d| d.append(append))
-//!     .build();
+//! let logger = logforth_core::builder().append(append).build();
 //! logforth_core::info!(logger, "server started");
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```

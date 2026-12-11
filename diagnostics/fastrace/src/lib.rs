@@ -34,10 +34,8 @@
 //! use logforth_diagnostic_fastrace::FastraceDiagnostic;
 //!
 //! let logger = LoggerBuilder::new()
-//!     .dispatch(|d| {
-//!         d.diagnostic(FastraceDiagnostic::new())
-//!             .append(Testing::new())
-//!     })
+//!     .diagnostic(FastraceDiagnostic::new())
+//!     .append(Testing::new())
 //!     .build();
 //!
 //! let root = Span::root("root", SpanContext::random());

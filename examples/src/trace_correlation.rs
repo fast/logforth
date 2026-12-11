@@ -14,10 +14,9 @@
 
 //! How to correlate logs with `fastrace` spans and record warnings as span events?
 //!
-//! Split stream logging and span event recording across two dispatches. Attach
-//! `FastraceDiagnostic` to the stream dispatch so formatted logs carry `trace_id`, `span_id`, and
-//! `sampled`, and attach `FastraceEvent` to a separate caller-thread dispatch so warnings are
-//! recorded onto active sampled spans without duplicating trace IDs in event properties.
+//! Attach `FastraceDiagnostic` to stdout so JSON logs carry the active trace and span IDs.
+//! Record warnings and more severe logs as events on the caller's span through a filtered
+//! `FastraceEvent` appender.
 
 use fastrace::Span;
 use fastrace::collector::Config;
@@ -27,7 +26,9 @@ use fastrace::collector::SpanId;
 use fastrace::collector::SpanRecord;
 use fastrace::collector::TraceId;
 use fastrace::local::LocalSpan;
+use logforth::append::Filtered;
 use logforth::append::Stdout;
+use logforth::append::WithDiagnostic;
 use logforth::append::fastrace::FastraceEvent;
 use logforth::diagnostic::fastrace::FastraceDiagnostic;
 use logforth::filter::LevelFilter;
@@ -53,15 +54,14 @@ impl Reporter for StdoutSpanReporter {
 fn main() {
     fastrace::set_reporter(StdoutSpanReporter, Config::default());
     let logger = logforth::builder()
-        .dispatch(|d| {
-            d.diagnostic(FastraceDiagnostic::new())
-                .append(Stdout::new().with_layout(JsonLayout::new().utc()))
-        })
+        .append(
+            WithDiagnostic::new(Stdout::new().with_layout(JsonLayout::new().utc()))
+                .diagnostic(FastraceDiagnostic::new()),
+        )
         // Events use the caller's local span, which already identifies the trace and span.
-        .dispatch(|d| {
-            d.filter(LevelFilter::MoreSevereEqual(Level::Warn))
-                .append(FastraceEvent::new())
-        })
+        .append(
+            Filtered::new(FastraceEvent::new()).filter(LevelFilter::MoreSevereEqual(Level::Warn)),
+        )
         .build();
 
     {

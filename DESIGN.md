@@ -12,22 +12,22 @@ This document states the workspace-wide architectural direction, pipeline invari
 
 Logforth separates three concerns into distinct primitives:
 
-| Dimension            | Question Answered                                         | Representation in Logforth                               |
-| :------------------- | :-------------------------------------------------------- | :------------------------------------------------------- |
-| Source location      | Where in the source tree was the event emitted?           | Compile-time `module_path`, `file`, `line`, and `column` |
-| Channel (`Logger`)   | Which reliability, schema, and lifecycle stream owns it?  | Explicit `Logger` instances                              |
-| Fan-out (`Dispatch`) | Which output slices and destinations receive this stream? | Ordered `Dispatch` branches inside a `Logger`            |
+| Dimension            | Question Answered                                         | Representation in Logforth                                                               |
+| :------------------- | :-------------------------------------------------------- | :--------------------------------------------------------------------------------------- |
+| Source location      | Where in the source tree was the event emitted?           | Compile-time `module_path`, `file`, `line`, and `column`                                 |
+| Channel (`Logger`)   | Which reliability, schema, and lifecycle stream owns it?  | Explicit `Logger` handles and derived context handles sharing an immutable pipeline      |
+| Fan-out (`Append`)   | Which output slices and destinations receive this stream? | Ordered `Append` sinks and combinators (`Filtered`, `WithDiagnostic`, `Async`) in a DAG |
 
-- `Logger` is a lightweight `Clone` handle over a shared immutable pipeline, with no ambient global singleton in `logforth-core`. Applications expose process-wide channels through explicit statics or dependency injection, while libraries accepting an optional logger default to a zero-allocation `Logger::noop()`.
-- All five extension points (`Filter`, `Diagnostic`, `Layout`, `Append`, and `ErrorSink`) are open object-safe traits paired with concrete types rather than closed enums or ad-hoc callbacks, forwarding owned and shared pointers (`Box<T>`, `Arc<T>`, and `&'static T`) so dispatches and loggers compose as a directed acyclic graph. `Diagnostic` omits a `'static` supertrait bound so decorators can chain stack-borrowed per-call context without allocation, enforcing `'static` only when registering long-lived diagnostics on a `Dispatch`.
+- `Logger` is a single-word `Clone` handle over a shared immutable pipeline, with no ambient global singleton in `logforth-core`. Applications expose process-wide channels through explicit statics or dependency injection, derive lightweight context-bound handles via `Logger::with_fields` and `Logger::with_diagnostic` (sharing the underlying pipeline without duplicating sinks), and libraries accepting an optional logger default to a zero-allocation `Logger::noop()`.
+- All five extension points (`Filter`, `Diagnostic`, `Layout`, `Append`, and `ErrorSink`) are open object-safe traits paired with concrete types rather than closed enums or ad-hoc callbacks, forwarding owned and shared pointers (`Box<T>`, `Arc<T>`, and `&'static T`) so loggers and appender combinators compose as a directed acyclic graph. `Diagnostic` omits a `'static` supertrait bound so decorators (`WithDiagnostic`, derived handles) can chain stack-borrowed per-call context without allocation, enforcing `'static` only when registering long-lived diagnostics on `LoggerBuilder`, `Logger::with_diagnostic`, or `WithDiagnostic`.
 - `Append` consumes structured records and diagnostics directly so protocol-native sinks encode typed fields without intermediate text serialization, whereas byte-stream sinks compose a `Layout` internally. `Layout` appends formatted bytes into reusable caller-supplied buffers without modifying prior contents or adding record framing (such as trailing newlines, which belong to the owning `Append`).
-- Configuration placement follows pipeline role: `LoggerBuilder` configures the pipeline `ErrorSink`, `DispatchBuilder` configures branch-wide filters, diagnostics, and appenders as a unit (skipping appender-less branches), and out-of-band executors manage their own worker `ErrorSink`.
+- Configuration placement follows pipeline role: `LoggerBuilder` configures pipeline-wide admission filters, diagnostics, ordered appenders, and the pipeline `ErrorSink` (returning `Logger::noop()` when no appenders are registered); per-output filtering and diagnostics compose directly on the consumer DAG via `append::Filtered` and `append::WithDiagnostic`; and out-of-band executors such as `Async` manage their own worker `ErrorSink`.
 
 ## Filtering and Fast-Path Pruning
 
-- Severity levels align 1-to-1 with the 24 OpenTelemetry severity numbers (`1..=24`), fitting in a compact `u8` with niche space and enabling single-register 24-bit level masks.
-- Filter chains evaluate a tri-state outcome in registration order: `Reject` drops the record from the current `Dispatch`, `Accept` short-circuits remaining filters to support context-driven dynamic promotion ahead of downstream thresholds, and `Neutral` passes control onward (accepting the record if all filters finish `Neutral`).
-- Each `Filter` reports its most permissive outcome per level (`Accept > Neutral > Reject`) at build time so `Dispatch` and `Logger` precompute static level bitmasks, pruning disabled callsites in a single bitwise test before `Record` construction while allowing runtime-mutable narrowing filters to return `Neutral` so dynamic updates take effect immediately.
+- Severity levels align 1-to-1 with the 24 OpenTelemetry severity numbers (`1..=24`), fitting in a compact `u8` with niche space and enabling single-register 24-bit `LevelMask` bitsets.
+- Filter chains evaluate a tri-state outcome in registration order at both the pipeline boundary and inside `append::Filtered`: `Reject` drops the record from the current chain, `Accept` short-circuits remaining filters in the current chain to support context-driven dynamic promotion ahead of downstream thresholds, and `Neutral` passes control onward (accepting the record if all filters finish `Neutral`).
+- Each `Filter` reports its most permissive outcome per level (`Accept > Neutral > Reject`) at build time and each `Append` reports its accepted `LevelMask` (`LevelMask::ALL` by default, narrowed by `Filtered`, forwarded by pointer wrappers and `WithDiagnostic`, and unioned across inner sinks by `Async`). `Logger` precomputes the pipeline mask (`pipeline_filter_mask & union(append_masks)`) to prune disabled callsites in a single bitwise test before `Record` construction, and also skips per-appender delivery (including `Async` snapshotting and queueing) whenever an individual appender's mask excludes the record's level, while runtime-mutable narrowing filters return `Neutral` so dynamic updates take effect immediately.
 
 ## Structured Key-Values, Diagnostics, and Macros
 
@@ -57,7 +57,7 @@ Logforth handles runtime operational failures such as I/O, rotation, serializati
 
 ## Ecosystem Interop
 
-- Ecosystem bridges (such as `logforth-bridge-log` for the `log` facade) adapt external logging facades onto an explicit `Logger`, using `Logger::enabled` as a conservative, false-negative-free pre-check and deferring prefix or context filtering to each `Dispatch`.
+- Ecosystem bridges (such as `logforth-bridge-log` for the `log` facade) adapt external logging facades onto an explicit `Logger`, using `Logger::enabled` as a conservative, false-negative-free pre-check and deferring prefix or context filtering to the pipeline and its `Filtered` appenders.
 - Libraries seeking ambient global logging emit via ecosystem facades directly, whereas libraries adopting Logforth natively accept an injected `Logger` defaulting to `Logger::noop()`.
 
 ## Appendix: Key-Value Naming Conventions

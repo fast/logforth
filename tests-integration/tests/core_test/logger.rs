@@ -18,8 +18,11 @@ use std::sync::LazyLock;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
+use logforth::layout::google_cloud_logging::GoogleCloudLoggingLayout;
 use logforth_core::Logger;
 use logforth_core::append::Append;
+use logforth_core::append::Filtered;
+use logforth_core::append::WithDiagnostic;
 use logforth_core::builder;
 use logforth_core::diagnostic::Diagnostic;
 use logforth_core::diagnostic::StaticDiagnostic;
@@ -48,9 +51,9 @@ const NOOP_LOGGER: Logger = Logger::noop();
 fn noop_and_empty_loggers_do_not_dispatch_records() {
     let errors = RecordingErrorSink::default();
     let empty_logger = builder().error_sink(errors.clone()).build();
-    let skipped_branch_logger = builder()
+    let filter_only_logger = builder()
         .error_sink(errors.clone())
-        .dispatch(|d| d.filter(LevelFilter::All))
+        .filter(LevelFilter::All)
         .build();
 
     let record = RecordBuilder::new()
@@ -62,7 +65,7 @@ fn noop_and_empty_loggers_do_not_dispatch_records() {
         NOOP_LOGGER,
         Logger::default(),
         empty_logger,
-        skipped_branch_logger,
+        filter_only_logger,
     ] {
         for level in Level::ALL {
             assert!(
@@ -77,21 +80,69 @@ fn noop_and_empty_loggers_do_not_dispatch_records() {
 }
 
 #[test]
-fn dispatch_method_order_is_commutative_while_preserving_chain_order() {
+fn deriving_from_noop_skips_field_iteration() {
+    struct UnusedFields;
+
+    impl IntoIterator for UnusedFields {
+        type Item = (&'static str, bool);
+        type IntoIter = std::iter::Empty<Self::Item>;
+
+        fn into_iter(self) -> Self::IntoIter {
+            panic!("a no-op logger must skip field iteration")
+        }
+    }
+
+    let logger = Logger::noop()
+        .with_diagnostic(ThreadLocalDiagnostic::default())
+        .with_fields(UnusedFields);
+    assert!(Level::ALL.into_iter().all(|level| !logger.enabled(level)));
+}
+
+#[test]
+fn derived_handles_inherit_ordered_context_and_isolate_siblings() {
+    let sink = RecordingAppender::with_layout(GoogleCloudLoggingLayout::new());
+    let base = builder()
+        .diagnostic(StaticDiagnostic::new([("service", "api")]))
+        .append(sink.clone())
+        .build();
+    let parent = base.with_diagnostic(StaticDiagnostic::new([("tenant", "acme")]));
+    let first = parent.with_fields([("request", "first")]);
+    let second = parent.with_fields([("request", "second")]);
+
+    logforth_core::info!(first, ["request" = "callsite"], "first request");
+    logforth_core::info!(second, "second request");
+    logforth_core::info!(parent, "parent");
+
+    let events = sink.events();
+    let inherited = [
+        ("service".to_owned(), "api".to_owned()),
+        ("tenant".to_owned(), "acme".to_owned()),
+    ];
+    assert_eq!(events.len(), 3);
+    for (event, request) in events.iter().zip(["first", "second"]) {
+        let mut expected = inherited.to_vec();
+        expected.push(("request".to_owned(), request.to_owned()));
+        assert_eq!(event.diagnostics, expected);
+    }
+    assert_eq!(events[2].diagnostics, inherited);
+    let line: serde_json::Value = serde_json::from_slice(&events[0].formatted).unwrap();
+    assert_eq!(line["request"], "callsite");
+}
+
+#[test]
+fn builder_method_order_is_commutative_while_preserving_chain_order() {
     let first = RecordingAppender::default();
     let second = RecordingAppender::default();
 
     // Register appenders BEFORE filters and diagnostics: filters and diagnostics must still apply
     // to both appenders in registration order.
     let logger = builder()
-        .dispatch(|d| {
-            d.append(first.clone())
-                .diagnostic(StaticDiagnostic::new([("first_diag", "1")]))
-                .filter(LevelFilter::MoreSevereEqual(Level::Info))
-                .append(second.clone())
-                .diagnostic(StaticDiagnostic::new([("second_diag", "2")]))
-                .filter(LevelFilter::NotEqual(Level::Warn))
-        })
+        .append(first.clone())
+        .diagnostic(StaticDiagnostic::new([("first_diag", "1")]))
+        .filter(LevelFilter::MoreSevereEqual(Level::Info))
+        .append(second.clone())
+        .diagnostic(StaticDiagnostic::new([("second_diag", "2")]))
+        .filter(LevelFilter::NotEqual(Level::Warn))
         .build();
 
     assert!(!logger.enabled(Level::Debug));
@@ -197,23 +248,73 @@ impl Filter for SampledDebugPromoter {
 }
 
 #[test]
+fn pipeline_and_appender_filters_see_derived_fields() {
+    let sink = RecordingAppender::default();
+    let logger = builder()
+        .filter(SampledDebugPromoter)
+        .filter(LevelFilter::Off)
+        .append(
+            Filtered::new(sink.clone())
+                .filter(SampledDebugPromoter)
+                .filter(LevelFilter::Off),
+        )
+        .build();
+    let sampled = logger.with_fields([("sampled", true)]);
+    logforth_core::debug!(logger, "unsampled");
+    logforth_core::debug!(sampled, "sampled");
+    assert_eq!(sink.payloads(), ["sampled"]);
+}
+
+#[test]
+fn appender_diagnostics_are_visible_only_inside_the_wrapper() {
+    let inside = RecordingAppender::default();
+    let outside = RecordingAppender::default();
+    let sibling = RecordingAppender::default();
+    let sampled = StaticDiagnostic::new([("sampled", true)]);
+    let logger = builder()
+        .append(
+            WithDiagnostic::new(
+                Filtered::new(inside.clone())
+                    .filter(SampledDebugPromoter)
+                    .filter(LevelFilter::Off),
+            )
+            .diagnostic(sampled.clone()),
+        )
+        .append(
+            Filtered::new(WithDiagnostic::new(outside.clone()).diagnostic(sampled))
+                .filter(SampledDebugPromoter)
+                .filter(LevelFilter::Off),
+        )
+        .append(sibling.clone())
+        .build();
+
+    logforth_core::debug!(logger, "scoped");
+    assert_eq!(inside.payloads(), ["scoped"]);
+    assert!(outside.payloads().is_empty());
+    assert_eq!(sibling.payloads(), ["scoped"]);
+    assert!(sibling.events()[0].diagnostics.is_empty());
+}
+
+#[test]
 fn level_bitmask_prunes_disabled_calls_while_promotion_filters_override_downstream_thresholds() {
     let counting = Arc::new(CountingFilter::new(LevelFilter::NotEqual(Level::Warn)));
     let narrowed_sink = RecordingAppender::default();
     let promoted_sink = RecordingAppender::default();
 
     let logger = builder()
-        .dispatch(|d| {
-            d.filter(LevelFilter::MoreSevereEqual(Level::Info))
-                .filter(counting.clone())
-                .append(narrowed_sink.clone())
-        })
-        .dispatch(|d| {
-            d.filter(SampledDebugPromoter)
-                .filter(LevelFilter::MoreSevereEqual(Level::Error))
-                .diagnostic(ThreadLocalDiagnostic::default())
-                .append(promoted_sink.clone())
-        })
+        .append(
+            Filtered::new(narrowed_sink.clone())
+                .filter(LevelFilter::MoreSevereEqual(Level::Info))
+                .filter(counting.clone()),
+        )
+        .append(
+            WithDiagnostic::new(
+                Filtered::new(promoted_sink.clone())
+                    .filter(SampledDebugPromoter)
+                    .filter(LevelFilter::MoreSevereEqual(Level::Error)),
+            )
+            .diagnostic(ThreadLocalDiagnostic::default()),
+        )
         .build();
 
     // Branch 1 accepts Info..=Fatal4 except Warn; Branch 2 accepts Debug | Error..=Fatal4.
@@ -296,12 +397,10 @@ fn error_routing_isolates_failing_appenders_across_branches() {
 
     let logger = builder()
         .error_sink(replaced_errors.clone())
-        .dispatch(|d| {
-            d.append(FailingAppender::new("primary disk full"))
-                .append(healthy_sibling.clone())
-        })
-        .dispatch(|d| d.append(FailingAppender::new("network error")))
-        .dispatch(|d| d.append(healthy_trailing.clone()))
+        .append(FailingAppender::new("primary disk full"))
+        .append(healthy_sibling.clone())
+        .append(FailingAppender::new("network error"))
+        .append(healthy_trailing.clone())
         .error_sink(errors.clone())
         .build();
 
@@ -321,7 +420,7 @@ fn error_routing_isolates_failing_appenders_across_branches() {
 
     let silent_logger = builder()
         .error_sink(BlackHoleErrorSink::new())
-        .dispatch(|d| d.append(FailingAppender::new("silenced failure")))
+        .append(FailingAppender::new("silenced failure"))
         .build();
     silent_logger.log(&record);
 }
@@ -386,12 +485,10 @@ fn pointer_forwarding_covers_box_arc_and_static_across_all_five_traits() {
     let box_error_sink: Box<dyn ErrorSink> = Box::new(arc_error_sink);
     let box_logger = builder()
         .error_sink(box_error_sink)
-        .dispatch(|d| {
-            d.filter(box_filter)
-                .diagnostic(box_diag)
-                .append(box_append)
-                .append(FailingAppender::new("sink error"))
-        })
+        .filter(box_filter)
+        .diagnostic(box_diag)
+        .append(box_append)
+        .append(FailingAppender::new("sink error"))
         .build();
     for msg in ["keep", "drop-box"] {
         box_logger.log(&RecordBuilder::new().payload(format_args!("{msg}")).build());
@@ -400,26 +497,22 @@ fn pointer_forwarding_covers_box_arc_and_static_across_all_five_traits() {
     assert_eq!(errors.errors().len(), 1);
     assert!(errors.errors()[0].contains("sink error"));
 
+    let dyn_diag: Arc<dyn Diagnostic> = arc_diag.clone();
+    let dyn_append: Arc<dyn Append> = arc_append.clone();
     let logger = builder()
         .error_sink(&*STATIC_ERROR_SINK)
-        .dispatch(|d| {
-            d.filter(arc_filter.clone())
-                .diagnostic(arc_diag.clone())
-                .append(arc_append.clone())
-        })
-        .dispatch(|d| {
-            let dyn_diag: Arc<dyn Diagnostic> = arc_diag.clone();
-            let dyn_append: Arc<dyn Append> = arc_append.clone();
-            d.filter(arc_filter.clone())
-                .diagnostic(dyn_diag)
-                .append(dyn_append)
-        })
-        .dispatch(|d| {
-            d.filter(&STATIC_FILTER)
-                .diagnostic(&*STATIC_DIAG)
-                .append(&*STATIC_APPEND)
-                .append(FailingAppender::new("static sink error"))
-        })
+        .append(
+            WithDiagnostic::new(Filtered::new(arc_append.clone()).filter(arc_filter.clone()))
+                .diagnostic(arc_diag),
+        )
+        .append(
+            WithDiagnostic::new(Filtered::new(dyn_append).filter(arc_filter)).diagnostic(dyn_diag),
+        )
+        .append(
+            WithDiagnostic::new(Filtered::new(&*STATIC_APPEND).filter(&STATIC_FILTER))
+                .diagnostic(&*STATIC_DIAG),
+        )
+        .append(Filtered::new(FailingAppender::new("static sink error")).filter(&STATIC_FILTER))
         .build();
 
     for msg in ["keep", "drop-arc", "drop-static"] {

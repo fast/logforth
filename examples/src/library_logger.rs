@@ -20,7 +20,6 @@
 //! diagnostics, and outputs.
 
 use logforth::append::Stdout;
-use logforth::diagnostic::StaticDiagnostic;
 use logforth::filter::LevelFilter;
 use logforth::layout::text::TextLayout;
 use logforth::record::Level;
@@ -65,25 +64,19 @@ fn main() {
     let silent = http_client::Client::new();
     silent.get("/healthz");
 
-    let api_logger = logforth::builder()
-        .dispatch(|d| {
-            d.filter(LevelFilter::MoreSevereEqual(Level::Info))
-                .diagnostic(StaticDiagnostic::new([("client", "api")]))
-                .append(Stdout::new().with_layout(TextLayout::new().utc()))
-        })
+    let base_logger = logforth::builder()
+        .filter(LevelFilter::MoreSevereEqual(Level::Info))
+        .append(Stdout::new().with_layout(TextLayout::new().utc()))
         .build();
     http_client::Client::new()
-        .with_logger(api_logger)
+        .with_logger(base_logger.with_fields([("client", "api")]))
         .get("/v1/orders");
 
     let debug_logger = logforth::builder()
-        .dispatch(|d| {
-            d.filter(LevelFilter::MoreSevereEqual(Level::Debug))
-                .diagnostic(StaticDiagnostic::new([("client", "debug")]))
-                .append(Stdout::new().with_layout(TextLayout::new().utc()))
-        })
+        .filter(LevelFilter::MoreSevereEqual(Level::Debug))
+        .append(Stdout::new().with_layout(TextLayout::new().utc()))
         .build();
     http_client::Client::new()
-        .with_logger(debug_logger)
+        .with_logger(debug_logger.with_fields([("client", "debug")]))
         .get("/v1/orders");
 }

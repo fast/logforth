@@ -24,7 +24,8 @@ fn build_logger() -> Result<logforth_core::Logger, logforth_core::error::Error> 
         .build();
 
     Ok(LoggerBuilder::new()
-        .dispatch(|d| d.filter(filter).append(Stderr::new()))
+        .filter(filter)
+        .append(Stderr::new())
         .build())
 }
 ```

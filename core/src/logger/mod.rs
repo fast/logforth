@@ -13,7 +13,6 @@
 // limitations under the License.
 
 mod builder;
-pub use self::builder::DispatchBuilder;
 pub use self::builder::LoggerBuilder;
 pub use self::builder::builder;
 

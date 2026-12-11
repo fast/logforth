@@ -145,9 +145,7 @@ fn syslog_delivers_nested_records_from_display() {
         .unwrap()
         .context(billing_context())
         .build();
-    let logger = LoggerBuilder::new()
-        .dispatch(|d| d.append(appender))
-        .build();
+    let logger = LoggerBuilder::new().append(appender).build();
     let (done, completed) = mpsc::channel();
     let worker = std::thread::spawn(move || {
         logforth::info!(logger, "{}", Nested(&logger));
@@ -201,10 +199,8 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_propagates_layout_error
     stream.set_read_timeout(TIMEOUT).unwrap();
     let mut reader = BufReader::new(stream);
     let logger = LoggerBuilder::new()
-        .dispatch(|d| {
-            d.diagnostic(StaticDiagnostic::new([("region", "us-west")]))
-                .append(appender)
-        })
+        .diagnostic(StaticDiagnostic::new([("region", "us-west")]))
+        .append(appender)
         .build();
     logforth::info!(logger, ["order" = 42u64], "created");
 
@@ -314,9 +310,7 @@ mod unix {
         let socket = UnixDatagram::bind(&dgram_path).unwrap();
         socket.set_read_timeout(TIMEOUT).unwrap();
         let appender = SocketSyslogBuilder::unix(&dgram_path).unwrap().build();
-        let logger = LoggerBuilder::new()
-            .dispatch(|d| d.append(appender))
-            .build();
+        let logger = LoggerBuilder::new().append(appender).build();
         logforth::info!(logger, "datagram message");
         let mut buf = [0; 1024];
         let len = socket.recv(&mut buf).unwrap();
@@ -334,9 +328,7 @@ mod unix {
             .build();
         let (stream, _) = listener.accept().unwrap();
         stream.set_read_timeout(TIMEOUT).unwrap();
-        let logger = LoggerBuilder::new()
-            .dispatch(|d| d.append(appender))
-            .build();
+        let logger = LoggerBuilder::new().append(appender).build();
         logforth::info!(logger, "stream message");
         let mut bytes = Vec::new();
         BufReader::new(stream)
@@ -387,15 +379,13 @@ mod unix {
         }
 
         let logger = LoggerBuilder::new()
-            .dispatch(|d| d.append(PosixSyslog::new()))
-            .dispatch(|d| {
-                d.append(
-                    PosixSyslogBuilder::new()
-                        .facility(Facility::Local0)
-                        .layout(JsonLayout::new())
-                        .build(),
-                )
-            })
+            .append(PosixSyslog::new())
+            .append(
+                PosixSyslogBuilder::new()
+                    .facility(Facility::Local0)
+                    .layout(JsonLayout::new())
+                    .build(),
+            )
             .build();
         posix_openlog(
             Some(c"logforth-it"),

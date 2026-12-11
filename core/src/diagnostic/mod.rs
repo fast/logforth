@@ -16,7 +16,9 @@
 //!
 //! [`Diagnostic`] omits a `'static` supertrait bound so decorating appenders and layouts can chain
 //! per-call context onto incoming `diags` (for example, `&[diags, &extra]`), while
-//! [`DispatchBuilder::diagnostic`](crate::DispatchBuilder::diagnostic) requires `'static`.
+//! [`LoggerBuilder::diagnostic`](crate::LoggerBuilder::diagnostic),
+//! [`Logger::with_diagnostic`](crate::Logger::with_diagnostic), and
+//! [`WithDiagnostic`](crate::append::WithDiagnostic) store context and require `'static`.
 //!
 //! Built-in implementations forward `&T`, `&mut T`, `Box<T>`, and `Arc<T>`, and compose `()` for
 //! empty context, `Option<T>`, `[T]`, `[T; N]`, and `Vec<T>` sequentially.

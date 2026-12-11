@@ -44,8 +44,8 @@
 //! | `Debug`        | `Debug`        |
 //! | `Trace`        | `Trace`        |
 //!
-//! - **Filtering**. `Log::enabled` performs a conservative [`Logger::enabled`] level check. Each
-//!   dispatch branch handles module/target prefix and diagnostic filtering.
+//! - **Filtering**. `Log::enabled` performs a conservative [`Logger::enabled`] level check. The
+//!   pipeline evaluates module/target prefixes and diagnostic context when processing the record.
 //! - **Flushing**. [`log::Log::flush`] does nothing. Use the configured sink or its guard to flush.
 //! - **Target overrides**. When `record.target()` differs from `record.module_path()`,
 //!   [`LogBridge`] prepends the `"logforth.log_target"` field so `logforth-filter-rustlog` matches
@@ -65,9 +65,7 @@
 //! use logforth_bridge_log::LogBridge;
 //! use logforth_core::append::Stderr;
 //!
-//! let logger = logforth_core::builder()
-//!     .dispatch(|d| d.append(Stderr::default()))
-//!     .build();
+//! let logger = logforth_core::builder().append(Stderr::default()).build();
 //! LogBridge::new(logger).try_install()?;
 //! log::info!("listening");
 //! # Ok::<(), logforth_core::error::Error>(())

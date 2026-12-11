@@ -68,12 +68,10 @@ fn handle_checkout(logger: &Logger, order_id: &str) {
 
 fn main() {
     let logger = logforth::builder()
-        .dispatch(|d| {
-            d.filter(DebugRequestFilter)
-                .filter(LevelFilter::MoreSevereEqual(Level::Info))
-                .diagnostic(ThreadLocalDiagnostic::new())
-                .append(Stdout::new().with_layout(TextLayout::new().utc()))
-        })
+        .filter(DebugRequestFilter)
+        .filter(LevelFilter::MoreSevereEqual(Level::Info))
+        .diagnostic(ThreadLocalDiagnostic::new())
+        .append(Stdout::new().with_layout(TextLayout::new().utc()))
         .build();
 
     handle_checkout(&logger, "ord-100");

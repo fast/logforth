@@ -16,7 +16,7 @@
 //!
 //! [`FutureExt::with_task_local_context`] wraps a [`Future`] in a [`TaskLocalFuture`]. Its
 //! structured key-value entries are visible during each poll of the wrapped future. Register
-//! [`TaskLocalDiagnostic`] on a dispatch branch to expose those entries to filters, layouts, and
+//! [`TaskLocalDiagnostic`] on the logger to expose those entries to filters, layouts, and
 //! appenders across `.await` points.
 //!
 //! Context follows the dynamic [`Future::poll`] stack on the current thread. Independent tasks
@@ -37,10 +37,8 @@
 //! use logforth_diagnostic_task_local::TaskLocalDiagnostic;
 //!
 //! let logger = LoggerBuilder::new()
-//!     .dispatch(|d| {
-//!         d.diagnostic(TaskLocalDiagnostic::new())
-//!             .append(Testing::new())
-//!     })
+//!     .diagnostic(TaskLocalDiagnostic::new())
+//!     .append(Testing::new())
 //!     .build();
 //!
 //! let fut = async {

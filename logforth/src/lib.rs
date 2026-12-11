@@ -15,12 +15,11 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(missing_docs)]
 
-//! Composable, multi-dispatch structured logging for Rust.
+//! Composable structured logging pipelines for Rust.
 //!
-//! Logforth routes structured log events through explicit [`Logger`] pipelines built from
-//! independent dispatch branches. Each branch pairs its own filtering and contextual diagnostics
-//! with formatted streams or protocol-native destinations, without requiring a process-wide
-//! singleton.
+//! Emit structured events through a [`Logger`] handle. Filters and diagnostics on the logger
+//! apply to every destination. To configure a single destination, wrap its appender with
+//! [`append::Filtered`] or [`append::WithDiagnostic`].
 //!
 //! Applications can emit typed key-value records directly through Logforth's native macros with
 //! zero optional features enabled, or install Logforth as the global [`log`] backend to collect
@@ -34,7 +33,8 @@
 //! cargo add logforth
 //! ```
 //!
-//! Build a [`Logger`] with one or more dispatch branches and emit structured events:
+//! This [`Logger`] writes events at Info and above to stdout and also writes errors and more
+//! severe events to stderr.
 //!
 //! ```
 //! use logforth::append;
@@ -42,14 +42,14 @@
 //! use logforth::record::Level;
 //!
 //! let logger = logforth::builder()
-//!     .dispatch(|d| {
-//!         d.filter(LevelFilter::MoreSevereEqual(Level::Error))
-//!             .append(append::Stderr::default())
-//!     })
-//!     .dispatch(|d| {
-//!         d.filter(LevelFilter::MoreSevereEqual(Level::Info))
-//!             .append(append::Stdout::default())
-//!     })
+//!     .append(
+//!         append::Filtered::new(append::Stderr::default())
+//!             .filter(LevelFilter::MoreSevereEqual(Level::Error)),
+//!     )
+//!     .append(
+//!         append::Filtered::new(append::Stdout::default())
+//!             .filter(LevelFilter::MoreSevereEqual(Level::Info)),
+//!     )
 //!     .build();
 //!
 //! logforth::error!(logger, "error message");
@@ -73,7 +73,7 @@
 //! | -------------------- | ----------------------------------------------------------------------------- |
 //! | [`record`]           | Log records, metadata, and severity levels.                                   |
 //! | [`kv`]               | Structured key-value fields.                                                  |
-//! | [`filter`]           | Filters that select records for a dispatch branch.                            |
+//! | [`filter`]           | Filters that select records for a pipeline or an appender.                    |
 //! | [`diagnostic`]       | Context attached to records.                                                  |
 //! | [`layout`]           | Layouts that format records for output.                                       |
 //! | [`append`]           | Appenders that deliver records to destinations.                               |
@@ -108,7 +108,6 @@
 //!
 //! [`log`]: https://docs.rs/log/0.4.35/log/
 
-pub use logforth_core::DispatchBuilder;
 pub use logforth_core::Logger;
 pub use logforth_core::LoggerBuilder;
 pub use logforth_core::builder;
@@ -122,7 +121,7 @@ pub use logforth_core::record;
 pub use logforth_core::trace;
 pub use logforth_core::warn;
 
-/// Dispatch log records to various targets.
+/// Sinks and combinators that deliver log records to output destinations.
 pub mod append {
     #[cfg(feature = "append-async")]
     #[doc(inline)]

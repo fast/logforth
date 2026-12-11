@@ -22,7 +22,6 @@
 
 use logforth_bridge_log::LogBridge;
 
-use crate::DispatchBuilder;
 use crate::Logger;
 use crate::LoggerBuilder;
 use crate::append;
@@ -49,7 +48,7 @@ mod sealed {
 /// use logforth::starter_log::LogStarterExt;
 ///
 /// logforth::builder()
-///     .dispatch(|d| d.append(append::Stderr::default()))
+///     .append(append::Stderr::default())
 ///     .install();
 /// ```
 pub trait LogStarterExt: sealed::Sealed + Sized {
@@ -122,11 +121,11 @@ impl StarterSink {
         }
     }
 
-    fn append_to(self, d: DispatchBuilder, layout: impl Layout) -> DispatchBuilder {
+    fn append_to(self, builder: LoggerBuilder, layout: impl Layout) -> LoggerBuilder {
         match self {
-            Self::Stdout => d.append(append::Stdout::default().with_layout(layout)),
-            Self::Stderr => d.append(append::Stderr::default().with_layout(layout)),
-            Self::Testing => d.append(append::Testing::default().with_layout(layout)),
+            Self::Stdout => builder.append(append::Stdout::default().with_layout(layout)),
+            Self::Stderr => builder.append(append::Stderr::default().with_layout(layout)),
+            Self::Testing => builder.append(append::Testing::default().with_layout(layout)),
         }
     }
 }
@@ -296,18 +295,15 @@ impl LogStarter {
             builder,
         } = self;
 
-        let append = |d| match layout {
-            Some(layout) => sink.append_to(d, layout),
+        let builder = match filter {
+            Some(filter) => builder.filter(filter),
+            None => builder.filter(RustLogFilterBuilder::from_default_env()?.build()),
+        };
+        let builder = match layout {
+            Some(layout) => sink.append_to(builder, layout),
             None => {
                 let layout = TextLayout::new().color(sink.default_color());
-                sink.append_to(d, layout)
-            }
-        };
-        let builder = match filter {
-            Some(filter) => builder.dispatch(|d| append(d.filter(filter))),
-            None => {
-                let filter = RustLogFilterBuilder::from_default_env()?.build();
-                builder.dispatch(|d| append(d.filter(filter)))
+                sink.append_to(builder, layout)
             }
         };
         Ok(builder.build())

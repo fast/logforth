@@ -85,7 +85,7 @@ impl LogValue for Counter {
 #[test]
 fn all_macro_levels_and_argument_forms_capture_callsite_location_and_fields() {
     let sink = RecordingAppender::default();
-    let logger = builder().dispatch(|d| d.append(sink.clone())).build();
+    let logger = builder().append(sink.clone()).build();
     let wrapped = LoggerWrapper(logger.clone());
 
     let expected_line = line!() + 1;
@@ -134,7 +134,7 @@ fn all_macro_levels_and_argument_forms_capture_callsite_location_and_fields() {
 #[test]
 fn macro_borrows_mutable_references_during_capture() {
     let sink = RecordingAppender::default();
-    let logger = builder().dispatch(|d| d.append(sink.clone())).build();
+    let logger = builder().append(sink.clone()).build();
     let count = &mut 7_u64;
     let label = &mut String::from("before");
     let optional = Some(&mut 11_u64);
@@ -161,14 +161,9 @@ fn macro_borrows_mutable_references_during_capture() {
 fn macro_evaluates_logger_and_level_once_and_skips_disabled_arguments() {
     let sink = RecordingAppender::default();
     let logger = builder()
-        .dispatch(|d| {
-            d.filter(LevelFilter::MoreSevereEqual(Level::Info))
-                .append(sink.clone())
-        })
-        .dispatch(|d| {
-            d.filter(LevelFilter::MoreSevereEqual(Level::Info))
-                .append(sink.clone())
-        })
+        .filter(LevelFilter::MoreSevereEqual(Level::Info))
+        .append(sink.clone())
+        .append(sink.clone())
         .build();
 
     let steps = RefCell::new(Vec::new());
@@ -247,7 +242,7 @@ fn macro_borrows_non_copy_locals_releases_level_guards_and_respects_hygiene() {
     const LOC: u32 = 9;
 
     let sink = RecordingAppender::default();
-    let arc_logger = Arc::new(builder().dispatch(|d| d.append(sink.clone())).build());
+    let arc_logger = Arc::new(builder().append(sink.clone()).build());
 
     let owned_str = String::from("owned");
     let cow_bytes: Cow<'_, [u8]> = Cow::Borrowed(b"cb");
@@ -325,7 +320,7 @@ fn macro_borrows_non_copy_locals_releases_level_guards_and_respects_hygiene() {
 #[test]
 fn macro_releases_logger_guard_after_cloning_and_accepts_a_direct_guard() {
     let sink = RecordingAppender::default();
-    let mutex_logger = Mutex::new(builder().dispatch(|d| d.append(sink.clone())).build());
+    let mutex_logger = Mutex::new(builder().append(sink.clone()).build());
     let unlocked = || mutex_logger.try_lock().is_ok();
 
     logforth_core::info!(
@@ -356,7 +351,7 @@ fn async_logging_across_await_points_remains_send_with_non_sync_temporaries() {
     }
 
     let sink = RecordingAppender::default();
-    let logger = builder().dispatch(|d| d.append(sink.clone())).build();
+    let logger = builder().append(sink.clone()).build();
 
     let fut = async move {
         let mutex_logger = Mutex::new(logger);

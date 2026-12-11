@@ -24,6 +24,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
 use logforth::kv;
+use logforth_core::append::Filtered;
 use logforth_core::diagnostic::Diagnostic;
 use logforth_core::error::Error;
 use logforth_core::filter::Filter;
@@ -377,15 +378,12 @@ fn lazy_skips_rejected_records_and_memoizes_fields_and_payloads() {
 
     let sink = RecordingAppender::default();
     let logger = logforth_core::builder()
-        .dispatch(|d| {
-            d.filter(LevelFilter::Equal(Level::Warn))
-                .append(sink.clone())
-        })
-        .dispatch(|d| {
-            d.filter(LevelFilter::MoreSevereEqual(Level::Info))
-                .filter(RejectDrop)
-                .append(sink.clone())
-        })
+        .append(Filtered::new(sink.clone()).filter(LevelFilter::Equal(Level::Warn)))
+        .append(
+            Filtered::new(sink.clone())
+                .filter(LevelFilter::MoreSevereEqual(Level::Info))
+                .filter(RejectDrop),
+        )
         .build();
 
     let calls = AtomicUsize::new(0);

@@ -322,7 +322,7 @@ fn reentrant_display_runs_outside_file_write_lock() {
         .layout(PayloadLayout)
         .build()
         .unwrap();
-    let logger = LoggerBuilder::new().dispatch(|d| d.append(file)).build();
+    let logger = LoggerBuilder::new().append(file).build();
 
     logforth::info!(
         logger,

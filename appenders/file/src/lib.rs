@@ -85,7 +85,8 @@
 //!     .build()?;
 //!
 //! let logger = logforth_core::builder()
-//!     .dispatch(|d| d.filter(LevelFilter::All).append(file))
+//!     .filter(LevelFilter::All)
+//!     .append(file)
 //!     .build();
 //! # drop(logger);
 //! # Ok::<(), Box<dyn std::error::Error>>(())

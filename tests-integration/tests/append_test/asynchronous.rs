@@ -27,11 +27,15 @@ use std::thread;
 use logforth::Logger;
 use logforth::LoggerBuilder;
 use logforth::append::Append;
+use logforth::append::Filtered;
 use logforth::append::asynchronous::Async;
 use logforth::append::asynchronous::AsyncBuilder;
 use logforth::diagnostic::Diagnostic;
 use logforth::diagnostic::ThreadLocalDiagnostic;
 use logforth::error::Error;
+use logforth::filter::LevelFilter;
+use logforth::record::Level;
+use logforth::record::LevelMask;
 use logforth::record::Record;
 use logforth::record::RecordBuilder;
 use tests_integration::FailingAppender;
@@ -53,10 +57,8 @@ fn async_appender_preserves_callsite_context_fans_out_in_order_and_flushes_on_dr
     static LOGGER: OnceLock<Logger> = OnceLock::new();
     let logger = LOGGER.get_or_init(|| {
         LoggerBuilder::new()
-            .dispatch(|d| {
-                d.diagnostic(ThreadLocalDiagnostic::new())
-                    .append(async_append)
-            })
+            .diagnostic(ThreadLocalDiagnostic::new())
+            .append(async_append)
             .build()
     });
 
@@ -103,6 +105,62 @@ fn async_appender_preserves_callsite_context_fans_out_in_order_and_flushes_on_dr
             "closing listener"
         ],
     );
+}
+
+#[test]
+fn async_mask_prunes_before_enqueue_and_before_each_worker_append() {
+    // Detect an unwanted call even if the wrapped appender would silently discard it.
+    #[derive(Debug)]
+    struct CheckMask<A>(A);
+
+    impl<A: Append> Append for CheckMask<A> {
+        fn level_mask(&self) -> LevelMask {
+            self.0.level_mask()
+        }
+
+        fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
+            if !self.level_mask().contains(record.level()) {
+                return Err(Error::new("appender called for excluded level"));
+            }
+            self.0.append(record, diags)
+        }
+    }
+
+    let warnings = RecordingAppender::default();
+    let info = RecordingAppender::default();
+    let sync = RecordingAppender::default();
+    let errors = RecordingErrorSink::default();
+    let warn_filter = LevelFilter::MoreSevereEqual(Level::Warn);
+    let (async_append, guard) = AsyncBuilder::new("it-async-mask")
+        .error_sink(errors.clone())
+        .append(CheckMask(
+            Filtered::new(warnings.clone()).filter(warn_filter),
+        ))
+        .append(CheckMask(
+            Filtered::new(info.clone()).filter(LevelFilter::Equal(Level::Info)),
+        ))
+        .build()
+        .unwrap();
+    for level in Level::ALL {
+        assert_eq!(
+            async_append.level_mask().contains(level),
+            warn_filter.test(level) || level == Level::Info
+        );
+    }
+    let logger = LoggerBuilder::new()
+        .error_sink(errors.clone())
+        .append(CheckMask(async_append))
+        .append(Filtered::new(sync.clone()).filter(LevelFilter::MoreSevereEqual(Level::Debug)))
+        .build();
+    logforth::debug!(logger, "debug");
+    logforth::info!(logger, "info");
+    logforth::warn!(logger, "warn");
+    guard.flush().unwrap();
+
+    assert_eq!(sync.payloads(), ["debug", "info", "warn"]);
+    assert_eq!(warnings.payloads(), ["warn"]);
+    assert_eq!(info.payloads(), ["info"]);
+    assert!(errors.errors().is_empty());
 }
 
 #[derive(Debug)]
@@ -308,9 +366,7 @@ fn async_appender_isolates_worker_errors_and_panics_and_surfaces_callsite_diag_e
             .is_err()
     );
 
-    let logger = LoggerBuilder::new()
-        .dispatch(|d| d.append(async_append))
-        .build();
+    let logger = LoggerBuilder::new().append(async_append).build();
 
     logforth::info!(logger, "m1");
     logforth::info!(logger, "m2");

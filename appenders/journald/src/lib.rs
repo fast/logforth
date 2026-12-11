@@ -40,10 +40,8 @@
 //!     .with_extra_field("VERSION", env!("CARGO_PKG_VERSION"));
 //!
 //! let logger = LoggerBuilder::new()
-//!     .dispatch(|d| {
-//!         d.filter(LevelFilter::MoreSevereEqual(Level::Info))
-//!             .append(journald)
-//!     })
+//!     .filter(LevelFilter::MoreSevereEqual(Level::Info))
+//!     .append(journald)
 //!     .build();
 //!
 //! logforth_core::info!(logger, ["request_id" = 42u64], "service started");

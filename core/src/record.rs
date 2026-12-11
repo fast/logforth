@@ -21,6 +21,7 @@
 
 use std::borrow::Cow;
 use std::fmt;
+use std::ops;
 use std::str::FromStr;
 use std::time::SystemTime;
 
@@ -486,5 +487,83 @@ impl FromStr for Level {
         }
 
         Err(Error::new(format!("unknown log level {s:?}")))
+    }
+}
+
+/// A set of severity levels, empty by default.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct LevelMask(u32);
+
+impl LevelMask {
+    /// The empty set of levels.
+    pub const EMPTY: Self = Self(0);
+
+    /// The set of all 24 levels.
+    pub const ALL: Self = Self((1u32 << 24) - 1);
+
+    /// Creates a mask containing only `level`.
+    pub const fn from_level(level: Level) -> Self {
+        Self(1u32 << (level as u8 - 1))
+    }
+
+    /// Returns whether the mask contains `level`.
+    pub const fn contains(self, level: Level) -> bool {
+        (self.0 & (1u32 << (level as u8 - 1))) != 0
+    }
+
+    /// Returns whether the mask contains no levels.
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    /// Returns the levels present in either mask.
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    /// Returns the levels present in both masks.
+    pub const fn intersection(self, other: Self) -> Self {
+        Self(self.0 & other.0)
+    }
+
+    /// Returns the mask with `level` included.
+    pub const fn with(self, level: Level) -> Self {
+        self.union(Self::from_level(level))
+    }
+}
+
+impl ops::BitOr for LevelMask {
+    type Output = Self;
+
+    fn bitor(self, rhs: Self) -> Self {
+        self.union(rhs)
+    }
+}
+
+impl ops::BitOrAssign for LevelMask {
+    fn bitor_assign(&mut self, rhs: Self) {
+        *self = self.union(rhs);
+    }
+}
+
+impl ops::BitAnd for LevelMask {
+    type Output = Self;
+
+    fn bitand(self, rhs: Self) -> Self {
+        self.intersection(rhs)
+    }
+}
+
+impl ops::BitAndAssign for LevelMask {
+    fn bitand_assign(&mut self, rhs: Self) {
+        *self = self.intersection(rhs);
+    }
+}
+
+impl fmt::Debug for LevelMask {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_set()
+            .entries(Level::ALL.into_iter().filter(|level| self.contains(*level)))
+            .finish()
     }
 }

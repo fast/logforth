@@ -18,7 +18,7 @@
 
 Logforth is a structured logging framework for Rust built around composable logger pipelines.
 
-A logger pipeline consists of one or more dispatches, each of which filters, enriches, and routes log records to one or more appenders. The same call site can send terse alerts to the terminal, detailed JSON lines to rotated files, and structured events to telemetry backends like OpenTelemetry without duplicating logging code.
+A logger pipeline combines pipeline-wide filters and diagnostics with ordered appenders and appender combinators (`Filtered`, `WithDiagnostic`, `Async`). The same call site can send terse alerts to the terminal, detailed JSON lines to rotated files, and structured events to telemetry backends like OpenTelemetry without duplicating logging code.
 
 Loggers are ordinary values rather than a mandatory global singleton. Applications and libraries can pass separate `Logger` instances to subsystems or tests, or install one globally to collect [`log`] records from the wider Rust ecosystem.
 
@@ -42,7 +42,7 @@ use logforth::layout::text::TextLayout;
 
 fn main() {
     let logger = logforth::builder()
-        .dispatch(|d| d.append(Stderr::new().with_layout(TextLayout::new())))
+        .append(Stderr::new().with_layout(TextLayout::new()))
         .build();
 
     logforth::info!(logger, ["port" = 8080, "tls" = false], "server listening");
@@ -57,13 +57,14 @@ The line written to standard error will look like this (pass `.color(true)` or `
 
 ### Composing pipelines
 
-Combine independent dispatches to write all events to daily-rotated JSON files while printing only warnings and above to standard error:
+Combine multiple appenders and `Filtered` combinators to write all events to daily-rotated JSON files while printing only warnings and above to standard error:
 
 ```shell
 cargo add logforth --features append-file,layout-json,layout-text
 ```
 
 ```rust
+use logforth::append::Filtered;
 use logforth::append::Stderr;
 use logforth::append::file::FileBuilder;
 use logforth::error::Error;
@@ -82,11 +83,8 @@ fn main() -> Result<(), Error> {
     let stderr = Stderr::new().with_layout(TextLayout::new());
 
     let logger = logforth::builder()
-        .dispatch(|d| d.append(json_file))
-        .dispatch(|d| {
-            d.filter(LevelFilter::MoreSevereEqual(Level::Warn))
-                .append(stderr)
-        })
+        .append(json_file)
+        .append(Filtered::new(stderr).filter(LevelFilter::MoreSevereEqual(Level::Warn)))
         .build();
 
     logforth::info!(logger, ["order_id" = 42], "order accepted");
@@ -128,7 +126,7 @@ use logforth::starter_log::LogStarterExt;
 
 fn main() {
     logforth::builder()
-        .dispatch(|d| d.append(Stderr::new()))
+        .append(Stderr::new())
         .install();
 
     log::info!("routed through a custom Logforth pipeline");

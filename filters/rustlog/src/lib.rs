@@ -49,7 +49,7 @@
 //! [`LevelFilter::All`].
 //! Malformed directives fail fast by returning [`Error`].
 //!
-//! # Target matching and dispatch semantics
+//! # Target matching and filter semantics
 //!
 //! - **Target precedence**: Prefix rules match an explicit `"logforth.log_target"` string entry in
 //!   [`Record::key_values`] when present (such as custom targets bridged from `log`), falling back
@@ -58,8 +58,8 @@
 //!   severe levels. Building a builder that configures only prefix rules sets the unmatched
 //!   fallback to [`LevelFilter::Off`] so unmentioned crates remain silent.
 //! - **Narrowing filter**: Accepted records return [`FilterResult::Neutral`] (never
-//!   [`FilterResult::Accept`]) so subsequent filters in the same dispatch continue to run; rejected
-//!   records return [`FilterResult::Reject`].
+//!   [`FilterResult::Accept`]) so subsequent filters in the same filter chain continue to run.
+//!   Rejected records return [`FilterResult::Reject`].
 //!
 //! # Examples
 //!
@@ -71,7 +71,8 @@
 //! let builder = RustLogFilterBuilder::from_spec("info,my_app::db=debug,hyper=warn")?;
 //! let filter = builder.build();
 //! let logger = LoggerBuilder::new()
-//!     .dispatch(|d| d.filter(filter).append(Stderr::new()))
+//!     .filter(filter)
+//!     .append(Stderr::new())
 //!     .build();
 //! # drop(logger);
 //! # Ok::<(), logforth_core::error::Error>(())

@@ -22,6 +22,7 @@ use log::kv::Key;
 use log::kv::Source;
 use log::kv::Value;
 use log::kv::VisitSource;
+use logforth::append::Filtered;
 use logforth::bridge::log::LogBridge;
 use logforth::bridge::log::log;
 use logforth::filter::Filter;
@@ -36,13 +37,14 @@ use tests_integration::RecordingAppender;
 fn recording_bridge(filter: impl Filter) -> (LogBridge, RecordingAppender) {
     let appender = RecordingAppender::default();
     let logger = logforth::builder()
-        .dispatch(|d| d.filter(filter).append(appender.clone()))
+        .filter(filter)
+        .append(appender.clone())
         .build();
     (LogBridge::from(logger), appender)
 }
 
 #[test]
-fn max_level_and_enabled_reflect_dispatch_filters() {
+fn max_level_and_enabled_reflect_appender_filters() {
     struct CountingSource(Cell<usize>);
 
     impl Source for CountingSource {
@@ -66,14 +68,8 @@ fn max_level_and_enabled_reflect_dispatch_filters() {
 
     let appender = RecordingAppender::default();
     let logger = logforth::builder()
-        .dispatch(|d| {
-            d.filter(LevelFilter::Equal(Level::Debug))
-                .append(appender.clone())
-        })
-        .dispatch(|d| {
-            d.filter(LevelFilter::Equal(Level::Info))
-                .append(appender.clone())
-        })
+        .append(Filtered::new(appender.clone()).filter(LevelFilter::Equal(Level::Debug)))
+        .append(Filtered::new(appender.clone()).filter(LevelFilter::Equal(Level::Info)))
         .build();
     let bridge = LogBridge::from(logger);
     assert_eq!(bridge.max_level(), log::LevelFilter::Debug);

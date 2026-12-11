@@ -24,7 +24,7 @@ use logforth_core::LoggerBuilder;
 fastrace::set_reporter(ConsoleReporter, Config::default());
 
 let logger = LoggerBuilder::new()
-    .dispatch(|d| d.append(FastraceEvent::new()))
+    .append(FastraceEvent::new())
     .build();
 
 {
@@ -50,7 +50,7 @@ Otherwise (no sampled local parent span, or `fastrace/enable` off), the record i
 
 Operational notes:
 
-- **Pair with `FastraceDiagnostic` on separate dispatches**: Use `FastraceEvent` on a dedicated `Dispatch` to record logs as span events inside traces, and attach [`logforth-diagnostic-fastrace`](https://crates.io/crates/logforth-diagnostic-fastrace) (`FastraceDiagnostic`) on stream/file dispatches (such as `Stderr` or `File`) so log lines carry `trace_id` and `span_id` without duplicating those IDs onto the span events themselves.
+- **Scope `FastraceDiagnostic` to stream appenders**: Attach `FastraceEvent` directly to the pipeline (or wrap it with `append::Filtered`) to record logs as span events inside traces, and wrap stream/file sinks (such as `Stderr` or `File`) with `append::WithDiagnostic` and [`logforth-diagnostic-fastrace`](https://crates.io/crates/logforth-diagnostic-fastrace) (`FastraceDiagnostic`) so log lines carry `trace_id` and `span_id` without duplicating those IDs onto the span events themselves.
 - **Keep `FastraceEvent` on the caller thread**: Do not wrap `FastraceEvent` inside [`logforth-append-async`](https://crates.io/crates/logforth-append-async); `LocalSpan::add_event` inspects the calling thread's local span stack, which is unavailable on a background worker thread.
 - **Flush traces before exit**: Call `fastrace::flush()` at process shutdown so completed span records are delivered to the active `fastrace` reporter.
 

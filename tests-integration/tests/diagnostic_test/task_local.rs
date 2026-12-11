@@ -70,7 +70,8 @@ fn block_on_ready<F: Future>(fut: F) -> F::Output {
 fn interleaved_tasks_isolate_contexts_across_yield_points_and_threads() {
     let sink = RecordingAppender::default();
     let logger = LoggerBuilder::new()
-        .dispatch(|d| d.diagnostic(CONST_TASK_DIAG.clone()).append(sink.clone()))
+        .diagnostic(CONST_TASK_DIAG.clone())
+        .append(sink.clone())
         .build();
 
     let make_worker = |logger: Logger, task_id: u64, tenant: &'static str| {
@@ -169,10 +170,8 @@ fn interleaved_tasks_isolate_contexts_across_yield_points_and_threads() {
 fn nested_scopes_deduplicate_shadow_restore_and_recover_from_panics_and_visitor_errors() {
     let sink = RecordingAppender::default();
     let logger = LoggerBuilder::new()
-        .dispatch(|d| {
-            d.diagnostic(TaskLocalDiagnostic::default())
-                .append(sink.clone())
-        })
+        .diagnostic(TaskLocalDiagnostic::default())
+        .append(sink.clone())
         .build();
 
     block_on_ready(
@@ -268,10 +267,8 @@ fn task_local_diagnostic_degrades_to_empty_during_tls_destructor_teardown() {
 
     let sink = RecordingAppender::default();
     let logger = LoggerBuilder::new()
-        .dispatch(|d| {
-            d.diagnostic(TaskLocalDiagnostic::new())
-                .append(sink.clone())
-        })
+        .diagnostic(TaskLocalDiagnostic::new())
+        .append(sink.clone())
         .build();
 
     let thread_logger = logger.clone();

@@ -21,10 +21,8 @@ use logforth_core::append::Stderr;
 use logforth_diagnostic_fastrace::FastraceDiagnostic;
 
 let logger = LoggerBuilder::new()
-    .dispatch(|d| {
-        d.diagnostic(FastraceDiagnostic::new())
-            .append(Stderr::new())
-    })
+    .diagnostic(FastraceDiagnostic::new())
+    .append(Stderr::new())
     .build();
 
 let root = Span::root("handle_request", SpanContext::random());

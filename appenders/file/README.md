@@ -31,7 +31,8 @@ fn main() -> Result<(), logforth_core::error::Error> {
         .build()?;
 
     let logger = LoggerBuilder::new()
-        .dispatch(|d| d.filter(LevelFilter::All).append(file))
+        .filter(LevelFilter::All)
+        .append(file)
         .build();
 
     logforth_core::info!(logger, ["port" = 8080], "server listening");
@@ -60,7 +61,7 @@ fn main() -> Result<(), logforth_core::error::Error> {
         .build()?;
 
     let logger = LoggerBuilder::new()
-        .dispatch(|d| d.append(async_file))
+        .append(async_file)
         .build();
     logforth_core::info!(logger, "queued on background worker");
     Ok(())

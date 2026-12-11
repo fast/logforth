@@ -103,7 +103,7 @@ fn init_telemetry() -> ProviderShutdownGuard {
             .with_version(version)
             .build();
         logforth::builder()
-            .dispatch(|d| d.append(OpentelemetryLog::new(scope, provider.clone())))
+            .append(OpentelemetryLog::new(scope, provider.clone()))
             .build()
     };
     LOGGERS
@@ -121,7 +121,7 @@ fn main() {
     {
         let scope = InstrumentationScope::builder("backfill_job").build();
         let job = logforth::builder()
-            .dispatch(|d| d.append(OpentelemetryLog::new(scope, provider.clone())))
+            .append(OpentelemetryLog::new(scope, provider.clone()))
             .build();
         logforth::info!(job, "backfill complete");
     }
