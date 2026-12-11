@@ -310,15 +310,9 @@ pub struct SocketSyslog {
 impl Append for SocketSyslog {
     fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
         let mut msg_buf = Vec::new();
-        let text;
         let message = if let Some(layout) = &self.layout {
             layout.format(record, diags, &mut msg_buf)?;
-            if matches!(self.format, SyslogFormat::Rfc3164(_)) {
-                text = String::from_utf8_lossy(&msg_buf);
-                text.as_bytes()
-            } else {
-                msg_buf.as_slice()
-            }
+            msg_buf.as_slice()
         } else if let Some(payload) = record.payload_static() {
             payload.as_bytes()
         } else {
