@@ -15,7 +15,7 @@
 use std::process::Command;
 
 use logforth::Logger;
-use logforth::diagnostic::Diagnostic;
+use logforth::context::Context;
 use logforth::error::Error;
 use logforth::filter::LevelFilter;
 use logforth::layout::Layout;
@@ -32,7 +32,7 @@ fn starter_log_custom_layout_filter_and_error_sink_wiring() {
     struct FailingLayout;
 
     impl Layout for FailingLayout {
-        fn format(&self, _: &Record, _: &dyn Diagnostic, _: &mut Vec<u8>) -> Result<(), Error> {
+        fn format(&self, _: &Record, _: &dyn Context, _: &mut Vec<u8>) -> Result<(), Error> {
             Err(Error::new("layout failed"))
         }
     }

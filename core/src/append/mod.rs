@@ -14,19 +14,19 @@
 
 //! Sinks that deliver log records to output targets.
 //!
-//! [`Append`] receives structured [`Record`] metadata, payload, and [`Diagnostic`] context directly
+//! [`Append`] receives structured [`Record`] metadata, payload, and [`Context`] directly
 //! so protocol-native sinks can encode typed fields without intermediate text serialization, while
 //! byte-stream sinks compose a [`Layout`](crate::layout::Layout) internally and own record framing (such as
 //! a trailing newline).
 //!
 //! `Box<T>`, `Arc<T>`, and `&'static T` forward [`Append`]. The latter two let pipelines share a
-//! stateful appender. Wrap a sink in [`Filtered`] to select records or [`WithDiagnostic`] to add
+//! stateful appender. Wrap a sink in [`Filtered`] to select records or [`WithContext`] to add
 //! context.
 
 use std::fmt;
 use std::sync::Arc;
 
-use crate::diagnostic::Diagnostic;
+use crate::context::Context;
 use crate::error::Error;
 use crate::record::LevelMask;
 use crate::record::Record;
@@ -41,8 +41,8 @@ pub use self::stdio::Stdout;
 mod testing;
 pub use self::testing::Testing;
 
-mod with_diagnostic;
-pub use self::with_diagnostic::WithDiagnostic;
+mod with_context;
+pub use self::with_context::WithContext;
 
 /// A sink that processes and delivers log records.
 ///
@@ -56,12 +56,12 @@ pub trait Append: fmt::Debug + Send + Sync + 'static {
         LevelMask::ALL
     }
 
-    /// Delivers `record` and its associated `diags` context to the target sink.
+    /// Delivers `record` and its associated context `ctx` to the target sink.
     ///
     /// # Errors
     ///
     /// Returns an [`Error`] if formatting, encoding, or writing the record fails.
-    fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error>;
+    fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error>;
 }
 
 impl<T: Append + ?Sized> Append for Box<T> {
@@ -69,8 +69,8 @@ impl<T: Append + ?Sized> Append for Box<T> {
         (**self).level_mask()
     }
 
-    fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
-        (**self).append(record, diags)
+    fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
+        (**self).append(record, ctx)
     }
 }
 
@@ -79,8 +79,8 @@ impl<T: Append + ?Sized> Append for Arc<T> {
         (**self).level_mask()
     }
 
-    fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
-        (**self).append(record, diags)
+    fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
+        (**self).append(record, ctx)
     }
 }
 
@@ -89,7 +89,7 @@ impl<T: Append + ?Sized> Append for &'static T {
         (**self).level_mask()
     }
 
-    fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
-        (**self).append(record, diags)
+    fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
+        (**self).append(record, ctx)
     }
 }

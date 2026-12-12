@@ -15,10 +15,10 @@
 //! Composable asynchronous [`Append`] decorator backed by a dedicated worker thread.
 //!
 //! [`Async`] skips records whose level is disabled by every downstream sink. For other records,
-//! it snapshots the [`Record`] and its [`Diagnostic`] context on the calling thread. A single
+//! it snapshots the [`Record`] and its [`Context`] on the calling thread. A single
 //! background worker delivers queued records in FIFO order to sinks that enable their level.
 //!
-//! - **Callsite context preservation**: payload formatting, key-values, and diagnostics are
+//! - **Callsite context preservation**: payload formatting, key-values, and context fields are
 //!   captured on the calling thread, so thread-local and task-local context is preserved.
 //! - **Configurable backpressure**: buffering is unbounded by default, or bounded via
 //!   [`AsyncBuilder::max_buffered_records`] with either blocking backpressure
@@ -68,8 +68,8 @@ use std::thread;
 use std::thread::JoinHandle;
 
 use logforth_core::append::Append;
-use logforth_core::diagnostic::Diagnostic;
-use logforth_core::diagnostic::OwnedDiagnostic;
+use logforth_core::context::Context;
+use logforth_core::context::ContextFields;
 use logforth_core::error::Error;
 use logforth_core::error::ErrorSink;
 use logforth_core::error::StderrErrorSink;
@@ -113,20 +113,20 @@ impl Append for Async {
         self.level_mask
     }
 
-    fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
+    fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
         if !self.level_mask.contains(record.level()) {
             return Ok(());
         }
 
         let mut entries = Vec::new();
-        diags.visit(&mut |key: kv::KeyView, value: kv::ValueView| {
+        ctx.visit(&mut |key: kv::KeyView, value: kv::ValueView| {
             entries.push((key.to_owned(), value.to_owned()));
             Ok(())
         })?;
 
         let task = Task::Log(Box::new(LogTask {
             record: record.to_owned(),
-            diags: OwnedDiagnostic::new(entries),
+            ctx: ContextFields::new(entries),
         }));
         self.intake.send_log(task)
     }
@@ -383,7 +383,7 @@ impl TaskSender {
 #[derive(Debug)]
 struct LogTask {
     record: RecordOwned,
-    diags: OwnedDiagnostic,
+    ctx: ContextFields,
 }
 
 #[derive(Debug)]
@@ -405,13 +405,13 @@ fn run_worker(
     while let Ok(task) = receiver.recv() {
         match task {
             Task::Log(log_task) => {
-                let LogTask { record, diags } = *log_task;
+                let LogTask { record, ctx } = *log_task;
                 record.with(|record| {
                     for entry in &appends {
                         if !entry.level_mask.contains(record.level()) {
                             continue;
                         }
-                        if let Err(err) = catch_panic(|| entry.append.append(&record, &diags)) {
+                        if let Err(err) = catch_panic(|| entry.append.append(&record, &ctx)) {
                             let err = Error::new("failed to append record").with_source(err);
                             error_sink.sink(&err);
                         }

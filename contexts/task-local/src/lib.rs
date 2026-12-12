@@ -12,11 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Runtime-agnostic task-local diagnostic context for [`Future`]s.
+//! Runtime-agnostic task-local context for [`Future`]s.
 //!
 //! [`FutureExt::with_task_local_context`] wraps a [`Future`] in a [`TaskLocalFuture`]. Its
 //! structured key-value entries are visible during each poll of the wrapped future. Register
-//! [`TaskLocalDiagnostic`] on the logger to expose those entries to filters, layouts, and
+//! [`TaskLocalContext`] on the logger to expose those entries to filters, layouts, and
 //! appenders across `.await` points.
 //!
 //! Context follows the dynamic [`Future::poll`] stack on the current thread. Independent tasks
@@ -27,17 +27,17 @@
 //!
 //! ```
 //! use std::pin::pin;
-//! use std::task::Context;
+//! use std::task;
 //! use std::task::Poll;
 //! use std::task::Waker;
 //!
+//! use logforth_context_task_local::FutureExt;
+//! use logforth_context_task_local::TaskLocalContext;
 //! use logforth_core::LoggerBuilder;
 //! use logforth_core::append::Testing;
-//! use logforth_diagnostic_task_local::FutureExt;
-//! use logforth_diagnostic_task_local::TaskLocalDiagnostic;
 //!
 //! let logger = LoggerBuilder::new()
-//!     .diagnostic(TaskLocalDiagnostic::new())
+//!     .context(TaskLocalContext::new())
 //!     .append(Testing::new())
 //!     .build();
 //!
@@ -46,7 +46,7 @@
 //! }
 //! .with_task_local_context([("job_id", "job-7")]);
 //!
-//! let mut cx = Context::from_waker(Waker::noop());
+//! let mut cx = task::Context::from_waker(Waker::noop());
 //! assert_eq!(pin!(fut).poll(&mut cx), Poll::Ready(()));
 //! ```
 
@@ -56,22 +56,22 @@
 use std::cell::RefCell;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::task::Context;
+use std::task;
 use std::task::Poll;
 
-use logforth_core::diagnostic::Diagnostic;
+use logforth_core::context::Context;
 use logforth_core::error::Error;
 use logforth_core::kv::KeyOwned;
 use logforth_core::kv::ValueOwned;
 use logforth_core::kv::Visitor;
 
-type TaskLocalContext = Arc<[(KeyOwned, ValueOwned)]>;
+type TaskLocalEntries = Arc<[(KeyOwned, ValueOwned)]>;
 
 thread_local! {
-    static TASK_LOCAL_MAP: RefCell<Vec<TaskLocalContext>> = const { RefCell::new(Vec::new()) };
+    static TASK_LOCAL_MAP: RefCell<Vec<TaskLocalEntries>> = const { RefCell::new(Vec::new()) };
 }
 
-/// A [`Diagnostic`] that visits key-value pairs attached to the currently polled
+/// A [`Context`] that visits key-value pairs attached to the currently polled
 /// [`TaskLocalFuture`].
 ///
 /// Active entries are scoped through [`FutureExt::with_task_local_context`]. Nested scopes shadow
@@ -80,23 +80,23 @@ thread_local! {
 /// # Examples
 ///
 /// ```
-/// use logforth_diagnostic_task_local::TaskLocalDiagnostic;
+/// use logforth_context_task_local::TaskLocalContext;
 ///
-/// const DIAG: TaskLocalDiagnostic = TaskLocalDiagnostic::new();
-/// # let _ = DIAG;
+/// const CTX: TaskLocalContext = TaskLocalContext::new();
+/// # let _ = CTX;
 /// ```
 #[derive(Default, Debug, Clone)]
 #[non_exhaustive]
-pub struct TaskLocalDiagnostic {}
+pub struct TaskLocalContext {}
 
-impl TaskLocalDiagnostic {
-    /// Creates a new [`TaskLocalDiagnostic`].
+impl TaskLocalContext {
+    /// Creates a new [`TaskLocalContext`].
     pub const fn new() -> Self {
         Self {}
     }
 }
 
-impl Diagnostic for TaskLocalDiagnostic {
+impl Context for TaskLocalContext {
     fn visit(&self, visitor: &mut dyn Visitor) -> Result<(), Error> {
         TASK_LOCAL_MAP
             .try_with(|map| {
@@ -119,7 +119,7 @@ impl Diagnostic for TaskLocalDiagnostic {
 fn is_shadowed(
     key: &KeyOwned,
     rest_in_frame: &[(KeyOwned, ValueOwned)],
-    inner_frames: &[TaskLocalContext],
+    inner_frames: &[TaskLocalEntries],
 ) -> bool {
     rest_in_frame.iter().any(|(k, _)| k == key)
         || inner_frames
@@ -127,9 +127,9 @@ fn is_shadowed(
             .any(|frame| frame.iter().any(|(k, _)| k == key))
 }
 
-/// Extension trait attaching scoped task-local diagnostic key-values to a [`Future`].
+/// Extension trait attaching scoped task-local context key-values to a [`Future`].
 pub trait FutureExt: Future {
-    /// Wraps `self` so `kvs` are visible to [`TaskLocalDiagnostic`] whenever the returned
+    /// Wraps `self` so `kvs` are visible to [`TaskLocalContext`] whenever the returned
     /// [`TaskLocalFuture`] is polled.
     ///
     /// Nested scopes shadow outer values for the same key and restore them when the inner future
@@ -152,20 +152,20 @@ pub trait FutureExt: Future {
 impl<F: Future> FutureExt for F {}
 
 /// A [`Future`] adapter created by [`FutureExt::with_task_local_context`] that installs task-local
-/// diagnostic entries while polling the inner future.
+/// context entries while polling the inner future.
 // Pinning is structural for `future` and non-structural for `context`: do not implement `Drop` or
 // a custom `Unpin` on `TaskLocalFuture`, and never expose `&mut F` from a pinned instance.
 #[must_use = "futures do nothing unless you `.await` or poll them"]
 #[derive(Debug, Clone)]
 pub struct TaskLocalFuture<F> {
     future: F,
-    context: TaskLocalContext,
+    context: TaskLocalEntries,
 }
 
 impl<F: Future> Future for TaskLocalFuture<F> {
     type Output = F::Output;
 
-    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+    fn poll(self: Pin<&mut Self>, cx: &mut task::Context<'_>) -> Poll<Self::Output> {
         #[expect(
             unsafe_code,
             reason = "structural pin projection of TaskLocalFuture::future"

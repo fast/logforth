@@ -1,27 +1,27 @@
-# Logforth Fastrace Diagnostic
+# Logforth Fastrace Context
 
-`logforth-diagnostic-fastrace` provides [`FastraceDiagnostic`](https://docs.rs/logforth-diagnostic-fastrace/0.6.0/logforth_diagnostic_fastrace/struct.FastraceDiagnostic.html), implementing `Diagnostic` by reading the active thread-local [`fastrace`](https://crates.io/crates/fastrace) span context.
+`logforth-context-fastrace` provides [`FastraceContext`](https://docs.rs/logforth-context-fastrace/0.1.0/logforth_context_fastrace/struct.FastraceContext.html), implementing `Context` by reading the active thread-local [`fastrace`](https://crates.io/crates/fastrace) span context.
 
-Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `diagnostic-fastrace` feature. Depend on `logforth-diagnostic-fastrace` directly when composing split `logforth-*` crates onto `logforth-core`.
+Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `context-fastrace` feature. Depend on `logforth-context-fastrace` directly when composing split `logforth-*` crates onto `logforth-core`.
 
 ## Quick start
 
-Enable `fastrace`'s `enable` feature in the final application crate so span contexts are collected at runtime. `logforth-diagnostic-fastrace` does not enable `fastrace/enable` itself, so binaries can still disable tracing statically:
+Enable `fastrace`'s `enable` feature in the final application crate so span contexts are collected at runtime. `logforth-context-fastrace` does not enable `fastrace/enable` itself, so binaries can still disable tracing statically:
 
 ```shell
-cargo add logforth-core logforth-diagnostic-fastrace
+cargo add logforth-core logforth-context-fastrace
 cargo add fastrace --features enable
 ```
 
 ```rust
 use fastrace::Span;
 use fastrace::collector::SpanContext;
+use logforth_context_fastrace::FastraceContext;
 use logforth_core::LoggerBuilder;
 use logforth_core::append::Stderr;
-use logforth_diagnostic_fastrace::FastraceDiagnostic;
 
 let logger = LoggerBuilder::new()
-    .diagnostic(FastraceDiagnostic::new())
+    .context(FastraceContext::new())
     .append(Stderr::new())
     .build();
 
@@ -32,7 +32,7 @@ logforth_core::info!(logger, "processing request");
 
 ## Emitted keys
 
-When a local parent span is active on the current thread, `FastraceDiagnostic` visits three well-known entries:
+When a local parent span is active on the current thread, `FastraceContext` visits three well-known entries:
 
 | Key             | Value Type | Format / Semantics                                                                    |
 | :-------------- | :--------- | :------------------------------------------------------------------------------------ |
@@ -44,7 +44,7 @@ When no local parent span is active (or when `fastrace/enable` is disabled), zer
 
 ## Documentation
 
-- [Rust API documentation](https://docs.rs/logforth-diagnostic-fastrace/0.6.0/logforth_diagnostic_fastrace/)
+- [Rust API documentation](https://docs.rs/logforth-context-fastrace/0.1.0/logforth_context_fastrace/)
 - [Logforth facade crate](https://docs.rs/logforth/0.32.0/logforth/)
 
 ## License

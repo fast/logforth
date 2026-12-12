@@ -292,15 +292,17 @@ fn validate_archive(
     crates: &BTreeMap<String, Version>,
 ) -> Result<(), String> {
     for (name, versions) in archive {
-        if !crates.contains_key(name) {
-            return Err(format!("unknown publishable crate {name}"));
-        }
         if versions.is_empty() {
             return Err(format!("{name} has no archived versions"));
         }
         let mut prev_date = None;
         let mut prev_deps: Option<&BTreeMap<String, Version>> = None;
         for (idx, (ver, block)) in versions.iter().enumerate() {
+            if block.date.is_none() && !crates.contains_key(name) {
+                return Err(format!(
+                    "retired crate {name} v{ver} cannot have a staged release"
+                ));
+            }
             if !ver.pre.is_empty() || !ver.build.is_empty() {
                 return Err(format!("{name}: expected a stable version, found {ver}"));
             }
@@ -310,7 +312,7 @@ fn validate_archive(
                 ));
             }
             for (dep, dep_ver) in &block.deps {
-                if dep == name || !crates.contains_key(dep) {
+                if dep == name || !(crates.contains_key(dep) || archive.contains_key(dep)) {
                     return Err(format!("{name} v{ver}: invalid component dependency {dep}"));
                 }
                 if !dep_ver.pre.is_empty() || !dep_ver.build.is_empty() {

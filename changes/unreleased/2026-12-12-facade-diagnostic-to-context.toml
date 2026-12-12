@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "Rename the `diagnostic` module to `context` and replace the `diagnostic-fastrace` and `diagnostic-task-local` features (backed by `logforth-diagnostic-*`) with `context-fastrace` and `context-task-local` (backed by `logforth-context-fastrace` and `logforth-context-task-local`)." },
+]
+crates = ["logforth"]

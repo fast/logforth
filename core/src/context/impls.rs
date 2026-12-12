@@ -12,41 +12,41 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::diagnostic::Diagnostic;
+use crate::context::Context;
 use crate::error::Error;
 use crate::kv;
 
-impl Diagnostic for () {
+impl Context for () {
     fn visit(&self, _: &mut dyn kv::Visitor) -> Result<(), Error> {
         Ok(())
     }
 }
 
-impl<T: Diagnostic> Diagnostic for Option<T> {
+impl<T: Context> Context for Option<T> {
     fn visit(&self, visitor: &mut dyn kv::Visitor) -> Result<(), Error> {
-        if let Some(diag) = self {
-            diag.visit(visitor)?;
+        if let Some(ctx) = self {
+            ctx.visit(visitor)?;
         }
         Ok(())
     }
 }
 
-impl<T: Diagnostic> Diagnostic for [T] {
+impl<T: Context> Context for [T] {
     fn visit(&self, visitor: &mut dyn kv::Visitor) -> Result<(), Error> {
-        for diag in self {
-            diag.visit(visitor)?;
+        for ctx in self {
+            ctx.visit(visitor)?;
         }
         Ok(())
     }
 }
 
-impl<T: Diagnostic, const N: usize> Diagnostic for [T; N] {
+impl<T: Context, const N: usize> Context for [T; N] {
     fn visit(&self, visitor: &mut dyn kv::Visitor) -> Result<(), Error> {
         self.as_slice().visit(visitor)
     }
 }
 
-impl<T: Diagnostic> Diagnostic for Vec<T> {
+impl<T: Context> Context for Vec<T> {
     fn visit(&self, visitor: &mut dyn kv::Visitor) -> Result<(), Error> {
         self.as_slice().visit(visitor)
     }

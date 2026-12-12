@@ -16,7 +16,7 @@ use std::fmt;
 use std::fmt::Write;
 use std::time::SystemTime;
 
-use crate::diagnostic::Diagnostic;
+use crate::context::Context;
 use crate::error::Error;
 use crate::kv::KeyView;
 use crate::kv::ValueView;
@@ -31,7 +31,7 @@ use crate::record::Record;
 ///
 /// Timestamps are rendered as signed nanoseconds relative to [`SystemTime::UNIX_EPOCH`], followed
 /// by the right-aligned 6-character severity name, module path, source location, message payload,
-/// [`Record::key_values`], and [`Diagnostic`] entries. The source location is
+/// [`Record::key_values`], and [`Context`] entries. The source location is
 /// `filename:line:column` when [`Record::filename`] is set, defaulting an unset line or column to
 /// `0`. The location is omitted when the filename is unset.
 ///
@@ -46,7 +46,7 @@ use crate::record::Record;
 /// # Errors
 ///
 /// [`Layout::format`] returns an [`Error`] if formatting the record or visiting key-values or
-/// diagnostics fails.
+/// context fields fails.
 ///
 /// # Examples
 ///
@@ -67,12 +67,7 @@ impl PlainTextLayout {
 }
 
 impl Layout for PlainTextLayout {
-    fn format(
-        &self,
-        record: &Record,
-        diags: &dyn Diagnostic,
-        buf: &mut Vec<u8>,
-    ) -> Result<(), Error> {
+    fn format(&self, record: &Record, ctx: &dyn Context, buf: &mut Vec<u8>) -> Result<(), Error> {
         fn make_error(err: fmt::Error) -> Error {
             Error::new("failed to format log record").with_source(err)
         }
@@ -119,6 +114,6 @@ impl Layout for PlainTextLayout {
         }
 
         record.key_values().visit(&mut writer)?;
-        diags.visit(&mut writer)
+        ctx.visit(&mut writer)
     }
 }

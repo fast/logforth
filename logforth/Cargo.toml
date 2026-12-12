@@ -54,9 +54,9 @@ layout-json = ["dep:logforth-layout-json"]
 layout-logfmt = ["dep:logforth-layout-logfmt"]
 layout-text = ["dep:logforth-layout-text"]
 
-# Diagnostics
-diagnostic-fastrace = ["dep:logforth-diagnostic-fastrace"]
-diagnostic-task-local = ["dep:logforth-diagnostic-task-local"]
+# Contexts
+context-fastrace = ["dep:logforth-context-fastrace"]
+context-task-local = ["dep:logforth-context-task-local"]
 
 # Filters
 filter-rustlog = ["dep:logforth-filter-rustlog"]
@@ -90,8 +90,8 @@ logforth-append-journald = { workspace = true, optional = true }
 logforth-append-opentelemetry = { workspace = true, optional = true }
 logforth-append-syslog = { workspace = true, optional = true }
 logforth-bridge-log = { workspace = true, optional = true }
-logforth-diagnostic-fastrace = { workspace = true, optional = true }
-logforth-diagnostic-task-local = { workspace = true, optional = true }
+logforth-context-fastrace = { workspace = true, optional = true }
+logforth-context-task-local = { workspace = true, optional = true }
 logforth-filter-rustlog = { workspace = true, optional = true }
 logforth-layout-google-cloud-logging = { workspace = true, optional = true }
 logforth-layout-json = { workspace = true, optional = true }

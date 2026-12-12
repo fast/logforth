@@ -15,7 +15,7 @@
 use std::io::Write;
 
 use crate::append::Append;
-use crate::diagnostic::Diagnostic;
+use crate::context::Context;
 use crate::error::Error;
 use crate::layout::Layout;
 use crate::layout::PlainTextLayout;
@@ -70,9 +70,9 @@ impl Stdout {
 }
 
 impl Append for Stdout {
-    fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
+    fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
         let mut bytes = Vec::new();
-        self.layout.format(record, diags, &mut bytes)?;
+        self.layout.format(record, ctx, &mut bytes)?;
         bytes.push(b'\n');
         let mut stdout = std::io::stdout().lock();
         stdout
@@ -132,9 +132,9 @@ impl Stderr {
 }
 
 impl Append for Stderr {
-    fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
+    fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
         let mut bytes = Vec::new();
-        self.layout.format(record, diags, &mut bytes)?;
+        self.layout.format(record, ctx, &mut bytes)?;
         bytes.push(b'\n');
         std::io::stderr()
             .write_all(&bytes)

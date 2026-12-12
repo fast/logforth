@@ -19,24 +19,24 @@ use std::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
 use std::pin::Pin;
 use std::pin::pin;
-use std::task::Context;
+use std::task;
 use std::task::Poll;
 use std::task::Waker;
 use std::thread;
 
 use logforth::Logger;
 use logforth::LoggerBuilder;
-use logforth::diagnostic::Diagnostic;
-use logforth::diagnostic::task_local::FutureExt;
-use logforth::diagnostic::task_local::TaskLocalDiagnostic;
-use logforth::diagnostic::task_local::TaskLocalFuture;
+use logforth::context::Context;
+use logforth::context::task_local::FutureExt;
+use logforth::context::task_local::TaskLocalContext;
+use logforth::context::task_local::TaskLocalFuture;
 use logforth::error::Error;
 use logforth::kv::KeyView;
 use logforth::kv::ValueOwned;
 use logforth::kv::ValueView;
 use tests_integration::RecordingAppender;
 
-const CONST_TASK_DIAG: TaskLocalDiagnostic = TaskLocalDiagnostic::new();
+const CONST_TASK_CONTEXT: TaskLocalContext = TaskLocalContext::new();
 
 #[derive(Default)]
 struct YieldOnce {
@@ -46,7 +46,7 @@ struct YieldOnce {
 impl Future for YieldOnce {
     type Output = ();
 
-    fn poll(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<()> {
+    fn poll(mut self: Pin<&mut Self>, _: &mut task::Context<'_>) -> Poll<()> {
         if self.yielded {
             Poll::Ready(())
         } else {
@@ -58,7 +58,7 @@ impl Future for YieldOnce {
 
 fn block_on_ready<F: Future>(fut: F) -> F::Output {
     let mut fut = pin!(fut);
-    let mut cx = Context::from_waker(Waker::noop());
+    let mut cx = task::Context::from_waker(Waker::noop());
     loop {
         if let Poll::Ready(out) = fut.as_mut().poll(&mut cx) {
             return out;
@@ -70,7 +70,7 @@ fn block_on_ready<F: Future>(fut: F) -> F::Output {
 fn interleaved_tasks_isolate_contexts_across_yield_points_and_threads() {
     let sink = RecordingAppender::default();
     let logger = LoggerBuilder::new()
-        .diagnostic(CONST_TASK_DIAG.clone())
+        .context(CONST_TASK_CONTEXT.clone())
         .append(sink.clone())
         .build();
 
@@ -91,7 +91,7 @@ fn interleaved_tasks_isolate_contexts_across_yield_points_and_threads() {
     let task_b: TaskLocalFuture<_> = make_worker(logger.clone(), 2, "beta");
     let mut task_a = pin!(task_a);
     let mut task_b = pin!(task_b);
-    let mut cx = Context::from_waker(Waker::noop());
+    let mut cx = task::Context::from_waker(Waker::noop());
 
     // Poll A to `Pending`, then B to `Pending`, verify outside-of-poll context is empty, then
     // resume B and A in reverse order.
@@ -111,36 +111,36 @@ fn interleaved_tasks_isolate_contexts_across_yield_points_and_threads() {
     let events = sink.events();
     assert_eq!(events.len(), 7);
     assert_eq!(
-        events[0].diagnostics,
+        events[0].context,
         [
             ("task_id".to_owned(), "1".to_owned()),
             ("tenant".to_owned(), "alpha".to_owned()),
         ]
     );
     assert_eq!(
-        events[1].diagnostics,
+        events[1].context,
         [
             ("task_id".to_owned(), "2".to_owned()),
             ("tenant".to_owned(), "beta".to_owned()),
         ]
     );
-    assert!(events[2].diagnostics.is_empty());
+    assert!(events[2].context.is_empty());
     assert_eq!(
-        events[3].diagnostics,
+        events[3].context,
         [
             ("task_id".to_owned(), "2".to_owned()),
             ("tenant".to_owned(), "beta".to_owned()),
         ]
     );
     assert_eq!(
-        events[4].diagnostics,
+        events[4].context,
         [
             ("task_id".to_owned(), "1".to_owned()),
             ("tenant".to_owned(), "alpha".to_owned()),
         ]
     );
     assert_eq!(
-        events[5].diagnostics,
+        events[5].context,
         [
             ("task_id".to_owned(), "3".to_owned()),
             ("tenant".to_owned(), "gamma".to_owned()),
@@ -150,7 +150,7 @@ fn interleaved_tasks_isolate_contexts_across_yield_points_and_threads() {
     block_on_ready(
         async {
             let mut saw_typed_u64 = false;
-            CONST_TASK_DIAG
+            CONST_TASK_CONTEXT
                 .visit(&mut |k: KeyView, v: ValueView| {
                     if k.as_str() == "task_id" {
                         assert_eq!(v.to_u64(), Some(7));
@@ -170,7 +170,7 @@ fn interleaved_tasks_isolate_contexts_across_yield_points_and_threads() {
 fn nested_scopes_deduplicate_shadow_restore_and_recover_from_panics_and_visitor_errors() {
     let sink = RecordingAppender::default();
     let logger = LoggerBuilder::new()
-        .diagnostic(TaskLocalDiagnostic::default())
+        .context(TaskLocalContext::default())
         .append(sink.clone())
         .build();
 
@@ -206,7 +206,7 @@ fn nested_scopes_deduplicate_shadow_restore_and_recover_from_panics_and_visitor_
 
             // Visitor errors propagate cleanly without corrupting the frame stack.
             let mut visited = 0usize;
-            let err = CONST_TASK_DIAG
+            let err = CONST_TASK_CONTEXT
                 .visit(&mut |_: KeyView, _: ValueView| {
                     visited += 1;
                     Err(Error::new("stop visit"))
@@ -230,7 +230,7 @@ fn nested_scopes_deduplicate_shadow_restore_and_recover_from_panics_and_visitor_
     let mut inner = outer.clone();
     inner.extend([("req", "inner"), ("step", "db")]);
     for (event, expected) in events.iter().zip([&outer, &inner, &outer, &outer]) {
-        let entries = &event.diagnostics;
+        let entries = &event.context;
         assert_eq!(entries.len(), expected.len());
         let actual: BTreeMap<_, _> = entries
             .iter()
@@ -241,7 +241,7 @@ fn nested_scopes_deduplicate_shadow_restore_and_recover_from_panics_and_visitor_
 }
 
 #[test]
-fn task_local_diagnostic_degrades_to_empty_during_tls_destructor_teardown() {
+fn task_local_context_degrades_to_empty_during_tls_destructor_teardown() {
     struct TeardownPoller {
         logger: Logger,
         tag: &'static str,
@@ -267,7 +267,7 @@ fn task_local_diagnostic_degrades_to_empty_during_tls_destructor_teardown() {
 
     let sink = RecordingAppender::default();
     let logger = LoggerBuilder::new()
-        .diagnostic(TaskLocalDiagnostic::new())
+        .context(TaskLocalContext::new())
         .append(sink.clone())
         .build();
 

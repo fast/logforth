@@ -13,12 +13,12 @@
 # limitations under the License.
 
 [package]
-name = "logforth-diagnostic-task-local"
-version = "0.6.0"
+name = "logforth-context-fastrace"
+version = "0.1.0"
 
-description = "Task-local diagnostic for Logforth."
-documentation = "https://docs.rs/logforth-diagnostic-task-local"
-keywords = ["logging", "log", "async", "task", "future"]
+description = "Fastrace context for Logforth."
+documentation = "https://docs.rs/logforth-context-fastrace"
+keywords = ["logging", "log", "fastrace"]
 readme = "README.md"
 
 categories.workspace = true
@@ -32,6 +32,7 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
+fastrace = { workspace = true }
 logforth-core = { workspace = true }
 
 [lints]

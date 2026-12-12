@@ -20,7 +20,7 @@
 //! - Event timestamp: recorded natively by `fastrace` in
 //!   [`EventRecord::timestamp_unix_ns`](fastrace::collector::EventRecord::timestamp_unix_ns);
 //! - Event properties: `("level", record.level().name())` comes first, followed by active
-//!   [`Diagnostic`] entries and [`Record::key_values`] in order, formatted as strings.
+//!   [`Context`] entries and [`Record::key_values`] in order, formatted as strings.
 //!
 //! [`FastraceEvent::append`] only records events when the current thread has a sampled local parent
 //! span (`sampled == true`) and the `fastrace/enable` Cargo feature is active in the final binary.
@@ -67,7 +67,7 @@ use fastrace::Event;
 use fastrace::collector::SpanContext;
 use fastrace::local::LocalSpan;
 use logforth_core::append::Append;
-use logforth_core::diagnostic::Diagnostic;
+use logforth_core::context::Context;
 use logforth_core::error::Error;
 use logforth_core::kv::KeyView;
 use logforth_core::kv::ValueView;
@@ -95,7 +95,7 @@ impl FastraceEvent {
 }
 
 impl Append for FastraceEvent {
-    fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
+    fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
         if !SpanContext::current_local_parent().is_some_and(|ctx| ctx.sampled) {
             return Ok(());
         }
@@ -117,7 +117,7 @@ impl Append for FastraceEvent {
             properties.push((k, v));
             Ok(())
         };
-        diags.visit(&mut collect)?;
+        ctx.visit(&mut collect)?;
         record.key_values().visit(&mut collect)?;
 
         LocalSpan::add_event(Event::new(message).with_properties(|| properties));

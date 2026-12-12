@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use crate::Logger;
 use crate::append::Append;
-use crate::diagnostic::Diagnostic;
+use crate::context::Context;
 use crate::error::ErrorSink;
 use crate::error::StderrErrorSink;
 use crate::filter::Filter;
@@ -26,9 +26,9 @@ pub fn builder() -> LoggerBuilder {
     LoggerBuilder::new()
 }
 
-/// A builder for a [`Logger`] with pipeline-wide filters and diagnostic sources.
+/// A builder for a [`Logger`] with pipeline-wide filters and context sources.
 ///
-/// Filters apply to all appenders. Filters, diagnostics, and appenders each preserve
+/// Filters apply to all appenders. Filters, contexts, and appenders each preserve
 /// their registration order.
 ///
 /// # Examples
@@ -49,7 +49,7 @@ pub fn builder() -> LoggerBuilder {
 #[derive(Debug)]
 pub struct LoggerBuilder {
     filters: Vec<Box<dyn Filter>>,
-    diagnostics: Vec<Arc<dyn Diagnostic>>,
+    contexts: Vec<Arc<dyn Context>>,
     appends: Vec<Box<dyn Append>>,
     error_sink: Box<dyn ErrorSink>,
 }
@@ -65,7 +65,7 @@ impl LoggerBuilder {
     pub fn new() -> Self {
         Self {
             filters: vec![],
-            diagnostics: vec![],
+            contexts: vec![],
             appends: vec![],
             error_sink: Box::new(StderrErrorSink::new()),
         }
@@ -77,9 +77,9 @@ impl LoggerBuilder {
         self
     }
 
-    /// Registers a diagnostic source visible to all pipeline filters and appenders.
-    pub fn diagnostic(mut self, diagnostic: impl Diagnostic + 'static) -> Self {
-        self.diagnostics.push(Arc::new(diagnostic));
+    /// Registers a context source visible to all pipeline filters and appenders.
+    pub fn context(mut self, context: impl Context + 'static) -> Self {
+        self.contexts.push(Arc::new(context));
         self
     }
 
@@ -98,11 +98,6 @@ impl LoggerBuilder {
     /// Builds the logger, returning [`Logger::noop`] when no appenders are registered or no levels
     /// are enabled.
     pub fn build(self) -> Logger {
-        Logger::new(
-            self.filters,
-            self.diagnostics,
-            self.appends,
-            self.error_sink,
-        )
+        Logger::new(self.filters, self.contexts, self.appends, self.error_sink)
     }
 }

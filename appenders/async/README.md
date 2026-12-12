@@ -35,7 +35,7 @@ fn main() -> Result<(), logforth_core::error::Error> {
 
 ## Semantics and options
 
-On each `Append::append` call at a level accepted by its inner appenders, `Async` snapshots the record payload, structured key-values, and active `Diagnostic` entries on the calling thread, then enqueues the owned snapshot onto a single dedicated worker thread that fans records out to matching inner appenders in FIFO order. Disabled levels return `Ok(())` immediately without visiting diagnostics or enqueueing.
+On each `Append::append` call at a level accepted by its inner appenders, `Async` snapshots the record payload, structured key-values, and active `Context` entries on the calling thread, then enqueues the owned snapshot onto a single dedicated worker thread that fans records out to matching inner appenders in FIFO order. Disabled levels return `Ok(())` immediately without visiting contexts or enqueueing.
 
 | `AsyncBuilder` method      | Effect                                                                                                                                                    |
 | :------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------- |

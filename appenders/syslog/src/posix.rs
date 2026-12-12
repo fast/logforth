@@ -15,7 +15,7 @@
 use std::fmt::Write as _;
 
 use logforth_core::append::Append;
-use logforth_core::diagnostic::Diagnostic;
+use logforth_core::context::Context;
 use logforth_core::error::Error;
 use logforth_core::layout::Layout;
 use logforth_core::record::Record;
@@ -32,7 +32,7 @@ use crate::socket::log_level_to_syslog_severity;
 /// the time of the `syslog(3)` call.
 ///
 /// Without [`PosixSyslogBuilder::layout`], the body contains only [`Record::payload`]. It omits
-/// [`Record::key_values`], [`Diagnostic`] entries, and source location.
+/// [`Record::key_values`], [`Context`] entries, and source location.
 #[derive(Debug, Default)]
 pub struct PosixSyslog {
     facility: Option<Facility>,
@@ -95,11 +95,11 @@ impl PosixSyslogBuilder {
 }
 
 impl Append for PosixSyslog {
-    fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
+    fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
         let severity = log_level_to_syslog_severity(record.level());
         if let Some(layout) = &self.layout {
             let mut buf = Vec::new();
-            layout.format(record, diags, &mut buf)?;
+            layout.format(record, ctx, &mut buf)?;
             logforth_syslog::posix::syslog(self.facility, severity, &buf);
         } else if let Some(payload) = record.payload_static() {
             logforth_syslog::posix::syslog(self.facility, severity, payload);

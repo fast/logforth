@@ -17,29 +17,29 @@
 //! `logforth-core` defines the foundational contracts shared across the Logforth ecosystem with
 //! zero mandatory third-party dependencies: explicit [`Logger`] channels, [`Record`](record::Record)
 //! metadata and payloads, [`kv`] structured fields, native logging macros, and the
-//! five extension traits ([`filter::Filter`], [`diagnostic::Diagnostic`], [`layout::Layout`],
+//! five extension traits ([`filter::Filter`], [`context::Context`], [`layout::Layout`],
 //! [`append::Append`], and [`error::ErrorSink`]).
 //!
 //! Most applications can use the `logforth` facade crate, which re-exports this crate alongside
-//! optional appender, layout, filter, diagnostic, and bridge crates. Depend on `logforth-core`
+//! optional appender, layout, filter, context, and bridge crates. Depend on `logforth-core`
 //! directly when implementing an extension trait, accepting an injected [`Logger`] in a library, or
 //! assembling split `logforth-*` crates explicitly.
 //!
 //! # Getting started
 //!
-//! Configure pipeline-wide filters and diagnostics on [`LoggerBuilder`], then derive a handle
+//! Configure pipeline-wide filters and contexts on [`LoggerBuilder`], then derive a handle
 //! to attach request fields to every event it emits:
 //!
 //! ```
 //! use logforth_core::Logger;
 //! use logforth_core::append;
-//! use logforth_core::diagnostic::ThreadLocalDiagnostic;
+//! use logforth_core::context::ThreadLocalContext;
 //! use logforth_core::filter::LevelFilter;
 //! use logforth_core::record::Level;
 //!
 //! let logger = logforth_core::builder()
 //!     .filter(LevelFilter::MoreSevereEqual(Level::Info))
-//!     .diagnostic(ThreadLocalDiagnostic::default())
+//!     .context(ThreadLocalContext::default())
 //!     .append(append::Stderr::default())
 //!     .build();
 //!
@@ -60,7 +60,7 @@
 //! | Records     | [`record::Record`], [`record::RecordBuilder`], [`record::RecordOwned`], [`record::Level`], [`record::LevelMask`]                | Represent borrowed log events, owned cross-thread snapshots, and 24 severities.      |
 //! | Key-values  | [`kv::Key`], [`kv::Value`], [`kv::LogValue`], [`kv::ValueView`], [`kv::ValueOwned`], [`kv::Visitor`]                            | Capture borrowed or owned structured scalars, byte slices, lists, and maps.          |
 //! | Filtering   | [`filter::Filter`], [`filter::FilterResult`], [`filter::LevelFilter`], [`append::Filtered`]                                     | Skip disabled levels before building a record and evaluate per-record filter chains. |
-//! | Diagnostics | [`diagnostic::Diagnostic`], [`diagnostic::OwnedDiagnostic`], [`diagnostic::ThreadLocalDiagnostic`], [`append::WithDiagnostic`] | Enrich records with owned, scoped thread-local, or composite contextual key-values. |
+//! | Context     | [`context::Context`], [`context::ContextFields`], [`context::ThreadLocalContext`], [`append::WithContext`]                     | Enrich records with owned, scoped thread-local, or composite contextual key-values. |
 //! | Formatting  | [`layout::Layout`], [`layout::PlainTextLayout`]                                                                                 | Append formatted record bytes into reusable caller buffers without framing newlines. |
 //! | Appending   | [`append::Append`], [`append::Stdout`], [`append::Stderr`], [`append::Testing`]                                                 | Deliver structured records or formatted byte streams to output destinations.         |
 //! | Errors      | [`error::Error`], [`error::ErrorSink`], [`error::StderrErrorSink`], [`error::BlackHoleErrorSink`]                               | Propagate operational errors into best-effort terminal sinks without panic.          |
@@ -72,9 +72,9 @@
 //!
 //! - **No ambient global state**: [`Logger`] is a cheap [`Clone`] handle over a shared pipeline;
 //!   `logforth-core` installs no process-wide singleton.
-//! - **DAG sharing**: [`filter::Filter`], [`diagnostic::Diagnostic`], [`layout::Layout`],
+//! - **DAG sharing**: [`filter::Filter`], [`context::Context`], [`layout::Layout`],
 //!   [`append::Append`], and [`error::ErrorSink`] forward through `Box<T>`. Use `Arc<T>` or
-//!   `&'static T` to share components across appenders or loggers. [`diagnostic::Diagnostic`] also
+//!   `&'static T` to share components across appenders or loggers. [`context::Context`] also
 //!   forwards through `&T` and `&mut T`. Implementations of [`append::Append`] and
 //!   [`error::ErrorSink`] must never route log records back into their owning [`Logger`].
 //! - **Non-panicking operational errors**: Runtime formatting and I/O failures return
@@ -85,7 +85,7 @@
 #![deny(missing_docs)]
 
 pub mod append;
-pub mod diagnostic;
+pub mod context;
 pub mod error;
 pub mod filter;
 pub mod kv;

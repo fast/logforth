@@ -12,13 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Mapped Diagnostic Context (MDC) sources for enriching log records with contextual key-values.
+//! Context sources that enrich log records with key-value pairs.
 //!
-//! [`Diagnostic`] omits a `'static` supertrait bound so decorating appenders and layouts can chain
-//! per-call context onto incoming `diags` (for example, `&[diags, &extra]`), while
-//! [`LoggerBuilder::diagnostic`](crate::LoggerBuilder::diagnostic),
-//! [`Logger::with_diagnostic`](crate::Logger::with_diagnostic), and
-//! [`WithDiagnostic`](crate::append::WithDiagnostic) store context and require `'static`.
+//! [`Context`] omits a `'static` supertrait bound so decorating appenders and layouts can chain
+//! per-call context onto incoming `ctx` (for example, `&[ctx, &extra]`), while
+//! [`LoggerBuilder::context`](crate::LoggerBuilder::context),
+//! [`Logger::with_context`](crate::Logger::with_context), and
+//! [`WithContext`](crate::append::WithContext) store context and require `'static`.
 //!
 //! Built-in implementations forward `&T`, `&mut T`, `Box<T>`, and `Arc<T>`, and compose `()` for
 //! empty context, `Option<T>`, `[T]`, `[T; N]`, and `Vec<T>` sequentially.
@@ -29,48 +29,48 @@ use std::sync::Arc;
 use crate::error::Error;
 use crate::kv;
 
-mod owned;
-pub use self::owned::OwnedDiagnostic;
+mod fields;
+pub use self::fields::ContextFields;
 
 mod thread_local;
-pub use self::thread_local::ThreadLocalDiagnostic;
-pub use self::thread_local::ThreadLocalDiagnosticGuard;
+pub use self::thread_local::ThreadLocalContext;
+pub use self::thread_local::ThreadLocalContextGuard;
 
 mod impls;
 
-/// A Mapped Diagnostic Context (MDC) that provides diagnostic key-values.
-pub trait Diagnostic: fmt::Debug + Send + Sync {
-    /// Visits diagnostic key-value pairs with `visitor`.
+/// A source of contextual key-value pairs for log records.
+pub trait Context: fmt::Debug + Send + Sync {
+    /// Visits context key-value pairs with `visitor`.
     ///
     /// This method may be called multiple times for a single log record and should remain
     /// side-effect-free.
     ///
     /// # Errors
     ///
-    /// Returns an [`Error`] if reading diagnostic context fails or `visitor` returns an error,
+    /// Returns an [`Error`] if reading context fails or `visitor` returns an error,
     /// stopping traversal.
     fn visit(&self, visitor: &mut dyn kv::Visitor) -> Result<(), Error>;
 }
 
-impl<T: Diagnostic + ?Sized> Diagnostic for Box<T> {
+impl<T: Context + ?Sized> Context for Box<T> {
     fn visit(&self, visitor: &mut dyn kv::Visitor) -> Result<(), Error> {
         (**self).visit(visitor)
     }
 }
 
-impl<T: Diagnostic + ?Sized> Diagnostic for Arc<T> {
+impl<T: Context + ?Sized> Context for Arc<T> {
     fn visit(&self, visitor: &mut dyn kv::Visitor) -> Result<(), Error> {
         (**self).visit(visitor)
     }
 }
 
-impl<T: Diagnostic + ?Sized> Diagnostic for &T {
+impl<T: Context + ?Sized> Context for &T {
     fn visit(&self, visitor: &mut dyn kv::Visitor) -> Result<(), Error> {
         (**self).visit(visitor)
     }
 }
 
-impl<T: Diagnostic + ?Sized> Diagnostic for &mut T {
+impl<T: Context + ?Sized> Context for &mut T {
     fn visit(&self, visitor: &mut dyn kv::Visitor) -> Result<(), Error> {
         (**self).visit(visitor)
     }

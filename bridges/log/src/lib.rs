@@ -45,7 +45,7 @@
 //! | `Trace`        | `Trace`        |
 //!
 //! - **Filtering**. `Log::enabled` performs a conservative [`Logger::enabled`] level check. The
-//!   pipeline evaluates module/target prefixes and diagnostic context when processing the record.
+//!   pipeline evaluates module/target prefixes and context when processing the record.
 //! - **Flushing**. [`log::Log::flush`] does nothing. Use the configured sink or its guard to flush.
 //! - **Target routing**. [`LogBridge`] maps [`log::Record::target`] onto
 //!   [`Record::module_path`][logforth_core::record::Record::module_path]. An empty target maps to

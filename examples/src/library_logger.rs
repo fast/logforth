@@ -17,7 +17,7 @@
 //! Store a `Logger` value on the library type and default to `Logger::noop()`, which drops records
 //! with zero allocation when callers do not configure logging. Callers that want logs pass in
 //! their own `Logger`, allowing separate instances in the same process to use independent filters,
-//! diagnostics, and outputs.
+//! context, and outputs.
 
 use logforth::append::Stdout;
 use logforth::filter::LevelFilter;

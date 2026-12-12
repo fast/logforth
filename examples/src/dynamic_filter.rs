@@ -16,14 +16,14 @@
 //!
 //! Register a custom `Filter` ahead of `LevelFilter::MoreSevereEqual(Level::Info)`. Returning
 //! `FilterResult::Accept` from `filter_level` keeps `DEBUG` active in the logger's precomputed
-//! level mask, and returning `FilterResult::Accept` from `filter` when a request diagnostic flag
+//! level mask, and returning `FilterResult::Accept` from `filter` when a request context flag
 //! is set bypasses the downstream `INFO` filter; returning `FilterResult::Neutral` defers all
 //! other traffic to `LevelFilter`.
 
 use logforth::Logger;
 use logforth::append::Stdout;
-use logforth::diagnostic::Diagnostic;
-use logforth::diagnostic::ThreadLocalDiagnostic;
+use logforth::context::Context;
+use logforth::context::ThreadLocalContext;
 use logforth::filter::Filter;
 use logforth::filter::FilterResult;
 use logforth::filter::LevelFilter;
@@ -45,9 +45,9 @@ impl Filter for DebugRequestFilter {
         }
     }
 
-    fn filter(&self, record: &Record, diags: &dyn Diagnostic) -> FilterResult {
+    fn filter(&self, record: &Record, ctx: &dyn Context) -> FilterResult {
         let mut debug_enabled = false;
-        let _ = diags.visit(&mut |key: KeyView, value: ValueView| {
+        let _ = ctx.visit(&mut |key: KeyView, value: ValueView| {
             if key.as_str() == "debug" && value.to_bool() == Some(true) {
                 debug_enabled = true;
             }
@@ -70,13 +70,13 @@ fn main() {
     let logger = logforth::builder()
         .filter(DebugRequestFilter)
         .filter(LevelFilter::MoreSevereEqual(Level::Info))
-        .diagnostic(ThreadLocalDiagnostic::new())
+        .context(ThreadLocalContext::new())
         .append(Stdout::new().with_layout(TextLayout::new().utc()))
         .build();
 
     handle_checkout(&logger, "ord-100");
     {
-        let _debug = ThreadLocalDiagnostic::scope([("debug", true)]);
+        let _debug = ThreadLocalContext::scope([("debug", true)]);
         handle_checkout(&logger, "ord-101");
     }
 }

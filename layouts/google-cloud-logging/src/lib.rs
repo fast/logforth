@@ -15,7 +15,7 @@
 //! Single-line JSON layout for [Google Cloud Structured Logging].
 //!
 //! [`GoogleCloudLoggingLayout`] implements [`Layout`] by serializing each [`Record`] and its
-//! [`Diagnostic`] context as a single-line JSON object whose top-level keys match Google Cloud
+//! [`Context`] as a single-line JSON object whose top-level keys match Google Cloud
 //! Logging's special payload fields:
 //! - `severity`: [`Record::level`] maps to one of eight Google Cloud `LogSeverity` values: `DEBUG`,
 //!   `INFO`, `NOTICE`, `WARNING`, `ERROR`, `CRITICAL`, `ALERT`, or `EMERGENCY`;
@@ -25,12 +25,12 @@
 //!   [`GoogleCloudLoggingLayout::label_keys`] (omitted when empty);
 //! - `logging.googleapis.com/trace`, `logging.googleapis.com/spanId`, and
 //!   `logging.googleapis.com/trace_sampled`: Cloud Trace correlation fields extracted from
-//!   [`Diagnostic`] context when [`GoogleCloudLoggingLayout::trace_project_id`] is configured;
+//!   [`Context`] when [`GoogleCloudLoggingLayout::trace_project_id`] is configured;
 //! - `logging.googleapis.com/sourceLocation`: `file`, `line`, and `function`
 //!   ([`Record::module_path`]), omitted when all three are unset;
-//! - all remaining structured entries from [`Diagnostic`] and [`Record::key_values`] flattened at
-//!   the top level (ingested by Cloud Logging under `jsonPayload`), with [`Record::key_values`]
-//!   taking precedence over colliding [`Diagnostic`] keys.
+//! - all remaining structured entries from [`Context`] and [`Record::key_values`] flattened at the
+//!   top level (ingested by Cloud Logging under `jsonPayload`), with [`Record::key_values`] taking
+//!   precedence over colliding [`Context`] keys.
 //!
 //! [Google Cloud Structured Logging]: https://cloud.google.com/logging/docs/structured-logging
 //!
@@ -58,7 +58,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
-use logforth_core::diagnostic::Diagnostic;
+use logforth_core::context::Context;
 use logforth_core::error::Error;
 use logforth_core::kv::KeyOwned;
 use logforth_core::kv::KeyView;
@@ -96,23 +96,23 @@ const KEY_TRACE_FLAGS: &str = "trace_flags";
 ///
 /// # Trace Correlation and Labels
 ///
-/// With [`GoogleCloudLoggingLayout::trace_project_id`], a [`Diagnostic`] `trace_id` becomes
+/// With [`GoogleCloudLoggingLayout::trace_project_id`], a [`Context`] `trace_id` becomes
 /// `logging.googleapis.com/trace` in the form `projects/<project_id>/traces/<trace_id>`.
 /// The optional `span_id` becomes `logging.googleapis.com/spanId`. Bit 0 of the optional
 /// two-digit hexadecimal `trace_flags` string becomes `logging.googleapis.com/trace_sampled`.
 /// Trace and span IDs must be non-zero ASCII hex strings of 32 and 16 digits, respectively.
 ///
-/// [`Record::key_values`] and remaining [`Diagnostic`] entries are placed in the flattened
+/// [`Record::key_values`] and remaining [`Context`] entries are placed in the flattened
 /// top-level `jsonPayload` by default, or routed to `logging.googleapis.com/labels` as JSON strings
 /// when their keys are registered via [`GoogleCloudLoggingLayout::label_keys`]. Explicit
-/// [`Record::key_values`] override colliding [`Diagnostic`] entries. Avoid reusing special
+/// [`Record::key_values`] override colliding [`Context`] entries. Avoid reusing special
 /// top-level keys (`severity`, `timestamp`, `message`, or `logging.googleapis.com/*`) for custom
 /// payload fields.
 ///
 /// # Errors
 ///
 /// [`Layout::format`] returns an [`Error`] if [`Record::time`] falls outside `jiff::Timestamp`'s
-/// representable range, if visiting [`Diagnostic`] fails, or if JSON serialization fails.
+/// representable range, if visiting [`Context`] fails, or if JSON serialization fails.
 ///
 /// [Google Cloud Structured Logging]: https://cloud.google.com/logging/docs/structured-logging
 ///
@@ -147,7 +147,7 @@ impl GoogleCloudLoggingLayout {
     /// Sets the Google Cloud project ID used to correlate logs with Cloud Trace.
     ///
     /// Extracts `trace_id`, optional `span_id`, and optional two-digit hexadecimal `trace_flags`
-    /// from [`Diagnostic`] context. Bit 0 of `trace_flags` is emitted as
+    /// from [`Context`]. Bit 0 of `trace_flags` is emitted as
     /// `logging.googleapis.com/trace_sampled`.
     ///
     /// # Examples
@@ -269,12 +269,7 @@ struct RecordLine<'a> {
 }
 
 impl Layout for GoogleCloudLoggingLayout {
-    fn format(
-        &self,
-        record: &Record,
-        diags: &dyn Diagnostic,
-        buf: &mut Vec<u8>,
-    ) -> Result<(), Error> {
+    fn format(&self, record: &Record, ctx: &dyn Context, buf: &mut Vec<u8>) -> Result<(), Error> {
         let timestamp = jiff::Timestamp::try_from(record.time())
             .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
 
@@ -291,14 +286,14 @@ impl Layout for GoogleCloudLoggingLayout {
             }
         };
 
-        let mut diag_trace = None;
-        let mut diag_span = None;
+        let mut ctx_trace = None;
+        let mut ctx_span = None;
         let mut trace_sampled = None;
-        diags.visit(&mut |key: KeyView, value: ValueView| {
+        ctx.visit(&mut |key: KeyView, value: ValueView| {
             if self.trace_project_id.is_some() {
                 match key.as_str() {
-                    KEY_TRACE_ID => diag_trace = copy_id::<32>(value),
-                    KEY_SPAN_ID => diag_span = copy_id::<16>(value),
+                    KEY_TRACE_ID => ctx_trace = copy_id::<32>(value),
+                    KEY_SPAN_ID => ctx_span = copy_id::<16>(value),
                     KEY_TRACE_FLAGS => trace_sampled = parse_trace_sampled(value),
                     _ => {}
                 }
@@ -309,10 +304,10 @@ impl Layout for GoogleCloudLoggingLayout {
 
         let mut trace = None;
         let mut span_id = None;
-        if let (Some(project_id), Some(id)) = (&self.trace_project_id, diag_trace) {
+        if let (Some(project_id), Some(id)) = (&self.trace_project_id, ctx_trace) {
             let id = std::str::from_utf8(&id).expect("validated hex trace ID");
             trace = Some(format!("projects/{project_id}/traces/{id}"));
-            span_id = diag_span
+            span_id = ctx_span
                 .as_ref()
                 .map(|span| std::str::from_utf8(span).expect("validated hex span ID"));
 

@@ -36,7 +36,7 @@ Each record is serialized as a single-line JSON object containing Google Cloud's
 
 | Method                   | Effect                                                                                                                                                                                                            |
 | :----------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `trace_project_id(proj)` | Extracts non-zero 32-digit hex `trace_id`, optional non-zero 16-digit hex `span_id`, and optional 2-digit hex `trace_flags` (bit 0) from `Diagnostic` into `logging.googleapis.com/{trace,spanId,trace_sampled}`. |
+| `trace_project_id(proj)` | Extracts non-zero 32-digit hex `trace_id`, optional non-zero 16-digit hex `span_id`, and optional 2-digit hex `trace_flags` (bit 0) from `Context` into `logging.googleapis.com/{trace,spanId,trace_sampled}`.    |
 | `label_keys(keys)`       | Routes matching structured keys into `logging.googleapis.com/labels` as JSON strings instead of flattening them into the top-level `jsonPayload`.                                                                 |
 
 Logforth's 24 OpenTelemetry-aligned `Level` variants map to canonical Google Cloud `LogSeverity` strings:
@@ -52,7 +52,7 @@ Logforth's 24 OpenTelemetry-aligned `Level` variants map to canonical Google Clo
 | `Fatal3` (`23`)                | `ALERT`                 |
 | `Fatal4` (`24`)                | `EMERGENCY`             |
 
-Explicit record key-values override colliding diagnostic entries. Because unselected payload fields are flattened into the top-level JSON object, avoid reusing Google Cloud special keys such as `severity`, `timestamp`, `message`, or `logging.googleapis.com/*` for application payload fields.
+Explicit record key-values override colliding context entries. Because unselected payload fields are flattened into the top-level JSON object, avoid reusing Google Cloud special keys such as `severity`, `timestamp`, `message`, or `logging.googleapis.com/*` for application payload fields.
 
 ## Documentation
 

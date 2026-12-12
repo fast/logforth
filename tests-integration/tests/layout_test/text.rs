@@ -15,7 +15,7 @@
 use std::time::Duration;
 use std::time::SystemTime;
 
-use logforth::diagnostic::OwnedDiagnostic;
+use logforth::context::ContextFields;
 use logforth::kv::Key;
 use logforth::kv::Value;
 use logforth::layout::Layout;
@@ -25,19 +25,19 @@ use logforth::layout::text::jiff::tz;
 use logforth::layout::text::jiff::tz::TimeZone;
 use logforth::record::Level;
 use logforth::record::RecordBuilder;
-use tests_integration::FailingDiagnostic;
-use tests_integration::render_layout;
+use tests_integration::FailingContext;
+use tests_integration::format_record;
 
 #[test]
 fn text_layout_omits_separator_for_empty_payloads() {
     let no_ts = TextLayout::new().no_timestamp();
     let base = RecordBuilder::new().build();
     let kvs = [(Key::new("port"), Value::u64(8080))];
-    let diags = OwnedDiagnostic::new([("env", "prod")]);
+    let ctx = ContextFields::new([("env", "prod")]);
     let empty = "";
     let payload = format_args!("{empty}");
     for record in [base.to_builder().payload(payload).build(), base] {
-        assert_eq!(render_layout(&no_ts, &record, &()), "  INFO");
+        assert_eq!(format_record(&no_ts, &record, &()), "  INFO");
         let located = record
             .to_builder()
             .module_path_static("app::http")
@@ -45,12 +45,12 @@ fn text_layout_omits_separator_for_empty_payloads() {
             .line(Some(42))
             .build();
         assert_eq!(
-            render_layout(&no_ts, &located, &()),
+            format_record(&no_ts, &located, &()),
             "  INFO app::http: http.rs:42:0"
         );
         let fields = located.to_builder().key_values(kvs.as_slice()).build();
         assert_eq!(
-            render_layout(&no_ts, &fields, &diags),
+            format_record(&no_ts, &fields, &ctx),
             "  INFO app::http: http.rs:42:0 port=8080 env=prod"
         );
     }
@@ -60,7 +60,7 @@ fn text_layout_omits_separator_for_empty_payloads() {
 fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
     let ts = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_700);
     let kvs = [(Key::new("port"), Value::u64(8080))];
-    let diags = OwnedDiagnostic::new([("env", "prod")]);
+    let ctx = ContextFields::new([("env", "prod")]);
     let full = RecordBuilder::new()
         .time(ts)
         .level(Level::Info)
@@ -75,13 +75,13 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
     // `timezone(TimeZone::UTC)` emits `+00:00`, whereas `utc()` emits `Z`, and the last call wins.
     let base_offset_utc = TextLayout::new().timezone(TimeZone::UTC);
     assert_eq!(
-        render_layout(&base_offset_utc, &full, &diags),
+        format_record(&base_offset_utc, &full, &ctx),
         "2023-11-14T22:13:20.123456+00:00   INFO app::http: http.rs:42:7 server started port=8080 env=prod",
     );
 
     let zulu = base_offset_utc.clone().utc();
     assert_eq!(
-        render_layout(&zulu, &full, &diags),
+        format_record(&zulu, &full, &ctx),
         "2023-11-14T22:13:20.123456Z   INFO app::http: http.rs:42:7 server started port=8080 env=prod",
     );
 
@@ -90,7 +90,7 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
         .timezone(tz::offset(8).to_time_zone())
         .precision(0);
     let mut prefixed = b"head|".to_vec();
-    plus_eight.format(&full, &diags, &mut prefixed).unwrap();
+    plus_eight.format(&full, &ctx, &mut prefixed).unwrap();
     assert_eq!(
         std::str::from_utf8(&prefixed).unwrap(),
         "head|2023-11-15T06:13:20+08:00   INFO app::http: http.rs:42:7 server started port=8080 env=prod",
@@ -107,7 +107,7 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
             .no_module_path()
             .no_file();
         assert_eq!(
-            render_layout(&layout, &full, &()),
+            format_record(&layout, &full, &()),
             format!("{expected_ts}   INFO server started port=8080"),
         );
     }
@@ -115,25 +115,25 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
     // `no_timestamp()` omits both the timestamp and its trailing space without affecting alignment.
     let no_ts = TextLayout::new().no_timestamp().no_module_path().no_file();
     assert_eq!(
-        render_layout(&no_ts, &full, &()),
+        format_record(&no_ts, &full, &()),
         "  INFO server started port=8080"
     );
     assert_eq!(
-        render_layout(&no_ts, &full.to_builder().level(Level::Fatal2).build(), &()),
+        format_record(&no_ts, &full.to_builder().level(Level::Fatal2).build(), &()),
         "FATAL2 server started port=8080",
     );
 
     // Source location toggles and unset `Record` metadata.
     assert_eq!(
-        render_layout(&base_offset_utc.clone().no_file(), &full, &()),
+        format_record(&base_offset_utc.clone().no_file(), &full, &()),
         "2023-11-14T22:13:20.123456+00:00   INFO app::http: server started port=8080",
     );
     assert_eq!(
-        render_layout(&base_offset_utc.clone().no_module_path(), &full, &()),
+        format_record(&base_offset_utc.clone().no_module_path(), &full, &()),
         "2023-11-14T22:13:20.123456+00:00   INFO http.rs:42:7 server started port=8080",
     );
     assert_eq!(
-        render_layout(
+        format_record(
             &base_offset_utc.clone().no_module_path().no_file(),
             &full,
             &()
@@ -147,13 +147,13 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
         .payload(format_args!("server started"))
         .build();
     assert_eq!(
-        render_layout(&base_offset_utc, &unset_location, &()),
+        format_record(&base_offset_utc, &unset_location, &()),
         "2023-11-14T22:13:20.123456+00:00   INFO server started",
     );
 
     let file_without_coordinates = full.to_builder().line(None).column(None).build();
     assert_eq!(
-        render_layout(&base_offset_utc, &file_without_coordinates, &()),
+        format_record(&base_offset_utc, &file_without_coordinates, &()),
         "2023-11-14T22:13:20.123456+00:00   INFO app::http: http.rs:0:0 server started port=8080",
     );
 }
@@ -171,7 +171,7 @@ fn text_layout_colors_levels_by_severity_band() {
         .trace_color(AnsiColor::Blue);
     let message = RecordBuilder::new().payload(format_args!("msg")).build();
     for plain in [&layout, &custom, &custom.clone().color(true).color(false)] {
-        assert_eq!(render_layout(plain, &message, &()), "  INFO msg");
+        assert_eq!(format_record(plain, &message, &()), "  INFO msg");
     }
     let layout = layout.color(true);
     let custom = custom.color(true);
@@ -188,13 +188,13 @@ fn text_layout_colors_levels_by_severity_band() {
     ] {
         let record = message.to_builder().level(level).build();
         let style = color.on_default();
-        let colored = render_layout(layout, &record, &());
+        let colored = format_record(layout, &record, &());
         assert_eq!(colored, format!("{style}{level:>6}{style:#} msg"));
     }
 }
 
 #[test]
-fn text_layout_surfaces_out_of_range_timestamp_and_diagnostic_errors_without_panicking() {
+fn text_layout_surfaces_out_of_range_timestamp_and_context_errors_without_panicking() {
     let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);
     let bad_ts_record = RecordBuilder::new()
         .time(out_of_range)
@@ -208,7 +208,7 @@ fn text_layout_surfaces_out_of_range_timestamp_and_diagnostic_errors_without_pan
     buf.truncate(b"untouched".len());
 
     assert_eq!(
-        render_layout(
+        format_record(
             &layout.clone().no_timestamp().no_module_path().no_file(),
             &bad_ts_record,
             &()
@@ -220,13 +220,13 @@ fn text_layout_surfaces_out_of_range_timestamp_and_diagnostic_errors_without_pan
         .time(SystemTime::UNIX_EPOCH)
         .payload(format_args!("ok"))
         .build();
-    let diag_err = layout
+    let ctx_err = layout
         .format(
             &valid_record,
-            &FailingDiagnostic::new("diagnostic failure"),
+            &FailingContext::new("context failure"),
             &mut buf,
         )
         .unwrap_err();
-    assert_eq!(diag_err.message(), "diagnostic failure");
+    assert_eq!(ctx_err.message(), "context failure");
     assert!(buf.starts_with(b"untouched"));
 }

@@ -84,7 +84,7 @@ use std::collections::BTreeMap;
 use std::env::VarError;
 use std::str::FromStr;
 
-use logforth_core::diagnostic::Diagnostic;
+use logforth_core::context::Context;
 use logforth_core::error::Error;
 use logforth_core::filter::Filter;
 use logforth_core::filter::FilterResult;
@@ -153,7 +153,7 @@ impl Filter for RustLogFilter {
         }
     }
 
-    fn filter(&self, record: &Record, _: &dyn Diagnostic) -> FilterResult {
+    fn filter(&self, record: &Record, _: &dyn Context) -> FilterResult {
         let level = record.level();
         if !self.may_neutral.contains(level) {
             return FilterResult::Reject;

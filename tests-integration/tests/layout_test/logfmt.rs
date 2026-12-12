@@ -15,7 +15,7 @@
 use std::time::Duration;
 use std::time::SystemTime;
 
-use logforth::diagnostic::OwnedDiagnostic;
+use logforth::context::ContextFields;
 use logforth::kv::Key;
 use logforth::kv::Value;
 use logforth::layout::Layout;
@@ -24,8 +24,8 @@ use logforth::layout::logfmt::jiff::tz;
 use logforth::layout::logfmt::jiff::tz::TimeZone;
 use logforth::record::Level;
 use logforth::record::RecordBuilder;
-use tests_integration::FailingDiagnostic;
-use tests_integration::render_layout;
+use tests_integration::FailingContext;
+use tests_integration::format_record;
 
 #[test]
 fn logfmt_layout_formats_timestamps_precisions_and_location_omission() {
@@ -42,13 +42,13 @@ fn logfmt_layout_formats_timestamps_precisions_and_location_omission() {
 
     let offset_utc = LogfmtLayout::new().timezone(TimeZone::UTC);
     assert_eq!(
-        render_layout(&offset_utc, &record, &()),
+        format_record(&offset_utc, &record, &()),
         "timestamp=2023-11-14T22:13:20.123456+00:00 level=INFO module=app::http position=http.rs:42:7 message=ready",
     );
 
     let zulu = offset_utc.clone().utc();
     assert_eq!(
-        render_layout(&zulu, &record, &()),
+        format_record(&zulu, &record, &()),
         "timestamp=2023-11-14T22:13:20.123456Z level=INFO module=app::http position=http.rs:42:7 message=ready",
     );
 
@@ -70,7 +70,7 @@ fn logfmt_layout_formats_timestamps_precisions_and_location_omission() {
     for (precision, expected_ts) in precision_cases {
         let layout = LogfmtLayout::default().utc().precision(precision);
         assert_eq!(
-            render_layout(&layout, &record, &()),
+            format_record(&layout, &record, &()),
             format!(
                 "timestamp={expected_ts} level=INFO module=app::http position=http.rs:42:7 message=ready"
             ),
@@ -84,7 +84,7 @@ fn logfmt_layout_formats_timestamps_precisions_and_location_omission() {
         .payload(format_args!("ready"))
         .build();
     assert_eq!(
-        render_layout(&zulu, &unset_location, &()),
+        format_record(&zulu, &unset_location, &()),
         "timestamp=2023-11-14T22:13:20.123456Z level=INFO message=ready",
     );
 
@@ -95,16 +95,16 @@ fn logfmt_layout_formats_timestamps_precisions_and_location_omission() {
         .column(None)
         .build();
     assert_eq!(
-        render_layout(&zulu, &file_without_coordinates, &()),
+        format_record(&zulu, &file_without_coordinates, &()),
         "timestamp=2023-11-14T22:13:20.123456Z level=INFO position=http.rs:0:0 message=ready",
     );
 }
 
 #[test]
-fn logfmt_layout_maps_record_values_and_diagnostics() {
+fn logfmt_layout_maps_record_values_and_context() {
     let ts = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let layout = LogfmtLayout::new().utc().precision(0);
-    let diags = OwnedDiagnostic::new([("env", "prod")]);
+    let ctx = ContextFields::new([("env", "prod")]);
 
     let list = [Value::i64(1), Value::str("two")];
     let kvs = [
@@ -114,7 +114,7 @@ fn logfmt_layout_maps_record_values_and_diagnostics() {
         (Key::new("list"), Value::list(&list)),
     ];
 
-    let out = render_layout(
+    let out = format_record(
         &layout,
         &RecordBuilder::new()
             .time(ts)
@@ -125,7 +125,7 @@ fn logfmt_layout_maps_record_values_and_diagnostics() {
             .key_values(kvs.as_slice())
             .payload(format_args!("failed"))
             .build(),
-        &diags,
+        &ctx,
     );
     assert_eq!(
         out,
@@ -137,7 +137,7 @@ fn logfmt_layout_maps_record_values_and_diagnostics() {
 }
 
 #[test]
-fn logfmt_layout_rejects_empty_keys_and_surfaces_timestamp_and_diag_errors() {
+fn logfmt_layout_rejects_empty_keys_and_surfaces_timestamp_and_context_errors() {
     let layout = LogfmtLayout::new().utc();
     let ts = SystemTime::UNIX_EPOCH;
 
@@ -169,7 +169,7 @@ fn logfmt_layout_rejects_empty_keys_and_surfaces_timestamp_and_diag_errors() {
         layout
             .format(
                 &valid_record,
-                &FailingDiagnostic::new("diagnostic failure"),
+                &FailingContext::new("context failure"),
                 &mut buf
             )
             .is_err()

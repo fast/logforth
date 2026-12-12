@@ -15,8 +15,8 @@
 //! How to capture and assert structured log records in tests?
 //!
 //! Implement `Append` on `CapturedLogs` to snapshot each record's level, formatted payload, and
-//! structured key-value and diagnostic fields into `ValueOwned` entries.
-//! Visiting diagnostics before record key-values preserves call-site override precedence so tests
+//! structured key-value and context fields into `ValueOwned` entries.
+//! Visiting context before record key-values preserves call-site override precedence so tests
 //! can assert exact levels, messages, and typed field values.
 
 use std::collections::BTreeMap;
@@ -25,8 +25,8 @@ use std::sync::Mutex;
 
 use logforth::Logger;
 use logforth::append::Append;
-use logforth::diagnostic::Diagnostic;
-use logforth::diagnostic::OwnedDiagnostic;
+use logforth::context::Context;
+use logforth::context::ContextFields;
 use logforth::error::Error;
 use logforth::kv::KeyView;
 use logforth::kv::ValueOwned;
@@ -53,13 +53,13 @@ impl CapturedLogs {
 }
 
 impl Append for CapturedLogs {
-    fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
+    fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
         let mut fields = BTreeMap::new();
         let mut capture = |key: KeyView, value: ValueView| {
             fields.insert(key.as_str().to_owned(), value.to_owned());
             Ok(())
         };
-        diags.visit(&mut capture)?;
+        ctx.visit(&mut capture)?;
         record.key_values().visit(&mut capture)?;
         let captured = CapturedRecord {
             level: record.level(),
@@ -93,7 +93,7 @@ fn reconcile_invoice(logger: &Logger, invoice_id: &str, amount_cents: i64, retry
 fn main() {
     let captured = CapturedLogs::default();
     let logger = logforth::builder()
-        .diagnostic(OwnedDiagnostic::new([
+        .context(ContextFields::new([
             ("service", "billing"),
             ("env", "staging"),
         ]))

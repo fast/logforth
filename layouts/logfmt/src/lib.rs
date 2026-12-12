@@ -24,7 +24,7 @@
 //! - `position`: `{filename}:{line}:{column}` from [`Record::filename`], [`Record::line`], and
 //!   [`Record::column`], defaulting an unset line or column to `0` (omitted when the filename is
 //!   unset);
-//! - `message`: [`Record::payload`], followed by [`Diagnostic`] entries and [`Record::key_values`].
+//! - `message`: [`Record::payload`], followed by [`Context`] entries and [`Record::key_values`].
 //!
 //! [`jiff`] is re-exported at the crate root so callers can configure [`TimeZone`] without adding a
 //! separate dependency.
@@ -52,7 +52,7 @@ pub extern crate jiff;
 use jiff::Timestamp;
 use jiff::fmt::temporal::DateTimePrinter;
 use jiff::tz::TimeZone;
-use logforth_core::diagnostic::Diagnostic;
+use logforth_core::context::Context;
 use logforth_core::error::Error;
 use logforth_core::kv::KeyView;
 use logforth_core::kv::ValueView;
@@ -98,7 +98,7 @@ use logforth_logfmt::Encoder;
 /// [`Layout::format`] returns an [`Error`] if [`Record::time`] falls outside [`jiff::Timestamp`]'s
 /// representable range, if a structured key is empty after stripping invalid characters, if a
 /// structured value's formatting implementation fails, or if visiting [`Record::key_values`] or
-/// [`Diagnostic`] returns an error.
+/// [`Context`] returns an error.
 ///
 /// # Examples
 ///
@@ -182,12 +182,7 @@ impl LogfmtLayout {
 }
 
 impl Layout for LogfmtLayout {
-    fn format(
-        &self,
-        record: &Record,
-        diags: &dyn Diagnostic,
-        buf: &mut Vec<u8>,
-    ) -> Result<(), Error> {
+    fn format(&self, record: &Record, ctx: &dyn Context, buf: &mut Vec<u8>) -> Result<(), Error> {
         let ts = Timestamp::try_from(record.time())
             .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
         buf.extend_from_slice(b"timestamp=");
@@ -225,7 +220,7 @@ impl Layout for LogfmtLayout {
         }
 
         let mut visit = |key: KeyView, value: ValueView| encode_kv(&mut enc, key.as_str(), value);
-        diags.visit(&mut visit)?;
+        ctx.visit(&mut visit)?;
         record.key_values().visit(&mut visit)
     }
 }

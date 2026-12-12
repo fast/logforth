@@ -44,13 +44,13 @@ When `SpanContext::current_local_parent()` returns a sampled span context (`samp
 | :------------------ | :----------------------------------------------------------------------------------------------------- |
 | `name`              | Formatted `Record::payload()`.                                                                         |
 | `timestamp_unix_ns` | Recorded natively by `fastrace` when the event is added to the span.                                   |
-| `properties`        | `("level", record.level().name())`, followed by active `Diagnostic` fields and `Record::key_values()`. |
+| `properties`        | `("level", record.level().name())`, followed by active `Context` fields and `Record::key_values()`. |
 
 Otherwise (no sampled local parent span, or `fastrace/enable` off), the record is skipped.
 
 Operational notes:
 
-- **Scope `FastraceDiagnostic` to stream appenders**: Attach `FastraceEvent` directly to the pipeline (or wrap it with `append::Filtered`) to record logs as span events inside traces, and wrap stream/file sinks (such as `Stderr` or `File`) with `append::WithDiagnostic` and [`logforth-diagnostic-fastrace`](https://crates.io/crates/logforth-diagnostic-fastrace) (`FastraceDiagnostic`) so log lines carry `trace_id` and `span_id` without duplicating those IDs onto the span events themselves.
+- **Scope `FastraceContext` to stream appenders**: Attach `FastraceEvent` directly to the pipeline (or wrap it with `append::Filtered`) to record logs as span events inside traces, and wrap stream/file sinks (such as `Stderr` or `File`) with `append::WithContext` and [`logforth-context-fastrace`](https://crates.io/crates/logforth-context-fastrace) (`FastraceContext`) so log lines carry `trace_id` and `span_id` without duplicating those IDs onto the span events themselves.
 - **Keep `FastraceEvent` on the caller thread**: Do not wrap `FastraceEvent` inside [`logforth-append-async`](https://crates.io/crates/logforth-append-async); `LocalSpan::add_event` inspects the calling thread's local span stack, which is unavailable on a background worker thread.
 - **Flush traces before exit**: Call `fastrace::flush()` at process shutdown so completed span records are delivered to the active `fastrace` reporter.
 

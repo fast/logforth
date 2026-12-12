@@ -24,15 +24,15 @@ use fastrace::collector::SpanContext;
 use fastrace::collector::SpanId;
 use fastrace::collector::TraceId;
 use logforth::append::Filtered;
-use logforth::append::WithDiagnostic;
+use logforth::append::WithContext;
 use logforth::append::asynchronous::AsyncBuilder;
 use logforth::append::file::File;
 use logforth::append::file::FileBuilder;
 use logforth::bridge::log::LogBridge;
-use logforth::diagnostic::ThreadLocalDiagnostic;
-use logforth::diagnostic::fastrace::FastraceDiagnostic;
-use logforth::diagnostic::task_local::FutureExt;
-use logforth::diagnostic::task_local::TaskLocalDiagnostic;
+use logforth::context::ThreadLocalContext;
+use logforth::context::fastrace::FastraceContext;
+use logforth::context::task_local::FutureExt;
+use logforth::context::task_local::TaskLocalContext;
 use logforth::error::BlackHoleErrorSink;
 use logforth::error::StderrErrorSink;
 use logforth::filter::LevelFilter;
@@ -45,7 +45,7 @@ use logforth::record::Level;
 use tests_integration::RecordingAppender;
 
 #[test]
-fn async_promotion_preserves_thread_and_task_local_diagnostics_and_serde_kv() {
+fn async_promotion_preserves_thread_and_task_local_context_and_serde_kv() {
     let sink = RecordingAppender::default();
     let (async_append, guard) = AsyncBuilder::new("logforth")
         .error_sink(StderrErrorSink::new())
@@ -54,12 +54,12 @@ fn async_promotion_preserves_thread_and_task_local_diagnostics_and_serde_kv() {
         .unwrap();
     let logger = logforth::builder()
         .error_sink(BlackHoleErrorSink::new())
-        .diagnostic(ThreadLocalDiagnostic::new())
-        .diagnostic(TaskLocalDiagnostic::new())
+        .context(ThreadLocalContext::new())
+        .context(TaskLocalContext::new())
         .append(async_append)
         .build();
     {
-        let _scope = ThreadLocalDiagnostic::scope([("tenant", "acme")]);
+        let _scope = ThreadLocalContext::scope([("tenant", "acme")]);
         let task = async {
             let count = 3_u64;
             let batch = BTreeMap::from([("count", count)]);
@@ -82,11 +82,11 @@ fn async_promotion_preserves_thread_and_task_local_diagnostics_and_serde_kv() {
 
     let events = sink.events();
     assert_eq!(events.len(), 1);
-    let diagnostics = [
+    let context = [
         ("tenant".to_owned(), "acme".to_owned()),
         ("task".to_owned(), "query".to_owned()),
     ];
-    assert_eq!(events[0].diagnostics, diagnostics);
+    assert_eq!(events[0].context, context);
     events[0].record.with(|record| {
         assert_eq!(record.payload().to_string(), "batch 3");
         let fields = record.key_values();
@@ -97,7 +97,7 @@ fn async_promotion_preserves_thread_and_task_local_diagnostics_and_serde_kv() {
 }
 
 #[test]
-fn multi_appender_pipeline_isolates_filters_diagnostics_and_sinks() {
+fn multi_appender_pipeline_isolates_filters_context_and_sinks() {
     let dir = tempfile::tempdir().unwrap();
     let filter: RustLogFilter = RustLogFilterBuilder::from_spec("warn,app::billing=debug")
         .unwrap()
@@ -115,22 +115,22 @@ fn multi_appender_pipeline_isolates_filters_diagnostics_and_sinks() {
     let fatals = RecordingAppender::default();
     let logger = logforth::builder()
         .append(
-            WithDiagnostic::new(Filtered::new(audit).filter(filter))
-                .diagnostic(FastraceDiagnostic::new())
+            WithContext::new(Filtered::new(audit).filter(filter))
+                .context(FastraceContext::new())
                 .with_fields([("service", "payments"), ("region", "us-east")]),
         )
         .append(
-            WithDiagnostic::new(
+            WithContext::new(
                 Filtered::new(warnings.clone()).filter(LevelFilter::MoreSevereEqual(Level::Warn)),
             )
-            .diagnostic(ThreadLocalDiagnostic::new()),
+            .context(ThreadLocalContext::new()),
         )
         .append(Filtered::new(fatals.clone()).filter(LevelFilter::MoreSevereEqual(Level::Fatal)))
         .build();
     {
         let root = Span::root("settle", SpanContext::new(TraceId(0x42), SpanId(0)));
         let _span = root.set_local_parent();
-        let _scope = ThreadLocalDiagnostic::scope([("req_id", "req-9")]);
+        let _scope = ThreadLocalContext::scope([("req_id", "req-9")]);
         let bridge = LogBridge::new(logger.clone());
         for (level, target, message) in [
             (log::Level::Debug, "app::billing", "invoice debug"),

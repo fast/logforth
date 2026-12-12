@@ -18,25 +18,25 @@ use fastrace::collector::SpanId;
 use fastrace::collector::TraceId;
 use fastrace::local::LocalSpan;
 use logforth::LoggerBuilder;
-use logforth::diagnostic::Diagnostic;
-use logforth::diagnostic::fastrace::FastraceDiagnostic;
+use logforth::context::Context;
+use logforth::context::fastrace::FastraceContext;
 use logforth::error::Error;
 use logforth::kv::KeyView;
 use logforth::kv::ValueView;
 use logforth::layout::google_cloud_logging::GoogleCloudLoggingLayout;
 use tests_integration::RecordingAppender;
 
-const CONST_FASTRACE_DIAG: FastraceDiagnostic = FastraceDiagnostic::new();
+const CONST_FASTRACE_CONTEXT: FastraceContext = FastraceContext::new();
 
 #[test]
-fn fastrace_diagnostic_formats_zero_padded_hex_ids_tracks_nested_spans_and_handles_unsampled() {
+fn fastrace_context_formats_zero_padded_hex_ids_tracks_nested_spans_and_handles_unsampled() {
     let sink = RecordingAppender::default();
     let logger = LoggerBuilder::new()
-        .diagnostic(CONST_FASTRACE_DIAG.clone())
+        .context(CONST_FASTRACE_CONTEXT.clone())
         .append(sink.clone())
         .build();
 
-    // Outside any local parent span: zero diagnostic entries.
+    // Outside any local parent span: zero context entries.
     logforth::info!(logger, "outside-before");
 
     let trace_id = TraceId(0x0001_0203_0405_0607_0809_0a0b_0c0d_0e0f);
@@ -45,7 +45,7 @@ fn fastrace_diagnostic_formats_zero_padded_hex_ids_tracks_nested_spans_and_handl
     let expected_child_span_hex: String;
     let trace_flags = || {
         let mut flags = None;
-        FastraceDiagnostic::default()
+        FastraceContext::default()
             .visit(&mut |k: KeyView, v: ValueView| {
                 if k.as_str() == "trace_flags" {
                     flags = v.to_static_str();
@@ -73,7 +73,7 @@ fn fastrace_diagnostic_formats_zero_padded_hex_ids_tracks_nested_spans_and_handl
 
             // The visitor error must stop traversal before trace_flags.
             let mut seen = Vec::new();
-            let err = CONST_FASTRACE_DIAG
+            let err = CONST_FASTRACE_CONTEXT
                 .visit(&mut |k: KeyView, v: ValueView| {
                     seen.push((k.as_str().to_owned(), v.to_bool(), v.to_str().is_some()));
                     if k.as_str() == "span_id" {
@@ -117,10 +117,10 @@ fn fastrace_diagnostic_formats_zero_padded_hex_ids_tracks_nested_spans_and_handl
 
     let events = sink.events();
     assert_eq!(events.len(), 6);
-    assert!(events[0].diagnostics.is_empty());
+    assert!(events[0].context.is_empty());
 
     assert_eq!(
-        events[1].diagnostics,
+        events[1].context,
         [
             ("trace_id".to_owned(), expected_trace_hex.to_owned()),
             ("span_id".to_owned(), expected_root_span_hex),
@@ -128,7 +128,7 @@ fn fastrace_diagnostic_formats_zero_padded_hex_ids_tracks_nested_spans_and_handl
         ]
     );
     assert_eq!(
-        events[2].diagnostics,
+        events[2].context,
         [
             ("trace_id".to_owned(), expected_trace_hex.to_owned()),
             ("span_id".to_owned(), expected_child_span_hex),
@@ -136,9 +136,9 @@ fn fastrace_diagnostic_formats_zero_padded_hex_ids_tracks_nested_spans_and_handl
         ]
     );
 
-    assert_eq!(events[3].diagnostics, events[1].diagnostics);
+    assert_eq!(events[3].context, events[1].context);
     assert_eq!(
-        events[4].diagnostics,
+        events[4].context,
         [
             (
                 "trace_id".to_owned(),
@@ -148,15 +148,15 @@ fn fastrace_diagnostic_formats_zero_padded_hex_ids_tracks_nested_spans_and_handl
             ("trace_flags".to_owned(), "00".to_owned()),
         ]
     );
-    assert!(events[5].diagnostics.is_empty());
+    assert!(events[5].context.is_empty());
 }
 
 #[test]
-fn fastrace_diagnostic_integrates_with_google_cloud_logging_trace_fields() {
+fn fastrace_context_integrates_with_google_cloud_logging_trace_fields() {
     let gcl_layout = GoogleCloudLoggingLayout::new().trace_project_id("my-gcp-project");
     let sink = RecordingAppender::with_layout(gcl_layout);
     let logger = LoggerBuilder::new()
-        .diagnostic(FastraceDiagnostic::new())
+        .context(FastraceContext::new())
         .append(sink.clone())
         .build();
 

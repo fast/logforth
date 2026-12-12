@@ -28,9 +28,9 @@ use fastrace::local::LocalSpan;
 use logforth::LoggerBuilder;
 use logforth::append::Append;
 use logforth::append::fastrace::FastraceEvent;
-use logforth::diagnostic::ThreadLocalDiagnostic;
+use logforth::context::ThreadLocalContext;
 use logforth::record::RecordBuilder;
-use tests_integration::FailingDiagnostic;
+use tests_integration::FailingContext;
 
 #[derive(Clone, Default)]
 struct MemoryReporter {
@@ -73,14 +73,14 @@ fn fastrace_event_records_payloads_structured_fields_and_nested_spans_on_flush()
     let trace_id = TraceId(0x1001);
 
     let logger = LoggerBuilder::new()
-        .diagnostic(ThreadLocalDiagnostic::new())
+        .context(ThreadLocalContext::new())
         .append(FastraceEvent::new())
         .build();
 
     {
         let root = Span::root("root-op", SpanContext::new(trace_id, SpanId(0)));
         let _root_guard = root.set_local_parent();
-        let _diag_guard = ThreadLocalDiagnostic::scope([("tenant", "acme")]);
+        let _ctx_guard = ThreadLocalContext::scope([("tenant", "acme")]);
 
         logforth::info!(
             logger,
@@ -133,7 +133,7 @@ fn fastrace_event_records_payloads_structured_fields_and_nested_spans_on_flush()
 fn fastrace_event_skips_untraced_and_unsampled_logs_and_propagates_sampled_visitor_errors() {
     let _ = global_spans();
     let appender = FastraceEvent::new();
-    let probe = FailingDiagnostic::new("diagnostic failure");
+    let probe = FailingContext::new("context failure");
     let record = RecordBuilder::new().payload(format_args!("event")).build();
     appender.append(&record, &probe).unwrap();
 
@@ -154,7 +154,7 @@ fn fastrace_event_skips_untraced_and_unsampled_logs_and_propagates_sampled_visit
         let sampled = Span::root("sampled-op", SpanContext::new(sampled_trace, SpanId(0)));
         let _guard = sampled.set_local_parent();
         let err = appender.append(&record, &probe).unwrap_err();
-        assert_eq!(err.message(), "diagnostic failure");
+        assert_eq!(err.message(), "context failure");
         appender.append(&record, &()).unwrap();
     }
     fastrace::flush();

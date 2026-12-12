@@ -1,4 +1,4 @@
 changes = [
-  { category = "breaking", text = "`FastraceEvent` now emits active `Diagnostic` entries before `Record::key_values()` on span event properties, matching the diagnostic-then-record ordering of other sinks." },
+  { category = "breaking", text = "`FastraceEvent` now emits active `Context` entries before `Record::key_values()` on span event properties, matching the context-then-record ordering of other sinks." },
 ]
 crates = ["logforth-append-fastrace"]

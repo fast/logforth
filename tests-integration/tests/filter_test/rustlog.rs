@@ -19,7 +19,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
 use logforth::LoggerBuilder;
-use logforth::diagnostic::Diagnostic;
+use logforth::context::Context;
 use logforth::filter::Filter;
 use logforth::filter::FilterResult;
 use logforth::filter::LevelFilter;
@@ -214,7 +214,7 @@ impl Filter for CountingDownstreamFilter {
         FilterResult::Neutral
     }
 
-    fn filter(&self, record: &Record, _: &dyn Diagnostic) -> FilterResult {
+    fn filter(&self, record: &Record, _: &dyn Context) -> FilterResult {
         self.calls.fetch_add(1, Ordering::Relaxed);
         if record.payload().to_string() == "reject-downstream" {
             FilterResult::Reject

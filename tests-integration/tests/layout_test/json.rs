@@ -15,8 +15,8 @@
 use std::time::Duration;
 use std::time::SystemTime;
 
-use logforth::diagnostic::Diagnostic;
-use logforth::diagnostic::OwnedDiagnostic;
+use logforth::context::Context;
+use logforth::context::ContextFields;
 use logforth::error::Error;
 use logforth::kv;
 use logforth::kv::Key;
@@ -29,8 +29,8 @@ use logforth::layout::json::jiff::tz;
 use logforth::layout::json::jiff::tz::TimeZone;
 use logforth::record::Level;
 use logforth::record::RecordBuilder;
-use tests_integration::FailingDiagnostic;
-use tests_integration::render_layout;
+use tests_integration::FailingContext;
+use tests_integration::format_record;
 
 #[test]
 fn json_layout_formats_timestamps_precisions_and_location_omission() {
@@ -47,14 +47,14 @@ fn json_layout_formats_timestamps_precisions_and_location_omission() {
 
     let offset_utc = JsonLayout::new().timezone(TimeZone::UTC);
     assert_eq!(
-        render_layout(&offset_utc, &record, &()),
+        format_record(&offset_utc, &record, &()),
         r#"{"timestamp":"2023-11-14T22:13:20.123456+00:00","level":"INFO","module_path":"app::http","file":"src/server/http.rs","line":42,"message":"ready"}"#,
     );
 
     let zulu = offset_utc.clone().utc();
     let with_column = record.to_builder().column(Some(7)).build();
     assert_eq!(
-        render_layout(&zulu, &with_column, &()),
+        format_record(&zulu, &with_column, &()),
         r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO","module_path":"app::http","file":"src/server/http.rs","line":42,"column":7,"message":"ready"}"#,
     );
 
@@ -76,7 +76,7 @@ fn json_layout_formats_timestamps_precisions_and_location_omission() {
     for (precision, expected_ts) in precision_cases {
         let layout = JsonLayout::default().utc().precision(precision);
         assert_eq!(
-            render_layout(&layout, &record, &()),
+            format_record(&layout, &record, &()),
             format!(
                 r#"{{"timestamp":"{expected_ts}","level":"INFO","module_path":"app::http","file":"src/server/http.rs","line":42,"message":"ready"}}"#
             ),
@@ -89,7 +89,7 @@ fn json_layout_formats_timestamps_precisions_and_location_omission() {
         .payload(format_args!("ready"))
         .build();
     assert_eq!(
-        render_layout(&zulu, &unset_location, &()),
+        format_record(&zulu, &unset_location, &()),
         r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO","message":"ready"}"#,
     );
 }
@@ -98,7 +98,7 @@ fn json_layout_formats_timestamps_precisions_and_location_omission() {
 fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
     let ts = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let layout = JsonLayout::new().utc().precision(0);
-    let diags = OwnedDiagnostic::new([("env", "prod"), ("region", "us-east-1")]);
+    let ctx = ContextFields::new([("env", "prod"), ("region", "us-east-1")]);
 
     let nested_list = [Value::i64(1), Value::f64(f64::NAN), Value::str("ok")];
     let nested_map = [(Key::new("k"), Value::u64(3))];
@@ -117,7 +117,7 @@ fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
     ];
 
     let req_id = 42u64;
-    let out = render_layout(
+    let out = format_record(
         &layout,
         &RecordBuilder::new()
             .time(ts)
@@ -128,7 +128,7 @@ fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
             .key_values(kvs.as_slice())
             .payload(format_args!("handled \"req\" {req_id}\nnext"))
             .build(),
-        &diags,
+        &ctx,
     );
     assert_eq!(
         out,
@@ -144,12 +144,12 @@ fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
 }
 
 #[derive(Debug)]
-struct PartialFailingDiag;
+struct PartialFailingContext;
 
-impl Diagnostic for PartialFailingDiag {
+impl Context for PartialFailingContext {
     fn visit(&self, visitor: &mut dyn Visitor) -> Result<(), Error> {
         visitor.visit(Key::new("k").view(), Value::u64(1).view())?;
-        Err(Error::new("partial diagnostic failure"))
+        Err(Error::new("partial context failure"))
     }
 }
 
@@ -172,20 +172,20 @@ fn json_layout_surfaces_errors() {
         .time(ts)
         .payload(format_args!("ok"))
         .build();
-    let diag_err = layout
+    let ctx_err = layout
         .format(
             &valid_record,
-            &FailingDiagnostic::new("diagnostic failure"),
+            &FailingContext::new("context failure"),
             &mut buf,
         )
         .unwrap_err();
-    assert_eq!(diag_err.message(), "diagnostic failure");
+    assert_eq!(ctx_err.message(), "context failure");
     assert!(buf.starts_with(b"untouched"));
     buf.truncate(b"untouched".len());
 
     let mid_err = layout
-        .format(&valid_record, &PartialFailingDiag, &mut buf)
+        .format(&valid_record, &PartialFailingContext, &mut buf)
         .unwrap_err();
-    assert_eq!(mid_err.message(), "partial diagnostic failure");
+    assert_eq!(mid_err.message(), "partial context failure");
     assert!(buf.starts_with(b"untouched"));
 }

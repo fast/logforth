@@ -30,7 +30,7 @@ By default, `LogfmtLayout` renders each record as space-separated `key=value` pa
 - `level`: Severity name (`TRACE`..=`FATAL4`).
 - `module`: Module path, omitted when unset.
 - `position`: `{filename}:{line}:{column}`, omitted when filename is unset; unset line or column numbers default to `0`.
-- `message`: Formatted message payload, followed by active diagnostic and structured key-value entries.
+- `message`: Formatted message payload, followed by active context and structured key-value entries.
 
 ```text
 timestamp=2025-03-31T21:04:28.991239+08:00 level=INFO module=app::http position=server.rs:53:5 message="server listening" port=8080
