@@ -150,13 +150,31 @@ fn composite_diagnostics_visit_in_order_chain_non_static_borrows_and_short_circu
 }
 
 #[test]
-fn static_diagnostic_orders_keys_and_supports_insert_replace_and_remove() {
-    let mut diag = StaticDiagnostic::new([("z_key", 1_i32), ("a_key", 2_i32)]);
+fn static_diagnostic_preserves_insertion_order_and_supports_insert_replace_and_remove() {
+    let mut diag = StaticDiagnostic::new([("z_key", 1_i32), ("a_key", 2_i32), ("z_key", 10_i32)]);
+    assert_eq!(diag.len(), 2);
+    assert_eq!(
+        collect_diagnostics(&diag).unwrap(),
+        [
+            ("z_key".to_owned(), "10".to_owned()),
+            ("a_key".to_owned(), "2".to_owned()),
+        ]
+    );
+
     assert!(diag.insert("m_key", "mid").is_none());
     let previous = diag.insert("a_key", 20_i32).unwrap();
     assert_eq!(previous.view().to_i64(), Some(2));
+    assert_eq!(
+        collect_diagnostics(&diag).unwrap(),
+        [
+            ("z_key".to_owned(), "10".to_owned()),
+            ("a_key".to_owned(), "20".to_owned()),
+            ("m_key".to_owned(), "mid".to_owned()),
+        ]
+    );
+
     let removed = diag.remove("z_key").unwrap();
-    assert_eq!(removed.view().to_i64(), Some(1));
+    assert_eq!(removed.view().to_i64(), Some(10));
     assert!(diag.remove("nonexistent").is_none());
 
     assert_eq!(

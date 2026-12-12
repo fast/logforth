@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::collections::BTreeMap;
-
 use crate::diagnostic::Diagnostic;
 use crate::error::Error;
 use crate::kv::KeyOwned;
@@ -22,8 +20,8 @@ use crate::kv::Visitor;
 
 /// A static diagnostic context of key-value pairs.
 ///
-/// Entries are visited in ascending lexicographic key order, and inserting an existing key
-/// replaces its previous value.
+/// Entries are visited in insertion order; inserting an existing key replaces its value in place,
+/// and removing a key preserves the relative order of remaining entries.
 ///
 /// # Examples
 ///
@@ -37,7 +35,7 @@ use crate::kv::Visitor;
 #[derive(Default, Debug, Clone)]
 #[non_exhaustive]
 pub struct StaticDiagnostic {
-    kvs: BTreeMap<KeyOwned, ValueOwned>,
+    kvs: Vec<(KeyOwned, ValueOwned)>,
 }
 
 impl StaticDiagnostic {
@@ -48,9 +46,14 @@ impl StaticDiagnostic {
         V: Into<ValueOwned>,
         I: IntoIterator<Item = (K, V)>,
     {
-        Self {
-            kvs: kvs.into_iter().map(|(k, v)| (k.into(), v.into())).collect(),
+        let iter = kvs.into_iter();
+        let mut diagnostic = Self {
+            kvs: Vec::with_capacity(iter.size_hint().0),
+        };
+        for (key, value) in iter {
+            diagnostic.insert(key, value);
         }
+        diagnostic
     }
 
     /// Returns whether the context contains no fields.
@@ -69,12 +72,24 @@ impl StaticDiagnostic {
         K: Into<KeyOwned>,
         V: Into<ValueOwned>,
     {
-        self.kvs.insert(key.into(), value.into())
+        let key = key.into();
+        let value = value.into();
+        for (existing, current) in &mut self.kvs {
+            if *existing == key {
+                return Some(std::mem::replace(current, value));
+            }
+        }
+        self.kvs.push((key, value));
+        None
     }
 
     /// Removes a key-value pair, returning the removed value if the key was present.
     pub fn remove(&mut self, key: &str) -> Option<ValueOwned> {
-        self.kvs.remove(key)
+        let index = self
+            .kvs
+            .iter()
+            .position(|(existing, _)| existing.as_str() == key)?;
+        Some(self.kvs.remove(index).1)
     }
 }
 

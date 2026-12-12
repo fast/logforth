@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "`StaticDiagnostic` now visits entries in insertion order (replacing existing keys in place) instead of ascending lexicographic key order, matching `KeyValues`, `ThreadLocalDiagnostic`, and `TaskLocalDiagnostic`." },
+]
+crates = ["logforth-core"]
