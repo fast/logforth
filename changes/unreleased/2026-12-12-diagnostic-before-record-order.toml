@@ -1,0 +1,9 @@
+changes = [
+  { category = "breaking", text = "`PlainTextLayout`, `TextLayout`, `LogfmtLayout`, and `Journald` now emit active `Diagnostic` entries before `Record::key_values()`, aligning all layouts and sinks on one diagnostic-then-record ordering." },
+]
+crates = [
+  "logforth-core",
+  "logforth-layout-text",
+  "logforth-layout-logfmt",
+  "logforth-append-journald",
+]

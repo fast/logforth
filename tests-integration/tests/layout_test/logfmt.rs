@@ -131,7 +131,7 @@ fn logfmt_layout_maps_record_values_and_diagnostics() {
         out,
         concat!(
             r#"timestamp=2023-11-14T22:13:20Z level=WARN2 module=app::worker position="my worker.rs:99:0" message=failed"#,
-            r#" none_val=null null_str="null" character=x list="[1, \"two\"]" env=prod"#,
+            r#" env=prod none_val=null null_str="null" character=x list="[1, \"two\"]""#,
         ),
     );
 }

@@ -140,7 +140,7 @@ fn validate_socket_path(path: &Path) -> Result<(), Error> {
 ///
 /// ## Structured fields and key mangling
 ///
-/// [`Record::key_values`], active [`Diagnostic`] entries, and global extra fields registered via
+/// Active [`Diagnostic`] entries, [`Record::key_values`], and global extra fields registered via
 /// [`Journald::with_extra_field`] or [`Journald::with_extra_fields`] are emitted in that order as
 /// structured journal fields. Repeated field names produce multiple values. [`ValueView::Bytes`]
 /// values are written as raw binary payloads; all other values are formatted via
@@ -369,16 +369,12 @@ impl Append for Journald {
             writeln!(&mut buffer, "CODE_LINE={line}").unwrap();
         }
 
-        record
-            .key_values()
-            .visit(&mut |key: KeyView, value: ValueView| {
-                put_field_length_encoded(&mut buffer, FieldName::WriteEscaped(key.as_str()), value);
-                Ok(())
-            })?;
-        diags.visit(&mut |key: KeyView, value: ValueView| {
+        let mut visitor = |key: KeyView, value: ValueView| {
             put_field_length_encoded(&mut buffer, FieldName::WriteEscaped(key.as_str()), value);
             Ok(())
-        })?;
+        };
+        diags.visit(&mut visitor)?;
+        record.key_values().visit(&mut visitor)?;
 
         buffer.extend_from_slice(&self.extra_fields);
         self.send_payload(&buffer)?;

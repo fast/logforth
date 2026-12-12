@@ -51,7 +51,7 @@ fn text_layout_omits_separator_for_empty_payloads() {
         let fields = located.to_builder().key_values(kvs.as_slice()).build();
         assert_eq!(
             render_layout(&no_ts, &fields, &diags),
-            "  INFO app::http: http.rs:42:0 port=8080 env=prod"
+            "  INFO app::http: http.rs:42:0 env=prod port=8080"
         );
     }
 }
@@ -76,13 +76,13 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
     let base_offset_utc = TextLayout::new().timezone(TimeZone::UTC);
     assert_eq!(
         render_layout(&base_offset_utc, &full, &diags),
-        "2023-11-14T22:13:20.123456+00:00   INFO app::http: http.rs:42:7 server started port=8080 env=prod",
+        "2023-11-14T22:13:20.123456+00:00   INFO app::http: http.rs:42:7 server started env=prod port=8080",
     );
 
     let zulu = base_offset_utc.clone().utc();
     assert_eq!(
         render_layout(&zulu, &full, &diags),
-        "2023-11-14T22:13:20.123456Z   INFO app::http: http.rs:42:7 server started port=8080 env=prod",
+        "2023-11-14T22:13:20.123456Z   INFO app::http: http.rs:42:7 server started env=prod port=8080",
     );
 
     let plus_eight = zulu
@@ -93,7 +93,7 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
     plus_eight.format(&full, &diags, &mut prefixed).unwrap();
     assert_eq!(
         std::str::from_utf8(&prefixed).unwrap(),
-        "head|2023-11-15T06:13:20+08:00   INFO app::http: http.rs:42:7 server started port=8080 env=prod",
+        "head|2023-11-15T06:13:20+08:00   INFO app::http: http.rs:42:7 server started env=prod port=8080",
     );
 
     let precision_cases = [
