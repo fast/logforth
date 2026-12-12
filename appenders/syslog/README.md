@@ -19,12 +19,12 @@ use logforth_core::filter::LevelFilter;
 use logforth_core::record::Level;
 
 fn main() -> Result<(), logforth_core::error::Error> {
-    let context = SyslogContext::from_system()
+    let header = SyslogContext::from_system()
         .with_facility(Facility::Daemon)
         .with_app_name("my-service");
 
     let syslog = SocketSyslogBuilder::udp("127.0.0.1:514")?
-        .context(context)
+        .header(header)
         .build();
 
     let logger = LoggerBuilder::new()
@@ -52,7 +52,7 @@ fn main() -> Result<(), logforth_core::error::Error> {
 | `SocketSyslogBuilder` method | Effect                                                                                                                                                     |
 | :--------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `format(fmt)`                | Selects `SyslogFormat::Rfc5424`, `SyslogFormat::rfc3164()` (system local time), or `SyslogFormat::Rfc3164(TimeZone)` (`logforth_append_syslog::jiff`).     |
-| `context(ctx)`               | Sets the `SyslogContext` (`Facility`, hostname, app name, proc ID; defaults to `SyslogContext::from_system()`, except Unix RFC 3164 omits the hostname).   |
+| `header(header)`             | Sets the `SyslogContext` (`Facility`, hostname, app name, proc ID; defaults to `SyslogContext::from_system()`, except Unix RFC 3164 omits the hostname).   |
 | `framing(framing)`           | Overrides stream `Framing` (`LineFeed`, `CarriageReturnLineFeed`, `Nul`, or `OctetCounting`).                                                              |
 | `layout(layout)`             | Formats `MSG` with a `Layout` instead of emitting only `Record::payload()`.                                                                                |
 

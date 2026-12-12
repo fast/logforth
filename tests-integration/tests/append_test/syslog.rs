@@ -65,7 +65,7 @@ fn syslog_udp_formats_rfc3164_and_rfc5424_across_severity_bands() {
     let appender: SocketSyslog = SocketSyslogBuilder::udp(addr)
         .unwrap()
         .format(SyslogFormat::Rfc3164(TimeZone::UTC))
-        .context(billing_context())
+        .header(billing_context())
         .build();
 
     for (level, code) in [
@@ -110,7 +110,7 @@ fn syslog_udp_formats_rfc3164_and_rfc5424_across_severity_bands() {
         let client = UdpSocket::bind("127.0.0.1:0").unwrap();
         client.connect(addr).unwrap();
         let appender = SocketSyslogBuilder::udp_socket(client)
-            .context(context)
+            .header(context)
             .build();
         appender
             .append(
@@ -143,7 +143,7 @@ fn syslog_delivers_nested_records_from_display() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let appender = SocketSyslogBuilder::tcp(listener.local_addr().unwrap())
         .unwrap()
-        .context(billing_context())
+        .header(billing_context())
         .build();
     let logger = LoggerBuilder::new().append(appender).build();
     let (done, completed) = mpsc::channel();
@@ -188,7 +188,7 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_propagates_layout_error
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let appender = SocketSyslogBuilder::tcp(listener.local_addr().unwrap())
         .unwrap()
-        .context(billing_context())
+        .header(billing_context())
         .layout(JsonLayout::new().utc())
         .build();
     let (stream, client_addr) = listener.accept().unwrap();
@@ -233,7 +233,7 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_propagates_layout_error
     ] {
         let appender = SocketSyslogBuilder::tcp(addr)
             .unwrap()
-            .context(billing_context())
+            .header(billing_context())
             .framing(Framing::LineFeed)
             .format(format)
             .layout(InvalidUtf8)
@@ -266,7 +266,7 @@ fn tls_delivers_octet_counted_rfc5424_records_and_wraps_handshake_errors() {
     let addr = listener.local_addr().unwrap();
     let appender = SocketSyslogBuilder::tcp_tls(addr, |tcp| Ok(io::BufWriter::new(tcp)))
         .unwrap()
-        .context(billing_context())
+        .header(billing_context())
         .build();
     let record = RecordBuilder::new()
         .time(UNIX_EPOCH)
