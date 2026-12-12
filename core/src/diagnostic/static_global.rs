@@ -20,17 +20,14 @@ use crate::kv::Visitor;
 
 /// A static diagnostic context of key-value pairs.
 ///
-/// Entries are visited in insertion order; inserting an existing key replaces its value in place,
-/// and removing a key preserves the relative order of remaining entries.
+/// Entries are stored as provided and visited in insertion order.
 ///
 /// # Examples
 ///
 /// ```
 /// use logforth_core::diagnostic::StaticDiagnostic;
 ///
-/// let mut diagnostic = StaticDiagnostic::default();
-/// diagnostic.insert("app_name", "acme");
-/// diagnostic.insert("workers", 4);
+/// let diagnostic = StaticDiagnostic::new([("app_name", "acme"), ("env", "prod")]);
 /// ```
 #[derive(Default, Debug, Clone)]
 #[non_exhaustive]
@@ -46,14 +43,9 @@ impl StaticDiagnostic {
         V: Into<ValueOwned>,
         I: IntoIterator<Item = (K, V)>,
     {
-        let iter = kvs.into_iter();
-        let mut diagnostic = Self {
-            kvs: Vec::with_capacity(iter.size_hint().0),
-        };
-        for (key, value) in iter {
-            diagnostic.insert(key, value);
+        Self {
+            kvs: kvs.into_iter().map(|(k, v)| (k.into(), v.into())).collect(),
         }
-        diagnostic
     }
 
     /// Returns whether the context contains no fields.
@@ -61,35 +53,9 @@ impl StaticDiagnostic {
         self.kvs.is_empty()
     }
 
-    /// Returns the number of distinct keys in the context.
+    /// Returns the number of entries in the context.
     pub fn len(&self) -> usize {
         self.kvs.len()
-    }
-
-    /// Inserts a key-value pair, returning the previous value if the key was already present.
-    pub fn insert<K, V>(&mut self, key: K, value: V) -> Option<ValueOwned>
-    where
-        K: Into<KeyOwned>,
-        V: Into<ValueOwned>,
-    {
-        let key = key.into();
-        let value = value.into();
-        for (existing, current) in &mut self.kvs {
-            if *existing == key {
-                return Some(std::mem::replace(current, value));
-            }
-        }
-        self.kvs.push((key, value));
-        None
-    }
-
-    /// Removes a key-value pair, returning the removed value if the key was present.
-    pub fn remove(&mut self, key: &str) -> Option<ValueOwned> {
-        let index = self
-            .kvs
-            .iter()
-            .position(|(existing, _)| existing.as_str() == key)?;
-        Some(self.kvs.remove(index).1)
     }
 }
 
