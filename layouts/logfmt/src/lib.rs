@@ -24,7 +24,7 @@
 //! - `position`: `{filename}:{line}:{column}` from [`Record::filename`], [`Record::line`], and
 //!   [`Record::column`], defaulting an unset line or column to `0` (omitted when the filename is
 //!   unset);
-//! - `message`: [`Record::payload`], followed by [`Record::key_values`] and [`Diagnostic`] entries.
+//! - `message`: [`Record::payload`], followed by [`Diagnostic`] entries and [`Record::key_values`].
 //!
 //! [`jiff`] is re-exported at the crate root so callers can configure [`TimeZone`] without adding a
 //! separate dependency.
@@ -225,8 +225,8 @@ impl Layout for LogfmtLayout {
         }
 
         let mut visit = |key: KeyView, value: ValueView| encode_kv(&mut enc, key.as_str(), value);
-        record.key_values().visit(&mut visit)?;
-        diags.visit(&mut visit)
+        diags.visit(&mut visit)?;
+        record.key_values().visit(&mut visit)
     }
 }
 
