@@ -183,7 +183,10 @@ impl Append for GatedAppender {
             self.entered_append_tx.send(()).unwrap();
             self.append_gate.wait();
         }
-        self.seen.lock().unwrap().push(record.payload().to_string());
+        self.seen
+            .lock()
+            .unwrap()
+            .push(record.payload().unwrap().to_string());
         Ok(())
     }
 }

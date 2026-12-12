@@ -24,7 +24,8 @@
 //! - `position`: `{filename}:{line}:{column}` from [`Record::filename`], [`Record::line`], and
 //!   [`Record::column`], defaulting an unset line or column to `0` (omitted when the filename is
 //!   unset);
-//! - `message`: [`Record::payload`], followed by [`Context`] entries and [`Record::key_values`].
+//! - `message`: [`Record::payload`], omitted when `None`;
+//! - [`Context`] entries and [`Record::key_values`].
 //!
 //! [`jiff`] is re-exported at the crate root so callers can configure [`TimeZone`] without adding a
 //! separate dependency.
@@ -210,13 +211,15 @@ impl Layout for LogfmtLayout {
                 .map_err(|err| encode_error("position", err))?;
         }
 
-        match record.payload_static() {
-            Some(msg) => enc
-                .encode_str("message", msg)
-                .map_err(|err| encode_error("message", err))?,
-            None => enc
-                .encode("message", record.payload())
-                .map_err(|err| Error::new("failed to format record payload").with_source(err))?,
+        if let Some(payload) = record.payload() {
+            match payload.as_str() {
+                Some(msg) => enc
+                    .encode_str("message", msg)
+                    .map_err(|err| encode_error("message", err))?,
+                None => enc.encode("message", payload).map_err(|err| {
+                    Error::new("failed to format record payload").with_source(err)
+                })?,
+            }
         }
 
         let mut visit = |key: KeyView, value: ValueView| encode_kv(&mut enc, key.as_str(), value);

@@ -160,7 +160,10 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
         assert!(emitted.attributes_iter().next().is_none());
     }
     assert_eq!(logs[1 + Level::ALL.len()].record.body(), None);
-    assert_eq!(logs[2 + Level::ALL.len()].record.body(), None);
+    assert_eq!(
+        logs[2 + Level::ALL.len()].record.body(),
+        Some(&AnyValue::from(""))
+    );
 
     assert!(!exporter.is_shutdown_called());
     drop(appender);

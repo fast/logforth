@@ -216,7 +216,10 @@ impl Filter for CountingDownstreamFilter {
 
     fn filter(&self, record: &Record, _: &dyn Context) -> FilterResult {
         self.calls.fetch_add(1, Ordering::Relaxed);
-        if record.payload().to_string() == "reject-downstream" {
+        if record
+            .payload()
+            .is_some_and(|p| p.to_string() == "reject-downstream")
+        {
             FilterResult::Reject
         } else {
             FilterResult::Neutral

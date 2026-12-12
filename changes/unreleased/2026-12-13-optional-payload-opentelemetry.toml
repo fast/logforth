@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "Omit `SdkLogRecord` body only when `Record::payload` is `None`, emitting `AnyValue::String(\"\")` for explicit empty payloads (`Some(\"\")`)." },
+]
+crates = ["logforth-append-opentelemetry"]

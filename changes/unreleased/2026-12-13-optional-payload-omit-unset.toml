@@ -1,0 +1,9 @@
+changes = [
+  { category = "breaking", text = "Omit the `message` / `MESSAGE` field when `Record::payload` is `None` while preserving explicit empty payloads (`Some(\"\")`)." },
+]
+crates = [
+  "logforth-append-journald",
+  "logforth-layout-google-cloud-logging",
+  "logforth-layout-json",
+  "logforth-layout-logfmt",
+]

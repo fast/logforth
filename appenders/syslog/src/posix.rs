@@ -78,7 +78,7 @@ impl PosixSyslogBuilder {
 
     /// Sets the layout used to format the message body.
     ///
-    /// The default body contains only [`Record::payload`].
+    /// The default body contains only [`Record::payload`] and is empty when unset.
     ///
     /// Use `JsonLayout::new()` or `LogfmtLayout::new()` for structured fields and source locations.
     /// Use `TextLayout::new().no_timestamp()` to include those fields in uncolored text without
@@ -101,13 +101,18 @@ impl Append for PosixSyslog {
             let mut buf = Vec::new();
             layout.format(record, ctx, &mut buf)?;
             logforth_syslog::posix::syslog(self.facility, severity, &buf);
-        } else if let Some(payload) = record.payload_static() {
-            logforth_syslog::posix::syslog(self.facility, severity, payload);
+        } else if let Some(payload) = record.payload() {
+            if let Some(s) = payload.as_str() {
+                logforth_syslog::posix::syslog(self.facility, severity, s);
+            } else {
+                let mut buf = String::new();
+                write!(buf, "{payload}").map_err(|err| {
+                    Error::new("failed to format syslog message").with_source(err)
+                })?;
+                logforth_syslog::posix::syslog(self.facility, severity, &buf);
+            }
         } else {
-            let mut buf = String::new();
-            write!(buf, "{}", record.payload())
-                .map_err(|err| Error::new("failed to format syslog message").with_source(err))?;
-            logforth_syslog::posix::syslog(self.facility, severity, &buf);
+            logforth_syslog::posix::syslog(self.facility, severity, "");
         }
         Ok(())
     }

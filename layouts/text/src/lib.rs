@@ -25,6 +25,9 @@
 //! - the message payload, followed by [`Record::key_values`] and [`Context`] entries as `key=value`
 //!   pairs.
 //!
+//! When [`Record::payload`] is `None`, the message is omitted. A present message is written
+//! verbatim after a single space, even if it formats to an empty string.
+//!
 //! [`color::stdout`] and [`color::stderr`] compute the color setting from the environment and
 //! the target stream.
 //!
@@ -342,11 +345,8 @@ impl Layout for TextLayout {
             write!(writer, " {file}:{line}:{column}").map_err(make_error)?;
         }
 
-        let msg_start = writer.0.len();
-        writer.0.push(b' ');
-        write!(writer, "{}", record.payload()).map_err(make_error)?;
-        if writer.0.len() == msg_start + 1 {
-            writer.0.pop();
+        if let Some(payload) = record.payload() {
+            write!(writer, " {payload}").map_err(make_error)?;
         }
 
         record.key_values().visit(&mut writer)?;
