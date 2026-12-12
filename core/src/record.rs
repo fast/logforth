@@ -453,35 +453,8 @@ impl fmt::Display for Level {
 impl FromStr for Level {
     type Err = Error;
     fn from_str(s: &str) -> Result<Level, Self::Err> {
-        for (repr, level) in [
-            // common cases
-            ("fatal", Level::Fatal),
-            ("error", Level::Error),
-            ("warn", Level::Warn),
-            ("info", Level::Info),
-            ("debug", Level::Debug),
-            ("trace", Level::Trace),
-            // other offset levels
-            ("fatal2", Level::Fatal2),
-            ("fatal3", Level::Fatal3),
-            ("fatal4", Level::Fatal4),
-            ("error2", Level::Error2),
-            ("error3", Level::Error3),
-            ("error4", Level::Error4),
-            ("warn2", Level::Warn2),
-            ("warn3", Level::Warn3),
-            ("warn4", Level::Warn4),
-            ("info2", Level::Info2),
-            ("info3", Level::Info3),
-            ("info4", Level::Info4),
-            ("debug2", Level::Debug2),
-            ("debug3", Level::Debug3),
-            ("debug4", Level::Debug4),
-            ("trace2", Level::Trace2),
-            ("trace3", Level::Trace3),
-            ("trace4", Level::Trace4),
-        ] {
-            if s.eq_ignore_ascii_case(repr) {
+        for level in Level::ALL {
+            if s.eq_ignore_ascii_case(level.name()) {
                 return Ok(level);
             }
         }
