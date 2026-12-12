@@ -46,7 +46,7 @@ timestamp=2025-03-31T21:04:28.991239+08:00 level=INFO module=app::http position=
 
 `jiff` is re-exported at `logforth_layout_logfmt::jiff` so callers do not need a direct Cargo dependency to configure [`TimeZone`].
 
-[`TimeZone`]: https://docs.rs/jiff/latest/jiff/tz/struct.TimeZone.html
+[`TimeZone`]: https://docs.rs/jiff/1.0.2/jiff/tz/struct.TimeZone.html
 
 ## Documentation
 

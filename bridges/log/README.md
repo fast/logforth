@@ -1,6 +1,6 @@
 # Logforth `log` Bridge
 
-`logforth-bridge-log` provides [`LogBridge`](https://docs.rs/logforth-bridge-log/0.6.0/logforth_bridge_log/struct.LogBridge.html), the [`log::Log`](https://docs.rs/log/latest/log/trait.Log.html) adapter underlying Logforth's [`log`](https://crates.io/crates/log) integration.
+`logforth-bridge-log` provides [`LogBridge`](https://docs.rs/logforth-bridge-log/0.6.0/logforth_bridge_log/struct.LogBridge.html), the [`log::Log`](https://docs.rs/log/0.4.35/log/trait.Log.html) adapter underlying Logforth's [`log`](https://crates.io/crates/log) integration.
 
 > [!TIP]
 > Most applications do not need to depend on `logforth-bridge-log` or construct `LogBridge` directly. Enable the `starter-log` feature on the [`logforth`](https://crates.io/crates/logforth) facade crate and use [`logforth::starter_log`](https://docs.rs/logforth/0.32.0/logforth/starter_log/index.html) instead:

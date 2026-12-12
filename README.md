@@ -201,9 +201,9 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 [`BlackHoleErrorSink`]: https://docs.rs/logforth/0.32.0/logforth/error/struct.BlackHoleErrorSink.html
 [`starter_log`]: https://docs.rs/logforth/0.32.0/logforth/starter_log/index.html
 [`LogBridge`]: https://docs.rs/logforth/0.32.0/logforth/bridge/log/struct.LogBridge.html
-[`fastrace`]: https://docs.rs/fastrace/latest/fastrace/
+[`fastrace`]: https://docs.rs/fastrace/0.7.19/fastrace/
 [`logfmt`]: https://brandur.org/logfmt
-[`log`]: https://docs.rs/log/latest/log/
+[`log`]: https://docs.rs/log/0.4.35/log/
 
 - Stream-based appenders such as `Stdout` and `File` format records through a `Layout`, whereas structured appenders such as `Journald` and `OpentelemetryLog` encode record fields directly.
 - Well-known keys such as `trace_id` and `span_id` propagate trace context across diagnostics, layouts, and appenders; see [DESIGN.md](DESIGN.md#appendix-key-value-naming-conventions) for the full naming conventions.
