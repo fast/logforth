@@ -558,6 +558,24 @@ pub fn staged_releases(
     Ok(staged)
 }
 
+pub fn latest_archived_deps(
+    workspace: &Workspace,
+    root: &Path,
+) -> Result<BTreeMap<String, BTreeMap<String, Version>>, String> {
+    let archive = load_archive(&root.join("changes/archive.toml"), &workspace.versions)?;
+    let mut deps = BTreeMap::new();
+    for (name, versions) in archive {
+        if let Some((_, block)) = versions
+            .into_iter()
+            .rev()
+            .find(|(_, block)| block.date.is_some())
+        {
+            deps.insert(name, block.deps);
+        }
+    }
+    Ok(deps)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ChangeImpact {
     Patch,

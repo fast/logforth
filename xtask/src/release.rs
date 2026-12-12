@@ -309,7 +309,12 @@ fn compute_release_plan(
     ordered: &[PackageInfo],
     tags: &BTreeSet<String>,
     impacts: &BTreeMap<String, ChangeImpact>,
+    archived_deps: &BTreeMap<String, BTreeMap<String, Version>>,
 ) -> BTreeMap<String, PlannedCrate> {
+    let workspace_versions: BTreeMap<&str, &Version> = ordered
+        .iter()
+        .map(|pkg| (pkg.name.as_str(), &pkg.version))
+        .collect();
     let mut planned = BTreeMap::new();
     for pkg in ordered {
         if latest_crate_tag(tags, &pkg.name).is_none() {
@@ -337,7 +342,17 @@ fn compute_release_plan(
         }
         let mut breaking_deps = Vec::new();
         for dep in &pkg.normal_deps {
-            if planned.get(dep).and_then(|p| p.impact) != Some(ChangeImpact::Breaking) {
+            let upstream = planned.get(dep);
+            let breaking = upstream.and_then(|p| p.impact) == Some(ChangeImpact::Breaking)
+                || archived_deps
+                    .get(&pkg.name)
+                    .and_then(|deps| deps.get(dep))
+                    .is_some_and(|prev| {
+                        let version =
+                            upstream.map_or(workspace_versions[dep.as_str()], |p| &p.version);
+                        is_breaking_bump(prev, version)
+                    });
+            if !breaking {
                 continue;
             }
             breaking_deps.push(dep.as_str());
@@ -376,7 +391,8 @@ fn suggested_release(
     tags: &BTreeSet<String>,
 ) -> Result<String, String> {
     let impacts = changelog::unreleased_impacts(workspace, root)?;
-    let planned = compute_release_plan(&workspace.ordered, tags, &impacts);
+    let archived_deps = changelog::latest_archived_deps(workspace, root)?;
+    let planned = compute_release_plan(&workspace.ordered, tags, &impacts, &archived_deps);
     let mut draft = String::new();
     let mut specs = Vec::new();
     for (name, item) in &planned {
@@ -510,9 +526,21 @@ fn is_public_dep(dependent: &str, dep: &str) -> bool {
 
 fn validate_breaking_propagation(
     ordered: &[PackageInfo],
+    tags: &BTreeSet<String>,
+    impacts: &BTreeMap<String, ChangeImpact>,
+    archived_deps: &BTreeMap<String, BTreeMap<String, Version>>,
     plan: &BTreeMap<String, Version>,
 ) -> Result<(), String> {
-    let breaking_upstreams: BTreeSet<_> = ordered
+    let effective_versions: BTreeMap<&str, &Version> = ordered
+        .iter()
+        .map(|pkg| {
+            (
+                pkg.name.as_str(),
+                plan.get(&pkg.name).unwrap_or(&pkg.version),
+            )
+        })
+        .collect();
+    let breaking_upstreams: BTreeSet<&str> = ordered
         .iter()
         .filter(|pkg| {
             plan.get(&pkg.name)
@@ -520,15 +548,31 @@ fn validate_breaking_propagation(
         })
         .map(|pkg| pkg.name.as_str())
         .collect();
-    let mut requires_breaking = BTreeSet::new();
+    let mut requires_breaking: BTreeSet<&str> = BTreeSet::new();
     for pkg in ordered {
         let name = pkg.name.as_str();
+        if latest_crate_tag(tags, name).is_none() {
+            continue;
+        }
+        if impacts.get(name) == Some(&ChangeImpact::Breaking)
+            && let Some(new) = plan.get(name)
+            && !is_breaking_bump(&pkg.version, new)
+        {
+            return Err(format!(
+                "{name} must receive a breaking bump when shipping unreleased breaking changes"
+            ));
+        }
         let public_deps = pkg
             .normal_deps
             .iter()
             .filter(|dep| is_public_dep(name, dep));
         if !public_deps.clone().any(|dep| {
-            breaking_upstreams.contains(dep.as_str()) || requires_breaking.contains(dep.as_str())
+            breaking_upstreams.contains(dep.as_str())
+                || requires_breaking.contains(dep.as_str())
+                || archived_deps
+                    .get(name)
+                    .and_then(|deps| deps.get(dep))
+                    .is_some_and(|prev| is_breaking_bump(prev, effective_versions[dep.as_str()]))
         }) {
             continue;
         }
@@ -594,7 +638,9 @@ fn prepare(
         }
         writeln!(summary, "  {name}: {current} -> {ver}").unwrap();
     }
-    validate_breaking_propagation(&workspace.ordered, &plan)?;
+    let impacts = changelog::unreleased_impacts(workspace, root)?;
+    let archived_deps = changelog::latest_archived_deps(workspace, root)?;
+    validate_breaking_propagation(&workspace.ordered, tags, &impacts, &archived_deps, &plan)?;
     let mut edits = Vec::new();
     for pkg in &workspace.ordered {
         if bumps.contains_key(&pkg.name) {
