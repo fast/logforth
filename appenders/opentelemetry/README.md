@@ -76,7 +76,7 @@ By default, `OpenTelemetryLog` enforces unique top-level attribute keys per the 
 - **Provider lifecycle and `static` loggers**: Retain a `provider` clone to call `provider.force_flush()` on demand or `provider.shutdown()` before process exit. While `SdkLoggerProvider` shuts down automatically when its last reference drops, `static` loggers never drop at exit and therefore require an explicit `provider.shutdown()`.
 - **Trace-log correlation**: Pair `OpenTelemetryLog` with [`logforth-context-fastrace`](https://crates.io/crates/logforth-context-fastrace) (`FastraceContext`) or any `Context` emitting `"trace_id"` (32-digit non-zero hex) and `"span_id"` (16-digit non-zero hex), plus optional 2-digit hex `"trace_flags"`, to populate `LogRecord::set_trace_context`.
 - **Filter exporter transport targets at `DEBUG` / `TRACE`**: When bridging global `log` output at `DEBUG` or `TRACE`, raise thresholds for the exporter's transport crates (`reqwest`, `hyper`, `h2`, `tonic`, and `tower`) to `WARN` so exporting logs does not produce more logs.
-- **Custom body construction**: `MakeBody` can construct any `AnyValue`, such as `String`, `Map`, `ListAny`, or `Bytes`. `MakeBodyLayout` emits `AnyValue::Bytes`, which backends like Grafana Loki often render as Base64; implement `MakeBody` directly to emit UTF-8 `AnyValue::String` or structured `AnyValue` bodies.
+- **Custom body construction**: `MakeBody` can construct any `AnyValue`, such as `String`, `Map`, `ListAny`, or `Bytes`, or return `Ok(None)` to omit the body per record. `MakeBodyLayout` emits `AnyValue::Bytes`, which backends like Grafana Loki often render as Base64; implement `MakeBody` directly to emit UTF-8 `AnyValue::String` or structured `AnyValue` bodies.
 
 ## Documentation
 
