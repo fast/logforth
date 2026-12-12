@@ -309,7 +309,12 @@ fn compute_release_plan(
     ordered: &[PackageInfo],
     tags: &BTreeSet<String>,
     impacts: &BTreeMap<String, ChangeImpact>,
+    archived_deps: &BTreeMap<String, BTreeMap<String, Version>>,
 ) -> BTreeMap<String, PlannedCrate> {
+    let workspace_versions: BTreeMap<&str, &Version> = ordered
+        .iter()
+        .map(|pkg| (pkg.name.as_str(), &pkg.version))
+        .collect();
     let mut planned = BTreeMap::new();
     for pkg in ordered {
         if latest_crate_tag(tags, &pkg.name).is_none() {
@@ -337,7 +342,17 @@ fn compute_release_plan(
         }
         let mut breaking_deps = Vec::new();
         for dep in &pkg.normal_deps {
-            if planned.get(dep).and_then(|p| p.impact) != Some(ChangeImpact::Breaking) {
+            let upstream = planned.get(dep);
+            let breaking = upstream.and_then(|p| p.impact) == Some(ChangeImpact::Breaking)
+                || archived_deps
+                    .get(&pkg.name)
+                    .and_then(|deps| deps.get(dep))
+                    .is_some_and(|prev| {
+                        let version =
+                            upstream.map_or(workspace_versions[dep.as_str()], |p| &p.version);
+                        is_breaking_bump(prev, version)
+                    });
+            if !breaking {
                 continue;
             }
             breaking_deps.push(dep.as_str());
@@ -376,7 +391,8 @@ fn suggested_release(
     tags: &BTreeSet<String>,
 ) -> Result<String, String> {
     let impacts = changelog::unreleased_impacts(workspace, root)?;
-    let planned = compute_release_plan(&workspace.ordered, tags, &impacts);
+    let archived_deps = changelog::latest_archived_deps(workspace, root)?;
+    let planned = compute_release_plan(&workspace.ordered, tags, &impacts, &archived_deps);
     let mut draft = String::new();
     let mut specs = Vec::new();
     for (name, item) in &planned {
@@ -510,9 +526,21 @@ fn is_public_dep(dependent: &str, dep: &str) -> bool {
 
 fn validate_breaking_propagation(
     ordered: &[PackageInfo],
+    tags: &BTreeSet<String>,
+    impacts: &BTreeMap<String, ChangeImpact>,
+    archived_deps: &BTreeMap<String, BTreeMap<String, Version>>,
     plan: &BTreeMap<String, Version>,
 ) -> Result<(), String> {
-    let breaking_upstreams: BTreeSet<_> = ordered
+    let effective_versions: BTreeMap<&str, &Version> = ordered
+        .iter()
+        .map(|pkg| {
+            (
+                pkg.name.as_str(),
+                plan.get(&pkg.name).unwrap_or(&pkg.version),
+            )
+        })
+        .collect();
+    let breaking_upstreams: BTreeSet<&str> = ordered
         .iter()
         .filter(|pkg| {
             plan.get(&pkg.name)
@@ -520,15 +548,31 @@ fn validate_breaking_propagation(
         })
         .map(|pkg| pkg.name.as_str())
         .collect();
-    let mut requires_breaking = BTreeSet::new();
+    let mut requires_breaking: BTreeSet<&str> = BTreeSet::new();
     for pkg in ordered {
         let name = pkg.name.as_str();
+        if latest_crate_tag(tags, name).is_none() {
+            continue;
+        }
+        if impacts.get(name) == Some(&ChangeImpact::Breaking)
+            && let Some(new) = plan.get(name)
+            && !is_breaking_bump(&pkg.version, new)
+        {
+            return Err(format!(
+                "{name} must receive a breaking bump when shipping unreleased breaking changes"
+            ));
+        }
         let public_deps = pkg
             .normal_deps
             .iter()
             .filter(|dep| is_public_dep(name, dep));
         if !public_deps.clone().any(|dep| {
-            breaking_upstreams.contains(dep.as_str()) || requires_breaking.contains(dep.as_str())
+            breaking_upstreams.contains(dep.as_str())
+                || requires_breaking.contains(dep.as_str())
+                || archived_deps
+                    .get(name)
+                    .and_then(|deps| deps.get(dep))
+                    .is_some_and(|prev| is_breaking_bump(prev, effective_versions[dep.as_str()]))
         }) {
             continue;
         }
@@ -594,7 +638,9 @@ fn prepare(
         }
         writeln!(summary, "  {name}: {current} -> {ver}").unwrap();
     }
-    validate_breaking_propagation(&workspace.ordered, &plan)?;
+    let impacts = changelog::unreleased_impacts(workspace, root)?;
+    let archived_deps = changelog::latest_archived_deps(workspace, root)?;
+    validate_breaking_propagation(&workspace.ordered, tags, &impacts, &archived_deps, &plan)?;
     let mut edits = Vec::new();
     for pkg in &workspace.ordered {
         if bumps.contains_key(&pkg.name) {
@@ -741,4 +787,133 @@ fn tag(root: &Path, targets: &[&PackageInfo], dry_run: bool) -> Result<String, S
             ),
     )?;
     Ok(format!("Tagged and pushed: {}\n", push_tags.join(" ")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn package(name: &str, version: &str, deps: &[&str]) -> PackageInfo {
+        PackageInfo {
+            name: name.into(),
+            version: Version::parse(version).unwrap(),
+            manifest_path: PathBuf::new(),
+            dir: PathBuf::new(),
+            normal_deps: deps.iter().map(|dep| (*dep).into()).collect(),
+        }
+    }
+
+    fn versions(specs: &[&str]) -> BTreeMap<String, Version> {
+        specs
+            .iter()
+            .map(|spec| parse_crate_version(spec).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn public_breaking_change_propagates_across_batches() {
+        let ordered = [
+            package("logforth-syslog", "0.2.0", &[]),
+            package("logforth-append-syslog", "0.6.0", &["logforth-syslog"]),
+            package("logforth-layout-text", "0.6.0", &[]),
+            package("logforth", "0.32.0", &["logforth-append-syslog"]),
+        ];
+        let tags = ordered.iter().map(PackageInfo::tag).collect();
+        let impacts = BTreeMap::new();
+        let archived = BTreeMap::from([(
+            "logforth-append-syslog".into(),
+            versions(&["logforth-syslog=0.1.1"]),
+        )]);
+        let planned = compute_release_plan(&ordered, &tags, &impacts, &archived);
+        assert_eq!(
+            planned["logforth-append-syslog"].version,
+            Version::new(0, 7, 0)
+        );
+        assert_eq!(planned["logforth"].version, Version::new(0, 33, 0));
+
+        let validate = |specs: &[&str]| {
+            validate_breaking_propagation(&ordered, &tags, &impacts, &archived, &versions(specs))
+        };
+        assert!(validate(&["logforth-append-syslog=0.6.1"]).is_err());
+        assert!(validate(&["logforth=0.33.0"]).is_err());
+        validate(&["logforth-append-syslog=0.7.0"]).unwrap();
+        validate(&["logforth-append-syslog=0.7.0", "logforth=0.33.0"]).unwrap();
+        validate(&["logforth-layout-text=0.6.1"]).unwrap();
+    }
+
+    #[test]
+    fn facade_can_catch_up_after_appender_release() {
+        let ordered = [
+            package("logforth-syslog", "0.2.0", &[]),
+            package("logforth-append-syslog", "0.7.0", &["logforth-syslog"]),
+            package("logforth", "0.32.0", &["logforth-append-syslog"]),
+        ];
+        let tags = ordered.iter().map(PackageInfo::tag).collect();
+        let archived = BTreeMap::from([
+            (
+                "logforth-append-syslog".into(),
+                versions(&["logforth-syslog=0.2.0"]),
+            ),
+            (
+                "logforth".into(),
+                versions(&["logforth-append-syslog=0.6.0"]),
+            ),
+        ]);
+        let validate = |spec| {
+            validate_breaking_propagation(
+                &ordered,
+                &tags,
+                &BTreeMap::new(),
+                &archived,
+                &versions(&[spec]),
+            )
+        };
+        assert!(validate("logforth=0.32.1").is_err());
+        validate("logforth=0.33.0").unwrap();
+    }
+
+    #[test]
+    fn breaking_fragment_requires_breaking_bump_only_after_initial_release() {
+        let ordered = [package("logforth-syslog", "0.1.0", &[])];
+        let tags = BTreeSet::from([ordered[0].tag()]);
+        let impacts = BTreeMap::from([("logforth-syslog".into(), ChangeImpact::Breaking)]);
+        let validate = |tags: &BTreeSet<String>, spec| {
+            validate_breaking_propagation(
+                &ordered,
+                tags,
+                &impacts,
+                &BTreeMap::new(),
+                &versions(&[spec]),
+            )
+        };
+        assert!(validate(&tags, "logforth-syslog=0.1.1").is_err());
+        validate(&tags, "logforth-syslog=0.2.0").unwrap();
+        validate(&BTreeSet::new(), "logforth-syslog=0.1.0").unwrap();
+    }
+
+    #[test]
+    fn private_breaking_change_only_requires_a_layout_patch_across_batches() {
+        let ordered = [
+            package("logforth-logfmt", "0.2.0", &[]),
+            package("logforth-layout-logfmt", "0.6.0", &["logforth-logfmt"]),
+            package("logforth", "0.32.0", &["logforth-layout-logfmt"]),
+        ];
+        let tags = ordered.iter().map(PackageInfo::tag).collect();
+        let impacts = BTreeMap::new();
+        let archived = BTreeMap::from([(
+            "logforth-layout-logfmt".into(),
+            versions(&["logforth-logfmt=0.1.0"]),
+        )]);
+        let planned = compute_release_plan(&ordered, &tags, &impacts, &archived);
+        assert_eq!(
+            planned["logforth-layout-logfmt"].version,
+            Version::new(0, 6, 1)
+        );
+        assert_ne!(
+            planned.get("logforth").and_then(|p| p.impact),
+            Some(ChangeImpact::Breaking)
+        );
+        let plan = versions(&["logforth-layout-logfmt=0.6.1"]);
+        validate_breaking_propagation(&ordered, &tags, &impacts, &archived, &plan).unwrap();
+    }
 }
