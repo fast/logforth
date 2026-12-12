@@ -1,6 +1,6 @@
 # Logforth Fastrace Context
 
-`logforth-context-fastrace` provides [`FastraceContext`](https://docs.rs/logforth-context-fastrace/0.1.0/logforth_context_fastrace/struct.FastraceContext.html), implementing `Context` by reading the active thread-local [`fastrace`](https://crates.io/crates/fastrace) span context.
+`logforth-context-fastrace` provides [`FastraceContext`](https://docs.rs/logforth-context-fastrace/0.6.0/logforth_context_fastrace/struct.FastraceContext.html), implementing `Context` by reading the active thread-local [`fastrace`](https://crates.io/crates/fastrace) span context.
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `context-fastrace` feature. Depend on `logforth-context-fastrace` directly when composing split `logforth-*` crates onto `logforth-core`.
 
@@ -20,14 +20,16 @@ use logforth_context_fastrace::FastraceContext;
 use logforth_core::LoggerBuilder;
 use logforth_core::append::Stderr;
 
-let logger = LoggerBuilder::new()
-    .context(FastraceContext::new())
-    .append(Stderr::new())
-    .build();
+fn main() {
+    let logger = LoggerBuilder::new()
+        .context(FastraceContext::new())
+        .append(Stderr::new())
+        .build();
 
-let root = Span::root("handle_request", SpanContext::random());
-let _guard = root.set_local_parent();
-logforth_core::info!(logger, "processing request");
+    let root = Span::root("handle_request", SpanContext::random());
+    let _guard = root.set_local_parent();
+    logforth_core::info!(logger, "processing request");
+}
 ```
 
 ## Emitted keys
@@ -44,7 +46,7 @@ When no local parent span is active (or when `fastrace/enable` is disabled), zer
 
 ## Documentation
 
-- [Rust API documentation](https://docs.rs/logforth-context-fastrace/0.1.0/logforth_context_fastrace/)
+- [Rust API documentation](https://docs.rs/logforth-context-fastrace/0.6.0/logforth_context_fastrace/)
 - [Logforth facade crate](https://docs.rs/logforth/0.32.0/logforth/)
 
 ## License

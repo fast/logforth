@@ -49,12 +49,11 @@
 //!
 //! ```no_run
 //! use logforth_append_opentelemetry::OpenTelemetryLog;
+//! use logforth_append_opentelemetry::opentelemetry::InstrumentationScope;
+//! use logforth_append_opentelemetry::opentelemetry_sdk::logs::SdkLoggerProvider;
 //! use logforth_core::LoggerBuilder;
-//! use opentelemetry::InstrumentationScope;
 //! use opentelemetry_otlp::LogExporter;
-//! use opentelemetry_sdk::logs::SdkLoggerProvider;
 //!
-//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! let exporter = LogExporter::builder().with_http().build()?;
 //! let provider = SdkLoggerProvider::builder()
 //!     .with_batch_exporter(exporter)
@@ -67,8 +66,7 @@
 //! // Retaining the provider lets main flush and shut down the batch exporter before exit,
 //! // even when the logger lives in a static.
 //! provider.shutdown()?;
-//! # Ok(())
-//! # }
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
@@ -125,12 +123,11 @@ const KEY_TRACE_FLAGS: &str = "trace_flags";
 ///
 /// ```no_run
 /// use logforth_append_opentelemetry::OpenTelemetryLog;
+/// use logforth_append_opentelemetry::opentelemetry::InstrumentationScope;
+/// use logforth_append_opentelemetry::opentelemetry_sdk::logs::SdkLoggerProvider;
 /// use logforth_core::LoggerBuilder;
-/// use opentelemetry::InstrumentationScope;
 /// use opentelemetry_otlp::LogExporter;
-/// use opentelemetry_sdk::logs::SdkLoggerProvider;
 ///
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// let exporter = LogExporter::builder().with_http().build()?;
 /// let provider = SdkLoggerProvider::builder()
 ///     .with_batch_exporter(exporter)
@@ -141,8 +138,7 @@ const KEY_TRACE_FLAGS: &str = "trace_flags";
 ///
 /// logforth_core::info!(logger, "service started");
 /// provider.shutdown()?;
-/// # Ok(())
-/// # }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug)]
 pub struct OpenTelemetryLog {

@@ -205,14 +205,14 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 [`logfmt`]: https://brandur.org/logfmt
 [`log`]: https://docs.rs/log/0.4.35/log/
 
-* Stream-based appenders such as `Stdout` and `File` format records through a `Layout`, whereas structured appenders such as `Journald` and `OpenTelemetryLog` encode record fields directly.
-* Well-known keys such as `trace_id` and `span_id` propagate trace context across contexts, layouts, and appenders; see [DESIGN.md](DESIGN.md#appendix-key-value-naming-conventions) for the full naming conventions.
+- Stream-based appenders such as `Stdout` and `File` format records through a `Layout`, whereas structured appenders such as `Journald` and `OpenTelemetryLog` encode record fields directly.
+- Well-known keys such as `trace_id` and `span_id` propagate trace context across contexts, layouts, and appenders; see [DESIGN.md](DESIGN.md#appendix-key-value-naming-conventions) for the full naming conventions.
 
 ## Extending Logforth
 
-* Implement [`Append`], [`Layout`], [`Filter`], [`Context`], or [`ErrorSink`] to add custom destinations, formats, filters, or context sources.
-* Peripheral components are also published as individual `logforth-*` crates over [`logforth-core`], alongside standalone [`logforth-logfmt`] and [`logforth-syslog`] libraries.
-* Browse the API reference on [docs.rs/logforth][docs-url], architectural guidelines in [DESIGN.md](DESIGN.md), and release notes in [CHANGELOG.md](CHANGELOG.md).
+- Implement [`Append`], [`Layout`], [`Filter`], [`Context`], or [`ErrorSink`] to add custom destinations, formats, filters, or context sources.
+- Peripheral components are also published as individual `logforth-*` crates over [`logforth-core`], alongside standalone [`logforth-logfmt`] and [`logforth-syslog`] libraries.
+- Browse the API reference on [docs.rs/logforth][docs-url], architectural guidelines in [DESIGN.md](DESIGN.md), and release notes in [CHANGELOG.md](CHANGELOG.md).
 
 [`Append`]: https://docs.rs/logforth-core/0.6.0/logforth_core/append/trait.Append.html
 [`Layout`]: https://docs.rs/logforth-core/0.6.0/logforth_core/layout/trait.Layout.html

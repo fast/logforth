@@ -10,7 +10,7 @@ Most applications can enable this crate through the [`logforth`](https://crates.
 cargo add logforth-core logforth-append-syslog
 ```
 
-```rust,no_run
+```rust
 use logforth_append_syslog::Facility;
 use logforth_append_syslog::SocketSyslogBuilder;
 use logforth_append_syslog::SyslogContext;
@@ -60,7 +60,7 @@ fn main() -> Result<(), logforth_core::error::Error> {
 
 With [`rustls`](https://docs.rs/rustls/0.23.42/rustls/):
 
-```rust,ignore
+```rust
 use std::io;
 use std::sync::Arc;
 use std::time::Duration;
@@ -92,7 +92,7 @@ fn build_rustls_syslog(tls_config: Arc<ClientConfig>) -> Result<SocketSyslog, lo
 
 With [`native-tls`](https://docs.rs/native-tls/0.2.18/native_tls/):
 
-```rust,ignore
+```rust
 use std::io;
 
 use logforth_append_syslog::SocketSyslog;

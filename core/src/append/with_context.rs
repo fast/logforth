@@ -29,6 +29,7 @@ use crate::record::Record;
 /// # Examples
 ///
 /// ```
+/// use logforth_core::LoggerBuilder;
 /// use logforth_core::append::Filtered;
 /// use logforth_core::append::Stderr;
 /// use logforth_core::append::WithContext;
@@ -37,7 +38,7 @@ use crate::record::Record;
 ///
 /// let warnings = Filtered::new(Stderr::new()).filter(LevelFilter::MoreSevereEqual(Level::Warn));
 /// let sink = WithContext::new(warnings).fields([("destination", "alerts")]);
-/// let logger = logforth_core::builder().append(sink).build();
+/// let logger = LoggerBuilder::new().append(sink).build();
 /// logforth_core::warn!(logger, "disk space low");
 /// ```
 #[derive(Debug)]

@@ -6,11 +6,11 @@
 > Most applications do not need to depend on `logforth-bridge-log` or construct `LogBridge` directly. Enable the `starter-log` feature on the [`logforth`](https://crates.io/crates/logforth) facade crate and use [`logforth::starter_log`](https://docs.rs/logforth/0.32.0/logforth/starter_log/index.html) instead:
 >
 > ```shell
-> cargo add logforth --features starter-log
 > cargo add log
+> cargo add logforth --features starter-log
 > ```
 >
-> ```rust,ignore
+> ```rust
 > fn main() {
 >     // Preset driven by `RUST_LOG` (defaults to `error`; run with `RUST_LOG=info`):
 >     logforth::starter_log::stderr().install();
@@ -26,7 +26,7 @@ Depend on `logforth-bridge-log` directly only when composing split `logforth-*` 
 cargo add logforth-core logforth-bridge-log
 ```
 
-```rust,no_run
+```rust
 use logforth_bridge_log::LogBridge;
 use logforth_bridge_log::log;
 use logforth_core::LoggerBuilder;
@@ -37,7 +37,7 @@ use logforth_core::record::Level;
 fn main() -> Result<(), logforth_core::error::Error> {
     let logger = LoggerBuilder::new()
         .filter(LevelFilter::MoreSevereEqual(Level::Info))
-        .append(Stderr::default())
+        .append(Stderr::new())
         .build();
 
     LogBridge::new(logger).try_install()?;

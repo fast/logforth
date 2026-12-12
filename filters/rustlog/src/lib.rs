@@ -64,14 +64,14 @@
 //!
 //! ```
 //! use logforth_core::LoggerBuilder;
-//! use logforth_core::append::Stderr;
+//! use logforth_core::append::Testing;
 //! use logforth_filter_rustlog::RustLogFilterBuilder;
 //!
 //! let builder = RustLogFilterBuilder::from_spec("info,my_app::db=debug,hyper=warn")?;
 //! let filter = builder.build();
 //! let logger = LoggerBuilder::new()
 //!     .filter(filter)
-//!     .append(Stderr::new())
+//!     .append(Testing::new())
 //!     .build();
 //! # drop(logger);
 //! # Ok::<(), logforth_core::error::Error>(())

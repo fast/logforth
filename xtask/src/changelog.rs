@@ -783,17 +783,19 @@ fn crate_history(
     from: Option<&Version>,
     to: Option<&Version>,
 ) -> Result<String, String> {
-    let comp_deps = workspace
-        .transitive_deps
-        .get(name)
-        .ok_or_else(|| format!("unknown publishable crate {name}"))?;
+    let comp_deps = workspace.transitive_deps.get(name);
+    if comp_deps.is_none() && !archive.contains_key(name) {
+        return Err(format!("unknown publishable crate {name}"));
+    }
     if let (Some(f), Some(t)) = (from, to)
         && f >= t
     {
         return Err(format!("expected --from ({f}) to be less than --to ({t})"));
     }
     let mut out = format!("# {name}\n");
-    if to.is_none() {
+    if to.is_none()
+        && let Some(comp_deps) = comp_deps
+    {
         out.push_str("\n## Unreleased\n");
         let mut entries = Vec::new();
         for fragment in fragments.values() {

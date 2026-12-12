@@ -17,16 +17,18 @@ use logforth_core::filter::LevelFilter;
 use logforth_core::record::Level;
 use logforth_filter_rustlog::RustLogFilterBuilder;
 
-fn build_logger() -> Result<logforth_core::Logger, logforth_core::error::Error> {
-    let builder = RustLogFilterBuilder::from_default_env_or("info,my_app::db=debug")?;
-    let filter = builder
+fn main() -> Result<(), logforth_core::error::Error> {
+    let filter = RustLogFilterBuilder::from_default_env_or("info,my_app::db=debug")?
         .prefix("hyper", LevelFilter::MoreSevereEqual(Level::Warn))
         .build();
 
-    Ok(LoggerBuilder::new()
+    let logger = LoggerBuilder::new()
         .filter(filter)
         .append(Stderr::new())
-        .build())
+        .build();
+
+    logforth_core::info!(logger, ["port" = 8080], "server listening");
+    Ok(())
 }
 ```
 

@@ -14,7 +14,7 @@
 
 [package]
 name = "logforth-context-task-local"
-version = "0.1.0"
+version = "0.6.0"
 
 description = "Task-local context for Logforth."
 documentation = "https://docs.rs/logforth-context-task-local"
