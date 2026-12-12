@@ -177,7 +177,7 @@ pub fn testing() -> LogStarter {
 #[must_use = "call `install` or `build` to finalize the starter logger"]
 pub struct LogStarter {
     sink: StarterSink,
-    filter: Option<Box<dyn Filter>>,
+    has_filter: bool,
     layout: Option<Box<dyn Layout>>,
     builder: LoggerBuilder,
 }
@@ -186,7 +186,7 @@ impl LogStarter {
     fn new(sink: StarterSink) -> Self {
         Self {
             sink,
-            filter: None,
+            has_filter: false,
             layout: None,
             builder: builder(),
         }
@@ -211,7 +211,10 @@ impl LogStarter {
         self
     }
 
-    /// Overrides the default `RUST_LOG` filter for the preset appender.
+    /// Adds a filter to the preset logger.
+    ///
+    /// The first call replaces the default `RUST_LOG` filter. Subsequent calls append filters
+    /// to the chain in registration order.
     ///
     /// # Examples
     ///
@@ -224,7 +227,8 @@ impl LogStarter {
     /// log::info!("This info message will be ignored.");
     /// ```
     pub fn filter(mut self, filter: impl Filter) -> Self {
-        self.filter = Some(Box::new(filter));
+        self.builder = self.builder.filter(filter);
+        self.has_filter = true;
         self
     }
 
@@ -288,15 +292,14 @@ impl LogStarter {
     pub fn try_build(self) -> Result<Logger, Error> {
         let Self {
             sink,
-            filter,
+            has_filter,
             layout,
-            builder,
+            mut builder,
         } = self;
 
-        let builder = match filter {
-            Some(filter) => builder.filter(filter),
-            None => builder.filter(RustLogFilterBuilder::from_default_env()?.build()),
-        };
+        if !has_filter {
+            builder = builder.filter(RustLogFilterBuilder::from_default_env()?.build());
+        }
         let builder = match layout {
             Some(layout) => sink.append_to(builder, layout),
             None => {
