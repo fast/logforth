@@ -44,7 +44,7 @@ When `SpanContext::current_local_parent()` returns a sampled span context (`samp
 | :------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `name`              | Extracted from a non-empty string `"event_name"` key in `Record::key_values()` when present, otherwise formatted `Record::payload()`.                                                             |
 | `timestamp_unix_ns` | Recorded natively by `fastrace` when the event is added to the span.                                                                                                                              |
-| `properties`        | `("level", record.level().name())`, optional `("message", ...)` when `"event_name"` was extracted with a non-empty payload, then remaining `Record::key_values()` and active `Diagnostic` fields. |
+| `properties`        | `("level", record.level().name())`, optional `("message", ...)` when `"event_name"` was extracted with a non-empty payload, then active `Diagnostic` fields and remaining `Record::key_values()`. |
 
 Otherwise (no sampled local parent span, or `fastrace/enable` off), the record is skipped.
 

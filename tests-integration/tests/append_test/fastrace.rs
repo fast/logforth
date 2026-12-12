@@ -108,9 +108,9 @@ fn fastrace_event_records_payloads_structured_fields_and_nested_spans_on_flush()
         first.properties,
         vec![
             (Cow::Borrowed("level"), Cow::Borrowed("INFO")),
+            (Cow::Borrowed("tenant"), Cow::Borrowed("acme")),
             (Cow::Borrowed("attempt"), Cow::Borrowed("1")),
             (Cow::Borrowed("cached"), Cow::Borrowed("true")),
-            (Cow::Borrowed("tenant"), Cow::Borrowed("acme")),
         ]
     );
 
@@ -123,8 +123,8 @@ fn fastrace_event_records_payloads_structured_fields_and_nested_spans_on_flush()
         second.properties,
         vec![
             (Cow::Borrowed("level"), Cow::Borrowed("WARN")),
-            (Cow::Borrowed("code"), Cow::Borrowed("429")),
             (Cow::Borrowed("tenant"), Cow::Borrowed("acme")),
+            (Cow::Borrowed("code"), Cow::Borrowed("429")),
         ]
     );
 }
