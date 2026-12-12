@@ -51,15 +51,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 Each `Record` is projected onto an `opentelemetry_sdk::logs::SdkLogRecord`:
 
-| `SdkLogRecord` field       | Source in Logforth                                                                                                                                                  |
-| :------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `timestamp`                | `Record::time()` (event creation time, preserved across `Async` queues and explicit `RecordBuilder::time`).                                                         |
-| `observed_timestamp`       | `SystemTime::now()` captured when `OpentelemetryLog::append` processes the record.                                                                                  |
-| `severity_number` / `text` | 1-to-1 mapping across all 24 `Level` variants (`Trace`..=`Fatal4` -> `Severity::Trace`..=`Severity::Fatal4`) and `Level::name()`.                                   |
-| `event_name`               | `Record::event_name()` (`Option<&'static str>`, for example via `event_name = "..."` in native macros or `RecordBuilder::event_name`).                              |
-| `body`                     | `AnyValue::String` from `Record::payload()` (omitted when empty), or custom `AnyValue` via `MakeBody` (such as `MakeBodyLayout`).                                   |
-| `trace_context`            | Extracted from `Diagnostic` `("trace_id", "span_id")` (32- and 16-digit non-zero hex) and optional boolean `"sampled"`.                                             |
-| `attributes`               | Present `code.module.name` (`module_path`), `code.file.path`, `code.line.number`, `code.column.number`, remaining `Diagnostic` entries, and `Record::key_values()`. |
+| `SdkLogRecord` field       | Source in Logforth                                                                                                                                                            |
+| :------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `timestamp`                | `Record::time()` (event creation time, preserved across `Async` queues and explicit `RecordBuilder::time`).                                                                   |
+| `observed_timestamp`       | `SystemTime::now()` captured when `OpentelemetryLog::append` processes the record.                                                                                            |
+| `severity_number` / `text` | 1-to-1 mapping across all 24 `Level` variants (`Trace`..=`Fatal4` -> `Severity::Trace`..=`Severity::Fatal4`) and `Level::name()`.                                             |
+| `event_name`               | Extracted from a non-empty static string `"event_name"` in `Record::key_values()` (for example a string literal or `kv::static_str`); non-static values remain in attributes. |
+| `body`                     | `AnyValue::String` from `Record::payload()` (omitted when empty), or custom `AnyValue` via `MakeBody` (such as `MakeBodyLayout`).                                             |
+| `trace_context`            | Extracted from `Diagnostic` `("trace_id", "span_id")` (32- and 16-digit non-zero hex) and optional boolean `"sampled"`.                                                       |
+| `attributes`               | Present `code.module.name` (`module_path`), `code.file.path`, `code.line.number`, `code.column.number`, remaining `Diagnostic` entries, and remaining `Record::key_values()`. |
 
 | `OpentelemetryLog` method   | Effect                                                                                                   |
 | :-------------------------- | :------------------------------------------------------------------------------------------------------- |

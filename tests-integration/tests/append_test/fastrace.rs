@@ -130,6 +130,54 @@ fn fastrace_event_records_payloads_structured_fields_and_nested_spans_on_flush()
 }
 
 #[test]
+fn fastrace_event_consumes_non_empty_string_event_names() {
+    let _ = global_spans();
+    let trace_id = TraceId(0x1004);
+    let logger = LoggerBuilder::new().append(FastraceEvent::new()).build();
+
+    {
+        let root = Span::root("orders", SpanContext::new(trace_id, SpanId(0)));
+        let _guard = root.set_local_parent();
+        logforth::info!(
+            logger,
+            ["event_name" = "order.created", "id" = 42u64],
+            "created order"
+        );
+        logforth::info!(logger, ["event_name" = "order.closed", "id" = 42u64]);
+        let dyn_name = String::from("order.dynamic");
+        logforth::info!(logger, ["event_name" = dyn_name]);
+        logforth::info!(logger, ["event_name" = ""], "fallback");
+    }
+    fastrace::flush();
+
+    let spans = spans_for_trace(trace_id);
+    let events = &spans[0].events;
+    assert_eq!(events.len(), 4);
+    let assert_event = |index: usize, name: &str, properties: &[(&str, &str)]| {
+        let event = &events[index];
+        assert_eq!(event.name, name);
+        let actual: Vec<_> = event
+            .properties
+            .iter()
+            .map(|(k, v)| (k.as_ref(), v.as_ref()))
+            .collect();
+        assert_eq!(actual, properties, "{name}");
+    };
+    assert_event(
+        0,
+        "order.created",
+        &[
+            ("level", "INFO"),
+            ("message", "created order"),
+            ("id", "42"),
+        ],
+    );
+    assert_event(1, "order.closed", &[("level", "INFO"), ("id", "42")]);
+    assert_event(2, "order.dynamic", &[("level", "INFO")]);
+    assert_event(3, "fallback", &[("level", "INFO"), ("event_name", "")]);
+}
+
+#[test]
 fn fastrace_event_skips_untraced_and_unsampled_logs_and_propagates_sampled_visitor_errors() {
     let _ = global_spans();
     let appender = FastraceEvent::new();

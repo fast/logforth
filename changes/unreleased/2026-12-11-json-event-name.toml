@@ -1,4 +1,0 @@
-changes = [
-  { category = "feature", text = "Serialize `Record::event_name()` as a top-level `\"event_name\"` field when present and omit it when unset." },
-]
-crates = ["logforth-layout-json"]

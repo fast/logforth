@@ -1,0 +1,4 @@
+changes = [
+  { category = "feature", text = "Extract a string `\"event_name\"` key from `Record::key_values()` as RFC 5424 `MSGID` in `SocketSyslog` (`-` when unset, empty, or non-string)." },
+]
+crates = ["logforth-append-syslog"]

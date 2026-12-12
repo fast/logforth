@@ -1,4 +1,0 @@
-changes = [
-  { category = "feature", text = "Forward `Record::event_name()` to OpenTelemetry log records via `LogRecord::set_event_name`." },
-]
-crates = ["logforth-append-opentelemetry"]
