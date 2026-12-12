@@ -297,9 +297,7 @@ impl Append for OpentelemetryLog {
                 Ok(())
             })?;
             let kvs = record.key_values();
-            if !kvs.is_empty() {
-                attributes.reserve(kvs.len());
-            }
+            attributes.reserve(kvs.len());
             for (key, value) in kvs {
                 if event_name.is_some() && key.as_str() == KEY_EVENT_NAME {
                     continue;
@@ -307,9 +305,7 @@ impl Append for OpentelemetryLog {
                 attributes.push((key_to_key(key), Some(value_to_any_value(value))));
             }
 
-            if attributes.is_empty() {
-                add_source_location(&mut log_record, record, |_| true);
-            } else if attributes.len() <= 16 {
+            if attributes.len() <= 16 {
                 for i in (0..attributes.len()).rev() {
                     let key = attributes[i].0.as_str();
                     if attributes[i + 1..]
