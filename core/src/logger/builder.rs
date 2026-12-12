@@ -17,9 +17,12 @@ use std::sync::Arc;
 use crate::Logger;
 use crate::append::Append;
 use crate::context::Context;
+use crate::context::ContextFields;
 use crate::error::ErrorSink;
 use crate::error::StderrErrorSink;
 use crate::filter::Filter;
+use crate::kv::KeyOwned;
+use crate::kv::ValueOwned;
 
 /// Creates an empty [`LoggerBuilder`] for configuring a logging pipeline.
 pub fn builder() -> LoggerBuilder {
@@ -81,6 +84,22 @@ impl LoggerBuilder {
     pub fn context(mut self, context: impl Context + 'static) -> Self {
         self.contexts.push(Arc::new(context));
         self
+    }
+
+    /// Registers owned context fields visible to all pipeline filters and appenders.
+    ///
+    /// Empty input is a no-op and does not allocate a context source.
+    pub fn fields<K, V, I>(self, kvs: I) -> Self
+    where
+        K: Into<KeyOwned>,
+        V: Into<ValueOwned>,
+        I: IntoIterator<Item = (K, V)>,
+    {
+        let fields = ContextFields::new(kvs);
+        if fields.is_empty() {
+            return self;
+        }
+        self.context(fields)
     }
 
     /// Registers an appender to receive records accepted by the pipeline at its enabled levels.

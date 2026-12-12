@@ -34,7 +34,7 @@ pub use self::fields::ContextFields;
 
 mod thread_local;
 pub use self::thread_local::ThreadLocalContext;
-pub use self::thread_local::ThreadLocalContextGuard;
+pub use self::thread_local::ThreadLocalGuard;
 
 mod impls;
 

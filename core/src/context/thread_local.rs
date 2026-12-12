@@ -50,12 +50,12 @@ thread_local! {
 /// This guard is `!Send` and `!Sync` because it operates on the creating thread's local storage.
 #[must_use = "dropping the guard immediately restores the previous thread-local context state"]
 #[derive(Debug)]
-pub struct ThreadLocalContextGuard {
+pub struct ThreadLocalGuard {
     id: u64,
     not_send: PhantomData<*const ()>,
 }
 
-impl Drop for ThreadLocalContextGuard {
+impl Drop for ThreadLocalGuard {
     fn drop(&mut self) {
         if self.id == 0 {
             return;
@@ -97,7 +97,7 @@ impl ThreadLocalContext {
     ///
     /// Nested scopes shadow outer values for the same key and restore them on drop, even if
     /// guards are dropped out of order.
-    pub fn scope<K, V, I>(kvs: I) -> ThreadLocalContextGuard
+    pub fn scope<K, V, I>(kvs: I) -> ThreadLocalGuard
     where
         K: Into<KeyOwned>,
         V: Into<ValueOwned>,
@@ -106,7 +106,7 @@ impl ThreadLocalContext {
         let entries: Box<[(KeyOwned, ValueOwned)]> =
             kvs.into_iter().map(|(k, v)| (k.into(), v.into())).collect();
         if entries.is_empty() {
-            return ThreadLocalContextGuard {
+            return ThreadLocalGuard {
                 id: 0,
                 not_send: PhantomData,
             };
@@ -122,7 +122,7 @@ impl ThreadLocalContext {
             })
             .unwrap_or(0);
 
-        ThreadLocalContextGuard {
+        ThreadLocalGuard {
             id,
             not_send: PhantomData,
         }

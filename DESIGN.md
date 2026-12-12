@@ -69,12 +69,12 @@ Logforth handles runtime operational failures such as I/O, rotation, serializati
 
 | Key             | Value Type     | Producers         | Consumers and Semantics                                                                                                           |
 | :-------------- | :------------- | :---------------- | :-------------------------------------------------------------------------------------------------------------------------------- |
-| `"trace_id"`    | `str` (32 hex) | `FastraceContext` | Extracted by `GoogleCloudLoggingLayout` (`logging.googleapis.com/trace`) and `OpentelemetryLog` (`LogRecord::set_trace_context`)  |
-| `"span_id"`     | `str` (16 hex) | `FastraceContext` | Extracted by `GoogleCloudLoggingLayout` (`logging.googleapis.com/spanId`) and `OpentelemetryLog` (`LogRecord::set_trace_context`) |
-| `"trace_flags"` | `str` (2 hex)  | `FastraceContext` | Extracted by `GoogleCloudLoggingLayout` (`logging.googleapis.com/trace_sampled`, bit 0) and `OpentelemetryLog` (`TraceFlags`)     |
+| `"trace_id"`    | `str` (32 hex) | `FastraceContext` | Extracted by `GoogleCloudLoggingLayout` (`logging.googleapis.com/trace`) and `OpenTelemetryLog` (`LogRecord::set_trace_context`)  |
+| `"span_id"`     | `str` (16 hex) | `FastraceContext` | Extracted by `GoogleCloudLoggingLayout` (`logging.googleapis.com/spanId`) and `OpenTelemetryLog` (`LogRecord::set_trace_context`) |
+| `"trace_flags"` | `str` (2 hex)  | `FastraceContext` | Extracted by `GoogleCloudLoggingLayout` (`logging.googleapis.com/trace_sampled`, bit 0) and `OpenTelemetryLog` (`TraceFlags`)     |
 
 ### Precedence and Reserved Top-Level Fields
 
-- Explicit `Record::key_values()` take precedence over ambient `Context` entries in flat or deduplicating targets: unique-key targets (`GoogleCloudLoggingLayout` and `OpentelemetryLog` by default) and machine-parsed flat streams (`LogfmtLayout` and `FastraceEvent`) emit active `Context` entries before `Record::key_values()` in source order so last-entry-wins consumers let explicit event fields override contexts.
+- Explicit `Record::key_values()` take precedence over ambient `Context` entries in flat or deduplicating targets: unique-key targets (`GoogleCloudLoggingLayout` and `OpenTelemetryLog` by default) and machine-parsed flat streams (`LogfmtLayout` and `FastraceEvent`) emit active `Context` entries before `Record::key_values()` in source order so last-entry-wins consumers let explicit event fields override contexts.
 - Human-readable layouts (`PlainTextLayout`, `TextLayout`), namespace-isolated nested layouts (`JsonLayout` with separate `attributes` and `context` objects), and multi-value sinks (`Journald`, followed by appender-wide extra fields) emit `Record::key_values()` before `Context` entries so event-specific fields appear immediately after the message without cross-source deduplication.
 - Flat layouts and protocol sinks emit record metadata and structured entries in a single flat namespace; avoid reusing reserved top-level field names such as `timestamp`, `level`, `severity`, `message`, `module`, `module_path`, `file`, `line`, `column`, `position`, or `code.*` when targeting flat sinks.

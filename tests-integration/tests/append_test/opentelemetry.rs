@@ -24,7 +24,7 @@ use logforth::LoggerBuilder;
 use logforth::append::Append;
 use logforth::append::opentelemetry::MakeBody;
 use logforth::append::opentelemetry::MakeBodyLayout;
-use logforth::append::opentelemetry::OpentelemetryLog;
+use logforth::append::opentelemetry::OpenTelemetryLog;
 use logforth::append::opentelemetry::opentelemetry::InstrumentationScope;
 use logforth::append::opentelemetry::opentelemetry::Key;
 use logforth::append::opentelemetry::opentelemetry::KeyValue;
@@ -70,7 +70,7 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
                 .build(),
         )
         .build();
-    let appender = OpentelemetryLog::new(
+    let appender = OpenTelemetryLog::new(
         InstrumentationScope::builder("scope-service").build(),
         provider.clone(),
     );
@@ -110,7 +110,7 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
 
     provider.force_flush().unwrap();
     let second_scope = InstrumentationScope::builder("billing").build();
-    OpentelemetryLog::new(second_scope.clone(), provider.clone())
+    OpenTelemetryLog::new(second_scope.clone(), provider.clone())
         .append(&custom_record, &())
         .unwrap();
     provider.force_flush().unwrap();
@@ -173,7 +173,7 @@ fn opentelemetry_appender_encodes_typed_attributes_and_context() {
     let provider = SdkLoggerProvider::builder()
         .with_batch_exporter(exporter.clone())
         .build();
-    let appender = OpentelemetryLog::new(
+    let appender = OpenTelemetryLog::new(
         InstrumentationScope::builder("typed-scope").build(),
         provider.clone(),
     );
@@ -270,7 +270,7 @@ fn opentelemetry_attribute_collisions_across_sources() {
         .with_simple_exporter(exporter.clone())
         .build();
     let appender = || {
-        OpentelemetryLog::new(
+        OpenTelemetryLog::new(
             InstrumentationScope::builder("attribute-collisions").build(),
             provider.clone(),
         )
@@ -334,7 +334,7 @@ fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_inv
     let provider = SdkLoggerProvider::builder()
         .with_batch_exporter(exporter.clone())
         .build();
-    let appender = OpentelemetryLog::new(
+    let appender = OpenTelemetryLog::new(
         InstrumentationScope::builder("trace-scope").build(),
         provider.clone(),
     );
@@ -457,7 +457,7 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
     let provider = SdkLoggerProvider::builder()
         .with_batch_exporter(exporter.clone())
         .build();
-    let appender = OpentelemetryLog::new(
+    let appender = OpenTelemetryLog::new(
         InstrumentationScope::builder("json-body").build(),
         provider.clone(),
     )
@@ -481,7 +481,7 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
     let provider = SdkLoggerProvider::builder()
         .with_batch_exporter(fail_exporter.clone())
         .build();
-    let fail_appender = OpentelemetryLog::new(
+    let fail_appender = OpenTelemetryLog::new(
         InstrumentationScope::builder("fail-body").build(),
         provider.clone(),
     )

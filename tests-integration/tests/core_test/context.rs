@@ -24,7 +24,7 @@ use logforth_core::builder;
 use logforth_core::context::Context;
 use logforth_core::context::ContextFields;
 use logforth_core::context::ThreadLocalContext;
-use logforth_core::context::ThreadLocalContextGuard;
+use logforth_core::context::ThreadLocalGuard;
 use logforth_core::error::Error;
 use logforth_core::kv::Key;
 use logforth_core::kv::Value;
@@ -233,7 +233,7 @@ fn thread_local_scopes_deduplicate_shadow_restore_out_of_order_and_isolate_threa
 fn thread_local_context_degrades_to_empty_during_tls_destructor_teardown() {
     struct TeardownLogger {
         logger: Logger,
-        held_guard: Option<ThreadLocalContextGuard>,
+        held_guard: Option<ThreadLocalGuard>,
         tag: &'static str,
     }
 

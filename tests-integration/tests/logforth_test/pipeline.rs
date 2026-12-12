@@ -117,7 +117,7 @@ fn multi_appender_pipeline_isolates_filters_context_and_sinks() {
         .append(
             WithContext::new(Filtered::new(audit).filter(filter))
                 .context(FastraceContext::new())
-                .with_fields([("service", "payments"), ("region", "us-east")]),
+                .fields([("service", "payments"), ("region", "us-east")]),
         )
         .append(
             WithContext::new(

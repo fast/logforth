@@ -36,7 +36,7 @@ use crate::record::Record;
 /// use logforth_core::record::Level;
 ///
 /// let warnings = Filtered::new(Stderr::new()).filter(LevelFilter::MoreSevereEqual(Level::Warn));
-/// let sink = WithContext::new(warnings).with_fields([("destination", "alerts")]);
+/// let sink = WithContext::new(warnings).fields([("destination", "alerts")]);
 /// let logger = logforth_core::builder().append(sink).build();
 /// logforth_core::warn!(logger, "disk space low");
 /// ```
@@ -64,7 +64,7 @@ impl WithContext {
     /// Adds owned context fields for records delivered to the wrapped appender.
     ///
     /// Empty input is a no-op and does not allocate a context source.
-    pub fn with_fields<K, V, I>(self, kvs: I) -> Self
+    pub fn fields<K, V, I>(self, kvs: I) -> Self
     where
         K: Into<KeyOwned>,
         V: Into<ValueOwned>,

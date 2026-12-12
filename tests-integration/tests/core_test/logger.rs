@@ -148,8 +148,10 @@ fn builder_method_order_is_commutative_while_preserving_chain_order() {
     let logger = builder()
         .append(first.clone())
         .context(ContextFields::new([("first_ctx", "1")]))
+        .fields(std::iter::empty::<(&str, &str)>())
         .filter(LevelFilter::MoreSevereEqual(Level::Info))
         .append(second.clone())
+        .fields([("region", "us-east")])
         .context(ContextFields::new([("second_ctx", "2")]))
         .filter(LevelFilter::NotEqual(Level::Warn))
         .build();
@@ -183,6 +185,7 @@ fn builder_method_order_is_commutative_while_preserving_chain_order() {
         first.events()[0].context,
         [
             ("first_ctx".to_owned(), "1".to_owned()),
+            ("region".to_owned(), "us-east".to_owned()),
             ("second_ctx".to_owned(), "2".to_owned()),
         ]
     );
@@ -289,8 +292,8 @@ fn appender_context_is_visible_only_inside_the_wrapper() {
                     .filter(LevelFilter::Off),
             )
             .context(sampled.clone())
-            .with_fields(std::iter::empty::<(&str, &str)>())
-            .with_fields([("destination", "alerts")]),
+            .fields(std::iter::empty::<(&str, &str)>())
+            .fields([("destination", "alerts")]),
         )
         .append(
             Filtered::new(WithContext::new(outside.clone()).context(sampled))

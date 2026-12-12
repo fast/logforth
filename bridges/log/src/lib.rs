@@ -55,7 +55,7 @@
 //!   number, so [`Record::column()`](logforth_core::record::Record::column) returns `None` for
 //!   bridged records. `PlainTextLayout`, `TextLayout`, and `LogfmtLayout` render the missing column
 //!   as `:0` when displaying the file location. `JsonLayout` omits `"column"`, and
-//!   `OpentelemetryLog` omits `"code.column.number"`.
+//!   `OpenTelemetryLog` omits `"code.column.number"`.
 //! - **Structured [`log::kv`]**. Primitives and borrowed strings are forwarded directly. The
 //!   optional `serde` Cargo feature preserves nested maps, lists, byte buffers, and enum variants
 //!   captured via `:serde`. Without it, those values fall back to `Display` formatting.

@@ -152,7 +152,7 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 |           | [`Async`], [`AsyncGuard`]                                             | `append-async`                   | Offload downstream appender I/O onto a background worker thread.                 |
 |           | [`Journald`]                                                          | `append-journald`                | Send structured log entries directly to `systemd-journald` on Unix.              |
 |           | [`SocketSyslog`], [`PosixSyslog`]                                     | `append-syslog`                  | Send logs to local or remote syslog daemons.                                     |
-|           | [`OpentelemetryLog`]                                                  | `append-opentelemetry`           | Export structured OpenTelemetry log batches with trace correlation.              |
+|           | [`OpenTelemetryLog`]                                                  | `append-opentelemetry`           | Export structured OpenTelemetry log batches with trace correlation.              |
 |           | [`FastraceEvent`]                                                     | `append-fastrace`                | Attach log records as events on active [`fastrace`] spans.                       |
 | Layouts   | [`PlainTextLayout`]                                                   | *built-in*                       | Minimal uncolored text output.                                                   |
 |           | [`TextLayout`]                                                        | `layout-text`                    | Human-readable text with timestamps and optional ANSI colors.                    |
@@ -183,7 +183,7 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 [`Journald`]: https://docs.rs/logforth/0.32.0/logforth/append/journald/struct.Journald.html
 [`SocketSyslog`]: https://docs.rs/logforth/0.32.0/logforth/append/syslog/struct.SocketSyslog.html
 [`PosixSyslog`]: https://docs.rs/logforth/0.32.0/logforth/append/syslog/struct.PosixSyslog.html
-[`OpentelemetryLog`]: https://docs.rs/logforth/0.32.0/logforth/append/opentelemetry/struct.OpentelemetryLog.html
+[`OpenTelemetryLog`]: https://docs.rs/logforth/0.32.0/logforth/append/opentelemetry/struct.OpenTelemetryLog.html
 [`FastraceEvent`]: https://docs.rs/logforth/0.32.0/logforth/append/fastrace/struct.FastraceEvent.html
 [`PlainTextLayout`]: https://docs.rs/logforth/0.32.0/logforth/layout/struct.PlainTextLayout.html
 [`TextLayout`]: https://docs.rs/logforth/0.32.0/logforth/layout/text/struct.TextLayout.html
@@ -205,7 +205,7 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 [`logfmt`]: https://brandur.org/logfmt
 [`log`]: https://docs.rs/log/0.4.35/log/
 
-* Stream-based appenders such as `Stdout` and `File` format records through a `Layout`, whereas structured appenders such as `Journald` and `OpentelemetryLog` encode record fields directly.
+* Stream-based appenders such as `Stdout` and `File` format records through a `Layout`, whereas structured appenders such as `Journald` and `OpenTelemetryLog` encode record fields directly.
 * Well-known keys such as `trace_id` and `span_id` propagate trace context across contexts, layouts, and appenders; see [DESIGN.md](DESIGN.md#appendix-key-value-naming-conventions) for the full naming conventions.
 
 ## Extending Logforth

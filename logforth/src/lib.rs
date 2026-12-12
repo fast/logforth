@@ -92,7 +92,7 @@
 //! | `append-fastrace`             | `append::fastrace` (`FastraceEvent`)                                                                   |
 //! | `append-file`                 | `append::file` (`File`, `FileBuilder`)                                                                 |
 //! | `append-journald`             | `append::journald` (`Journald`) on Unix                                                                |
-//! | `append-opentelemetry`        | `append::opentelemetry` (`OpentelemetryLog`, `MakeBody`, `MakeBodyLayout`)                             |
+//! | `append-opentelemetry`        | `append::opentelemetry` (`OpenTelemetryLog`, `MakeBody`, `MakeBodyLayout`)                             |
 //! | `append-syslog`               | `append::syslog` (`SocketSyslog`, `PosixSyslog` on Unix)                                               |
 //! | `layout-json`                 | `layout::json` (`JsonLayout`)                                                                          |
 //! | `layout-logfmt`               | `layout::logfmt` (`LogfmtLayout`)                                                                      |

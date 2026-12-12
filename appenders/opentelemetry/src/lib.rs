@@ -14,7 +14,7 @@
 
 //! OpenTelemetry Logs integration for Logforth.
 //!
-//! [`OpentelemetryLog`] sends each [`Record`] to its [`SdkLoggerProvider`] as an [`SdkLogRecord`].
+//! [`OpenTelemetryLog`] sends each [`Record`] to its [`SdkLoggerProvider`] as an [`SdkLogRecord`].
 //!
 //! - `timestamp` records the event time from [`Record::time`]. `observed_timestamp` records when
 //!   the appender observes the event.
@@ -29,7 +29,7 @@
 //!   [`Record::module_path`], `code.file.path`, `code.line.number`, and `code.column.number`),
 //!   followed by context entries and then [`Record::key_values`]. By default only the last
 //!   occurrence of each key survives, in its original position.
-//!   [`OpentelemetryLog::allow_duplicate_keys`] retains every occurrence.
+//!   [`OpenTelemetryLog::allow_duplicate_keys`] retains every occurrence.
 //!
 //! Attribute values map to typed [`AnyValue`] variants for strings, booleans, bytes, floating-point
 //! numbers, and integers that fit in `i64`. Lists and maps convert recursively. Larger integers,
@@ -39,7 +39,7 @@
 //! Build an [`SdkLoggerProvider`] with `with_batch_exporter`, `with_simple_exporter`, or a custom
 //! [`LogProcessor`](opentelemetry_sdk::logs::LogProcessor). Use [`Resource`](opentelemetry_sdk::Resource)
 //! to describe the service. To share one pipeline across channels, pass a provider clone and a
-//! distinct [`InstrumentationScope`] to each [`OpentelemetryLog::new`] call. The provider shuts
+//! distinct [`InstrumentationScope`] to each [`OpenTelemetryLog::new`] call. The provider shuts
 //! down when its last reference drops. For a [`Logger`][logforth_core::Logger] stored in a
 //! `static`, retain a provider clone and call [`SdkLoggerProvider::shutdown`] before exit.
 //!
@@ -48,7 +48,7 @@
 //! # Examples
 //!
 //! ```no_run
-//! use logforth_append_opentelemetry::OpentelemetryLog;
+//! use logforth_append_opentelemetry::OpenTelemetryLog;
 //! use logforth_core::LoggerBuilder;
 //! use opentelemetry::InstrumentationScope;
 //! use opentelemetry_otlp::LogExporter;
@@ -60,7 +60,7 @@
 //!     .with_batch_exporter(exporter)
 //!     .build();
 //! let scope = InstrumentationScope::builder("my_service").build();
-//! let appender = OpentelemetryLog::new(scope, provider.clone());
+//! let appender = OpenTelemetryLog::new(scope, provider.clone());
 //! let logger = LoggerBuilder::new().append(appender).build();
 //!
 //! logforth_core::info!(logger, "service started");
@@ -124,7 +124,7 @@ const KEY_TRACE_FLAGS: &str = "trace_flags";
 /// # Examples
 ///
 /// ```no_run
-/// use logforth_append_opentelemetry::OpentelemetryLog;
+/// use logforth_append_opentelemetry::OpenTelemetryLog;
 /// use logforth_core::LoggerBuilder;
 /// use opentelemetry::InstrumentationScope;
 /// use opentelemetry_otlp::LogExporter;
@@ -136,7 +136,7 @@ const KEY_TRACE_FLAGS: &str = "trace_flags";
 ///     .with_batch_exporter(exporter)
 ///     .build();
 /// let scope = InstrumentationScope::builder("my_service").build();
-/// let appender = OpentelemetryLog::new(scope, provider.clone());
+/// let appender = OpenTelemetryLog::new(scope, provider.clone());
 /// let logger = LoggerBuilder::new().append(appender).build();
 ///
 /// logforth_core::info!(logger, "service started");
@@ -145,13 +145,13 @@ const KEY_TRACE_FLAGS: &str = "trace_flags";
 /// # }
 /// ```
 #[derive(Debug)]
-pub struct OpentelemetryLog {
+pub struct OpenTelemetryLog {
     logger: SdkLogger,
     make_body: Option<Box<dyn MakeBody>>,
     allow_duplicate_keys: bool,
 }
 
-impl OpentelemetryLog {
+impl OpenTelemetryLog {
     /// Creates an appender for the supplied instrumentation scope.
     ///
     /// Start with `InstrumentationScope::builder("name")` and optionally set metadata with
@@ -161,7 +161,7 @@ impl OpentelemetryLog {
     /// # Examples
     ///
     /// ```
-    /// use logforth_append_opentelemetry::OpentelemetryLog;
+    /// use logforth_append_opentelemetry::OpenTelemetryLog;
     /// use opentelemetry::InstrumentationScope;
     /// use opentelemetry_sdk::logs::SdkLoggerProvider;
     ///
@@ -169,11 +169,11 @@ impl OpentelemetryLog {
     /// let scope = InstrumentationScope::builder("billing")
     ///     .with_version("1.2")
     ///     .build();
-    /// let appender = OpentelemetryLog::new(scope, provider);
+    /// let appender = OpenTelemetryLog::new(scope, provider);
     /// ```
     pub fn new(scope: InstrumentationScope, provider: SdkLoggerProvider) -> Self {
         let logger = provider.logger_with_scope(scope);
-        OpentelemetryLog {
+        OpenTelemetryLog {
             logger,
             make_body: None,
             allow_duplicate_keys: false,
@@ -188,13 +188,13 @@ impl OpentelemetryLog {
     ///
     /// ```
     /// use logforth_append_opentelemetry::MakeBodyLayout;
-    /// use logforth_append_opentelemetry::OpentelemetryLog;
+    /// use logforth_append_opentelemetry::OpenTelemetryLog;
     /// use logforth_layout_json::JsonLayout;
     /// use opentelemetry::InstrumentationScope;
     /// use opentelemetry_sdk::logs::SdkLoggerProvider;
     ///
     /// let provider = SdkLoggerProvider::builder().build();
-    /// let appender = OpentelemetryLog::new(
+    /// let appender = OpenTelemetryLog::new(
     ///     InstrumentationScope::builder("my_service").build(),
     ///     provider,
     /// )
@@ -213,13 +213,13 @@ impl OpentelemetryLog {
     /// # Examples
     ///
     /// ```
-    /// use logforth_append_opentelemetry::OpentelemetryLog;
+    /// use logforth_append_opentelemetry::OpenTelemetryLog;
     /// use opentelemetry::InstrumentationScope;
     /// use opentelemetry_sdk::logs::SdkLoggerProvider;
     ///
     /// let scope = InstrumentationScope::builder("billing").build();
     /// let provider = SdkLoggerProvider::builder().build();
-    /// let appender = OpentelemetryLog::new(scope, provider).allow_duplicate_keys();
+    /// let appender = OpenTelemetryLog::new(scope, provider).allow_duplicate_keys();
     /// ```
     pub fn allow_duplicate_keys(mut self) -> Self {
         self.allow_duplicate_keys = true;
@@ -227,7 +227,7 @@ impl OpentelemetryLog {
     }
 }
 
-impl Append for OpentelemetryLog {
+impl Append for OpenTelemetryLog {
     fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
         let mut log_record = self.logger.create_log_record();
         log_record.set_timestamp(record.time());
@@ -396,7 +396,7 @@ fn log_level_to_otel_severity(level: Level) -> opentelemetry::logs::Severity {
 ///
 /// ```
 /// use logforth_append_opentelemetry::MakeBody;
-/// use logforth_append_opentelemetry::OpentelemetryLog;
+/// use logforth_append_opentelemetry::OpenTelemetryLog;
 /// use logforth_append_opentelemetry::opentelemetry::logs::AnyValue;
 /// use logforth_core::context::Context;
 /// use logforth_core::error::Error;
@@ -420,7 +420,7 @@ fn log_level_to_otel_severity(level: Level) -> opentelemetry::logs::Severity {
 /// }
 ///
 /// let provider = SdkLoggerProvider::builder().build();
-/// OpentelemetryLog::new(
+/// OpenTelemetryLog::new(
 ///     InstrumentationScope::builder("my_service").build(),
 ///     provider,
 /// )

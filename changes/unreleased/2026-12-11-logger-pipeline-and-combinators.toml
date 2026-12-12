@@ -1,6 +1,6 @@
 changes = [
   { category = "breaking", text = "Remove `Dispatch`, `DispatchBuilder`, and `LoggerBuilder::dispatch`; register pipeline-wide filters, contexts, and appenders directly on `LoggerBuilder` and compose per-appender filters or contexts with `append::Filtered` and `append::WithContext`." },
-  { category = "feature", text = "Add `append::Filtered` and `append::WithContext` (including `WithContext::with_fields`) combinators for per-appender filter chains and contexts." },
+  { category = "feature", text = "Add `append::Filtered` and `append::WithContext` (including `WithContext::fields`) combinators for per-appender filter chains and contexts, along with `LoggerBuilder::fields`." },
   { category = "feature", text = "Add `Logger::with_fields` and `Logger::with_context` to derive lightweight context-bound handles sharing an immutable pipeline." },
   { category = "feature", text = "Add `record::LevelMask` and `Append::level_mask` (forwarded through `Box`, `Arc`, and `&'static T`) for build-time per-appender level pruning." },
   { category = "feature", text = "Add `ContextFields::len` and `ContextFields::is_empty`." },
