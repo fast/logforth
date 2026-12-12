@@ -33,7 +33,7 @@ use logforth::append::syslog::SyslogContext;
 use logforth::append::syslog::SyslogFormat;
 use logforth::append::syslog::jiff::tz::TimeZone;
 use logforth::diagnostic::Diagnostic;
-use logforth::diagnostic::StaticDiagnostic;
+use logforth::diagnostic::OwnedDiagnostic;
 use logforth::error::Error;
 use logforth::layout::Layout;
 use logforth::layout::json::JsonLayout;
@@ -199,7 +199,7 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_propagates_layout_error
     stream.set_read_timeout(TIMEOUT).unwrap();
     let mut reader = BufReader::new(stream);
     let logger = LoggerBuilder::new()
-        .diagnostic(StaticDiagnostic::new([("region", "us-west")]))
+        .diagnostic(OwnedDiagnostic::new([("region", "us-west")]))
         .append(appender)
         .build();
     logforth::info!(logger, ["order" = 42u64], "created");

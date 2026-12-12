@@ -19,7 +19,7 @@ use std::time::SystemTime;
 use logforth_core::append::Testing;
 use logforth_core::builder;
 use logforth_core::diagnostic::Diagnostic;
-use logforth_core::diagnostic::StaticDiagnostic;
+use logforth_core::diagnostic::OwnedDiagnostic;
 use logforth_core::error::Error;
 use logforth_core::filter::LevelFilter;
 use logforth_core::kv::Key;
@@ -226,7 +226,7 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
         (Key::new("port"), Value::u64(8080)),
         (Key::new("raw"), Value::bytes(b"\x00\nA")),
     ];
-    let diags = StaticDiagnostic::new([("env", "prod")]);
+    let diags = OwnedDiagnostic::new([("env", "prod")]);
     let host = "0.0.0.0";
 
     let layout = PlainTextLayout::default();

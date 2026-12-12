@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use crate::append::Append;
 use crate::diagnostic::Diagnostic;
-use crate::diagnostic::StaticDiagnostic;
+use crate::diagnostic::OwnedDiagnostic;
 use crate::error::Error;
 use crate::error::ErrorSink;
 use crate::filter::Filter;
@@ -187,7 +187,7 @@ impl Logger {
         }
     }
 
-    /// Derives a handle with additional owned fields supplied by a [`StaticDiagnostic`].
+    /// Derives a handle with additional owned fields supplied by a [`OwnedDiagnostic`].
     ///
     /// Empty input returns a clone of this handle. A no-op logger skips iteration altogether.
     ///
@@ -210,7 +210,7 @@ impl Logger {
         if self.state.is_none() {
             return Self::noop();
         }
-        let diagnostic = StaticDiagnostic::new(kvs);
+        let diagnostic = OwnedDiagnostic::new(kvs);
         if diagnostic.is_empty() {
             return self.clone();
         }

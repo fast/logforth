@@ -24,7 +24,7 @@ use logforth_core::append::Filtered;
 use logforth_core::append::WithDiagnostic;
 use logforth_core::builder;
 use logforth_core::diagnostic::Diagnostic;
-use logforth_core::diagnostic::StaticDiagnostic;
+use logforth_core::diagnostic::OwnedDiagnostic;
 use logforth_core::diagnostic::ThreadLocalDiagnostic;
 use logforth_core::error::BlackHoleErrorSink;
 use logforth_core::error::Error;
@@ -107,10 +107,10 @@ fn deriving_from_noop_skips_field_iteration() {
 fn derived_handles_inherit_ordered_context_and_isolate_siblings() {
     let sink = RecordingAppender::default();
     let base = builder()
-        .diagnostic(StaticDiagnostic::new([("service", "api")]))
+        .diagnostic(OwnedDiagnostic::new([("service", "api")]))
         .append(sink.clone())
         .build();
-    let parent = base.with_diagnostic(StaticDiagnostic::new([("tenant", "acme")]));
+    let parent = base.with_diagnostic(OwnedDiagnostic::new([("tenant", "acme")]));
     let first = parent.with_fields([("request", "first")]);
     let second = parent.with_fields([("request", "second")]);
 
@@ -147,10 +147,10 @@ fn builder_method_order_is_commutative_while_preserving_chain_order() {
     // to both appenders in registration order.
     let logger = builder()
         .append(first.clone())
-        .diagnostic(StaticDiagnostic::new([("first_diag", "1")]))
+        .diagnostic(OwnedDiagnostic::new([("first_diag", "1")]))
         .filter(LevelFilter::MoreSevereEqual(Level::Info))
         .append(second.clone())
-        .diagnostic(StaticDiagnostic::new([("second_diag", "2")]))
+        .diagnostic(OwnedDiagnostic::new([("second_diag", "2")]))
         .filter(LevelFilter::NotEqual(Level::Warn))
         .build();
 
@@ -283,7 +283,7 @@ fn appender_diagnostics_are_visible_only_inside_the_wrapper() {
     let inside = RecordingAppender::default();
     let outside = RecordingAppender::default();
     let sibling = RecordingAppender::default();
-    let sampled = StaticDiagnostic::new([("sampled", true)]);
+    let sampled = OwnedDiagnostic::new([("sampled", true)]);
     let logger = builder()
         .append(
             WithDiagnostic::new(
@@ -291,7 +291,9 @@ fn appender_diagnostics_are_visible_only_inside_the_wrapper() {
                     .filter(SampledDebugPromoter)
                     .filter(LevelFilter::Off),
             )
-            .diagnostic(sampled.clone()),
+            .diagnostic(sampled.clone())
+            .with_fields(std::iter::empty::<(&str, &str)>())
+            .with_fields([("destination", "alerts")]),
         )
         .append(
             Filtered::new(WithDiagnostic::new(outside.clone()).diagnostic(sampled))
@@ -303,6 +305,13 @@ fn appender_diagnostics_are_visible_only_inside_the_wrapper() {
 
     logforth_core::debug!(logger, "scoped");
     assert_eq!(inside.payloads(), ["scoped"]);
+    assert_eq!(
+        inside.events()[0].diagnostics,
+        [
+            ("sampled".to_owned(), "true".to_owned()),
+            ("destination".to_owned(), "alerts".to_owned()),
+        ]
+    );
     assert!(outside.payloads().is_empty());
     assert_eq!(sibling.payloads(), ["scoped"]);
     assert!(sibling.events()[0].diagnostics.is_empty());
@@ -477,8 +486,8 @@ impl Layout for PrefixLayout {
 fn pointer_forwarding_covers_box_arc_and_static_across_all_five_traits() {
     static STATIC_FILTER: SubstringRejectFilter = SubstringRejectFilter("drop-static");
     static STATIC_LAYOUT: PrefixLayout = PrefixLayout("static");
-    static STATIC_DIAG: LazyLock<StaticDiagnostic> =
-        LazyLock::new(|| StaticDiagnostic::new([("origin", "static")]));
+    static STATIC_DIAG: LazyLock<OwnedDiagnostic> =
+        LazyLock::new(|| OwnedDiagnostic::new([("origin", "static")]));
     static STATIC_APPEND: LazyLock<RecordingAppender> =
         LazyLock::new(|| RecordingAppender::with_layout(&STATIC_LAYOUT));
     static STATIC_ERROR_SINK: LazyLock<RecordingErrorSink> =
@@ -486,7 +495,7 @@ fn pointer_forwarding_covers_box_arc_and_static_across_all_five_traits() {
 
     let arc_filter: Arc<dyn Filter> = Arc::new(SubstringRejectFilter("drop-arc"));
     let arc_layout: Arc<dyn Layout> = Arc::new(PrefixLayout("arc"));
-    let arc_diag = Arc::new(StaticDiagnostic::new([("tenant", "acme")]));
+    let arc_diag = Arc::new(OwnedDiagnostic::new([("tenant", "acme")]));
     let arc_append = Arc::new(RecordingAppender::with_layout(arc_layout));
     let errors = RecordingErrorSink::default();
     let arc_error_sink: Arc<dyn ErrorSink> = Arc::new(errors.clone());
@@ -494,7 +503,7 @@ fn pointer_forwarding_covers_box_arc_and_static_across_all_five_traits() {
     let boxed_records = RecordingAppender::with_layout(box_layout);
     let box_append: Box<dyn Append> = Box::new(boxed_records.clone());
     let box_filter: Box<dyn Filter> = Box::new(SubstringRejectFilter("drop-box"));
-    let box_diag: Box<dyn Diagnostic> = Box::new(StaticDiagnostic::new([("origin", "box")]));
+    let box_diag: Box<dyn Diagnostic> = Box::new(OwnedDiagnostic::new([("origin", "box")]));
     let box_error_sink: Box<dyn ErrorSink> = Box::new(arc_error_sink);
     let box_logger = builder()
         .error_sink(box_error_sink)

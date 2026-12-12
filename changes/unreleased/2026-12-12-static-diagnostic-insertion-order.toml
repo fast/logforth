@@ -1,4 +1,4 @@
 changes = [
-  { category = "breaking", text = "Remove `StaticDiagnostic::insert` and `StaticDiagnostic::remove`, and store entries in insertion order without deduplication instead of ascending lexicographic key order; construct `StaticDiagnostic` with `StaticDiagnostic::new`." },
+  { category = "breaking", text = "Rename `StaticDiagnostic` to `OwnedDiagnostic`, remove `insert` and `remove`, and store entries in insertion order without deduplication instead of ascending lexicographic key order; construct `OwnedDiagnostic` with `OwnedDiagnostic::new`." },
 ]
 crates = ["logforth-core"]

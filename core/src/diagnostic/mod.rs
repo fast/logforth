@@ -29,8 +29,8 @@ use std::sync::Arc;
 use crate::error::Error;
 use crate::kv;
 
-mod static_global;
-pub use self::static_global::StaticDiagnostic;
+mod owned;
+pub use self::owned::OwnedDiagnostic;
 
 mod thread_local;
 pub use self::thread_local::ThreadLocalDiagnostic;

@@ -17,7 +17,7 @@ Most applications should depend on the [`logforth`](https://crates.io/crates/log
 
 ## Quick start
 
-`logforth-core` carries zero mandatory third-party dependencies and includes built-in console/test appenders (`Stdout`, `Stderr`, `Testing`), `PlainTextLayout`, `LevelFilter`, `StaticDiagnostic`, `ThreadLocalDiagnostic`, and `StderrErrorSink` / `BlackHoleErrorSink`:
+`logforth-core` carries zero mandatory third-party dependencies and includes built-in console/test appenders (`Stdout`, `Stderr`, `Testing`), `PlainTextLayout`, `LevelFilter`, `OwnedDiagnostic`, `ThreadLocalDiagnostic`, and `StderrErrorSink` / `BlackHoleErrorSink`:
 
 ```shell
 cargo add logforth-core

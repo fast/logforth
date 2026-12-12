@@ -15,7 +15,7 @@
 use std::time::Duration;
 use std::time::SystemTime;
 
-use logforth::diagnostic::StaticDiagnostic;
+use logforth::diagnostic::OwnedDiagnostic;
 use logforth::kv::Key;
 use logforth::kv::Value;
 use logforth::layout::Layout;
@@ -104,7 +104,7 @@ fn logfmt_layout_formats_timestamps_precisions_and_location_omission() {
 fn logfmt_layout_maps_record_values_and_diagnostics() {
     let ts = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let layout = LogfmtLayout::new().utc().precision(0);
-    let diags = StaticDiagnostic::new([("env", "prod")]);
+    let diags = OwnedDiagnostic::new([("env", "prod")]);
 
     let list = [Value::i64(1), Value::str("two")];
     let kvs = [

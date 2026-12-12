@@ -31,7 +31,7 @@ mod logging {
     use logforth::append::asynchronous::Async;
     use logforth::append::asynchronous::AsyncBuilder;
     use logforth::append::asynchronous::AsyncGuard;
-    use logforth::diagnostic::StaticDiagnostic;
+    use logforth::diagnostic::OwnedDiagnostic;
     use logforth::error::Error;
     use logforth::filter::Filter;
     use logforth::filter::LevelFilter;
@@ -72,7 +72,7 @@ mod logging {
             json_sink: &Async,
             alert_sink: &Arc<Stderr>,
         ) -> Logger {
-            let context = StaticDiagnostic::new([("service", "warehouse"), ("channel", channel)]);
+            let context = OwnedDiagnostic::new([("service", "warehouse"), ("channel", channel)]);
             logforth::builder()
                 .diagnostic(context)
                 .append(Filtered::new(json_sink.clone()).filter(json_filter))

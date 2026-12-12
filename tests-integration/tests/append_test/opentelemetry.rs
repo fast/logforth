@@ -36,7 +36,7 @@ use logforth::append::opentelemetry::opentelemetry::logs::AnyValue;
 use logforth::append::opentelemetry::opentelemetry_sdk::logs::InMemoryLogExporter;
 use logforth::append::opentelemetry::opentelemetry_sdk::logs::SdkLogRecord;
 use logforth::diagnostic::Diagnostic;
-use logforth::diagnostic::StaticDiagnostic;
+use logforth::diagnostic::OwnedDiagnostic;
 use logforth::diagnostic::ThreadLocalDiagnostic;
 use logforth::diagnostic::fastrace::FastraceDiagnostic;
 use logforth::error::Error;
@@ -177,7 +177,7 @@ fn opentelemetry_appender_encodes_typed_attributes_and_diagnostics() {
         InstrumentationScope::builder("typed-scope").build(),
         provider.clone(),
     );
-    let diag = StaticDiagnostic::new([("env", "from-diag"), ("region", "us-east-1")]);
+    let diag = OwnedDiagnostic::new([("env", "from-diag"), ("region", "us-east-1")]);
 
     let logger = LoggerBuilder::new()
         .diagnostic(diag)
@@ -279,8 +279,8 @@ fn opentelemetry_attribute_collisions_across_sources() {
         )
     };
     let diags = [
-        StaticDiagnostic::new([("code.column.number", 20), ("code.line.number", 10)]),
-        StaticDiagnostic::new([("code.column.number", 21)]),
+        OwnedDiagnostic::new([("code.column.number", 20), ("code.line.number", 10)]),
+        OwnedDiagnostic::new([("code.column.number", 21)]),
     ];
     let fields = [
         (kv::Key::new("code.line.number"), Value::i64(30)),
@@ -392,10 +392,10 @@ fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_inv
     assert!(log.trace_context().is_none());
     assert_eq!(attrs_vec(&log), attributes);
 
-    let ids = StaticDiagnostic::new([("trace_id", trace_hex), ("span_id", span_hex)]);
-    let unsampled = StaticDiagnostic::new([("trace_flags", "00")]);
-    let sampled = StaticDiagnostic::new([("trace_flags", "01")]);
-    let extra = StaticDiagnostic::new([("trace_flags", "03")]);
+    let ids = OwnedDiagnostic::new([("trace_id", trace_hex), ("span_id", span_hex)]);
+    let unsampled = OwnedDiagnostic::new([("trace_flags", "00")]);
+    let sampled = OwnedDiagnostic::new([("trace_flags", "01")]);
+    let extra = OwnedDiagnostic::new([("trace_flags", "03")]);
     let ids = &ids as &dyn Diagnostic;
     for (diag, flags) in [
         (ids, None),
@@ -411,8 +411,8 @@ fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_inv
         assert!(attrs_vec(&log).is_empty());
     }
 
-    let unknown = StaticDiagnostic::new([("trace_flags", "unknown")]);
-    let ordinary = StaticDiagnostic::new([("sampled", false), ("trace_sampled", true)]);
+    let unknown = OwnedDiagnostic::new([("trace_flags", "unknown")]);
+    let ordinary = OwnedDiagnostic::new([("sampled", false), ("trace_sampled", true)]);
     let shadowed = [ids, &unsampled, &unknown, &ordinary];
     let log = emit(&bare, &shadowed);
     assert_eq!(log.trace_context().unwrap().trace_flags, None);

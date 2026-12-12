@@ -15,7 +15,7 @@
 use std::time::Duration;
 use std::time::SystemTime;
 
-use logforth::diagnostic::StaticDiagnostic;
+use logforth::diagnostic::OwnedDiagnostic;
 use logforth::kv::Key;
 use logforth::kv::Value;
 use logforth::layout::Layout;
@@ -33,7 +33,7 @@ fn text_layout_omits_separator_for_empty_payloads() {
     let no_ts = TextLayout::new().no_timestamp();
     let base = RecordBuilder::new().build();
     let kvs = [(Key::new("port"), Value::u64(8080))];
-    let diags = StaticDiagnostic::new([("env", "prod")]);
+    let diags = OwnedDiagnostic::new([("env", "prod")]);
     let empty = "";
     let payload = format_args!("{empty}");
     for record in [base.to_builder().payload(payload).build(), base] {
@@ -60,7 +60,7 @@ fn text_layout_omits_separator_for_empty_payloads() {
 fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
     let ts = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_700);
     let kvs = [(Key::new("port"), Value::u64(8080))];
-    let diags = StaticDiagnostic::new([("env", "prod")]);
+    let diags = OwnedDiagnostic::new([("env", "prod")]);
     let full = RecordBuilder::new()
         .time(ts)
         .level(Level::Info)

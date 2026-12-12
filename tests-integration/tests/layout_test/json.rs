@@ -16,7 +16,7 @@ use std::time::Duration;
 use std::time::SystemTime;
 
 use logforth::diagnostic::Diagnostic;
-use logforth::diagnostic::StaticDiagnostic;
+use logforth::diagnostic::OwnedDiagnostic;
 use logforth::error::Error;
 use logforth::kv;
 use logforth::kv::Key;
@@ -98,7 +98,7 @@ fn json_layout_formats_timestamps_precisions_and_location_omission() {
 fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
     let ts = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let layout = JsonLayout::new().utc().precision(0);
-    let diags = StaticDiagnostic::new([("env", "prod"), ("region", "us-east-1")]);
+    let diags = OwnedDiagnostic::new([("env", "prod"), ("region", "us-east-1")]);
 
     let nested_list = [Value::i64(1), Value::f64(f64::NAN), Value::str("ok")];
     let nested_map = [(Key::new("k"), Value::u64(3))];

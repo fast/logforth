@@ -19,7 +19,7 @@ use std::time::Duration;
 use logforth::LoggerBuilder;
 use logforth::append::Append;
 use logforth::append::journald::Journald;
-use logforth::diagnostic::StaticDiagnostic;
+use logforth::diagnostic::OwnedDiagnostic;
 use logforth::kv::Key;
 use logforth::kv::Value;
 use logforth::record::Level;
@@ -246,7 +246,7 @@ fn journald_sanitizes_field_names_preserves_binary_bytes_and_emits_multi_value_f
             ("_trusted", &b"escaped-extra"[..]),
         ]);
 
-    let diag = StaticDiagnostic::new([("env", "from-diag"), ("region", "ap-east-1")]);
+    let diag = OwnedDiagnostic::new([("env", "from-diag"), ("region", "ap-east-1")]);
 
     let long_ascii_key = "a".repeat(80);
     let long_escaped_key = format!("_{}", "b".repeat(80));

@@ -69,7 +69,7 @@ use std::thread::JoinHandle;
 
 use logforth_core::append::Append;
 use logforth_core::diagnostic::Diagnostic;
-use logforth_core::diagnostic::StaticDiagnostic;
+use logforth_core::diagnostic::OwnedDiagnostic;
 use logforth_core::error::Error;
 use logforth_core::error::ErrorSink;
 use logforth_core::error::StderrErrorSink;
@@ -125,7 +125,7 @@ impl Append for Async {
 
         let task = Task::Log(Box::new(LogTask {
             record: record.to_owned(),
-            diags: StaticDiagnostic::new(entries),
+            diags: OwnedDiagnostic::new(entries),
         }));
         self.intake.send_log(task)
     }
@@ -382,7 +382,7 @@ impl TaskSender {
 #[derive(Debug)]
 struct LogTask {
     record: RecordOwned,
-    diags: StaticDiagnostic,
+    diags: OwnedDiagnostic,
 }
 
 #[derive(Debug)]

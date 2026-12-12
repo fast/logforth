@@ -16,7 +16,7 @@ use std::time::Duration;
 use std::time::SystemTime;
 
 use logforth::diagnostic::Diagnostic;
-use logforth::diagnostic::StaticDiagnostic;
+use logforth::diagnostic::OwnedDiagnostic;
 use logforth::kv::Key;
 use logforth::kv::Value;
 use logforth::layout::Layout;
@@ -79,7 +79,7 @@ fn gcl_layout_maps_severity_bands_omits_empty_source_location_and_preserves_pref
 fn gcl_layout_routes_trace_fields_stringifies_labels_overrides_diags_and_preserves_128bit_numbers()
 {
     let ts = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-    let base_diags = StaticDiagnostic::new([
+    let base_diags = OwnedDiagnostic::new([
         ("trace_id", "0123456789abcdef0123456789abcdef"),
         ("span_id", "0011223344556677"),
         ("trace_flags", "00"),
@@ -87,7 +87,7 @@ fn gcl_layout_routes_trace_fields_stringifies_labels_overrides_diags_and_preserv
         ("label_override", "from-diag"),
         ("shared", "from-diag"),
     ]);
-    let flag_diags = StaticDiagnostic::new([("sampled", false), ("trace_sampled", true)]);
+    let flag_diags = OwnedDiagnostic::new([("sampled", false), ("trace_sampled", true)]);
     let composed_diags: [&dyn Diagnostic; 2] = [&base_diags, &flag_diags];
 
     let dynamic_label = String::from("canary");
@@ -141,11 +141,11 @@ fn gcl_layout_routes_trace_fields_stringifies_labels_overrides_diags_and_preserv
 #[test]
 fn gcl_layout_extracts_trace_context_only_from_diagnostics() {
     let layout = GoogleCloudLoggingLayout::new().trace_project_id("demo");
-    let ids = StaticDiagnostic::new([
+    let ids = OwnedDiagnostic::new([
         ("trace_id", "0123456789abcdef0123456789abcdef"),
         ("span_id", "0011223344556677"),
     ]);
-    let flags = StaticDiagnostic::new([("trace_flags", "03")]);
+    let flags = OwnedDiagnostic::new([("trace_flags", "03")]);
     let diags: [&dyn Diagnostic; 2] = [&ids, &flags];
     let kvs = [
         (
@@ -186,14 +186,14 @@ fn gcl_layout_routes_diagnostic_fields_after_invalid_id_overrides() {
         .level(Level::Info)
         .payload(format_args!("event"))
         .build();
-    let ids = StaticDiagnostic::new([
+    let ids = OwnedDiagnostic::new([
         ("trace_id", "0123456789abcdef0123456789abcdef"),
         ("span_id", "0011223344556677"),
     ]);
-    let flags = StaticDiagnostic::new([("trace_flags", "01")]);
-    let invalid_span = StaticDiagnostic::new([("span_id", "invalid")]);
-    let unknown = StaticDiagnostic::new([("trace_flags", "unknown")]);
-    let invalid_trace = StaticDiagnostic::new([("trace_id", "invalid")]);
+    let flags = OwnedDiagnostic::new([("trace_flags", "01")]);
+    let invalid_span = OwnedDiagnostic::new([("span_id", "invalid")]);
+    let unknown = OwnedDiagnostic::new([("trace_flags", "unknown")]);
+    let invalid_trace = OwnedDiagnostic::new([("trace_id", "invalid")]);
     let diags: [&dyn Diagnostic; 5] = [&ids, &flags, &invalid_span, &unknown, &invalid_trace];
     let trace = "projects/demo/traces/0123456789abcdef0123456789abcdef";
     for (count, mut expected) in [

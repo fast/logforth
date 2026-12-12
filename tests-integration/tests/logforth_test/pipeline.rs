@@ -29,7 +29,6 @@ use logforth::append::asynchronous::AsyncBuilder;
 use logforth::append::file::File;
 use logforth::append::file::FileBuilder;
 use logforth::bridge::log::LogBridge;
-use logforth::diagnostic::StaticDiagnostic;
 use logforth::diagnostic::ThreadLocalDiagnostic;
 use logforth::diagnostic::fastrace::FastraceDiagnostic;
 use logforth::diagnostic::task_local::FutureExt;
@@ -118,10 +117,7 @@ fn multi_appender_pipeline_isolates_filters_diagnostics_and_sinks() {
         .append(
             WithDiagnostic::new(Filtered::new(audit).filter(filter))
                 .diagnostic(FastraceDiagnostic::new())
-                .diagnostic(StaticDiagnostic::new([
-                    ("service", "payments"),
-                    ("region", "us-east"),
-                ])),
+                .with_fields([("service", "payments"), ("region", "us-east")]),
         )
         .append(
             WithDiagnostic::new(

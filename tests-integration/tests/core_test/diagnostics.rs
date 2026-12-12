@@ -22,7 +22,7 @@ use logforth_core::Logger;
 use logforth_core::append::Append;
 use logforth_core::builder;
 use logforth_core::diagnostic::Diagnostic;
-use logforth_core::diagnostic::StaticDiagnostic;
+use logforth_core::diagnostic::OwnedDiagnostic;
 use logforth_core::diagnostic::ThreadLocalDiagnostic;
 use logforth_core::diagnostic::ThreadLocalDiagnosticGuard;
 use logforth_core::error::Error;
@@ -87,12 +87,12 @@ impl<A: Append> Append for ScopedDecorator<A> {
 
 #[test]
 fn composite_diagnostics_visit_in_order_chain_non_static_borrows_and_short_circuit() {
-    let none_diag: Option<StaticDiagnostic> = None;
+    let none_diag: Option<OwnedDiagnostic> = None;
     assert!(collect_diagnostics(&()).unwrap().is_empty());
     assert!(collect_diagnostics(&none_diag).unwrap().is_empty());
 
-    let mut first = StaticDiagnostic::new([("env", "prod")]);
-    let second = StaticDiagnostic::new([("region", "us-east")]);
+    let mut first = OwnedDiagnostic::new([("env", "prod")]);
+    let second = OwnedDiagnostic::new([("region", "us-east")]);
     let optional = Some(&mut first);
     let sources: [&dyn Diagnostic; 2] = [&optional, &second];
     assert_eq!(
@@ -118,7 +118,7 @@ fn composite_diagnostics_visit_in_order_chain_non_static_borrows_and_short_circu
     // Decorator chains stack-borrowed non-'static diagnostics onto pipeline diagnostics.
     let sink = RecordingAppender::default();
     let logger = builder()
-        .diagnostic(StaticDiagnostic::new([("service", "billing")]))
+        .diagnostic(OwnedDiagnostic::new([("service", "billing")]))
         .append(ScopedDecorator {
             inner: sink.clone(),
         })
@@ -148,13 +148,13 @@ fn composite_diagnostics_visit_in_order_chain_non_static_borrows_and_short_circu
 }
 
 #[test]
-fn static_diagnostic_preserves_insertion_order() {
-    let empty = StaticDiagnostic::default();
+fn owned_diagnostic_preserves_insertion_order() {
+    let empty = OwnedDiagnostic::default();
     assert!(empty.is_empty());
     assert_eq!(empty.len(), 0);
     assert!(collect_diagnostics(&empty).unwrap().is_empty());
 
-    let diag = StaticDiagnostic::new([("z_key", 1_i32), ("a_key", 2_i32), ("z_key", 10_i32)]);
+    let diag = OwnedDiagnostic::new([("z_key", 1_i32), ("a_key", 2_i32), ("z_key", 10_i32)]);
     assert_eq!(diag.len(), 3);
     assert!(!diag.is_empty());
     assert_eq!(
