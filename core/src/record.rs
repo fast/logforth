@@ -43,7 +43,6 @@ pub struct Record<'a> {
     file: Option<RefStr<'a>>,
     line: Option<u32>,
     column: Option<u32>,
-    event_name: Option<&'static str>,
 
     // the payload
     payload: fmt::Arguments<'a>,
@@ -113,12 +112,6 @@ impl<'a> Record<'a> {
         self.column
     }
 
-    /// Returns the OpenTelemetry `EventName` identifying the kind of structured event.
-    /// Ordinary log records have no event name.
-    pub const fn event_name(&self) -> Option<&'static str> {
-        self.event_name
-    }
-
     /// Returns the formatted message arguments of the record.
     pub const fn payload(&self) -> fmt::Arguments<'a> {
         self.payload
@@ -145,7 +138,6 @@ impl<'a> Record<'a> {
                 file: self.file,
                 line: self.line,
                 column: self.column,
-                event_name: self.event_name,
                 payload: self.payload,
                 kvs: self.kvs,
             },
@@ -164,7 +156,6 @@ impl<'a> Record<'a> {
             file: self.file.map(|f| f.into_cow_static()),
             line: self.line,
             column: self.column,
-            event_name: self.event_name,
             payload: if let Some(s) = self.payload.as_str() {
                 Cow::Borrowed(s)
             } else {
@@ -192,8 +183,8 @@ impl Default for RecordBuilder<'_> {
 }
 
 impl<'a> RecordBuilder<'a> {
-    /// Creates a builder with the current time, [`Level::Info`], an empty payload, and no event
-    /// name, source location, or application key-values.
+    /// Creates a builder with the current time, [`Level::Info`], an empty payload, and no
+    /// source location or application key-values.
     pub fn new() -> Self {
         RecordBuilder {
             record: Record {
@@ -203,7 +194,6 @@ impl<'a> RecordBuilder<'a> {
                 file: None,
                 line: None,
                 column: None,
-                event_name: None,
                 payload: format_args!(""),
                 kvs: KeyValues::empty(),
             },
@@ -263,12 +253,6 @@ impl<'a> RecordBuilder<'a> {
         self
     }
 
-    /// Sets [`Record::event_name`].
-    pub fn event_name(mut self, event_name: Option<&'static str>) -> Self {
-        self.record.event_name = event_name;
-        self
-    }
-
     /// Sets [`Record::key_values`].
     pub fn key_values(mut self, kvs: impl Into<KeyValues<'a>>) -> Self {
         self.record.kvs = kvs.into();
@@ -293,7 +277,6 @@ pub struct RecordOwned {
     file: Option<Cow<'static, str>>,
     line: Option<u32>,
     column: Option<u32>,
-    event_name: Option<&'static str>,
 
     // the payload
     payload: Cow<'static, str>,
@@ -313,7 +296,6 @@ impl RecordOwned {
             file: self.file.as_ref().map(RefStr::from),
             line: self.line,
             column: self.column,
-            event_name: self.event_name,
             payload: format_args!("{}", self.payload),
             kvs: KeyValues::from(self.kvs.as_slice()),
         })

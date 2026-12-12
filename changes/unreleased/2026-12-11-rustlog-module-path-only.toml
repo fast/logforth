@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "Match prefix directives solely against `Record::module_path()` and stop reading `\"logforth.log_target\"` from `Record::key_values()`." },
+]
+crates = ["logforth-filter-rustlog"]

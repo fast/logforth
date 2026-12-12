@@ -125,6 +125,17 @@ fn syslog_udp_formats_rfc3164_and_rfc5424_across_severity_bands() {
         let msg = recv_udp(&socket);
         assert_eq!(msg, format!("{prefix}1970-01-01T00:00:00.123456Z{suffix}"));
     }
+
+    let appender = SocketSyslogBuilder::udp(addr)
+        .unwrap()
+        .format(SyslogFormat::Rfc5424)
+        .context(billing_context())
+        .build();
+    let logger = LoggerBuilder::new().append(appender).build();
+    logforth::info!(logger, ["event_name" = "order.created"], "created");
+    assert!(recv_udp(&socket).ends_with(" node-1 billing 777 order.created - created"));
+    logforth::info!(logger, ["event_name" = "order.created"], "");
+    assert!(recv_udp(&socket).ends_with(" node-1 billing 777 order.created -"));
 }
 
 #[test]

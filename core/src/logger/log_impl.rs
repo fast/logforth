@@ -40,7 +40,7 @@ pub struct Logger {
 struct LoggerState {
     level_mask: LevelMask,
     pipeline: Arc<Pipeline>,
-    diagnostics: Box<[Arc<dyn Diagnostic>]>,
+    diagnostics: Vec<Arc<dyn Diagnostic>>,
 }
 
 #[derive(Debug)]
@@ -51,8 +51,8 @@ struct AppendEntry {
 
 #[derive(Debug)]
 struct Pipeline {
-    filters: Box<[Box<dyn Filter>]>,
-    appends: Box<[AppendEntry]>,
+    filters: Vec<Box<dyn Filter>>,
+    appends: Vec<AppendEntry>,
     error_sink: Box<dyn ErrorSink>,
 }
 
@@ -120,15 +120,15 @@ impl Logger {
         }
 
         let pipeline = Pipeline {
-            filters: filters.into_boxed_slice(),
-            appends: entries.into_boxed_slice(),
+            filters,
+            appends: entries,
             error_sink,
         };
         Self {
             state: Some(Arc::new(LoggerState {
                 level_mask,
                 pipeline: Arc::new(pipeline),
-                diagnostics: diagnostics.into_boxed_slice(),
+                diagnostics,
             })),
         }
     }
@@ -182,7 +182,7 @@ impl Logger {
             state: Some(Arc::new(LoggerState {
                 level_mask: state.level_mask,
                 pipeline: Arc::clone(&state.pipeline),
-                diagnostics: diagnostics.into_boxed_slice(),
+                diagnostics,
             })),
         }
     }

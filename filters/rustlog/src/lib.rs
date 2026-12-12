@@ -31,17 +31,17 @@
 //! and trailing ASCII/Unicode whitespace around commas and `=` is trimmed, empty segments are
 //! ignored, and later directives override earlier ones with the same prefix (or fallback):
 //!
-//! | Form           | Effect                                                                         |
-//! | :------------- | :----------------------------------------------------------------------------- |
-//! | `off`          | Disables all levels ([`LevelFilter::Off`]) as the unmatched fallback.          |
-//! | `all`          | Enables all levels ([`LevelFilter::All`]) as the unmatched fallback.           |
-//! | `level`        | Enables `level` and more severe levels as the unmatched fallback.              |
-//! | `prefix`       | Enables all levels ([`LevelFilter::All`]) for targets starting with `prefix`.  |
-//! | `prefix=level` | Enables `level` and more severe levels for targets starting with `prefix`.     |
-//! | `prefix=off`   | Disables all levels ([`LevelFilter::Off`]) for targets starting with `prefix`. |
-//! | `=`            | Equivalent to `all` ([`LevelFilter::All`] as the unmatched fallback).          |
-//! | `=level`       | Equivalent to `level` (sets the unmatched fallback threshold).                 |
-//! | `prefix=`      | Equivalent to `prefix` ([`LevelFilter::All`] for targets with `prefix`).       |
+//! | Form           | Effect                                                                                 |
+//! | :------------- | :------------------------------------------------------------------------------------- |
+//! | `off`          | Disables all levels ([`LevelFilter::Off`]) as the unmatched fallback.                  |
+//! | `all`          | Enables all levels ([`LevelFilter::All`]) as the unmatched fallback.                   |
+//! | `level`        | Enables `level` and more severe levels as the unmatched fallback.                      |
+//! | `prefix`       | Enables all levels ([`LevelFilter::All`]) for module paths starting with `prefix`.     |
+//! | `prefix=level` | Enables `level` and more severe levels for module paths starting with `prefix`.        |
+//! | `prefix=off`   | Disables all levels ([`LevelFilter::Off`]) for module paths starting with `prefix`.    |
+//! | `=`            | Equivalent to `all` ([`LevelFilter::All`] as the unmatched fallback).                  |
+//! | `=level`       | Equivalent to `level` (sets the unmatched fallback threshold).                         |
+//! | `prefix=`      | Equivalent to `prefix` ([`LevelFilter::All`] for module paths starting with `prefix`). |
 //!
 //! Level names are ASCII case-insensitive. All 24 [`Level`] variants are accepted: `trace`,
 //! `trace2`..`trace4`, `debug`..`debug4`, `info`..`info4`, `warn`..`warn4`, `error`..`error4`,
@@ -49,10 +49,10 @@
 //! [`LevelFilter::All`].
 //! Malformed directives fail fast by returning [`Error`].
 //!
-//! # Target matching and filter semantics
+//! # Module path matching and filter semantics
 //!
-//! - **Target matching**: Prefix rules match [`Record::module_path`]. The longest matching prefix
-//!   wins. `logforth-bridge-log` populates the module path from `log::Record::target()`.
+//! - **Module path matching**: Prefix rules match [`Record::module_path`]. The longest matching
+//!   prefix wins. Records with an unset or empty module path use the unmatched fallback.
 //! - **Default fallback**: Building an empty [`RustLogFilterBuilder`] enables `error` and more
 //!   severe levels. Building a builder that configures only prefix rules sets the unmatched
 //!   fallback to [`LevelFilter::Off`] so unmentioned crates remain silent.
@@ -100,7 +100,7 @@ pub const DEFAULT_FILTER_ENV: &str = "RUST_LOG";
 /// A filter consisting of a fallback rule and zero or more prefix directives.
 ///
 /// Each directive specifies a [`LevelFilter`] for a string prefix or as the unmatched fallback.
-/// Prefixes match [`Record::module_path`], which `logforth-bridge-log` sets from the log target.
+/// Prefixes match [`Record::module_path`].
 ///
 /// Read more from the [crate documentation](self) about the directive syntax and use cases.
 #[derive(Clone, Debug)]
@@ -163,10 +163,10 @@ impl Filter for RustLogFilter {
         }
 
         let rule = match record.module_path() {
-            Some(t) if !t.is_empty() => self
+            Some(module_path) if !module_path.is_empty() => self
                 .prefixes
                 .iter()
-                .find(|d| t.starts_with(&d.prefix))
+                .find(|d| module_path.starts_with(&d.prefix))
                 .map_or(self.fallback, |d| d.level),
             _ => self.fallback,
         };
@@ -411,8 +411,8 @@ impl RustLogFilterBuilder {
         self
     }
 
-    /// Sets the [`LevelFilter`] for records whose target starts with `prefix`.
-    /// The longest matching prefix of [`Record::module_path`] wins.
+    /// Sets the [`LevelFilter`] for records whose [`Record::module_path`] starts with `prefix`.
+    /// The longest matching prefix wins.
     ///
     /// Passing an empty `prefix` (`""`) sets the unmatched fallback [`LevelFilter`], equivalent to
     /// [`Self::fallback`].
@@ -443,7 +443,7 @@ impl RustLogFilterBuilder {
     ///
     /// If neither a fallback nor any prefix directive was configured, defaults the fallback to
     /// `LevelFilter::MoreSevereEqual(Level::Error)`. If only prefix directives were configured,
-    /// unmatched targets default to [`LevelFilter::Off`].
+    /// unmatched module paths default to [`LevelFilter::Off`].
     pub fn build(self) -> RustLogFilter {
         let fallback = match self.fallback {
             Some(fallback) => fallback,

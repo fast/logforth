@@ -56,7 +56,7 @@
 //! | Area        | Primary APIs                                                                                                                    | Purpose                                                                              |
 //! | ----------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 //! | Pipeline    | [`Logger`], [`LoggerBuilder`], [`builder`]                                                                                      | Build a shared pipeline and derive handles with additional context.                  |
-//! | Macros      | [`log!`], [`trace!`], [`debug!`], [`info!`], [`warn!`], [`error!`], [`fatal!`]                                                  | Emit an optional `event_name = "..."`, application fields, and a formatted message.  |
+//! | Macros      | [`log!`], [`trace!`], [`debug!`], [`info!`], [`warn!`], [`error!`], [`fatal!`]                                                  | Emit structured application fields and/or a formatted message.                       |
 //! | Records     | [`record::Record`], [`record::RecordBuilder`], [`record::RecordOwned`], [`record::Level`], [`record::LevelMask`]                | Represent borrowed log events, owned cross-thread snapshots, and 24 severities.      |
 //! | Key-values  | [`kv::Key`], [`kv::Value`], [`kv::LogValue`], [`kv::ValueView`], [`kv::ValueOwned`], [`kv::Visitor`]                            | Capture borrowed or owned structured scalars, byte slices, lists, and maps.          |
 //! | Filtering   | [`filter::Filter`], [`filter::FilterResult`], [`filter::LevelFilter`], [`append::Filtered`]                                     | Skip disabled levels before building a record and evaluate per-record filter chains. |
@@ -65,7 +65,6 @@
 //! | Appending   | [`append::Append`], [`append::Stdout`], [`append::Stderr`], [`append::Testing`]                                                 | Deliver structured records or formatted byte streams to output destinations.         |
 //! | Errors      | [`error::Error`], [`error::ErrorSink`], [`error::StderrErrorSink`], [`error::BlackHoleErrorSink`]                               | Propagate operational errors into best-effort terminal sinks without panic.          |
 //!
-//! [`Record::event_name`][record::Record::event_name] identifies named structured events.
 //! The logging macros preserve string literal values in application fields
 //! across owned snapshots. Use [`kv::static_str`] to preserve a static string supplied by name.
 //!
@@ -81,7 +80,6 @@
 //! - **Non-panicking operational errors**: Runtime formatting and I/O failures return
 //!   [`error::Error`] and route to the active [`error::ErrorSink`] rather than crashing the host
 //!   application.
-//! - **Reserved key namespace**: Keys prefixed with `logforth.` in [`kv`] are reserved by Logforth.
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(missing_docs)]

@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "Map `log::Record::target()` directly onto `Record::module_path()` (preserving `'static` provenance when equal to `module_path_static()` and mapping empty targets to `None`) instead of emitting a synthetic `\"logforth.log_target\"` key-value field." },
+]
+crates = ["logforth-bridge-log"]

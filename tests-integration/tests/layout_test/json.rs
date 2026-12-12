@@ -52,16 +52,10 @@ fn json_layout_formats_timestamps_precisions_and_location_omission() {
     );
 
     let zulu = offset_utc.clone().utc();
-    let with_column = record
-        .to_builder()
-        .column(Some(7))
-        .event_name(Some("server.started"))
-        .build();
+    let with_column = record.to_builder().column(Some(7)).build();
     assert_eq!(
-        with_column
-            .to_owned()
-            .with(|r| render_layout(&zulu, &r, &())),
-        r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO","event_name":"server.started","module_path":"app::http","file":"src/server/http.rs","line":42,"column":7,"message":"ready"}"#,
+        render_layout(&zulu, &with_column, &()),
+        r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO","module_path":"app::http","file":"src/server/http.rs","line":42,"column":7,"message":"ready"}"#,
     );
 
     let minus_five = zulu
@@ -92,11 +86,11 @@ fn json_layout_formats_timestamps_precisions_and_location_omission() {
     let unset_location = RecordBuilder::new()
         .time(ts)
         .level(Level::Info)
-        .event_name(Some("server.started"))
+        .payload(format_args!("ready"))
         .build();
     assert_eq!(
         render_layout(&zulu, &unset_location, &()),
-        r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO","event_name":"server.started","message":""}"#,
+        r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO","message":"ready"}"#,
     );
 }
 

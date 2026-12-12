@@ -32,8 +32,6 @@
 //!
 //! Iteration over [`KeyValues`] and [`MapValue`] preserves insertion order, while point lookups via
 //! [`KeyValues::get`] and [`MapValue::get`] resolve duplicate keys using last-entry-wins order.
-//!
-//! Do not use the `logforth.` prefix for application fields.
 
 use std::borrow::Borrow;
 use std::borrow::Cow;
@@ -1199,7 +1197,7 @@ impl ValueOwned {
     }
 }
 
-/// A log value whose snapshot is shared across dispatches.
+/// A log value whose snapshot is shared across appenders.
 ///
 /// Dereferencing, displaying, or serializing via `serde::Serialize` (with the `serde` feature)
 /// initializes the snapshot on first access and reuses it thereafter. Display formats the snapshot

@@ -145,7 +145,7 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 | :---------- | :-------------------------------------------------------------------- | :------------------------------- | :------------------------------------------------------------------------------- |
 | Core APIs   | [`Logger`], [`Record`], [`kv`], [`info!`]                             | *built-in*                       | Build loggers and emit structured records with key-value fields.                 |
 |             | [`ValueOwned::from_serde`], `kv::serde`                               | `serde`                          | Convert `serde::Serialize` values into [`kv`] fields and serialize [`kv`] types. |
-| Appenders   | [`Stdout`], [`Stderr`], [`Testing`]                                   | *built-in*                       | Write formatted lines to standard output, standard error, or test output.        |
+| Appenders   | [`Stdout`], [`Stderr`], [`Testing`], `Filtered`, `WithDiagnostic`     | *built-in*                       | Write formatted lines or compose per-appender filters and diagnostics.           |
 |             | [`File`]                                                              | `append-file`                    | Write to a single file or time- and size-rotated log files.                      |
 |             | [`Async`], [`AsyncGuard`]                                             | `append-async`                   | Offload downstream appender I/O onto a background worker thread.                 |
 |             | [`Journald`]                                                          | `append-journald`                | Send structured log entries directly to `systemd-journald` on Unix.              |
@@ -158,7 +158,7 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 |             | [`JsonLayout`]                                                        | `layout-json`                    | Single-line JSON output.                                                         |
 |             | [`GoogleCloudLoggingLayout`]                                          | `layout-google-cloud-logging`    | Structured JSON output for Google Cloud Logging.                                 |
 | Filters     | [`LevelFilter`]                                                       | *built-in*                       | Filter records by severity threshold.                                            |
-|             | [`RustLogFilter`]                                                     | `filter-rustlog`                 | Filter by module or target prefix using `RUST_LOG` directives.                   |
+|             | [`RustLogFilter`]                                                     | `filter-rustlog`                 | Filter by module path prefix using `RUST_LOG` directives.                        |
 | Diagnostics | [`StaticDiagnostic`]                                                  | *built-in*                       | Attach fixed key-value fields such as service name or version.                   |
 |             | [`ThreadLocalDiagnostic`]                                             | *built-in*                       | Attach scoped key-value fields on the current thread.                            |
 |             | [`TaskLocalDiagnostic`]                                               | `diagnostic-task-local`          | Attach scoped key-value fields to an async `Future`.                             |
@@ -204,7 +204,7 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 [`log`]: https://docs.rs/log/0.4.35/log/
 
 * Stream-based appenders such as `Stdout` and `File` format records through a `Layout`, whereas structured appenders such as `Journald` and `OpentelemetryLog` encode record fields directly.
-* Keys prefixed with `logforth.` are reserved by Logforth, and well-known keys such as `trace_id` and `span_id` propagate trace context across diagnostics, layouts, and appenders; see [DESIGN.md](DESIGN.md#appendix-key-value-naming-conventions) for the full naming conventions.
+* Well-known keys such as `trace_id` and `span_id` propagate trace context across diagnostics, layouts, and appenders; see [DESIGN.md](DESIGN.md#appendix-key-value-naming-conventions) for the full naming conventions.
 
 ## Extending Logforth
 
