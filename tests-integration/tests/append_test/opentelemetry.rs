@@ -445,10 +445,19 @@ fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_inv
 #[test]
 fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
     #[derive(Debug)]
+    struct OmitBody;
+
+    impl MakeBody for OmitBody {
+        fn create(&self, _record: &Record, _ctx: &dyn Context) -> Result<Option<AnyValue>, Error> {
+            Ok(None)
+        }
+    }
+
+    #[derive(Debug)]
     struct FailingBody;
 
     impl MakeBody for FailingBody {
-        fn create(&self, _record: &Record, _ctx: &dyn Context) -> Result<AnyValue, Error> {
+        fn create(&self, _record: &Record, _ctx: &dyn Context) -> Result<Option<AnyValue>, Error> {
             Err(Error::new("body encoding failure"))
         }
     }
@@ -465,10 +474,20 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
     let logger = LoggerBuilder::new().append(appender).build();
 
     logforth::info!(logger, ["port" = 8080u64], "json body line");
+    let appender = OpenTelemetryLog::new(
+        InstrumentationScope::builder("omit-body").build(),
+        provider.clone(),
+    )
+    .with_make_body(OmitBody);
+    let record = RecordBuilder::new()
+        .payload(format_args!("omitted"))
+        .build();
+    appender.append(&record, &()).unwrap();
     provider.force_flush().unwrap();
 
     let logs = exporter.get_emitted_logs().unwrap();
-    assert_eq!(logs.len(), 1);
+    assert_eq!(logs.len(), 2);
+    assert_eq!(logs[1].record.body(), None);
     let Some(AnyValue::Bytes(bytes)) = logs[0].record.body() else {
         panic!("expected AnyValue::Bytes from MakeBodyLayout");
     };

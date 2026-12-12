@@ -21,7 +21,8 @@
 //! - `severity_number` and `severity_text` carry the OpenTelemetry severity and name for each of
 //!   the 24 [`Level`] variants.
 //! - `body` contains the formatted [`Record::payload`] as a string when nonempty. A custom
-//!   [`MakeBody`] supplies its own [`AnyValue`], such as the bytes produced by [`MakeBodyLayout`].
+//!   [`MakeBody`] can supply its own [`AnyValue`], such as the bytes produced by
+//!   [`MakeBodyLayout`], or return `Ok(None)` to omit the [`SdkLogRecord`] body.
 //! - `trace_context` comes from [`Context`] entries when both `trace_id` and `span_id` are nonzero
 //!   hexadecimal IDs of 32 and 16 digits respectively. Optional `trace_flags` must be a two-digit
 //!   hexadecimal string. Unconsumed entries remain available as attributes.
@@ -232,7 +233,9 @@ impl Append for OpenTelemetryLog {
         log_record.set_severity_text(record.level().name());
 
         if let Some(make_body) = self.make_body.as_ref() {
-            log_record.set_body(make_body.create(record, ctx)?);
+            if let Some(body) = make_body.create(record, ctx)? {
+                log_record.set_body(body);
+            }
         } else if let Some(payload) = record.payload_static() {
             if !payload.is_empty() {
                 log_record.set_body(AnyValue::from(payload));
@@ -386,7 +389,7 @@ fn log_level_to_otel_severity(level: Level) -> opentelemetry::logs::Severity {
 ///
 /// Implement [`MakeBody`] directly to emit a UTF-8 [`AnyValue::String`] from a [`Layout`] or to
 /// build a structured [`AnyValue::Map`] or [`AnyValue::ListAny`]. [`MakeBodyLayout`] emits
-/// [`AnyValue::Bytes`].
+/// [`AnyValue::Bytes`]. Return `Ok(None)` to omit the body for an individual record.
 ///
 /// # Examples
 ///
@@ -406,12 +409,15 @@ fn log_level_to_otel_severity(level: Level) -> opentelemetry::logs::Severity {
 /// struct MakeStringBody<L>(L);
 ///
 /// impl<L: Layout> MakeBody for MakeStringBody<L> {
-///     fn create(&self, record: &Record, ctx: &dyn Context) -> Result<AnyValue, Error> {
+///     fn create(&self, record: &Record, ctx: &dyn Context) -> Result<Option<AnyValue>, Error> {
 ///         let mut bytes = Vec::new();
 ///         self.0.format(record, ctx, &mut bytes)?;
+///         if bytes.is_empty() {
+///             return Ok(None);
+///         }
 ///         let text = String::from_utf8(bytes)
 ///             .map_err(|err| Error::new("layout output is not valid UTF-8").with_source(err))?;
-///         Ok(AnyValue::String(text.into()))
+///         Ok(Some(AnyValue::String(text.into())))
 ///     }
 /// }
 ///
@@ -425,26 +431,28 @@ fn log_level_to_otel_severity(level: Level) -> opentelemetry::logs::Severity {
 pub trait MakeBody: fmt::Debug + Send + Sync + 'static {
     /// Constructs the [`AnyValue`] body for `record` and its context `ctx`.
     ///
+    /// Return `Ok(None)` to omit the [`SdkLogRecord`] body even when the payload is nonempty.
+    ///
     /// # Errors
     ///
     /// Returns an [`Error`] if constructing the body fails.
-    fn create(&self, record: &Record, ctx: &dyn Context) -> Result<AnyValue, Error>;
+    fn create(&self, record: &Record, ctx: &dyn Context) -> Result<Option<AnyValue>, Error>;
 }
 
 impl<T: MakeBody + ?Sized> MakeBody for Box<T> {
-    fn create(&self, record: &Record, ctx: &dyn Context) -> Result<AnyValue, Error> {
+    fn create(&self, record: &Record, ctx: &dyn Context) -> Result<Option<AnyValue>, Error> {
         (**self).create(record, ctx)
     }
 }
 
 impl<T: MakeBody + ?Sized> MakeBody for Arc<T> {
-    fn create(&self, record: &Record, ctx: &dyn Context) -> Result<AnyValue, Error> {
+    fn create(&self, record: &Record, ctx: &dyn Context) -> Result<Option<AnyValue>, Error> {
         (**self).create(record, ctx)
     }
 }
 
 impl<T: MakeBody + ?Sized> MakeBody for &'static T {
-    fn create(&self, record: &Record, ctx: &dyn Context) -> Result<AnyValue, Error> {
+    fn create(&self, record: &Record, ctx: &dyn Context) -> Result<Option<AnyValue>, Error> {
         (**self).create(record, ctx)
     }
 }
@@ -467,10 +475,10 @@ impl MakeBodyLayout {
 }
 
 impl MakeBody for MakeBodyLayout {
-    fn create(&self, record: &Record, ctx: &dyn Context) -> Result<AnyValue, Error> {
+    fn create(&self, record: &Record, ctx: &dyn Context) -> Result<Option<AnyValue>, Error> {
         let mut body = Vec::new();
         self.layout.format(record, ctx, &mut body)?;
-        Ok(AnyValue::Bytes(Box::new(body)))
+        Ok(Some(AnyValue::Bytes(Box::new(body))))
     }
 }
 
