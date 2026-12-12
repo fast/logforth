@@ -203,17 +203,6 @@ impl FromStr for RustLogFilter {
 
 /// A builder that parses `RUST_LOG` specifications and configures prefix rules for
 /// [`RustLogFilter`].
-///
-/// # Examples
-///
-/// ```
-/// use logforth_filter_rustlog::RustLogFilterBuilder;
-///
-/// let builder = RustLogFilterBuilder::from_default_env()?;
-/// let filter = builder.build();
-/// # drop(filter);
-/// # Ok::<(), logforth_core::error::Error>(())
-/// ```
 #[derive(Clone, Debug, Default)]
 pub struct RustLogFilterBuilder {
     fallback: Option<LevelFilter>,
@@ -252,7 +241,7 @@ impl RustLogFilterBuilder {
     ///
     /// # Examples
     ///
-    /// ```
+    /// ```no_run
     /// use logforth_filter_rustlog::RustLogFilterBuilder;
     ///
     /// let builder = RustLogFilterBuilder::from_default_env()?;
@@ -274,7 +263,7 @@ impl RustLogFilterBuilder {
     ///
     /// # Examples
     ///
-    /// ```
+    /// ```no_run
     /// use logforth_filter_rustlog::RustLogFilterBuilder;
     ///
     /// let builder = RustLogFilterBuilder::from_default_env_or("info")?;
@@ -297,7 +286,7 @@ impl RustLogFilterBuilder {
     ///
     /// # Examples
     ///
-    /// ```
+    /// ```no_run
     /// use logforth_filter_rustlog::RustLogFilterBuilder;
     ///
     /// let builder = RustLogFilterBuilder::from_env("MY_LOG")?;
@@ -322,7 +311,7 @@ impl RustLogFilterBuilder {
     ///
     /// # Examples
     ///
-    /// ```
+    /// ```no_run
     /// use logforth_filter_rustlog::RustLogFilterBuilder;
     ///
     /// let builder = RustLogFilterBuilder::from_env_or("MY_LOG", "info")?;

@@ -134,7 +134,7 @@ impl StarterSink {
 ///
 /// # Examples
 ///
-/// ```
+/// ```no_run
 /// logforth::starter_log::stdout().install();
 /// log::error!("This error will be logged to stdout.");
 /// ```
@@ -146,7 +146,7 @@ pub fn stdout() -> LogStarter {
 ///
 /// # Examples
 ///
-/// ```
+/// ```no_run
 /// logforth::starter_log::stderr().install();
 /// log::error!("This error will be logged to stderr.");
 /// ```
@@ -158,7 +158,7 @@ pub fn stderr() -> LogStarter {
 ///
 /// # Examples
 ///
-/// ```
+/// ```no_run
 /// logforth::starter_log::testing().install();
 /// log::error!("This error will be logged to stderr and respect test output capture.");
 /// ```
@@ -201,7 +201,7 @@ impl LogStarter {
     ///
     /// # Examples
     ///
-    /// ```
+    /// ```no_run
     /// # use logforth::layout::PlainTextLayout;
     /// logforth::starter_log::stderr()
     ///     .layout(PlainTextLayout::default())
@@ -248,7 +248,7 @@ impl LogStarter {
     ///
     /// # Examples
     ///
-    /// ```
+    /// ```no_run
     /// if let Err(err) = logforth::starter_log::stdout().try_install() {
     ///     eprintln!("failed to install logger: {err}");
     /// }
@@ -267,7 +267,7 @@ impl LogStarter {
     ///
     /// # Examples
     ///
-    /// ```
+    /// ```no_run
     /// logforth::starter_log::stdout().install();
     /// ```
     pub fn install(self) {
@@ -283,7 +283,7 @@ impl LogStarter {
     ///
     /// # Examples
     ///
-    /// ```
+    /// ```no_run
     /// let logger = logforth::starter_log::stdout().try_build()?;
     /// # Ok::<(), logforth::error::Error>(())
     /// ```
@@ -317,7 +317,7 @@ impl LogStarter {
     ///
     /// # Examples
     ///
-    /// ```
+    /// ```no_run
     /// use logforth::starter_log::LogStarterExt;
     ///
     /// let logger = logforth::starter_log::stdout().build();

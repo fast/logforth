@@ -96,7 +96,8 @@ use logforth_core::record::RecordOwned;
 /// use logforth_core::append::Stderr;
 ///
 /// let (async_append, _guard) = AsyncBuilder::new("logforth-async-append")
-///     .overflow_drop_incoming()
+///     .max_buffered_records(std::num::NonZeroUsize::new(1024).unwrap())
+///     .overflow_block()
 ///     .append(Stderr::new())
 ///     .build()?;
 /// # Ok::<(), logforth_core::error::Error>(())

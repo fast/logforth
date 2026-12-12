@@ -118,6 +118,8 @@ fn main() {
 }
 ```
 
+Run with `RUST_LOG=info cargo run` (`RUST_LOG` defaults to `error` when unset).
+
 Custom pipelines can also be installed as the global `log` backend:
 
 ```rust
