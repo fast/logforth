@@ -30,7 +30,6 @@ use logforth::kv::KeyValues;
 use logforth::kv::KeyView;
 use logforth::kv::ValueOwned;
 use logforth::kv::ValueView;
-use logforth::kv::Visitor;
 use logforth::layout::Layout;
 use logforth::layout::json::JsonLayout;
 use logforth::record::Record;
@@ -80,18 +79,6 @@ fn redact_value(value: ValueView<'_>) -> ValueOwned {
     }
 }
 
-#[derive(Debug)]
-struct RedactedDiagnostic<'a>(&'a [(KeyOwned, ValueOwned)]);
-
-impl Diagnostic for RedactedDiagnostic<'_> {
-    fn visit(&self, visitor: &mut dyn Visitor) -> Result<(), Error> {
-        for (key, value) in self.0 {
-            visitor.visit(key.view(), value.view())?;
-        }
-        Ok(())
-    }
-}
-
 impl Layout for RedactingJsonLayout {
     fn format(
         &self,
@@ -113,8 +100,8 @@ impl Layout for RedactingJsonLayout {
             .to_builder()
             .key_values(KeyValues::from(redacted_kvs.as_slice()))
             .build();
-        self.inner
-            .format(&redacted_record, &RedactedDiagnostic(&redacted_diags), buf)
+        let diags = StaticDiagnostic::new(redacted_diags);
+        self.inner.format(&redacted_record, &diags, buf)
     }
 }
 

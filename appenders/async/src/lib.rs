@@ -69,6 +69,7 @@ use std::thread::JoinHandle;
 
 use logforth_core::append::Append;
 use logforth_core::diagnostic::Diagnostic;
+use logforth_core::diagnostic::StaticDiagnostic;
 use logforth_core::error::Error;
 use logforth_core::error::ErrorSink;
 use logforth_core::error::StderrErrorSink;
@@ -124,7 +125,7 @@ impl Append for Async {
 
         let task = Task::Log(Box::new(LogTask {
             record: record.to_owned(),
-            diags: OwnedDiagnostic(entries),
+            diags: StaticDiagnostic::new(entries),
         }));
         self.intake.send_log(task)
     }
@@ -381,25 +382,13 @@ impl TaskSender {
 #[derive(Debug)]
 struct LogTask {
     record: RecordOwned,
-    diags: OwnedDiagnostic,
+    diags: StaticDiagnostic,
 }
 
 #[derive(Debug)]
 enum Task {
     Log(Box<LogTask>),
     Flush { done: mpsc::SyncSender<()> },
-}
-
-#[derive(Debug)]
-struct OwnedDiagnostic(Vec<(kv::KeyOwned, kv::ValueOwned)>);
-
-impl Diagnostic for OwnedDiagnostic {
-    fn visit(&self, visitor: &mut dyn kv::Visitor) -> Result<(), Error> {
-        for (key, value) in &self.0 {
-            visitor.visit(key.view(), value.view())?;
-        }
-        Ok(())
-    }
 }
 
 struct WorkerAppend {
