@@ -1,0 +1,4 @@
+changes = [
+  { category = "fix", text = "Propagate non-`NotFound` `file_type()` I/O errors when scanning matching segment filenames in `RollingFileWriter` instead of silently skipping unreadable candidates." },
+]
+crates = ["logforth-append-file"]
