@@ -1,0 +1,5 @@
+changes = [
+  { category = "feature", text = "Add `Record::event_name` and `RecordBuilder::event_name` (`Option<&'static str>`) alongside order-independent `event_name = \"...\"` syntax in native logging macros." },
+  { category = "feature", text = "Add `kv::static_str` and preserve `'static` provenance for string literal values in native logging macros across `RecordOwned` snapshots." },
+]
+crates = ["logforth-core"]
