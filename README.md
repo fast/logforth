@@ -159,7 +159,7 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 |             | [`GoogleCloudLoggingLayout`]                                          | `layout-google-cloud-logging`    | Structured JSON output for Google Cloud Logging.                                 |
 | Filters     | [`LevelFilter`]                                                       | *built-in*                       | Filter records by severity threshold.                                            |
 |             | [`RustLogFilter`]                                                     | `filter-rustlog`                 | Filter by module path prefix using `RUST_LOG` directives.                        |
-| Diagnostics | [`StaticDiagnostic`]                                                  | *built-in*                       | Attach fixed key-value fields such as service name or version.                   |
+| Diagnostics | [`OwnedDiagnostic`]                                                   | *built-in*                       | Attach owned key-value fields such as service name or version.                   |
 |             | [`ThreadLocalDiagnostic`]                                             | *built-in*                       | Attach scoped key-value fields on the current thread.                            |
 |             | [`TaskLocalDiagnostic`]                                               | `diagnostic-task-local`          | Attach scoped key-value fields to an async `Future`.                             |
 |             | [`FastraceDiagnostic`]                                                | `diagnostic-fastrace`            | Attach trace and span IDs from active [`fastrace`] spans.                        |
@@ -190,7 +190,7 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 [`GoogleCloudLoggingLayout`]: https://docs.rs/logforth/0.32.0/logforth/layout/google_cloud_logging/struct.GoogleCloudLoggingLayout.html
 [`LevelFilter`]: https://docs.rs/logforth/0.32.0/logforth/filter/enum.LevelFilter.html
 [`RustLogFilter`]: https://docs.rs/logforth/0.32.0/logforth/filter/rustlog/struct.RustLogFilter.html
-[`StaticDiagnostic`]: https://docs.rs/logforth/0.32.0/logforth/diagnostic/struct.StaticDiagnostic.html
+[`OwnedDiagnostic`]: https://docs.rs/logforth/0.32.0/logforth/diagnostic/struct.OwnedDiagnostic.html
 [`ThreadLocalDiagnostic`]: https://docs.rs/logforth/0.32.0/logforth/diagnostic/struct.ThreadLocalDiagnostic.html
 [`TaskLocalDiagnostic`]: https://docs.rs/logforth/0.32.0/logforth/diagnostic/task_local/struct.TaskLocalDiagnostic.html
 [`FastraceDiagnostic`]: https://docs.rs/logforth/0.32.0/logforth/diagnostic/fastrace/struct.FastraceDiagnostic.html

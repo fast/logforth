@@ -26,7 +26,7 @@ use std::sync::Mutex;
 use logforth::Logger;
 use logforth::append::Append;
 use logforth::diagnostic::Diagnostic;
-use logforth::diagnostic::StaticDiagnostic;
+use logforth::diagnostic::OwnedDiagnostic;
 use logforth::error::Error;
 use logforth::kv::KeyView;
 use logforth::kv::ValueOwned;
@@ -93,7 +93,7 @@ fn reconcile_invoice(logger: &Logger, invoice_id: &str, amount_cents: i64, retry
 fn main() {
     let captured = CapturedLogs::default();
     let logger = logforth::builder()
-        .diagnostic(StaticDiagnostic::new([
+        .diagnostic(OwnedDiagnostic::new([
             ("service", "billing"),
             ("env", "staging"),
         ]))

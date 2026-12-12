@@ -18,25 +18,25 @@ use crate::kv::KeyOwned;
 use crate::kv::ValueOwned;
 use crate::kv::Visitor;
 
-/// A static diagnostic context of key-value pairs.
+/// An owned diagnostic context of key-value pairs.
 ///
 /// Entries are stored as provided and visited in insertion order.
 ///
 /// # Examples
 ///
 /// ```
-/// use logforth_core::diagnostic::StaticDiagnostic;
+/// use logforth_core::diagnostic::OwnedDiagnostic;
 ///
-/// let diagnostic = StaticDiagnostic::new([("app_name", "acme"), ("env", "prod")]);
+/// let diagnostic = OwnedDiagnostic::new([("app_name", "acme"), ("env", "prod")]);
 /// ```
 #[derive(Default, Debug, Clone)]
 #[non_exhaustive]
-pub struct StaticDiagnostic {
+pub struct OwnedDiagnostic {
     kvs: Vec<(KeyOwned, ValueOwned)>,
 }
 
-impl StaticDiagnostic {
-    /// Creates a new [`StaticDiagnostic`] populated from `kvs`.
+impl OwnedDiagnostic {
+    /// Creates a new [`OwnedDiagnostic`] populated from `kvs`.
     pub fn new<K, V, I>(kvs: I) -> Self
     where
         K: Into<KeyOwned>,
@@ -59,7 +59,7 @@ impl StaticDiagnostic {
     }
 }
 
-impl Diagnostic for StaticDiagnostic {
+impl Diagnostic for OwnedDiagnostic {
     fn visit(&self, visitor: &mut dyn Visitor) -> Result<(), Error> {
         for (key, value) in &self.kvs {
             visitor.visit(key.view(), value.view())?;

@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 
 use logforth::append::Stdout;
 use logforth::diagnostic::Diagnostic;
-use logforth::diagnostic::StaticDiagnostic;
+use logforth::diagnostic::OwnedDiagnostic;
 use logforth::error::Error;
 use logforth::kv;
 use logforth::kv::KeyOwned;
@@ -100,14 +100,14 @@ impl Layout for RedactingJsonLayout {
             .to_builder()
             .key_values(KeyValues::from(redacted_kvs.as_slice()))
             .build();
-        let diags = StaticDiagnostic::new(redacted_diags);
+        let diags = OwnedDiagnostic::new(redacted_diags);
         self.inner.format(&redacted_record, &diags, buf)
     }
 }
 
 fn main() {
     let logger = logforth::builder()
-        .diagnostic(StaticDiagnostic::new([
+        .diagnostic(OwnedDiagnostic::new([
             ("tenant", "acme"),
             ("api_key", "tenant-key"),
         ]))
