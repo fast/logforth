@@ -530,6 +530,14 @@ impl LevelMask {
     pub const fn with(self, level: Level) -> Self {
         self.union(Self::from_level(level))
     }
+
+    pub(crate) const fn from_bits(bits: u32) -> Self {
+        Self(bits & Self::ALL.0)
+    }
+
+    pub(crate) const fn bits(self) -> u32 {
+        self.0
+    }
 }
 
 impl ops::BitOr for LevelMask {

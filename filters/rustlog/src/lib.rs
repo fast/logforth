@@ -90,15 +90,12 @@ use logforth_core::filter::Filter;
 use logforth_core::filter::FilterResult;
 use logforth_core::filter::LevelFilter;
 use logforth_core::record::Level;
+use logforth_core::record::LevelMask;
 use logforth_core::record::Record;
 
 /// Default environment variable name (`"RUST_LOG"`) read by
 /// [`RustLogFilterBuilder::from_default_env`] and [`RustLogFilterBuilder::from_default_env_or`].
 pub const DEFAULT_FILTER_ENV: &str = "RUST_LOG";
-
-const fn level_bit(level: Level) -> u32 {
-    1u32 << (level as u8 - 1)
-}
 
 /// A filter consisting of a fallback rule and zero or more prefix directives.
 ///
@@ -110,8 +107,8 @@ const fn level_bit(level: Level) -> u32 {
 pub struct RustLogFilter {
     prefixes: Vec<PrefixDirective>,
     fallback: LevelFilter,
-    may_neutral: u32,
-    always_neutral: u32,
+    may_neutral: LevelMask,
+    always_neutral: LevelMask,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -130,16 +127,12 @@ impl RustLogFilter {
                 .then_with(|| a.prefix.cmp(&b.prefix))
         });
 
-        let mut may_neutral = 0u32;
-        let mut always_neutral = 0u32;
-        for level in Level::ALL {
-            let fallback_ok = fallback.test(level);
-            if fallback_ok || prefixes.iter().any(|d| d.level.test(level)) {
-                may_neutral |= level_bit(level);
-            }
-            if fallback_ok && prefixes.iter().all(|d| d.level.test(level)) {
-                always_neutral |= level_bit(level);
-            }
+        let mut may_neutral = fallback.level_mask();
+        let mut always_neutral = may_neutral;
+        for directive in &prefixes {
+            let mask = directive.level.level_mask();
+            may_neutral |= mask;
+            always_neutral &= mask;
         }
 
         Self {
@@ -153,7 +146,7 @@ impl RustLogFilter {
 
 impl Filter for RustLogFilter {
     fn filter_level(&self, level: Level) -> FilterResult {
-        if (self.may_neutral & level_bit(level)) != 0 {
+        if self.may_neutral.contains(level) {
             FilterResult::Neutral
         } else {
             FilterResult::Reject
@@ -162,11 +155,10 @@ impl Filter for RustLogFilter {
 
     fn filter(&self, record: &Record, _: &dyn Diagnostic) -> FilterResult {
         let level = record.level();
-        let bit = level_bit(level);
-        if (self.may_neutral & bit) == 0 {
+        if !self.may_neutral.contains(level) {
             return FilterResult::Reject;
         }
-        if (self.always_neutral & bit) != 0 {
+        if self.always_neutral.contains(level) {
             return FilterResult::Neutral;
         }
 

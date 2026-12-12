@@ -14,16 +14,15 @@
 
 use std::fmt;
 use std::io;
-use std::io::Write;
 use std::os::unix::net::UnixDatagram;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::path::PathBuf;
 
+use crate::sender::FramedStream;
 use crate::sender::Framing;
 use crate::sender::Sender;
 use crate::sender::check_datagram;
-use crate::sender::encode_frame;
 
 /// A Unix datagram sender that delivers by path or through a connected socket.
 #[derive(Debug)]
@@ -75,19 +74,12 @@ impl UnixDatagramSender {
 
 /// A framed Unix domain stream sender.
 pub struct UnixStreamSender {
-    stream: Option<UnixStream>,
-    dial: Option<Box<dyn FnMut() -> io::Result<UnixStream> + Send>>,
-    framing: Framing,
-    frame_buf: Vec<u8>,
+    inner: FramedStream<UnixStream>,
 }
 
 impl fmt::Debug for UnixStreamSender {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("UnixStreamSender")
-            .field("connected", &self.stream.is_some())
-            .field("reconnectable", &self.dial.is_some())
-            .field("framing", &self.framing)
-            .finish()
+        self.inner.fmt_debug("UnixStreamSender", f)
     }
 }
 
@@ -107,14 +99,12 @@ impl UnixStreamSender {
     /// # Errors
     ///
     /// Returns the initial dial error.
-    pub fn connect_with<F>(framing: Framing, mut dial: F) -> io::Result<Self>
+    pub fn connect_with<F>(framing: Framing, dial: F) -> io::Result<Self>
     where
         F: FnMut() -> io::Result<UnixStream> + Send + 'static,
     {
-        let stream = dial()?;
         Ok(Self {
-            dial: Some(Box::new(dial)),
-            ..Self::from_stream(stream, framing)
+            inner: FramedStream::connect_with(framing, dial)?,
         })
     }
 
@@ -127,32 +117,27 @@ impl UnixStreamSender {
         F: FnMut() -> io::Result<UnixStream> + Send + 'static,
     {
         Self {
-            stream: None,
-            dial: Some(Box::new(dial)),
-            framing,
-            frame_buf: Vec::new(),
+            inner: FramedStream::from_dialer(framing, dial),
         }
     }
 
     /// Wraps an open stream for framed delivery without reconnection.
     pub const fn from_stream(stream: UnixStream, framing: Framing) -> Self {
         Self {
-            stream: Some(stream),
-            dial: None,
-            framing,
-            frame_buf: Vec::new(),
+            inner: FramedStream::from_stream(stream, framing),
         }
     }
 
     /// Returns the framing used for subsequent messages.
     pub const fn framing(&self) -> Framing {
-        self.framing
+        self.inner.framing()
     }
 
     /// Configures the framing used for subsequent messages.
-    pub fn with_framing(mut self, framing: Framing) -> Self {
-        self.framing = framing;
-        self
+    pub fn with_framing(self, framing: Framing) -> Self {
+        Self {
+            inner: self.inner.with_framing(framing),
+        }
     }
 
     /// Writes one frame, reconnecting first if the previous stream failed.
@@ -163,21 +148,7 @@ impl UnixStreamSender {
     /// Returns connection or write errors, or a broken-pipe error if reconnection is unavailable.
     /// A failed write drops the stream without replaying the possibly partial frame.
     pub fn send(&mut self, message: &[u8]) -> io::Result<()> {
-        encode_frame(&mut self.frame_buf, self.framing, message)?;
-        let stream = match &mut self.stream {
-            Some(stream) => stream,
-            slot @ None => {
-                let dial = self.dial.as_mut().ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::BrokenPipe, "stream disconnected")
-                })?;
-                slot.insert(dial()?)
-            }
-        };
-        if let Err(err) = stream.write_all(&self.frame_buf) {
-            self.stream = None;
-            return Err(err);
-        }
-        Ok(())
+        self.inner.send(message, false)
     }
 
     /// Flushes the current stream, if connected.
@@ -186,13 +157,7 @@ impl UnixStreamSender {
     ///
     /// Returns the flush error and drops the failed stream.
     pub fn flush(&mut self) -> io::Result<()> {
-        if let Some(stream) = &mut self.stream
-            && let Err(err) = stream.flush()
-        {
-            self.stream = None;
-            return Err(err);
-        }
-        Ok(())
+        self.inner.flush()
     }
 }
 

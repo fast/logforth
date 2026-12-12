@@ -238,7 +238,7 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_propagates_layout_error
     for (format, suffix) in [
         (
             SyslogFormat::rfc3164(),
-            "billing[777]: bad-\u{fffd}-utf8\n".as_bytes(),
+            b"billing[777]: bad-\xff-utf8\n".as_slice(),
         ),
         (SyslogFormat::Rfc5424, b"billing 777 - - bad-\xff-utf8\n"),
     ] {

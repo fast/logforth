@@ -115,7 +115,7 @@ fn no_addresses() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, "no socket addresses resolved")
 }
 
-pub(super) fn check_datagram(written: usize, len: usize) -> io::Result<()> {
+fn check_datagram(written: usize, len: usize) -> io::Result<()> {
     if written == len {
         Ok(())
     } else {
@@ -126,7 +126,7 @@ pub(super) fn check_datagram(written: usize, len: usize) -> io::Result<()> {
     }
 }
 
-pub(super) fn encode_frame(buf: &mut Vec<u8>, framing: Framing, message: &[u8]) -> io::Result<()> {
+fn encode_frame(buf: &mut Vec<u8>, framing: Framing, message: &[u8]) -> io::Result<()> {
     if framing == Framing::OctetCounting && message.is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -167,21 +167,103 @@ pub(super) fn encode_frame(buf: &mut Vec<u8>, framing: Framing, message: &[u8]) 
     Ok(())
 }
 
-/// A framed TCP stream sender.
-pub struct TcpSender {
-    stream: Option<TcpStream>,
-    dial: Option<Box<dyn FnMut() -> io::Result<TcpStream> + Send>>,
+struct FramedStream<S> {
+    stream: Option<S>,
+    dial: Option<Box<dyn FnMut() -> io::Result<S> + Send>>,
     framing: Framing,
     frame_buf: Vec<u8>,
 }
 
-impl fmt::Debug for TcpSender {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("TcpSender")
+impl<S: Write> FramedStream<S> {
+    fn connect_with<F>(framing: Framing, mut dial: F) -> io::Result<Self>
+    where
+        F: FnMut() -> io::Result<S> + Send + 'static,
+    {
+        let stream = dial()?;
+        Ok(Self {
+            dial: Some(Box::new(dial)),
+            ..Self::from_stream(stream, framing)
+        })
+    }
+
+    fn from_dialer<F>(framing: Framing, dial: F) -> Self
+    where
+        F: FnMut() -> io::Result<S> + Send + 'static,
+    {
+        Self {
+            stream: None,
+            dial: Some(Box::new(dial)),
+            framing,
+            frame_buf: Vec::new(),
+        }
+    }
+
+    const fn from_stream(stream: S, framing: Framing) -> Self {
+        Self {
+            stream: Some(stream),
+            dial: None,
+            framing,
+            frame_buf: Vec::new(),
+        }
+    }
+
+    const fn framing(&self) -> Framing {
+        self.framing
+    }
+
+    fn with_framing(mut self, framing: Framing) -> Self {
+        self.framing = framing;
+        self
+    }
+
+    fn send(&mut self, message: &[u8], flush_after_write: bool) -> io::Result<()> {
+        encode_frame(&mut self.frame_buf, self.framing, message)?;
+        let stream = match &mut self.stream {
+            Some(stream) => stream,
+            slot @ None => {
+                let dial = self.dial.as_mut().ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::BrokenPipe, "stream disconnected")
+                })?;
+                slot.insert(dial()?)
+            }
+        };
+        if let Err(err) = stream.write_all(&self.frame_buf) {
+            self.stream = None;
+            return Err(err);
+        }
+        if flush_after_write {
+            return self.flush();
+        }
+        Ok(())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        if let Some(stream) = &mut self.stream
+            && let Err(err) = stream.flush()
+        {
+            self.stream = None;
+            return Err(err);
+        }
+        Ok(())
+    }
+
+    fn fmt_debug(&self, name: &str, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct(name)
             .field("connected", &self.stream.is_some())
             .field("reconnectable", &self.dial.is_some())
             .field("framing", &self.framing)
             .finish()
+    }
+}
+
+/// A framed TCP stream sender.
+pub struct TcpSender {
+    inner: FramedStream<TcpStream>,
+}
+
+impl fmt::Debug for TcpSender {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.inner.fmt_debug("TcpSender", f)
     }
 }
 
@@ -206,14 +288,12 @@ impl TcpSender {
     /// # Errors
     ///
     /// Returns the initial dial error.
-    pub fn connect_with<F>(framing: Framing, mut dial: F) -> io::Result<Self>
+    pub fn connect_with<F>(framing: Framing, dial: F) -> io::Result<Self>
     where
         F: FnMut() -> io::Result<TcpStream> + Send + 'static,
     {
-        let stream = dial()?;
         Ok(Self {
-            dial: Some(Box::new(dial)),
-            ..Self::from_stream(stream, framing)
+            inner: FramedStream::connect_with(framing, dial)?,
         })
     }
 
@@ -225,32 +305,27 @@ impl TcpSender {
         F: FnMut() -> io::Result<TcpStream> + Send + 'static,
     {
         Self {
-            stream: None,
-            dial: Some(Box::new(dial)),
-            framing,
-            frame_buf: Vec::new(),
+            inner: FramedStream::from_dialer(framing, dial),
         }
     }
 
     /// Wraps an open stream for framed delivery without reconnection.
     pub const fn from_stream(stream: TcpStream, framing: Framing) -> Self {
         Self {
-            stream: Some(stream),
-            dial: None,
-            framing,
-            frame_buf: Vec::new(),
+            inner: FramedStream::from_stream(stream, framing),
         }
     }
 
     /// Returns the framing used for subsequent messages.
     pub const fn framing(&self) -> Framing {
-        self.framing
+        self.inner.framing()
     }
 
     /// Configures the framing used for subsequent messages.
-    pub fn with_framing(mut self, framing: Framing) -> Self {
-        self.framing = framing;
-        self
+    pub fn with_framing(self, framing: Framing) -> Self {
+        Self {
+            inner: self.inner.with_framing(framing),
+        }
     }
 
     /// Writes one frame, reconnecting first if the previous stream failed.
@@ -261,21 +336,7 @@ impl TcpSender {
     /// Returns connection or write errors, or a broken-pipe error if reconnection is unavailable.
     /// A failed write drops the stream without replaying the possibly partial frame.
     pub fn send(&mut self, message: &[u8]) -> io::Result<()> {
-        encode_frame(&mut self.frame_buf, self.framing, message)?;
-        let stream = match &mut self.stream {
-            Some(stream) => stream,
-            slot @ None => {
-                let dial = self.dial.as_mut().ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::BrokenPipe, "stream disconnected")
-                })?;
-                slot.insert(dial()?)
-            }
-        };
-        if let Err(err) = stream.write_all(&self.frame_buf) {
-            self.stream = None;
-            return Err(err);
-        }
-        Ok(())
+        self.inner.send(message, false)
     }
 
     /// Flushes the current stream, if connected.
@@ -284,13 +345,7 @@ impl TcpSender {
     ///
     /// Returns the flush error and drops the failed stream.
     pub fn flush(&mut self) -> io::Result<()> {
-        if let Some(stream) = &mut self.stream
-            && let Err(err) = stream.flush()
-        {
-            self.stream = None;
-            return Err(err);
-        }
-        Ok(())
+        self.inner.flush()
     }
 }
 
@@ -303,19 +358,12 @@ type Writer = Box<dyn Write + Send>;
 /// drop (for example, `rustls::StreamOwned`), wrap it in a type whose [`Drop`] implementation
 /// sends `close_notify`.
 pub struct TcpTlsSender {
-    stream: Option<Writer>,
-    dial: Option<Box<dyn FnMut() -> io::Result<Writer> + Send>>,
-    framing: Framing,
-    frame_buf: Vec<u8>,
+    inner: FramedStream<Writer>,
 }
 
 impl fmt::Debug for TcpTlsSender {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("TcpTlsSender")
-            .field("connected", &self.stream.is_some())
-            .field("reconnectable", &self.dial.is_some())
-            .field("framing", &self.framing)
-            .finish()
+        self.inner.fmt_debug("TcpTlsSender", f)
     }
 }
 
@@ -394,10 +442,8 @@ impl TcpTlsSender {
         S: Write + Send + 'static,
         F: FnMut() -> io::Result<S> + Send + 'static,
     {
-        let stream = dial()?;
         Ok(Self {
-            dial: Some(Box::new(move || Ok(Box::new(dial()?)))),
-            ..Self::from_stream(stream, framing)
+            inner: FramedStream::connect_with(framing, move || Ok(Box::new(dial()?) as Writer))?,
         })
     }
 
@@ -410,32 +456,27 @@ impl TcpTlsSender {
         F: FnMut() -> io::Result<S> + Send + 'static,
     {
         Self {
-            stream: None,
-            dial: Some(Box::new(move || Ok(Box::new(dial()?)))),
-            framing,
-            frame_buf: Vec::new(),
+            inner: FramedStream::from_dialer(framing, move || Ok(Box::new(dial()?) as Writer)),
         }
     }
 
     /// Wraps an open TLS stream for framed delivery without reconnection.
     pub fn from_stream<S: Write + Send + 'static>(stream: S, framing: Framing) -> Self {
         Self {
-            stream: Some(Box::new(stream)),
-            dial: None,
-            framing,
-            frame_buf: Vec::new(),
+            inner: FramedStream::from_stream(Box::new(stream), framing),
         }
     }
 
     /// Returns the framing used for subsequent messages.
     pub const fn framing(&self) -> Framing {
-        self.framing
+        self.inner.framing()
     }
 
     /// Configures the framing used for subsequent messages.
-    pub fn with_framing(mut self, framing: Framing) -> Self {
-        self.framing = framing;
-        self
+    pub fn with_framing(self, framing: Framing) -> Self {
+        Self {
+            inner: self.inner.with_framing(framing),
+        }
     }
 
     /// Writes and flushes one frame, reconnecting first if the previous stream failed.
@@ -447,24 +488,7 @@ impl TcpTlsSender {
     /// reconnection is unavailable. A failed write or flush drops the stream without replaying
     /// the message.
     pub fn send(&mut self, message: &[u8]) -> io::Result<()> {
-        encode_frame(&mut self.frame_buf, self.framing, message)?;
-        let stream = match &mut self.stream {
-            Some(stream) => stream,
-            slot @ None => {
-                let dial = self.dial.as_mut().ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::BrokenPipe, "stream disconnected")
-                })?;
-                slot.insert(dial()?)
-            }
-        };
-        if let Err(err) = stream
-            .write_all(&self.frame_buf)
-            .and_then(|()| stream.flush())
-        {
-            self.stream = None;
-            return Err(err);
-        }
-        Ok(())
+        self.inner.send(message, true)
     }
 
     /// Flushes the current stream, if connected.
@@ -473,13 +497,7 @@ impl TcpTlsSender {
     ///
     /// Returns the flush error and drops the failed stream.
     pub fn flush(&mut self) -> io::Result<()> {
-        if let Some(stream) = &mut self.stream
-            && let Err(err) = stream.flush()
-        {
-            self.stream = None;
-            return Err(err);
-        }
-        Ok(())
+        self.inner.flush()
     }
 }
 

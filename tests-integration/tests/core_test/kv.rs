@@ -23,13 +23,13 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
-use logforth::kv;
 use logforth_core::append::Filtered;
 use logforth_core::diagnostic::Diagnostic;
 use logforth_core::error::Error;
 use logforth_core::filter::Filter;
 use logforth_core::filter::FilterResult;
 use logforth_core::filter::LevelFilter;
+use logforth_core::kv;
 use logforth_core::kv::DebugValue;
 use logforth_core::kv::DisplayValue;
 use logforth_core::kv::Key;

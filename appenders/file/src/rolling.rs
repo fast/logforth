@@ -35,6 +35,12 @@ use crate::rotation::Rotation;
 
 const RETRY_COOLDOWN: SignedDuration = SignedDuration::from_secs(1);
 
+pub struct RollingFileConfig {
+    pub files: SegmentFiles,
+    pub max_files: Option<NonZeroUsize>,
+    pub timezone: TimeZone,
+}
+
 #[derive(Debug)]
 pub struct RollingFileWriter {
     files: SegmentFiles,
@@ -46,6 +52,49 @@ pub struct RollingFileWriter {
 }
 
 impl RollingFileWriter {
+    pub fn open(config: RollingFileConfig) -> Result<Self, Error> {
+        let now = if config.files.rotation == Rotation::Never {
+            Timestamp::UNIX_EPOCH
+        } else {
+            current_timestamp()?
+        };
+        Self::open_at(config, now)
+    }
+
+    fn open_at(config: RollingFileConfig, now: Timestamp) -> Result<Self, Error> {
+        let RollingFileConfig {
+            mut files,
+            max_files,
+            timezone,
+        } = config;
+        validate_component("filename", &files.filename)?;
+        if let Some(suffix) = &files.filename_suffix {
+            validate_component("filename suffix", suffix)?;
+        }
+        if files.basedir.as_os_str().is_empty() {
+            files.basedir = PathBuf::from(".");
+        }
+        files.basedir = path::absolute(&files.basedir)
+            .map_err(|err| file_error("resolve log directory", &files.basedir, err))?;
+        fs::create_dir_all(&files.basedir)
+            .map_err(|err| file_error("create log directory", &files.basedir, err))?;
+        let period = files.rotation.period_at(now, &timezone)?;
+        let active = files.open_segment(period.as_ref().map(|p| p.key), 1)?;
+        let writer = Self {
+            files,
+            max_files,
+            timezone,
+            active,
+            period_bounds: period.map(|p| p.bounds),
+            retry_cooldown: None,
+        };
+        if writer.files.rotation != Rotation::Never || writer.files.max_size.is_some() {
+            // Startup cleanup is best-effort so locked historical files never block initialization.
+            let _ = writer.prune_if_needed();
+        }
+        Ok(writer)
+    }
+
     pub fn write_all(&mut self, buf: &[u8]) -> Result<(), Error> {
         if self.files.rotation == Rotation::Never
             && self.retry_cooldown.is_none()
@@ -172,102 +221,6 @@ impl RollingFileWriter {
     }
 }
 
-#[derive(Debug)]
-pub struct RollingFileWriterBuilder {
-    files: SegmentFiles,
-    max_files: Option<NonZeroUsize>,
-    timezone: TimeZone,
-}
-
-impl RollingFileWriterBuilder {
-    pub fn new(basedir: impl Into<PathBuf>, filename: impl Into<String>) -> Self {
-        Self {
-            files: SegmentFiles {
-                basedir: basedir.into(),
-                filename: filename.into(),
-                filename_suffix: None,
-                rotation: Rotation::Never,
-                max_size: None,
-            },
-            max_files: None,
-            timezone: TimeZone::system(),
-        }
-    }
-
-    pub fn rotation(mut self, rotation: Rotation) -> Self {
-        self.files.rotation = rotation;
-        self
-    }
-
-    pub fn timezone(mut self, tz: TimeZone) -> Self {
-        self.timezone = tz;
-        self
-    }
-
-    pub fn filename_suffix(mut self, suffix: impl Into<String>) -> Self {
-        let suffix = suffix.into();
-        self.files.filename_suffix = if suffix.is_empty() {
-            None
-        } else {
-            Some(suffix.strip_prefix('.').unwrap_or(&suffix).to_owned())
-        };
-        self
-    }
-
-    pub fn max_log_files(mut self, n: NonZeroUsize) -> Self {
-        self.max_files = Some(n);
-        self
-    }
-
-    pub fn max_file_size(mut self, n: NonZeroU64) -> Self {
-        self.files.max_size = Some(n);
-        self
-    }
-
-    pub fn build(self) -> Result<RollingFileWriter, Error> {
-        let now = if self.files.rotation == Rotation::Never {
-            Timestamp::UNIX_EPOCH
-        } else {
-            current_timestamp()?
-        };
-        self.build_at(now)
-    }
-
-    fn build_at(self, now: Timestamp) -> Result<RollingFileWriter, Error> {
-        let Self {
-            mut files,
-            max_files,
-            timezone,
-        } = self;
-        validate_component("filename", &files.filename)?;
-        if let Some(suffix) = &files.filename_suffix {
-            validate_component("filename suffix", suffix)?;
-        }
-        if files.basedir.as_os_str().is_empty() {
-            files.basedir = PathBuf::from(".");
-        }
-        files.basedir = path::absolute(&files.basedir)
-            .map_err(|err| file_error("resolve log directory", &files.basedir, err))?;
-        fs::create_dir_all(&files.basedir)
-            .map_err(|err| file_error("create log directory", &files.basedir, err))?;
-        let period = files.rotation.period_at(now, &timezone)?;
-        let active = files.open_segment(period.as_ref().map(|p| p.key), 1)?;
-        let writer = RollingFileWriter {
-            files,
-            max_files,
-            timezone,
-            active,
-            period_bounds: period.map(|p| p.bounds),
-            retry_cooldown: None,
-        };
-        if writer.files.rotation != Rotation::Never || writer.files.max_size.is_some() {
-            // Startup cleanup is best-effort so locked historical files never block initialization.
-            let _ = writer.prune_if_needed();
-        }
-        Ok(writer)
-    }
-}
-
 fn current_timestamp() -> Result<Timestamp, Error> {
     Timestamp::try_from(SystemTime::now())
         .map_err(|err| Error::new("system time is outside the supported range").with_source(err))
@@ -319,12 +272,12 @@ impl Segment {
 }
 
 #[derive(Debug)]
-struct SegmentFiles {
-    basedir: PathBuf,
-    filename: String,
-    filename_suffix: Option<String>,
-    rotation: Rotation,
-    max_size: Option<NonZeroU64>,
+pub struct SegmentFiles {
+    pub basedir: PathBuf,
+    pub filename: String,
+    pub filename_suffix: Option<String>,
+    pub rotation: Rotation,
+    pub max_size: Option<NonZeroU64>,
 }
 
 impl SegmentFiles {
@@ -458,21 +411,22 @@ fn parse_seq(s: &str) -> Option<NonZeroU64> {
 mod tests {
     use std::error::Error as _;
 
-    use tempfile::TempDir;
     use tempfile::tempdir;
 
     use super::*;
 
-    fn builder_at(
-        dir: &TempDir,
-        rotation: Rotation,
-        now: &str,
-    ) -> (RollingFileWriterBuilder, Timestamp) {
-        let builder = RollingFileWriterBuilder::new(dir.path(), "my_app")
-            .filename_suffix("log")
-            .rotation(rotation)
-            .timezone(TimeZone::UTC);
-        (builder, now.parse().unwrap())
+    fn config(dir: &Path, rotation: Rotation) -> RollingFileConfig {
+        RollingFileConfig {
+            files: SegmentFiles {
+                basedir: dir.to_owned(),
+                filename: "my_app".to_owned(),
+                filename_suffix: Some("log".to_owned()),
+                rotation,
+                max_size: None,
+            },
+            max_files: None,
+            timezone: TimeZone::UTC,
+        }
     }
 
     #[test]
@@ -492,10 +446,9 @@ mod tests {
         };
         assert!(rel.is_relative());
 
-        let writer = RollingFileWriterBuilder::new(&rel, "my_app")
-            .rotation(Rotation::Never)
-            .build_at(Timestamp::UNIX_EPOCH)
-            .unwrap();
+        let mut config = config(&rel, Rotation::Never);
+        config.files.filename_suffix = None;
+        let writer = RollingFileWriter::open_at(config, Timestamp::UNIX_EPOCH).unwrap();
         assert!(writer.files.basedir.is_absolute());
         assert!(dir.path().join("logs/my_app").is_file());
     }
@@ -505,16 +458,11 @@ mod tests {
         let tz = TimeZone::get("America/New_York").unwrap();
         for max_size in [None, NonZeroU64::new(100)] {
             let dir = tempdir().unwrap();
-            let mut b = RollingFileWriterBuilder::new(dir.path(), "my_app")
-                .filename_suffix("log")
-                .rotation(Rotation::Hourly)
-                .timezone(tz.clone());
-            if let Some(max) = max_size {
-                b = b.max_file_size(max);
-            }
-            let mut writer = b
-                .build_at("2025-11-02T01:00:00-04:00".parse().unwrap())
-                .unwrap();
+            let mut config = config(dir.path(), Rotation::Hourly);
+            config.timezone = tz.clone();
+            config.files.max_size = max_size;
+            let now = "2025-11-02T01:00:00-04:00".parse().unwrap();
+            let mut writer = RollingFileWriter::open_at(config, now).unwrap();
             writer
                 .write_all_at(b"EDT ", "2025-11-02T01:00:00-04:00".parse().unwrap())
                 .unwrap();
@@ -540,14 +488,12 @@ mod tests {
     fn revisiting_period_after_pruning_preserves_ascending_sequence_order() {
         let dir = tempdir().unwrap();
         let tz = TimeZone::get("America/New_York").unwrap();
-        let mut writer = RollingFileWriterBuilder::new(dir.path(), "my_app")
-            .filename_suffix("log")
-            .rotation(Rotation::Minutely)
-            .timezone(tz)
-            .max_file_size(NonZeroU64::new(4).unwrap())
-            .max_log_files(NonZeroUsize::new(3).unwrap())
-            .build_at("2025-11-02T01:00:00-04:00".parse().unwrap())
-            .unwrap();
+        let mut config = config(dir.path(), Rotation::Minutely);
+        config.timezone = tz;
+        config.files.max_size = NonZeroU64::new(4);
+        config.max_files = NonZeroUsize::new(3);
+        let now = "2025-11-02T01:00:00-04:00".parse().unwrap();
+        let mut writer = RollingFileWriter::open_at(config, now).unwrap();
 
         // First 01:00 EDT occurrence creates .1 ("aaaa") and .2 ("bb").
         writer
@@ -586,8 +532,10 @@ mod tests {
         let past = dir.path().join("my_app.2026-11-25.log");
         fs::write(&future, b"future").unwrap();
 
-        let (b, now) = builder_at(&dir, Rotation::Daily, "2026-11-26T05:00:00Z");
-        let mut writer = b.max_log_files(NonZeroUsize::MIN).build_at(now).unwrap();
+        let now = "2026-11-26T05:00:00Z".parse().unwrap();
+        let mut config = config(dir.path(), Rotation::Daily);
+        config.max_files = Some(NonZeroUsize::MIN);
+        let mut writer = RollingFileWriter::open_at(config, now).unwrap();
         writer.write_all_at(b"today", now).unwrap();
         assert!(!future.exists());
         assert_eq!(fs::read(&today).unwrap(), b"today");
@@ -606,8 +554,9 @@ mod tests {
         use std::os::unix::fs::PermissionsExt as _;
 
         let dir = tempdir().unwrap();
-        let (b, start) = builder_at(&dir, Rotation::Minutely, "2026-11-25T17:00:59Z");
-        let mut writer = b.build_at(start).unwrap();
+        let start = "2026-11-25T17:00:59Z".parse().unwrap();
+        let config = config(dir.path(), Rotation::Minutely);
+        let mut writer = RollingFileWriter::open_at(config, start).unwrap();
         let initial = dir.path().join("my_app.2026-11-25-17-00.log");
         let blocked = dir.path().join("my_app.2026-11-25-17-02.log");
         writer.write_all_at(b"first ", start).unwrap();
@@ -651,12 +600,11 @@ mod tests {
         let precreated_new = dir.path().join("my_app.2026-11-26.1.log");
         fs::write(&precreated_new, b"").unwrap();
 
-        let (b, start) = builder_at(&dir, Rotation::Daily, "2026-11-25T12:00:00Z");
-        let mut writer = b
-            .max_file_size(NonZeroU64::new(10).unwrap())
-            .max_log_files(NonZeroUsize::MIN)
-            .build_at(start)
-            .unwrap();
+        let start = "2026-11-25T12:00:00Z".parse().unwrap();
+        let mut config = config(dir.path(), Rotation::Daily);
+        config.files.max_size = NonZeroU64::new(10);
+        config.max_files = Some(NonZeroUsize::MIN);
+        let mut writer = RollingFileWriter::open_at(config, start).unwrap();
         writer.write_all_at(b"old", start).unwrap();
         // Re-create the empty next-day segment after startup pruning removed it.
         fs::write(&precreated_new, b"").unwrap();
@@ -696,8 +644,9 @@ mod tests {
     #[test]
     fn timestamp_overflow_reports_calendar_error_after_writing() {
         let dir = tempdir().unwrap();
-        let (b, start) = builder_at(&dir, Rotation::Daily, "2026-11-25T00:00:00Z");
-        let mut writer = b.build_at(start).unwrap();
+        let start = "2026-11-25T00:00:00Z".parse().unwrap();
+        let config = config(dir.path(), Rotation::Daily);
+        let mut writer = RollingFileWriter::open_at(config, start).unwrap();
         let err = writer
             .write_all_at(b"still here", Timestamp::MAX)
             .unwrap_err();

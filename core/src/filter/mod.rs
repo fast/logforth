@@ -117,6 +117,26 @@ pub enum LevelFilter {
 }
 
 impl LevelFilter {
+    /// Returns the set of levels that satisfy this filter's [predicate][Self::test].
+    pub const fn level_mask(&self) -> LevelMask {
+        match self {
+            Self::Off => LevelMask::EMPTY,
+            Self::All => LevelMask::ALL,
+            Self::Equal(l) => LevelMask::from_level(*l),
+            Self::NotEqual(l) => {
+                LevelMask::from_bits(LevelMask::ALL.bits() & !LevelMask::from_level(*l).bits())
+            }
+            Self::MoreSevere(l) => {
+                LevelMask::from_bits(LevelMask::ALL.bits() & !((1u32 << (*l as u8)) - 1))
+            }
+            Self::MoreSevereEqual(l) => {
+                LevelMask::from_bits(LevelMask::ALL.bits() & !((1u32 << (*l as u8 - 1)) - 1))
+            }
+            Self::MoreVerbose(l) => LevelMask::from_bits((1u32 << (*l as u8 - 1)) - 1),
+            Self::MoreVerboseEqual(l) => LevelMask::from_bits((1u32 << (*l as u8)) - 1),
+        }
+    }
+
     /// Returns `true` if `level` satisfies this filter condition.
     ///
     /// # Examples

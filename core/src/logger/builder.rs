@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::sync::Arc;
+
 use crate::Logger;
 use crate::append::Append;
 use crate::diagnostic::Diagnostic;
@@ -47,7 +49,7 @@ pub fn builder() -> LoggerBuilder {
 #[derive(Debug)]
 pub struct LoggerBuilder {
     filters: Vec<Box<dyn Filter>>,
-    diagnostics: Vec<Box<dyn Diagnostic>>,
+    diagnostics: Vec<Arc<dyn Diagnostic>>,
     appends: Vec<Box<dyn Append>>,
     error_sink: Box<dyn ErrorSink>,
 }
@@ -77,7 +79,7 @@ impl LoggerBuilder {
 
     /// Registers a diagnostic source visible to all pipeline filters and appenders.
     pub fn diagnostic(mut self, diagnostic: impl Diagnostic + 'static) -> Self {
-        self.diagnostics.push(Box::new(diagnostic));
+        self.diagnostics.push(Arc::new(diagnostic));
         self
     }
 
@@ -93,7 +95,8 @@ impl LoggerBuilder {
         self
     }
 
-    /// Builds the logger, returning [`Logger::noop`] when no appenders were registered.
+    /// Builds the logger, returning [`Logger::noop`] when no appenders are registered or no levels
+    /// are enabled.
     pub fn build(self) -> Logger {
         Logger::new(
             self.filters,
