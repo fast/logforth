@@ -43,11 +43,24 @@ fn fastrace_diagnostic_formats_zero_padded_hex_ids_tracks_nested_spans_and_handl
     let expected_trace_hex = "000102030405060708090a0b0c0d0e0f";
     let expected_root_span_hex: String;
     let expected_child_span_hex: String;
+    let trace_flags = || {
+        let mut flags = None;
+        FastraceDiagnostic::default()
+            .visit(&mut |k: KeyView, v: ValueView| {
+                if k.as_str() == "trace_flags" {
+                    flags = v.to_static_str();
+                }
+                Ok(())
+            })
+            .unwrap();
+        flags
+    };
 
     {
         let root = Span::root("root", SpanContext::new(trace_id, SpanId(0)));
         expected_root_span_hex = SpanContext::from_span(&root).unwrap().span_id.to_string();
         let _root_guard = root.set_local_parent();
+        assert_eq!(trace_flags(), Some("01"));
         logforth::info!(logger, "in-root");
 
         {
@@ -58,8 +71,7 @@ fn fastrace_diagnostic_formats_zero_padded_hex_ids_tracks_nested_spans_and_handl
             assert_ne!(expected_child_span_hex, expected_root_span_hex);
             logforth::info!(logger, "in-child");
 
-            // Verify typed `ValueView` projections (`str`, `str`, `bool`) and visitor error
-            // short-circuiting.
+            // The visitor error must stop traversal before trace_flags.
             let mut seen = Vec::new();
             let err = CONST_FASTRACE_DIAG
                 .visit(&mut |k: KeyView, v: ValueView| {
@@ -84,7 +96,7 @@ fn fastrace_diagnostic_formats_zero_padded_hex_ids_tracks_nested_spans_and_handl
         logforth::info!(logger, "restored-root");
     }
 
-    // Unsampled span context (`sampled = false`) still propagates trace/span IDs with `false`.
+    // Unsampled spans still propagate trace and span IDs.
     let unsampled_span_hex: String;
     {
         let unsampled = Span::root(
@@ -97,16 +109,7 @@ fn fastrace_diagnostic_formats_zero_padded_hex_ids_tracks_nested_spans_and_handl
             .to_string();
         let _guard = unsampled.set_local_parent();
 
-        let mut sampled_bool = None;
-        FastraceDiagnostic::default()
-            .visit(&mut |k: KeyView, v: ValueView| {
-                if k.as_str() == "sampled" {
-                    sampled_bool = v.to_bool();
-                }
-                Ok(())
-            })
-            .unwrap();
-        assert_eq!(sampled_bool, Some(false));
+        assert_eq!(trace_flags(), Some("00"));
         logforth::info!(logger, "in-unsampled");
     }
 
@@ -121,7 +124,7 @@ fn fastrace_diagnostic_formats_zero_padded_hex_ids_tracks_nested_spans_and_handl
         [
             ("trace_id".to_owned(), expected_trace_hex.to_owned()),
             ("span_id".to_owned(), expected_root_span_hex),
-            ("sampled".to_owned(), "true".to_owned()),
+            ("trace_flags".to_owned(), "01".to_owned()),
         ]
     );
     assert_eq!(
@@ -129,7 +132,7 @@ fn fastrace_diagnostic_formats_zero_padded_hex_ids_tracks_nested_spans_and_handl
         [
             ("trace_id".to_owned(), expected_trace_hex.to_owned()),
             ("span_id".to_owned(), expected_child_span_hex),
-            ("sampled".to_owned(), "true".to_owned()),
+            ("trace_flags".to_owned(), "01".to_owned()),
         ]
     );
 
@@ -142,7 +145,7 @@ fn fastrace_diagnostic_formats_zero_padded_hex_ids_tracks_nested_spans_and_handl
                 "0000000000000000000000000000000f".to_owned(),
             ),
             ("span_id".to_owned(), unsampled_span_hex),
-            ("sampled".to_owned(), "false".to_owned()),
+            ("trace_flags".to_owned(), "00".to_owned()),
         ]
     );
     assert!(events[5].diagnostics.is_empty());

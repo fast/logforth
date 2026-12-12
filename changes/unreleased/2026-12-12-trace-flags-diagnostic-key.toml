@@ -1,0 +1,8 @@
+changes = [
+  { category = "breaking", text = "Replace the well-known `\"sampled\"` boolean diagnostic key with W3C 2-digit hexadecimal `\"trace_flags\"` (`\"01\"` / `\"00\"`) across `FastraceDiagnostic`, `GoogleCloudLoggingLayout`, and `OpentelemetryLog`." },
+]
+crates = [
+  "logforth-append-opentelemetry",
+  "logforth-diagnostic-fastrace",
+  "logforth-layout-google-cloud-logging",
+]

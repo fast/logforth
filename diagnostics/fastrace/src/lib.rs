@@ -18,7 +18,8 @@
 //! When a span is present, it visits three well-known structured fields:
 //! - `"trace_id"`: 32-character lowercase hexadecimal `TraceId`;
 //! - `"span_id"`: 16-character lowercase hexadecimal `SpanId`;
-//! - `"sampled"`: boolean sampling flag (`SpanContext::sampled`).
+//! - `"trace_flags"`: two lowercase hexadecimal digits encoding W3C trace flags (`"01"` when
+//!   sampled, `"00"` otherwise).
 //!
 //! Following [`fastrace`]'s library convention, this crate does not enable the `fastrace/enable`
 //! Cargo feature on its own; enable `fastrace/enable` in the final application binary for span
@@ -56,7 +57,7 @@ use logforth_core::kv::Visitor;
 // Keep synchronized with "Appendix: Key-Value Naming Conventions" in DESIGN.md.
 const KEY_TRACE_ID: &str = "trace_id";
 const KEY_SPAN_ID: &str = "span_id";
-const KEY_SAMPLED: &str = "sampled";
+const KEY_TRACE_FLAGS: &str = "trace_flags";
 const HEX_LOWER: &[u8; 16] = b"0123456789abcdef";
 
 fn encode_hex<const BYTES: usize, const HEX_LEN: usize>(bytes: [u8; BYTES]) -> [u8; HEX_LEN] {
@@ -68,8 +69,9 @@ fn encode_hex<const BYTES: usize, const HEX_LEN: usize>(bytes: [u8; BYTES]) -> [
     out
 }
 
-/// A [`Diagnostic`] that enriches log records with `"trace_id"`, `"span_id"`, and `"sampled"` from
-/// the active local [`fastrace`] span.
+/// A [`Diagnostic`] that enriches log records with `"trace_id"`, `"span_id"`, and `"trace_flags"`
+/// from the active local [`fastrace`] span. `"trace_flags"` encodes W3C trace flags as two
+/// lowercase hexadecimal digits (`"01"` when sampled, `"00"` otherwise).
 ///
 /// When no local parent span is active on the current thread, [`Diagnostic::visit`] is a no-op.
 ///
@@ -113,7 +115,10 @@ impl Diagnostic for FastraceDiagnostic {
 
             visitor.visit(Key::new(KEY_TRACE_ID).view(), Value::str(trace_id).view())?;
             visitor.visit(Key::new(KEY_SPAN_ID).view(), Value::str(span_id).view())?;
-            visitor.visit(Key::new(KEY_SAMPLED).view(), Value::bool(sampled).view())?;
+            visitor.visit(
+                Key::new(KEY_TRACE_FLAGS).view(),
+                Value::static_str(if sampled { "01" } else { "00" }).view(),
+            )?;
         }
 
         Ok(())

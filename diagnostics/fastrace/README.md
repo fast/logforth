@@ -34,11 +34,11 @@ logforth_core::info!(logger, "processing request");
 
 When a local parent span is active on the current thread, `FastraceDiagnostic` visits three well-known entries:
 
-| Key          | Value Type | Format / Semantics                                                 |
-| :----------- | :--------- | :----------------------------------------------------------------- |
-| `"trace_id"` | `str`      | 32-character lowercase zero-padded hexadecimal `TraceId` (`u128`). |
-| `"span_id"`  | `str`      | 16-character lowercase zero-padded hexadecimal `SpanId` (`u64`).   |
-| `"sampled"`  | `bool`     | Whether the active span context is marked as sampled.              |
+| Key             | Value Type | Format / Semantics                                                                    |
+| :-------------- | :--------- | :------------------------------------------------------------------------------------ |
+| `"trace_id"`    | `str`      | 32-character lowercase zero-padded hexadecimal `TraceId` (`u128`).                    |
+| `"span_id"`     | `str`      | 16-character lowercase zero-padded hexadecimal `SpanId` (`u64`).                      |
+| `"trace_flags"` | `str`      | 2-character lowercase hexadecimal W3C trace flags (`"01"` when sampled, else `"00"`). |
 
 When no local parent span is active (or when `fastrace/enable` is disabled), zero entries are visited.
 

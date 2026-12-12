@@ -23,8 +23,8 @@
 //! - `body` contains the formatted [`Record::payload`] as a string when nonempty. A custom
 //!   [`MakeBody`] supplies its own [`AnyValue`], such as the bytes produced by [`MakeBodyLayout`].
 //! - `trace_context` comes from [`Diagnostic`] entries when both `trace_id` and `span_id` are
-//!   nonzero hexadecimal IDs of 32 and 16 digits respectively. An optional boolean `sampled` sets
-//!   the trace flags. Unconsumed entries remain available as attributes.
+//!   nonzero hexadecimal IDs of 32 and 16 digits respectively. Optional `trace_flags` must be a
+//!   two-digit hexadecimal string. Unconsumed entries remain available as attributes.
 //! - `attributes` begin with the available source location fields (`code.module.name` from
 //!   [`Record::module_path`], `code.file.path`, `code.line.number`, and `code.column.number`),
 //!   followed by diagnostic entries and then [`Record::key_values`]. By default only the last
@@ -114,7 +114,7 @@ const ATTR_CODE_COLUMN_NUMBER: &str = "code.column.number";
 // Keep synchronized with "Appendix: Key-Value Naming Conventions" in DESIGN.md.
 const KEY_TRACE_ID: &str = "trace_id";
 const KEY_SPAN_ID: &str = "span_id";
-const KEY_SAMPLED: &str = "sampled";
+const KEY_TRACE_FLAGS: &str = "trace_flags";
 
 /// An appender that sends log records to OpenTelemetry.
 ///
@@ -255,7 +255,7 @@ impl Append for OpentelemetryLog {
 
         let consumed = |key: &str| match key {
             KEY_TRACE_ID | KEY_SPAN_ID => trace_context.is_some(),
-            KEY_SAMPLED => matches!(trace_context, Some((_, _, Some(_)))),
+            KEY_TRACE_FLAGS => matches!(trace_context, Some((_, _, Some(_)))),
             _ => false,
         };
         if self.allow_duplicate_keys {
@@ -483,26 +483,19 @@ fn extract_trace_context(
 ) -> Result<Option<(TraceId, SpanId, Option<TraceFlags>)>, Error> {
     let mut trace_id = None;
     let mut span_id = None;
-    let mut sampled = None;
+    let mut trace_flags = None;
     diags.visit(&mut |key: KeyView, value: ValueView| {
         match key.as_str() {
             KEY_TRACE_ID => trace_id = parse_trace_id(value),
             KEY_SPAN_ID => span_id = parse_span_id(value),
-            KEY_SAMPLED => sampled = value.to_bool(),
+            KEY_TRACE_FLAGS => trace_flags = parse_trace_flags(value),
             _ => {}
         }
         Ok(())
     })?;
-    Ok(trace_id.zip(span_id).map(|(trace_id, span_id)| {
-        let flags = sampled.map(|flag| {
-            if flag {
-                TraceFlags::SAMPLED
-            } else {
-                TraceFlags::NOT_SAMPLED
-            }
-        });
-        (trace_id, span_id, flags)
-    }))
+    Ok(trace_id
+        .zip(span_id)
+        .map(|(trace_id, span_id)| (trace_id, span_id, trace_flags)))
 }
 
 fn parse_trace_id(value: ValueView<'_>) -> Option<TraceId> {
@@ -521,6 +514,14 @@ fn parse_span_id(value: ValueView<'_>) -> Option<SpanId> {
         return None;
     }
     SpanId::from_hex(s).ok().filter(|id| *id != SpanId::INVALID)
+}
+
+fn parse_trace_flags(value: ValueView<'_>) -> Option<TraceFlags> {
+    let s = value.to_str()?;
+    if s.len() != 2 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    u8::from_str_radix(s, 16).ok().map(TraceFlags::new)
 }
 
 fn key_to_key(key: KeyView) -> Key {
