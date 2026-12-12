@@ -20,6 +20,8 @@
 //! supports RFC 5425 TLS over TCP. On Unix, the `posix` module also provides the process-global
 //! POSIX `syslog(3)` backend.
 //!
+//! # Examples
+//!
 //! ```
 //! use std::time::UNIX_EPOCH;
 //!

@@ -70,6 +70,7 @@
 //!
 //! use logforth_append_file::FileBuilder;
 //! use logforth_append_file::jiff::tz::TimeZone;
+//! use logforth_core::LoggerBuilder;
 //! use logforth_core::filter::LevelFilter;
 //! use logforth_layout_json::JsonLayout;
 //!
@@ -84,7 +85,7 @@
 //!     .max_log_files(NonZeroUsize::new(7).unwrap())
 //!     .build()?;
 //!
-//! let logger = logforth_core::builder()
+//! let logger = LoggerBuilder::new()
 //!     .filter(LevelFilter::All)
 //!     .append(file)
 //!     .build();

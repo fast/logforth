@@ -10,7 +10,7 @@ Most applications can enable this crate through the [`logforth`](https://crates.
 cargo add logforth-core logforth-append-journald
 ```
 
-```rust,no_run
+```rust
 use logforth_append_journald::Journald;
 use logforth_core::LoggerBuilder;
 use logforth_core::filter::LevelFilter;

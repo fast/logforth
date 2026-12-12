@@ -18,6 +18,7 @@ use logforth_append_file::FileBuilder;
 use logforth_append_file::jiff::tz::TimeZone;
 use logforth_core::LoggerBuilder;
 use logforth_core::filter::LevelFilter;
+use logforth_core::record::Level;
 use logforth_layout_json::JsonLayout;
 
 fn main() -> Result<(), logforth_core::error::Error> {
@@ -31,7 +32,7 @@ fn main() -> Result<(), logforth_core::error::Error> {
         .build()?;
 
     let logger = LoggerBuilder::new()
-        .filter(LevelFilter::All)
+        .filter(LevelFilter::MoreSevereEqual(Level::Info))
         .append(file)
         .build();
 

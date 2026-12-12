@@ -7,7 +7,7 @@ For workspace architectural direction and cross-crate conventions, see [DESIGN.m
 ## Workspace Layout
 
 | Crate               | Purpose                                                                                                                           |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| :------------------ | :-------------------------------------------------------------------------------------------------------------------------------- |
 | `core`              | Zero-mandatory-dependency core library (`logforth-core`): `Logger`, `Record`, `kv`, native macros, and the five extension traits. |
 | `logforth`          | Umbrella facade crate re-exporting `logforth-core`, optional peripheral crates behind feature flags, and `starter_log`.           |
 | `appenders/*`       | Built-in appender crates (`async`, `fastrace`, `file`, `journald`, `opentelemetry`, `syslog`).                                    |
@@ -51,8 +51,11 @@ Use the shared [release skill](.agents/skills/release/SKILL.md) to prepare, veri
 
 ## Documentation
 
-- Keep each Markdown prose paragraph and list item on one source line, and format Markdown tables so their columns and delimiters align in the source.
+- Keep each Markdown prose paragraph and list item on one source line, use ASCII punctuation and `- ` unordered lists, and format Markdown tables with aligned columns and left-aligned delimiters (`| :--- |`).
 - Keep workspace-wide architectural direction and cross-crate conventions in [DESIGN.md](DESIGN.md), and document crate-specific contracts, usage, and module invariants in each crate's rustdoc (`//!` and `///`), module comments, and self-contained `<crate>/README.md` without `../` parent-directory links.
+- Shape `<crate>/README.md` around `# Logforth <Name>`, a one-paragraph overview with pinned workspace `docs.rs` links, facade vs. standalone usage guidance (using GitHub/crates.io alerts such as `[!TIP]` when steering callers to a preferred entry point), `## Quick start` (`cargo add` plus a complete `fn main()` or `async fn` snippet), core contract/option sections, `## Documentation`, and `## License` (`Licensed under the Apache License, Version 2.0.`); keep badges and `## Minimum Rust version policy` in root `README.md`.
+- Shape each crate's `src/lib.rs` `//!` header around a one-line summary, contract overview, and trailing `# Examples` (`# Getting started` in `core` and `logforth`) using implicit `main` and `# Ok::<(), ...>(())` when fallible.
+- Use plain ```` ```rust ```` in `README.md` files, and omit the `rust,` prefix in rustdoc fences (default runnable ```` ``` ```` with `Testing::new()` where suitable; ```` ```no_run ```` for external daemons/networks, global `log` install, or env-driven examples; ```` ```ignore ```` for optional third-party integrations outside `dev-dependencies`). Prefer `logforth::builder()` with the facade, `LoggerBuilder::new()` with `logforth-core`, `::new()` constructors, re-exported third-party types, and pinned `docs.rs/<crate>/<version>/` URLs (or `crates.io` links for crate homepages).
 - Document caller-observable contracts in `///` comments without leaking implementation details. Use noun phrases for types, third-person present-tense verbs for operations, and public API labels on intra-doc links (such as `` [`Layout`][logforth_core::layout::Layout] ``).
 - Include `# Errors`, `# Panics`, `# Safety`, and trailing `# Examples` (with visible imports) only when applicable, explaining simple return values in the summary or body.
 - Reserve `//` comments for non-obvious invariants, `// SAFETY:` preconditions, or external quirks rather than restating code, and preserve existing provenance and license notices.

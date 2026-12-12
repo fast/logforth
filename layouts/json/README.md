@@ -15,11 +15,13 @@ use logforth_core::LoggerBuilder;
 use logforth_core::append::Stderr;
 use logforth_layout_json::JsonLayout;
 
-let logger = LoggerBuilder::new()
-    .append(Stderr::new().with_layout(JsonLayout::new().utc()))
-    .build();
+fn main() {
+    let logger = LoggerBuilder::new()
+        .append(Stderr::new().with_layout(JsonLayout::new().utc()))
+        .build();
 
-logforth_core::info!(logger, ["port" = 8080], "server listening");
+    logforth_core::info!(logger, ["port" = 8080], "server listening");
+}
 ```
 
 ## Output format and options

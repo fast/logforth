@@ -10,7 +10,7 @@ This crate does not depend on `logforth-core` and can be used independently by a
 cargo add logforth-syslog
 ```
 
-```rust,no_run
+```rust
 use std::time::SystemTime;
 
 use logforth_syslog::Facility;
@@ -71,7 +71,7 @@ Runnable scenarios live in [`examples/rfc5424.rs`](examples/rfc5424.rs) and [`ex
 - **Custom dialers**: Use `connect_with` (or deferred-connect `from_dialer`) on `TcpSender`, `TcpTlsSender`, and `UnixStreamSender` when you need custom timeouts, socket options, per-reconnect DNS resolution, or startup when the collector is unreachable.
 - **TCP over TLS (`TcpTlsSender::connect`)**: Resolves `addr`, manages TCP connect/reconnect, and passes each `TcpStream` to your `handshake` closure so you bring your own TLS library without extra Cargo features:
 
-```rust,ignore
+```rust
 use std::io;
 use std::sync::Arc;
 
@@ -94,7 +94,7 @@ fn connect_rustls(config: Arc<ClientConfig>) -> io::Result<TcpTlsSender> {
 }
 ```
 
-```rust,ignore
+```rust
 use std::io;
 
 use logforth_syslog::TcpTlsSender;

@@ -162,11 +162,12 @@ impl Logger {
     /// # Examples
     ///
     /// ```
+    /// use logforth_core::LoggerBuilder;
     /// use logforth_core::append::Stdout;
     /// use logforth_core::diagnostic::ThreadLocalDiagnostic;
     ///
-    /// let logger = logforth_core::builder().append(Stdout::new()).build();
-    /// let scoped = logger.with_diagnostic(ThreadLocalDiagnostic::default());
+    /// let logger = LoggerBuilder::new().append(Stdout::new()).build();
+    /// let scoped = logger.with_diagnostic(ThreadLocalDiagnostic::new());
     /// let _scope = ThreadLocalDiagnostic::scope([("request_id", "req-42")]);
     /// logforth_core::info!(scoped, "request started");
     /// ```
@@ -194,9 +195,10 @@ impl Logger {
     /// # Examples
     ///
     /// ```
+    /// use logforth_core::LoggerBuilder;
     /// use logforth_core::append::Stdout;
     ///
-    /// let logger = logforth_core::builder().append(Stdout::new()).build();
+    /// let logger = LoggerBuilder::new().append(Stdout::new()).build();
     /// let request = logger.with_fields([("request_id", "req-42")]);
     /// logforth_core::info!(request, "request started");
     /// ```
