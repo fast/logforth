@@ -22,8 +22,8 @@
 //!   [`EventRecord::timestamp_unix_ns`](fastrace::collector::EventRecord::timestamp_unix_ns);
 //! - Event properties: `("level", record.level().name())` comes first. When `"event_name"` supplies
 //!   the name, a non-empty formatted payload follows as `"message"` and record entries named
-//!   `"event_name"` are consumed. Remaining record entries and all active [`Diagnostic`] entries
-//!   follow in order, formatted as strings.
+//!   `"event_name"` are consumed. Active [`Diagnostic`] entries and remaining record entries follow
+//!   in order, formatted as strings.
 //!
 //! [`FastraceEvent::append`] only records events when the current thread has a sampled local parent
 //! span (`sampled == true`) and the `fastrace/enable` Cargo feature is active in the final binary.
@@ -146,13 +146,13 @@ impl Append for FastraceEvent {
             properties.push((k, v));
             Ok(())
         };
+        diags.visit(&mut collect)?;
         for (key, value) in record.key_values().iter() {
             if consumed_event_name && key.as_str() == KEY_EVENT_NAME {
                 continue;
             }
             collect(key, value)?;
         }
-        diags.visit(&mut collect)?;
 
         LocalSpan::add_event(Event::new(name).with_properties(|| properties));
         Ok(())
