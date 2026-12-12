@@ -160,7 +160,7 @@ macro_rules! __log_impl {
 ///     ["port" = 8080, "tls" = true],
 ///     "server started"
 /// );
-/// logforth_core::log!(logger, Level::Info, ["event_name" = "server.ready"]);
+/// logforth_core::log!(logger, Level::Info, ["status" = "ready"]);
 /// logforth_core::log!(logger, Level::Warn, ["error" = kv::display(&err)]);
 /// ```
 #[macro_export]

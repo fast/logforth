@@ -22,7 +22,6 @@ use fastrace::collector::SpanId as FastraceSpanId;
 use fastrace::collector::TraceId as FastraceTraceId;
 use logforth::LoggerBuilder;
 use logforth::append::Append;
-use logforth::append::asynchronous::AsyncBuilder;
 use logforth::append::opentelemetry::MakeBody;
 use logforth::append::opentelemetry::MakeBodyLayout;
 use logforth::append::opentelemetry::OpentelemetryLog;
@@ -166,55 +165,6 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
     assert!(!exporter.is_shutdown_called());
     drop(appender);
     assert!(exporter.is_shutdown_called());
-}
-
-#[test]
-fn event_name_key_extracts_static_strings_across_async_and_preserves_other_values() {
-    let exporter = InMemoryLogExporter::default();
-    let provider = SdkLoggerProvider::builder()
-        .with_simple_exporter(exporter.clone())
-        .build();
-    let scope = InstrumentationScope::builder("orders").build();
-    let logger = LoggerBuilder::new()
-        .append(OpentelemetryLog::new(scope.clone(), provider.clone()))
-        .build();
-    let (appender, guard) = AsyncBuilder::new("orders")
-        .append(OpentelemetryLog::new(scope, provider.clone()).allow_duplicate_keys())
-        .build()
-        .unwrap();
-    let queued = LoggerBuilder::new().append(appender).build();
-
-    logforth::info!(logger, ["event_name" = "order.created"]);
-    logforth::info!(queued, ["event_name" = "order.created", "order_id" = 42u64]);
-    guard.flush().unwrap();
-    let dyn_name = String::from("order.dynamic");
-    logforth::info!(logger, ["event_name" = dyn_name]);
-    logforth::info!(logger, ["event_name" = ""]);
-
-    let logs = exporter.get_emitted_logs().unwrap();
-    let expected = [
-        (Some("order.created"), None),
-        (Some("order.created"), None),
-        (None, Some(AnyValue::from("order.dynamic"))),
-        (None, Some(AnyValue::from(""))),
-    ];
-    assert_eq!(logs.len(), expected.len());
-    for (log, (name, attribute)) in logs.iter().zip(expected) {
-        assert_eq!(log.record.event_name(), name);
-        let mut values = log
-            .record
-            .attributes_iter()
-            .filter(|(key, _)| key.as_str() == "event_name")
-            .map(|(_, value)| value);
-        assert_eq!(values.next(), attribute.as_ref());
-        assert_eq!(values.next(), None);
-    }
-    assert!(
-        logs[1]
-            .record
-            .attributes_iter()
-            .any(|(key, value)| key.as_str() == "order_id" && *value == AnyValue::Int(42))
-    );
 }
 
 #[test]

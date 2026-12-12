@@ -1,4 +1,0 @@
-changes = [
-  { category = "feature", text = "Extract a non-empty static string `\"event_name\"` key from `Record::key_values()` into OpenTelemetry `LogRecord::set_event_name` (leaving non-static, empty, or non-string values in attributes)." },
-]
-crates = ["logforth-append-opentelemetry"]
