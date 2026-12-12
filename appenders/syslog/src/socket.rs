@@ -59,7 +59,7 @@ impl SyslogFormat {
 pub struct SocketSyslogBuilder {
     sender: Sender,
     format: SyslogFormat,
-    context: Option<SyslogContext>,
+    header: Option<SyslogContext>,
     layout: Option<Box<dyn Layout>>,
 }
 
@@ -69,7 +69,7 @@ impl SocketSyslogBuilder {
         Self {
             sender: sender.into(),
             format: SyslogFormat::Rfc5424,
-            context: None,
+            header: None,
             layout: None,
         }
     }
@@ -188,8 +188,8 @@ impl SocketSyslogBuilder {
     }
 
     /// Sets the facility and header fields.
-    pub fn context(mut self, context: SyslogContext) -> Self {
-        self.context = Some(context);
+    pub fn header(mut self, header: SyslogContext) -> Self {
+        self.header = Some(header);
         self
     }
 
@@ -213,10 +213,10 @@ impl SocketSyslogBuilder {
         let Self {
             sender,
             format,
-            context,
+            header,
             layout,
         } = self;
-        let context = context.unwrap_or_else(|| {
+        let header = header.unwrap_or_else(|| {
             if is_unix_sender(&sender) && matches!(format, SyslogFormat::Rfc3164(_)) {
                 SyslogContext::from_system().without_hostname()
             } else {
@@ -226,7 +226,7 @@ impl SocketSyslogBuilder {
         SocketSyslog {
             sender: Mutex::new(sender),
             format,
-            context,
+            header,
             layout,
         }
     }
@@ -303,7 +303,7 @@ fn make_sender_error(err: io::Error) -> Error {
 pub struct SocketSyslog {
     sender: Mutex<Sender>,
     format: SyslogFormat,
-    context: SyslogContext,
+    header: SyslogContext,
     layout: Option<Box<dyn Layout>>,
 }
 
@@ -333,7 +333,7 @@ impl Append for SocketSyslog {
                     .ok_or_else(|| Error::new("syslog timezone offset out of range"))?;
                 logforth_syslog::format_rfc3164(
                     &mut wire_buf,
-                    &self.context,
+                    &self.header,
                     severity,
                     time,
                     offset,
@@ -342,7 +342,7 @@ impl Append for SocketSyslog {
             }
             SyslogFormat::Rfc5424 => logforth_syslog::format_rfc5424(
                 &mut wire_buf,
-                &self.context,
+                &self.header,
                 severity,
                 record.time(),
                 None,
