@@ -1,0 +1,8 @@
+changes = [
+  { category = "breaking", text = "Remove `Dispatch`, `DispatchBuilder`, and `LoggerBuilder::dispatch`; register pipeline-wide filters, diagnostics, and appenders directly on `LoggerBuilder` and compose per-appender filters or diagnostics with `append::Filtered` and `append::WithDiagnostic`." },
+  { category = "feature", text = "Add `append::Filtered` and `append::WithDiagnostic` combinators for per-appender filter chains and diagnostics." },
+  { category = "feature", text = "Add `Logger::with_fields` and `Logger::with_diagnostic` to derive lightweight context-bound handles sharing an immutable pipeline." },
+  { category = "feature", text = "Add `record::LevelMask` and `Append::level_mask` (forwarded through `Box`, `Arc`, and `&'static T`) for build-time per-appender level pruning." },
+  { category = "feature", text = "Add `StaticDiagnostic::len` and `StaticDiagnostic::is_empty`." },
+]
+crates = ["logforth-core"]

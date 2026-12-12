@@ -1,0 +1,4 @@
+changes = [
+  { category = "performance", text = "Implement `Append::level_mask` on `Async` by unioning inner appender masks, skipping record snapshotting and queueing at disabled levels and pruning excluded inner appenders on the worker thread." },
+]
+crates = ["logforth-append-async"]
