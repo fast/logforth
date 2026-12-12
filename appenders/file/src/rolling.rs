@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::ffi::OsStr;
 use std::fs;
 use std::fs::File;
 use std::fs::OpenOptions;
@@ -367,18 +368,20 @@ impl SegmentFiles {
         let mut files = Vec::new();
         for entry in fs::read_dir(&self.basedir).map_err(read_error)? {
             let entry = entry.map_err(read_error)?;
-            if let Some(name) = self.parse_segment_filename(&entry) {
-                files.push((name, entry.path()));
+            let Some(name) = self.parse_segment_filename(&entry.file_name()) else {
+                continue;
+            };
+            match entry.file_type() {
+                Ok(file_type) if file_type.is_file() => files.push((name, entry.path())),
+                Ok(_) => continue,
+                Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
+                Err(err) => return Err(file_error("inspect log file", &entry.path(), err)),
             }
         }
         Ok(files)
     }
 
-    fn parse_segment_filename(&self, entry: &fs::DirEntry) -> Option<SegmentName> {
-        if !entry.file_type().ok()?.is_file() {
-            return None;
-        }
-        let file_name = entry.file_name();
+    fn parse_segment_filename(&self, file_name: &OsStr) -> Option<SegmentName> {
         let rest = file_name
             .to_str()?
             .strip_prefix(&self.filename)?
