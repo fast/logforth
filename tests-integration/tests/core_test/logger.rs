@@ -235,6 +235,10 @@ impl Filter for SampledDebugPromoter {
     }
 
     fn filter(&self, record: &Record, diags: &dyn Diagnostic) -> FilterResult {
+        if record.level() != Level::Debug {
+            return FilterResult::Neutral;
+        }
+
         let record_sampled = record
             .key_values()
             .get("sampled")

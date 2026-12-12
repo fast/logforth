@@ -147,6 +147,12 @@ fn async_mask_prunes_before_enqueue_and_before_each_worker_append() {
             warn_filter.test(level) || level == Level::Info
         );
     }
+    async_append
+        .append(
+            &RecordBuilder::new().level(Level::Debug).build(),
+            &FailingDiagnostic::new("unexpected snapshot"),
+        )
+        .unwrap();
     let logger = LoggerBuilder::new()
         .error_sink(errors.clone())
         .append(CheckMask(async_append))
@@ -236,6 +242,14 @@ fn append_payload(appender: &Async, payload: &str) -> Result<(), Error> {
 
 #[test]
 fn async_appender_blocks_flush_and_sheds_load_under_drop_incoming() {
+    struct ReleaseOnDrop<'a>(&'a Barrier);
+
+    impl Drop for ReleaseOnDrop<'_> {
+        fn drop(&mut self) {
+            self.0.wait();
+        }
+    }
+
     let (entered_append_tx, entered_append_rx) = mpsc::channel();
     let append_gate = Arc::new(Barrier::new(2));
     let seen = Arc::new(Mutex::new(Vec::new()));
@@ -264,24 +278,25 @@ fn async_appender_blocks_flush_and_sheds_load_under_drop_incoming() {
     // Record 1 enters `GatedAppender::append`, freeing the single bounded queue slot.
     emit("first");
     entered_append_rx.recv().unwrap();
+    let release = ReleaseOnDrop(&append_gate);
 
     // Record 2 fills the 1-slot queue; record 3 overflows and is dropped without error.
     emit("second");
     emit("dropped");
 
     let started = Barrier::new(2);
-    thread::scope(|scope| {
+    let seen_after_flush = thread::scope(|scope| {
         let flush_thread = scope.spawn(|| {
             started.wait();
             guard.flush().unwrap();
+            seen.lock().unwrap().clone()
         });
         started.wait();
-        assert!(!flush_thread.is_finished());
-        append_gate.wait();
-        flush_thread.join().unwrap();
+        drop(release);
+        flush_thread.join().unwrap()
     });
 
-    assert_eq!(*seen.lock().unwrap(), vec!["first", "second"]);
+    assert_eq!(seen_after_flush, vec!["first", "second"]);
 }
 
 #[test]

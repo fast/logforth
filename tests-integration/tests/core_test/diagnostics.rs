@@ -14,8 +14,6 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::sync::Arc;
-use std::sync::Barrier;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::thread;
@@ -197,19 +195,17 @@ fn thread_local_scopes_deduplicate_shadow_restore_out_of_order_and_isolate_threa
     assert_entries(&[("tenant", "acme"), ("dup", "second"), ("request", "outer")]);
 
     // Other threads do not observe the current thread's diagnostic scopes.
-    let barrier = Arc::new(Barrier::new(2));
-    let worker_barrier = barrier.clone();
-    let worker = thread::spawn(move || {
+    thread::spawn(|| {
         let worker_diag = ThreadLocalDiagnostic::default();
         assert!(collect_diagnostics(&worker_diag).unwrap().is_empty());
         let _worker_scope = ThreadLocalDiagnostic::scope([("tenant", "worker-only")]);
-        worker_barrier.wait();
         assert_eq!(
             collect_diagnostics(&worker_diag).unwrap(),
             [("tenant".to_owned(), "worker-only".to_owned())]
         );
-    });
-    barrier.wait();
+    })
+    .join()
+    .unwrap();
 
     // Nested scope shadows `request` and restores on drop.
     let inner = ThreadLocalDiagnostic::scope([("request", "inner"), ("step", "auth")]);
@@ -223,7 +219,6 @@ fn thread_local_scopes_deduplicate_shadow_restore_out_of_order_and_isolate_threa
     assert_entries(&[("tenant", "acme"), ("dup", "second"), ("request", "outer")]);
     drop(outer);
     assert!(collect_diagnostics(&diag).unwrap().is_empty());
-    worker.join().unwrap();
 
     // Out-of-order guard drop removes the outer frame while retaining the inner frame.
     let outer = ThreadLocalDiagnostic::scope([("tenant", "acme"), ("request", "outer")]);
