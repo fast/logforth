@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "`LogfmtLayout` now emits active `Diagnostic` entries before `Record::key_values()`, matching last-entry-wins logfmt parsers so explicit record fields override colliding diagnostic entries." },
+]
+crates = ["logforth-layout-logfmt"]

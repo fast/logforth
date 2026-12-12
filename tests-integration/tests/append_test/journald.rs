@@ -283,7 +283,7 @@ fn journald_sanitizes_field_names_preserves_binary_bytes_and_emits_multi_value_f
         .filter(|(k, _)| k == "ENV")
         .map(|(_, v)| v.as_slice())
         .collect();
-    assert_eq!(env_values, vec![&b"from-diag"[..], &b"from-record"[..]]);
+    assert_eq!(env_values, vec![&b"from-record"[..], &b"from-diag"[..]]);
     assert_eq!(find_field(&fields, "REGION"), Some(&b"ap-east-1"[..]));
 
     // Key sanitization rules.

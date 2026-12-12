@@ -254,7 +254,7 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
             .build(),
     );
 
-    let expected = "prefix|1700000000123456700   INFO app::http: http.rs:42:7 listening on 0.0.0.0 env=prod port=8080 raw=b\"\\0\\nA\"";
+    let expected = "prefix|1700000000123456700   INFO app::http: http.rs:42:7 listening on 0.0.0.0 port=8080 raw=b\"\\0\\nA\" env=prod";
     assert_eq!(std::str::from_utf8(&direct_buf).unwrap(), expected);
     assert_eq!(direct_buf, owned_buf);
 
@@ -269,7 +269,7 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
         buf.clear();
         let record = record.to_builder().key_values(&kvs[..1]).build();
         layout.format(&record, &diags, &mut buf).unwrap();
-        assert_eq!(buf, b"0   INFO env=prod port=8080");
+        assert_eq!(buf, b"0   INFO port=8080 env=prod");
     }
 
     let file_only = RecordBuilder::new()

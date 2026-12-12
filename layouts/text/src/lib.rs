@@ -22,7 +22,7 @@
 //! - the module path (unless unset or hidden with [`TextLayout::no_module_path`]);
 //! - the source location as `filename:line:column`, defaulting an unset line or column to `0`
 //!   (omitted when the filename is unset or [`TextLayout::no_file`] is set);
-//! - the message payload, followed by [`Diagnostic`] entries and [`Record::key_values`] as
+//! - the message payload, followed by [`Record::key_values`] and [`Diagnostic`] entries as
 //!   `key=value` pairs.
 //!
 //! [`color::stdout`] and [`color::stderr`] compute the color setting from the environment and
@@ -354,8 +354,8 @@ impl Layout for TextLayout {
             writer.0.pop();
         }
 
-        diags.visit(&mut writer)?;
-        record.key_values().visit(&mut writer)
+        record.key_values().visit(&mut writer)?;
+        diags.visit(&mut writer)
     }
 }
 
