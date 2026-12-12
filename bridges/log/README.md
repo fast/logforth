@@ -29,12 +29,13 @@ cargo add logforth-core logforth-bridge-log
 ```rust
 use logforth_bridge_log::LogBridge;
 use logforth_bridge_log::log;
+use logforth_core::LoggerBuilder;
 use logforth_core::append::Stderr;
 use logforth_core::filter::LevelFilter;
 use logforth_core::record::Level;
 
 fn main() -> Result<(), logforth_core::error::Error> {
-    let logger = logforth_core::builder()
+    let logger = LoggerBuilder::new()
         .filter(LevelFilter::MoreSevereEqual(Level::Info))
         .append(Stderr::new())
         .build();

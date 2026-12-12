@@ -31,11 +31,12 @@
 //! use std::task::Poll;
 //! use std::task::Waker;
 //!
+//! use logforth_core::LoggerBuilder;
 //! use logforth_core::append::Testing;
 //! use logforth_diagnostic_task_local::FutureExt;
 //! use logforth_diagnostic_task_local::TaskLocalDiagnostic;
 //!
-//! let logger = logforth_core::builder()
+//! let logger = LoggerBuilder::new()
 //!     .diagnostic(TaskLocalDiagnostic::new())
 //!     .append(Testing::new())
 //!     .build();

@@ -11,11 +11,12 @@ cargo add logforth-core logforth-layout-logfmt
 ```
 
 ```rust
+use logforth_core::LoggerBuilder;
 use logforth_core::append::Stderr;
 use logforth_layout_logfmt::LogfmtLayout;
 
 fn main() {
-    let logger = logforth_core::builder()
+    let logger = LoggerBuilder::new()
         .append(Stderr::new().with_layout(LogfmtLayout::new().utc()))
         .build();
 

@@ -16,11 +16,12 @@ cargo add fastrace --features enable
 ```rust
 use fastrace::Span;
 use fastrace::collector::SpanContext;
+use logforth_core::LoggerBuilder;
 use logforth_core::append::Stderr;
 use logforth_diagnostic_fastrace::FastraceDiagnostic;
 
 fn main() {
-    let logger = logforth_core::builder()
+    let logger = LoggerBuilder::new()
         .diagnostic(FastraceDiagnostic::new())
         .append(Stderr::new())
         .build();

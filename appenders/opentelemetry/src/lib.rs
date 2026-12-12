@@ -51,6 +51,7 @@
 //! use logforth_append_opentelemetry::OpentelemetryLog;
 //! use logforth_append_opentelemetry::opentelemetry::InstrumentationScope;
 //! use logforth_append_opentelemetry::opentelemetry_sdk::logs::SdkLoggerProvider;
+//! use logforth_core::LoggerBuilder;
 //! use opentelemetry_otlp::LogExporter;
 //!
 //! let exporter = LogExporter::builder().with_http().build()?;
@@ -59,7 +60,7 @@
 //!     .build();
 //! let scope = InstrumentationScope::builder("my_service").build();
 //! let appender = OpentelemetryLog::new(scope, provider.clone());
-//! let logger = logforth_core::builder().append(appender).build();
+//! let logger = LoggerBuilder::new().append(appender).build();
 //!
 //! logforth_core::info!(logger, "service started");
 //! // Retaining the provider lets main flush and shut down the batch exporter before exit,
@@ -124,6 +125,7 @@ const KEY_TRACE_FLAGS: &str = "trace_flags";
 /// use logforth_append_opentelemetry::OpentelemetryLog;
 /// use logforth_append_opentelemetry::opentelemetry::InstrumentationScope;
 /// use logforth_append_opentelemetry::opentelemetry_sdk::logs::SdkLoggerProvider;
+/// use logforth_core::LoggerBuilder;
 /// use opentelemetry_otlp::LogExporter;
 ///
 /// let exporter = LogExporter::builder().with_http().build()?;
@@ -132,7 +134,7 @@ const KEY_TRACE_FLAGS: &str = "trace_flags";
 ///     .build();
 /// let scope = InstrumentationScope::builder("my_service").build();
 /// let appender = OpentelemetryLog::new(scope, provider.clone());
-/// let logger = logforth_core::builder().append(appender).build();
+/// let logger = LoggerBuilder::new().append(appender).build();
 ///
 /// logforth_core::info!(logger, "service started");
 /// provider.shutdown()?;

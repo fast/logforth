@@ -43,12 +43,11 @@
 //! use fastrace::collector::ConsoleReporter;
 //! use fastrace::collector::SpanContext;
 //! use logforth_append_fastrace::FastraceEvent;
+//! use logforth_core::LoggerBuilder;
 //!
 //! fastrace::set_reporter(ConsoleReporter, Config::default());
 //!
-//! let logger = logforth_core::builder()
-//!     .append(FastraceEvent::new())
-//!     .build();
+//! let logger = LoggerBuilder::new().append(FastraceEvent::new()).build();
 //!
 //! {
 //!     let root = Span::root("handle_request", SpanContext::random());

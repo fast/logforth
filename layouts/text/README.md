@@ -11,12 +11,13 @@ cargo add logforth-core logforth-layout-text
 ```
 
 ```rust
+use logforth_core::LoggerBuilder;
 use logforth_core::append::Stderr;
 use logforth_layout_text::TextLayout;
 use logforth_layout_text::color;
 
 fn main() {
-    let logger = logforth_core::builder()
+    let logger = LoggerBuilder::new()
         .append(Stderr::new().with_layout(TextLayout::new().color(color::stderr()).utc()))
         .build();
 

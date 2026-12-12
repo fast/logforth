@@ -31,19 +31,21 @@ use crate::record::Record;
 /// Select warnings and more severe records for one sink:
 ///
 /// ```
+/// use logforth_core::LoggerBuilder;
 /// use logforth_core::append::Filtered;
 /// use logforth_core::append::Stderr;
 /// use logforth_core::filter::LevelFilter;
 /// use logforth_core::record::Level;
 ///
 /// let warnings = Filtered::new(Stderr::new()).filter(LevelFilter::MoreSevereEqual(Level::Warn));
-/// let logger = logforth_core::builder().append(warnings).build();
+/// let logger = LoggerBuilder::new().append(warnings).build();
 /// assert!(!logger.enabled(Level::Info));
 /// ```
 ///
 /// Combine two thresholds to select a range of levels:
 ///
 /// ```
+/// use logforth_core::LoggerBuilder;
 /// use logforth_core::append::Filtered;
 /// use logforth_core::append::Stdout;
 /// use logforth_core::filter::LevelFilter;
@@ -52,7 +54,7 @@ use crate::record::Record;
 /// let sink = Filtered::new(Stdout::new())
 ///     .filter(LevelFilter::MoreSevereEqual(Level::Info))
 ///     .filter(LevelFilter::MoreVerbose(Level::Error));
-/// let logger = logforth_core::builder().append(sink).build();
+/// let logger = LoggerBuilder::new().append(sink).build();
 /// assert!(logger.enabled(Level::Warn));
 /// assert!(!logger.enabled(Level::Error));
 /// ```

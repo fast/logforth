@@ -24,12 +24,13 @@ cargo add logforth-core
 ```
 
 ```rust
+use logforth_core::LoggerBuilder;
 use logforth_core::append::Stdout;
 use logforth_core::filter::LevelFilter;
 use logforth_core::record::Level;
 
 fn main() {
-    let logger = logforth_core::builder()
+    let logger = LoggerBuilder::new()
         .filter(LevelFilter::MoreSevereEqual(Level::Info))
         .append(Stdout::new())
         .build();
@@ -55,6 +56,7 @@ cargo add logforth-core logforth-filter-rustlog logforth-layout-json
 
 ```rust
 use logforth_core::Logger;
+use logforth_core::LoggerBuilder;
 use logforth_core::append::Stderr;
 use logforth_core::error::Error;
 use logforth_filter_rustlog::RustLogFilterBuilder;
@@ -64,7 +66,7 @@ fn build_json_logger() -> Result<Logger, Error> {
     let filter = RustLogFilterBuilder::from_default_env_or("info")?.build();
     let appender = Stderr::new().with_layout(JsonLayout::new());
 
-    Ok(logforth_core::builder()
+    Ok(LoggerBuilder::new()
         .filter(filter)
         .append(appender)
         .build())

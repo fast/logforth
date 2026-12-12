@@ -34,11 +34,12 @@
 //! # Examples
 //!
 //! ```
+//! use logforth_core::LoggerBuilder;
 //! use logforth_core::append::Testing;
 //! use logforth_layout_text::TextLayout;
 //!
 //! let layout = TextLayout::new().utc();
-//! let logger = logforth_core::builder()
+//! let logger = LoggerBuilder::new()
 //!     .append(Testing::new().with_layout(layout))
 //!     .build();
 //!

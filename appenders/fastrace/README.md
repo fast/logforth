@@ -19,11 +19,12 @@ use fastrace::collector::Config;
 use fastrace::collector::ConsoleReporter;
 use fastrace::collector::SpanContext;
 use logforth_append_fastrace::FastraceEvent;
+use logforth_core::LoggerBuilder;
 
 fn main() {
     fastrace::set_reporter(ConsoleReporter, Config::default());
 
-    let logger = logforth_core::builder()
+    let logger = LoggerBuilder::new()
         .append(FastraceEvent::new())
         .build();
 

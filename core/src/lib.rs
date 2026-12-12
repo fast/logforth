@@ -32,12 +32,13 @@
 //!
 //! ```
 //! use logforth_core::Logger;
+//! use logforth_core::LoggerBuilder;
 //! use logforth_core::append;
 //! use logforth_core::diagnostic::ThreadLocalDiagnostic;
 //! use logforth_core::filter::LevelFilter;
 //! use logforth_core::record::Level;
 //!
-//! let logger = logforth_core::builder()
+//! let logger = LoggerBuilder::new()
 //!     .filter(LevelFilter::MoreSevereEqual(Level::Info))
 //!     .diagnostic(ThreadLocalDiagnostic::new())
 //!     .append(append::Stderr::new())

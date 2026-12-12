@@ -16,6 +16,7 @@ use std::num::NonZeroUsize;
 
 use logforth_append_file::FileBuilder;
 use logforth_append_file::jiff::tz::TimeZone;
+use logforth_core::LoggerBuilder;
 use logforth_core::filter::LevelFilter;
 use logforth_core::record::Level;
 use logforth_layout_json::JsonLayout;
@@ -30,7 +31,7 @@ fn main() -> Result<(), logforth_core::error::Error> {
         .max_log_files(NonZeroUsize::new(14).unwrap())
         .build()?;
 
-    let logger = logforth_core::builder()
+    let logger = LoggerBuilder::new()
         .filter(LevelFilter::MoreSevereEqual(Level::Info))
         .append(file)
         .build();
@@ -47,6 +48,7 @@ use std::num::NonZeroUsize;
 
 use logforth_append_async::AsyncBuilder;
 use logforth_append_file::FileBuilder;
+use logforth_core::LoggerBuilder;
 
 fn main() -> Result<(), logforth_core::error::Error> {
     let file = FileBuilder::new("logs", "my_app")
@@ -59,7 +61,7 @@ fn main() -> Result<(), logforth_core::error::Error> {
         .append(file)
         .build()?;
 
-    let logger = logforth_core::builder()
+    let logger = LoggerBuilder::new()
         .append(async_file)
         .build();
     logforth_core::info!(logger, "queued on background worker");

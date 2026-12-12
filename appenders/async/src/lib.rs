@@ -38,6 +38,7 @@
 //! use std::num::NonZeroUsize;
 //!
 //! use logforth_append_async::AsyncBuilder;
+//! use logforth_core::LoggerBuilder;
 //! use logforth_core::append::Testing;
 //!
 //! let (async_append, _guard) = AsyncBuilder::new("logforth-async")
@@ -46,7 +47,7 @@
 //!     .append(Testing::new())
 //!     .build()?;
 //!
-//! let logger = logforth_core::builder().append(async_append).build();
+//! let logger = LoggerBuilder::new().append(async_append).build();
 //!
 //! logforth_core::info!(logger, ["port" = 8080], "server started");
 //! # Ok::<(), logforth_core::error::Error>(())

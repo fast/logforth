@@ -63,12 +63,13 @@
 //! # Examples
 //!
 //! ```
+//! use logforth_core::LoggerBuilder;
 //! use logforth_core::append::Testing;
 //! use logforth_filter_rustlog::RustLogFilterBuilder;
 //!
 //! let builder = RustLogFilterBuilder::from_spec("info,my_app::db=debug,hyper=warn")?;
 //! let filter = builder.build();
-//! let logger = logforth_core::builder()
+//! let logger = LoggerBuilder::new()
 //!     .filter(filter)
 //!     .append(Testing::new())
 //!     .build();

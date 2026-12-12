@@ -37,13 +37,14 @@
 //! # Examples
 //!
 //! ```
+//! use logforth_core::LoggerBuilder;
 //! use logforth_core::append::Testing;
 //! use logforth_layout_google_cloud_logging::GoogleCloudLoggingLayout;
 //!
 //! let layout = GoogleCloudLoggingLayout::new()
 //!     .trace_project_id("my-gcp-project")
 //!     .label_keys(["env"]);
-//! let logger = logforth_core::builder()
+//! let logger = LoggerBuilder::new()
 //!     .append(Testing::new().with_layout(layout))
 //!     .build();
 //!

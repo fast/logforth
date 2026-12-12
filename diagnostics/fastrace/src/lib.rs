@@ -30,10 +30,11 @@
 //! ```
 //! use fastrace::Span;
 //! use fastrace::collector::SpanContext;
+//! use logforth_core::LoggerBuilder;
 //! use logforth_core::append::Testing;
 //! use logforth_diagnostic_fastrace::FastraceDiagnostic;
 //!
-//! let logger = logforth_core::builder()
+//! let logger = LoggerBuilder::new()
 //!     .diagnostic(FastraceDiagnostic::new())
 //!     .append(Testing::new())
 //!     .build();

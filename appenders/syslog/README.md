@@ -14,6 +14,7 @@ cargo add logforth-core logforth-append-syslog
 use logforth_append_syslog::Facility;
 use logforth_append_syslog::SocketSyslogBuilder;
 use logforth_append_syslog::SyslogContext;
+use logforth_core::LoggerBuilder;
 use logforth_core::filter::LevelFilter;
 use logforth_core::record::Level;
 
@@ -26,7 +27,7 @@ fn main() -> Result<(), logforth_core::error::Error> {
         .context(context)
         .build();
 
-    let logger = logforth_core::builder()
+    let logger = LoggerBuilder::new()
         .filter(LevelFilter::MoreSevereEqual(Level::Info))
         .append(syslog)
         .build();

@@ -11,6 +11,7 @@ cargo add logforth-core logforth-filter-rustlog
 ```
 
 ```rust
+use logforth_core::LoggerBuilder;
 use logforth_core::append::Stderr;
 use logforth_core::filter::LevelFilter;
 use logforth_core::record::Level;
@@ -21,7 +22,7 @@ fn main() -> Result<(), logforth_core::error::Error> {
         .prefix("hyper", LevelFilter::MoreSevereEqual(Level::Warn))
         .build();
 
-    let logger = logforth_core::builder()
+    let logger = LoggerBuilder::new()
         .filter(filter)
         .append(Stderr::new())
         .build();

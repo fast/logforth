@@ -14,6 +14,7 @@ cargo add logforth-core logforth-append-async
 use std::num::NonZeroUsize;
 
 use logforth_append_async::AsyncBuilder;
+use logforth_core::LoggerBuilder;
 use logforth_core::append::Stderr;
 
 fn main() -> Result<(), logforth_core::error::Error> {
@@ -23,7 +24,7 @@ fn main() -> Result<(), logforth_core::error::Error> {
         .append(Stderr::new())
         .build()?;
 
-    let logger = logforth_core::builder()
+    let logger = LoggerBuilder::new()
         .append(async_append)
         .build();
 

@@ -11,6 +11,7 @@ cargo add logforth-core logforth-diagnostic-task-local
 ```
 
 ```rust
+use logforth_core::LoggerBuilder;
 use logforth_core::append::Stderr;
 use logforth_diagnostic_task_local::FutureExt;
 use logforth_diagnostic_task_local::TaskLocalDiagnostic;
@@ -20,7 +21,7 @@ async fn handle_request(logger: &logforth_core::Logger) {
 }
 
 async fn run() {
-    let logger = logforth_core::builder()
+    let logger = LoggerBuilder::new()
         .diagnostic(TaskLocalDiagnostic::new())
         .append(Stderr::new())
         .build();

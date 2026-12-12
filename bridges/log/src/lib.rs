@@ -64,9 +64,10 @@
 //!
 //! ```no_run
 //! use logforth_bridge_log::LogBridge;
+//! use logforth_core::LoggerBuilder;
 //! use logforth_core::append::Stderr;
 //!
-//! let logger = logforth_core::builder().append(Stderr::new()).build();
+//! let logger = LoggerBuilder::new().append(Stderr::new()).build();
 //! LogBridge::new(logger).try_install()?;
 //! log::info!("listening");
 //! # Ok::<(), logforth_core::error::Error>(())

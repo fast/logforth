@@ -11,11 +11,12 @@ cargo add logforth-core logforth-layout-json
 ```
 
 ```rust
+use logforth_core::LoggerBuilder;
 use logforth_core::append::Stderr;
 use logforth_layout_json::JsonLayout;
 
 fn main() {
-    let logger = logforth_core::builder()
+    let logger = LoggerBuilder::new()
         .append(Stderr::new().with_layout(JsonLayout::new().utc()))
         .build();
 

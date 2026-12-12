@@ -12,6 +12,7 @@ cargo add logforth-core logforth-append-journald
 
 ```rust
 use logforth_append_journald::Journald;
+use logforth_core::LoggerBuilder;
 use logforth_core::filter::LevelFilter;
 use logforth_core::record::Level;
 
@@ -20,7 +21,7 @@ fn main() -> Result<(), logforth_core::error::Error> {
         .with_syslog_identifier("my-service")
         .with_extra_field("VERSION", env!("CARGO_PKG_VERSION"));
 
-    let logger = logforth_core::builder()
+    let logger = LoggerBuilder::new()
         .filter(LevelFilter::MoreSevereEqual(Level::Info))
         .append(journald)
         .build();
