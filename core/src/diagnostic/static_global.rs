@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::collections::BTreeMap;
-
 use crate::diagnostic::Diagnostic;
 use crate::error::Error;
 use crate::kv::KeyOwned;
@@ -22,22 +20,19 @@ use crate::kv::Visitor;
 
 /// A static diagnostic context of key-value pairs.
 ///
-/// Entries are visited in ascending lexicographic key order, and inserting an existing key
-/// replaces its previous value.
+/// Entries are stored as provided and visited in insertion order.
 ///
 /// # Examples
 ///
 /// ```
 /// use logforth_core::diagnostic::StaticDiagnostic;
 ///
-/// let mut diagnostic = StaticDiagnostic::default();
-/// diagnostic.insert("app_name", "acme");
-/// diagnostic.insert("workers", 4);
+/// let diagnostic = StaticDiagnostic::new([("app_name", "acme"), ("env", "prod")]);
 /// ```
 #[derive(Default, Debug, Clone)]
 #[non_exhaustive]
 pub struct StaticDiagnostic {
-    kvs: BTreeMap<KeyOwned, ValueOwned>,
+    kvs: Vec<(KeyOwned, ValueOwned)>,
 }
 
 impl StaticDiagnostic {
@@ -58,23 +53,9 @@ impl StaticDiagnostic {
         self.kvs.is_empty()
     }
 
-    /// Returns the number of distinct keys in the context.
+    /// Returns the number of entries in the context.
     pub fn len(&self) -> usize {
         self.kvs.len()
-    }
-
-    /// Inserts a key-value pair, returning the previous value if the key was already present.
-    pub fn insert<K, V>(&mut self, key: K, value: V) -> Option<ValueOwned>
-    where
-        K: Into<KeyOwned>,
-        V: Into<ValueOwned>,
-    {
-        self.kvs.insert(key.into(), value.into())
-    }
-
-    /// Removes a key-value pair, returning the removed value if the key was present.
-    pub fn remove(&mut self, key: &str) -> Option<ValueOwned> {
-        self.kvs.remove(key)
     }
 }
 

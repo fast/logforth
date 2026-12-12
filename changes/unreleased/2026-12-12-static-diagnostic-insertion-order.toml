@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "Remove `StaticDiagnostic::insert` and `StaticDiagnostic::remove`, and store entries in insertion order without deduplication instead of ascending lexicographic key order; construct `StaticDiagnostic` with `StaticDiagnostic::new`." },
+]
+crates = ["logforth-core"]
