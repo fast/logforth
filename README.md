@@ -114,9 +114,12 @@ cargo add logforth --features starter-log
 fn main() {
     logforth::starter_log::stderr().install();
 
+    log::error!(port = 8080; "failed to bind listener");
     log::info!(port = 8080; "server started");
 }
 ```
+
+By default, `RUST_LOG` filters at `error` when unset, so `cargo run` prints the error line and `RUST_LOG=info cargo run` prints both.
 
 Custom pipelines can also be installed as the global `log` backend:
 

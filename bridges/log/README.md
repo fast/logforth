@@ -11,8 +11,9 @@
 >
 > ```rust,ignore
 > fn main() {
->     // Preset driven by `RUST_LOG` (or call `.install()` on any `logforth::builder()`):
+>     // Preset driven by `RUST_LOG` (defaults to `error` when unset; run with `RUST_LOG=info` for info logs):
 >     logforth::starter_log::stderr().install();
+>     log::error!(port = 8080; "failed to bind listener");
 >     log::info!(port = 8080; "server started");
 > }
 > ```
