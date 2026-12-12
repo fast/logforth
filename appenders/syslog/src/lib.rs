@@ -36,7 +36,7 @@
 //!
 //! With an application-configured rustls client:
 //!
-//! ```rust,ignore
+//! ```ignore
 //! use std::io;
 //! use std::sync::Arc;
 //!
@@ -58,7 +58,7 @@
 //!
 //! With a native-tls connector:
 //!
-//! ```rust,ignore
+//! ```ignore
 //! use std::io;
 //!
 //! use logforth_append_syslog::{SocketSyslog, SocketSyslogBuilder};

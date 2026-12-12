@@ -11,19 +11,20 @@ cargo add logforth-core logforth-layout-google-cloud-logging
 ```
 
 ```rust
-use logforth_core::LoggerBuilder;
 use logforth_core::append::Stdout;
 use logforth_layout_google_cloud_logging::GoogleCloudLoggingLayout;
 
-let layout = GoogleCloudLoggingLayout::new()
-    .trace_project_id("my-gcp-project")
-    .label_keys(["env"]);
+fn main() {
+    let layout = GoogleCloudLoggingLayout::new()
+        .trace_project_id("my-gcp-project")
+        .label_keys(["env"]);
 
-let logger = LoggerBuilder::new()
-    .append(Stdout::new().with_layout(layout))
-    .build();
+    let logger = logforth_core::builder()
+        .append(Stdout::new().with_layout(layout))
+        .build();
 
-logforth_core::info!(logger, ["env" = "prod", "port" = 8080], "server listening");
+    logforth_core::info!(logger, ["env" = "prod", "port" = 8080], "server listening");
+}
 ```
 
 ## Output format and options

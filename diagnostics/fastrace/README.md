@@ -16,18 +16,19 @@ cargo add fastrace --features enable
 ```rust
 use fastrace::Span;
 use fastrace::collector::SpanContext;
-use logforth_core::LoggerBuilder;
 use logforth_core::append::Stderr;
 use logforth_diagnostic_fastrace::FastraceDiagnostic;
 
-let logger = LoggerBuilder::new()
-    .diagnostic(FastraceDiagnostic::new())
-    .append(Stderr::new())
-    .build();
+fn main() {
+    let logger = logforth_core::builder()
+        .diagnostic(FastraceDiagnostic::new())
+        .append(Stderr::new())
+        .build();
 
-let root = Span::root("handle_request", SpanContext::random());
-let _guard = root.set_local_parent();
-logforth_core::info!(logger, "processing request");
+    let root = Span::root("handle_request", SpanContext::random());
+    let _guard = root.set_local_parent();
+    logforth_core::info!(logger, "processing request");
+}
 ```
 
 ## Emitted keys

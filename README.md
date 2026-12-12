@@ -201,18 +201,18 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 [`BlackHoleErrorSink`]: https://docs.rs/logforth/0.32.0/logforth/error/struct.BlackHoleErrorSink.html
 [`starter_log`]: https://docs.rs/logforth/0.32.0/logforth/starter_log/index.html
 [`LogBridge`]: https://docs.rs/logforth/0.32.0/logforth/bridge/log/struct.LogBridge.html
-[`fastrace`]: https://docs.rs/fastrace/0.7.19/fastrace/
+[`fastrace`]: https://docs.rs/fastrace/latest/fastrace/
 [`logfmt`]: https://brandur.org/logfmt
-[`log`]: https://docs.rs/log/0.4.35/log/
+[`log`]: https://docs.rs/log/latest/log/
 
-* Stream-based appenders such as `Stdout` and `File` format records through a `Layout`, whereas structured appenders such as `Journald` and `OpentelemetryLog` encode record fields directly.
-* Well-known keys such as `trace_id` and `span_id` propagate trace context across diagnostics, layouts, and appenders; see [DESIGN.md](DESIGN.md#appendix-key-value-naming-conventions) for the full naming conventions.
+- Stream-based appenders such as `Stdout` and `File` format records through a `Layout`, whereas structured appenders such as `Journald` and `OpentelemetryLog` encode record fields directly.
+- Well-known keys such as `trace_id` and `span_id` propagate trace context across diagnostics, layouts, and appenders; see [DESIGN.md](DESIGN.md#appendix-key-value-naming-conventions) for the full naming conventions.
 
 ## Extending Logforth
 
-* Implement [`Append`], [`Layout`], [`Filter`], [`Diagnostic`], or [`ErrorSink`] to add custom destinations, formats, filters, or context sources.
-* Peripheral components are also published as individual `logforth-*` crates over [`logforth-core`], alongside standalone [`logforth-logfmt`] and [`logforth-syslog`] libraries.
-* Browse the API reference on [docs.rs/logforth][docs-url], architectural guidelines in [DESIGN.md](DESIGN.md), and release notes in [CHANGELOG.md](CHANGELOG.md).
+- Implement [`Append`], [`Layout`], [`Filter`], [`Diagnostic`], or [`ErrorSink`] to add custom destinations, formats, filters, or context sources.
+- Peripheral components are also published as individual `logforth-*` crates over [`logforth-core`], alongside standalone [`logforth-logfmt`] and [`logforth-syslog`] libraries.
+- Browse the API reference on [docs.rs/logforth][docs-url], architectural guidelines in [DESIGN.md](DESIGN.md), and release notes in [CHANGELOG.md](CHANGELOG.md).
 
 [`Append`]: https://docs.rs/logforth-core/0.6.0/logforth_core/append/trait.Append.html
 [`Layout`]: https://docs.rs/logforth-core/0.6.0/logforth_core/layout/trait.Layout.html

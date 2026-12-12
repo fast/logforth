@@ -11,15 +11,16 @@ cargo add logforth-core logforth-layout-logfmt
 ```
 
 ```rust
-use logforth_core::LoggerBuilder;
 use logforth_core::append::Stderr;
 use logforth_layout_logfmt::LogfmtLayout;
 
-let logger = LoggerBuilder::new()
-    .append(Stderr::new().with_layout(LogfmtLayout::new().utc()))
-    .build();
+fn main() {
+    let logger = logforth_core::builder()
+        .append(Stderr::new().with_layout(LogfmtLayout::new().utc()))
+        .build();
 
-logforth_core::info!(logger, ["port" = 8080], "server listening");
+    logforth_core::info!(logger, ["port" = 8080], "server listening");
+}
 ```
 
 ## Output format and options
@@ -44,7 +45,7 @@ timestamp=2025-03-31T21:04:28.991239+08:00 level=INFO module=app::http position=
 
 `jiff` is re-exported at `logforth_layout_logfmt::jiff` so callers do not need a direct Cargo dependency to configure [`TimeZone`].
 
-[`TimeZone`]: https://docs.rs/jiff/1.0.2/jiff/tz/struct.TimeZone.html
+[`TimeZone`]: https://docs.rs/jiff/latest/jiff/tz/struct.TimeZone.html
 
 ## Documentation
 

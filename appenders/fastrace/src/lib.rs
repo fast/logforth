@@ -30,7 +30,7 @@
 //!
 //! - Register [`FastraceEvent`] directly with
 //!   [`LoggerBuilder::append`](logforth_core::LoggerBuilder::append). [`LocalSpan::add_event`]
-//!   reads the calling thread’s local span stack, so sending the event through a background worker
+//!   reads the calling thread's local span stack, so sending the event through a background worker
 //!   loses that context.
 //! - Call [`fastrace::flush`] before process exit so buffered span records reach the configured
 //!   [`fastrace::collector::Reporter`].
@@ -43,11 +43,12 @@
 //! use fastrace::collector::ConsoleReporter;
 //! use fastrace::collector::SpanContext;
 //! use logforth_append_fastrace::FastraceEvent;
-//! use logforth_core::LoggerBuilder;
 //!
 //! fastrace::set_reporter(ConsoleReporter, Config::default());
 //!
-//! let logger = LoggerBuilder::new().append(FastraceEvent::new()).build();
+//! let logger = logforth_core::builder()
+//!     .append(FastraceEvent::new())
+//!     .build();
 //!
 //! {
 //!     let root = Span::root("handle_request", SpanContext::random());

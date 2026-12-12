@@ -10,11 +10,10 @@ Most applications can enable this crate through the [`logforth`](https://crates.
 cargo add logforth-core logforth-append-syslog
 ```
 
-```rust,no_run
+```rust
 use logforth_append_syslog::Facility;
 use logforth_append_syslog::SocketSyslogBuilder;
 use logforth_append_syslog::SyslogContext;
-use logforth_core::LoggerBuilder;
 use logforth_core::filter::LevelFilter;
 use logforth_core::record::Level;
 
@@ -27,7 +26,7 @@ fn main() -> Result<(), logforth_core::error::Error> {
         .context(context)
         .build();
 
-    let logger = LoggerBuilder::new()
+    let logger = logforth_core::builder()
         .filter(LevelFilter::MoreSevereEqual(Level::Info))
         .append(syslog)
         .build();
@@ -58,9 +57,9 @@ fn main() -> Result<(), logforth_core::error::Error> {
 
 `tcp_tls(addr, handshake)` resolves the address and connects and reconnects TCP for you; your `handshake` closure wraps each new `TcpStream` with the TLS library of your choice. It defaults to `SyslogFormat::Rfc5424` with `Framing::OctetCounting`.
 
-With [`rustls`](https://docs.rs/rustls/0.23.42/rustls/):
+With [`rustls`](https://docs.rs/rustls/latest/rustls/):
 
-```rust,ignore
+```rust
 use std::io;
 use std::sync::Arc;
 use std::time::Duration;
@@ -90,9 +89,9 @@ fn build_rustls_syslog(tls_config: Arc<ClientConfig>) -> Result<SocketSyslog, lo
 }
 ```
 
-With [`native-tls`](https://docs.rs/native-tls/0.2.18/native_tls/):
+With [`native-tls`](https://docs.rs/native-tls/latest/native_tls/):
 
-```rust,ignore
+```rust
 use std::io;
 
 use logforth_append_syslog::SocketSyslog;

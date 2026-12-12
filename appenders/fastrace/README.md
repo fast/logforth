@@ -19,21 +19,22 @@ use fastrace::collector::Config;
 use fastrace::collector::ConsoleReporter;
 use fastrace::collector::SpanContext;
 use logforth_append_fastrace::FastraceEvent;
-use logforth_core::LoggerBuilder;
 
-fastrace::set_reporter(ConsoleReporter, Config::default());
+fn main() {
+    fastrace::set_reporter(ConsoleReporter, Config::default());
 
-let logger = LoggerBuilder::new()
-    .append(FastraceEvent::new())
-    .build();
+    let logger = logforth_core::builder()
+        .append(FastraceEvent::new())
+        .build();
 
-{
-    let root = Span::root("handle_request", SpanContext::random());
-    let _guard = root.set_local_parent();
-    logforth_core::info!(logger, ["user_id" = 42u64], "request completed");
+    {
+        let root = Span::root("handle_request", SpanContext::random());
+        let _guard = root.set_local_parent();
+        logforth_core::info!(logger, ["user_id" = 42u64], "request completed");
+    }
+
+    fastrace::flush();
 }
-
-fastrace::flush();
 ```
 
 ## Event mapping and composition

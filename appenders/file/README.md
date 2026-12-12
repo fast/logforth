@@ -16,8 +16,8 @@ use std::num::NonZeroUsize;
 
 use logforth_append_file::FileBuilder;
 use logforth_append_file::jiff::tz::TimeZone;
-use logforth_core::LoggerBuilder;
 use logforth_core::filter::LevelFilter;
+use logforth_core::record::Level;
 use logforth_layout_json::JsonLayout;
 
 fn main() -> Result<(), logforth_core::error::Error> {
@@ -30,8 +30,8 @@ fn main() -> Result<(), logforth_core::error::Error> {
         .max_log_files(NonZeroUsize::new(14).unwrap())
         .build()?;
 
-    let logger = LoggerBuilder::new()
-        .filter(LevelFilter::All)
+    let logger = logforth_core::builder()
+        .filter(LevelFilter::MoreSevereEqual(Level::Info))
         .append(file)
         .build();
 
@@ -47,7 +47,6 @@ use std::num::NonZeroUsize;
 
 use logforth_append_async::AsyncBuilder;
 use logforth_append_file::FileBuilder;
-use logforth_core::LoggerBuilder;
 
 fn main() -> Result<(), logforth_core::error::Error> {
     let file = FileBuilder::new("logs", "my_app")
@@ -60,7 +59,7 @@ fn main() -> Result<(), logforth_core::error::Error> {
         .append(file)
         .build()?;
 
-    let logger = LoggerBuilder::new()
+    let logger = logforth_core::builder()
         .append(async_file)
         .build();
     logforth_core::info!(logger, "queued on background worker");
@@ -95,7 +94,7 @@ Given `FileBuilder::new(dir, "my_app").filename_suffix("log")`, segment filename
 
 ## Migrating from other file appenders
 
-`logforth-append-file` uses **direct-write rotation** (modeled after Apache Log4j 2's [`DirectWriteRolloverStrategy`](https://logging.apache.org/log4j/2.x/manual/appenders/rolling-file.html) and Rust's [`tracing-appender`](https://docs.rs/tracing-appender/0.2.4/tracing_appender/)) rather than writing to a fixed active filename and renaming archives on rollover. If you are coming from Logback, Log4j 2, Go's [`lumberjack`](https://github.com/natefinch/lumberjack), or Python's `logging.handlers`, note the behavioral differences below:
+`logforth-append-file` uses **direct-write rotation** (modeled after Apache Log4j 2's [`DirectWriteRolloverStrategy`](https://logging.apache.org/log4j/2.x/manual/appenders/rolling-file.html) and Rust's [`tracing-appender`](https://docs.rs/tracing-appender/latest/tracing_appender/)) rather than writing to a fixed active filename and renaming archives on rollover. If you are coming from Logback, Log4j 2, Go's [`lumberjack`](https://github.com/natefinch/lumberjack), or Python's `logging.handlers`, note the behavioral differences below:
 
 | Behavior                | `logforth-append-file`                                | Logback (`SizeAndTimeBasedRollingPolicy`)    | Log4j 2 (`RollingFileAppender`)                        | Go `lumberjack` / Python `logging.handlers`                | Rust `tracing-appender`            |
 | :---------------------- | :---------------------------------------------------- | :------------------------------------------- | :----------------------------------------------------- | :--------------------------------------------------------- | :--------------------------------- |

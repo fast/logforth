@@ -43,11 +43,11 @@
 //!
 //! let logger = logforth::builder()
 //!     .append(
-//!         append::Filtered::new(append::Stderr::default())
+//!         append::Filtered::new(append::Stderr::new())
 //!             .filter(LevelFilter::MoreSevereEqual(Level::Error)),
 //!     )
 //!     .append(
-//!         append::Filtered::new(append::Stdout::default())
+//!         append::Filtered::new(append::Stdout::new())
 //!             .filter(LevelFilter::MoreSevereEqual(Level::Info)),
 //!     )
 //!     .build();
@@ -70,7 +70,7 @@
 //! # Modules
 //!
 //! | Module               | Purpose                                                                       |
-//! | -------------------- | ----------------------------------------------------------------------------- |
+//! | :------------------- | :---------------------------------------------------------------------------- |
 //! | [`record`]           | Log records, metadata, and severity levels.                                   |
 //! | [`kv`]               | Structured key-value fields.                                                  |
 //! | [`filter`]           | Filters that select records for a pipeline or an appender.                    |
@@ -87,7 +87,7 @@
 //! # Feature flags
 //!
 //! | Feature                       | Available APIs                                                                                         |
-//! | ----------------------------- | ------------------------------------------------------------------------------------------------------ |
+//! | :---------------------------- | :----------------------------------------------------------------------------------------------------- |
 //! | `append-async`                | `append::asynchronous` (`Async`, `AsyncGuard`, `AsyncBuilder`)                                         |
 //! | `append-fastrace`             | `append::fastrace` (`FastraceEvent`)                                                                   |
 //! | `append-file`                 | `append::file` (`File`, `FileBuilder`)                                                                 |
@@ -106,7 +106,7 @@
 //! | `serde`                       | `kv::ValueOwned::from_serde`, `kv::serde`, and `serde::Serialize` for [`kv`]                           |
 //! | `starter-log`                 | `starter_log` presets with the `log` bridge, `RUST_LOG` filter, text and JSON layouts, and file output |
 //!
-//! [`log`]: https://docs.rs/log/0.4.35/log/
+//! [`log`]: https://docs.rs/log/latest/log/
 
 pub use logforth_core::Logger;
 pub use logforth_core::LoggerBuilder;

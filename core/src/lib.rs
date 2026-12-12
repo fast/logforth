@@ -39,8 +39,8 @@
 //!
 //! let logger = logforth_core::builder()
 //!     .filter(LevelFilter::MoreSevereEqual(Level::Info))
-//!     .diagnostic(ThreadLocalDiagnostic::default())
-//!     .append(append::Stderr::default())
+//!     .diagnostic(ThreadLocalDiagnostic::new())
+//!     .append(append::Stderr::new())
 //!     .build();
 //!
 //! let request = logger.with_fields([("request_id", "req-42")]);
@@ -54,13 +54,13 @@
 //! # API map
 //!
 //! | Area        | Primary APIs                                                                                                                    | Purpose                                                                              |
-//! | ----------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+//! | :---------- | :------------------------------------------------------------------------------------------------------------------------------ | :----------------------------------------------------------------------------------- |
 //! | Pipeline    | [`Logger`], [`LoggerBuilder`], [`builder`]                                                                                      | Build a shared pipeline and derive handles with additional context.                  |
 //! | Macros      | [`log!`], [`trace!`], [`debug!`], [`info!`], [`warn!`], [`error!`], [`fatal!`]                                                  | Emit structured application fields and/or a formatted message.                       |
 //! | Records     | [`record::Record`], [`record::RecordBuilder`], [`record::RecordOwned`], [`record::Level`], [`record::LevelMask`]                | Represent borrowed log events, owned cross-thread snapshots, and 24 severities.      |
 //! | Key-values  | [`kv::Key`], [`kv::Value`], [`kv::LogValue`], [`kv::ValueView`], [`kv::ValueOwned`], [`kv::Visitor`]                            | Capture borrowed or owned structured scalars, byte slices, lists, and maps.          |
 //! | Filtering   | [`filter::Filter`], [`filter::FilterResult`], [`filter::LevelFilter`], [`append::Filtered`]                                     | Skip disabled levels before building a record and evaluate per-record filter chains. |
-//! | Diagnostics | [`diagnostic::Diagnostic`], [`diagnostic::OwnedDiagnostic`], [`diagnostic::ThreadLocalDiagnostic`], [`append::WithDiagnostic`] | Enrich records with owned, scoped thread-local, or composite contextual key-values. |
+//! | Diagnostics | [`diagnostic::Diagnostic`], [`diagnostic::OwnedDiagnostic`], [`diagnostic::ThreadLocalDiagnostic`], [`append::WithDiagnostic`]  | Enrich records with owned, scoped thread-local, or composite contextual key-values.  |
 //! | Formatting  | [`layout::Layout`], [`layout::PlainTextLayout`]                                                                                 | Append formatted record bytes into reusable caller buffers without framing newlines. |
 //! | Appending   | [`append::Append`], [`append::Stdout`], [`append::Stderr`], [`append::Testing`]                                                 | Deliver structured records or formatted byte streams to output destinations.         |
 //! | Errors      | [`error::Error`], [`error::ErrorSink`], [`error::StderrErrorSink`], [`error::BlackHoleErrorSink`]                               | Propagate operational errors into best-effort terminal sinks without panic.          |

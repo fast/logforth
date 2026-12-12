@@ -24,20 +24,18 @@ cargo add logforth-core
 ```
 
 ```rust
-use logforth_core::Logger;
-use logforth_core::append;
+use logforth_core::append::Stdout;
 use logforth_core::filter::LevelFilter;
 use logforth_core::record::Level;
 
-fn build_logger() -> Logger {
-    logforth_core::builder()
+fn main() {
+    let logger = logforth_core::builder()
         .filter(LevelFilter::MoreSevereEqual(Level::Info))
-        .append(append::Stdout::default())
-        .build()
-}
+        .append(Stdout::new())
+        .build();
 
-let logger = build_logger();
-logforth_core::info!(logger, ["port" = 8080, "tls" = true], "server listening");
+    logforth_core::info!(logger, ["port" = 8080, "tls" = true], "server listening");
+}
 ```
 
 Libraries that accept an optional logger from callers can store a `Logger` directly and default to the zero-allocation `Logger::noop()` handle when logging is disabled.
@@ -55,7 +53,7 @@ Applications that depend on `logforth-core` directly compose filters, diagnostic
 cargo add logforth-core logforth-filter-rustlog logforth-layout-json
 ```
 
-```rust,ignore
+```rust
 use logforth_core::Logger;
 use logforth_core::append::Stderr;
 use logforth_core::error::Error;
@@ -83,12 +81,6 @@ fn build_json_logger() -> Result<Logger, Error> {
 
 - [Rust API documentation](https://docs.rs/logforth-core/0.6.0/logforth_core/)
 - [Logforth facade crate](https://docs.rs/logforth/0.32.0/logforth/)
-
-## Minimum Rust version policy
-
-This crate is built against the latest stable release, and its minimum supported rustc version is 1.91.0.
-
-The policy is that the minimum Rust version required to use this crate can be increased in minor version updates. For example, if `logforth-core` 1.0 requires Rust 1.91.0, then `logforth-core` 1.0.z for all values of z will also require Rust 1.91.0 or newer. However, `logforth-core` 1.y for y > 0 may require a newer minimum version of Rust.
 
 ## License
 

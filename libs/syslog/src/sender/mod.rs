@@ -382,7 +382,7 @@ impl TcpTlsSender {
     ///
     /// With an application-configured rustls client:
     ///
-    /// ```rust,ignore
+    /// ```ignore
     /// use std::io;
     /// use std::sync::Arc;
     ///
@@ -404,7 +404,7 @@ impl TcpTlsSender {
     ///
     /// With a native-tls connector:
     ///
-    /// ```rust,ignore
+    /// ```ignore
     /// use std::io;
     ///
     /// use logforth_syslog::TcpTlsSender;

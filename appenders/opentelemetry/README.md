@@ -18,7 +18,6 @@ use logforth_append_opentelemetry::OpentelemetryLog;
 use logforth_append_opentelemetry::opentelemetry::InstrumentationScope;
 use logforth_append_opentelemetry::opentelemetry_sdk::Resource;
 use logforth_append_opentelemetry::opentelemetry_sdk::logs::SdkLoggerProvider;
-use logforth_core::LoggerBuilder;
 use logforth_core::filter::LevelFilter;
 use logforth_core::record::Level;
 use opentelemetry_otlp::LogExporter;
@@ -36,7 +35,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .build();
     let scope = InstrumentationScope::builder("my_service").build();
 
-    let logger = LoggerBuilder::new()
+    let logger = logforth_core::builder()
         .filter(LevelFilter::MoreSevereEqual(Level::Info))
         .append(OpentelemetryLog::new(scope, provider.clone()))
         .build();

@@ -11,15 +11,16 @@ cargo add logforth-core logforth-layout-json
 ```
 
 ```rust
-use logforth_core::LoggerBuilder;
 use logforth_core::append::Stderr;
 use logforth_layout_json::JsonLayout;
 
-let logger = LoggerBuilder::new()
-    .append(Stderr::new().with_layout(JsonLayout::new().utc()))
-    .build();
+fn main() {
+    let logger = logforth_core::builder()
+        .append(Stderr::new().with_layout(JsonLayout::new().utc()))
+        .build();
 
-logforth_core::info!(logger, ["port" = 8080], "server listening");
+    logforth_core::info!(logger, ["port" = 8080], "server listening");
+}
 ```
 
 ## Output format and options
@@ -45,7 +46,7 @@ By default, `JsonLayout` serializes each record as a single-line JSON object:
 
 `jiff` is re-exported at `logforth_layout_json::jiff` so callers do not need a direct Cargo dependency to configure [`TimeZone`].
 
-[`TimeZone`]: https://docs.rs/jiff/1.0.2/jiff/tz/struct.TimeZone.html
+[`TimeZone`]: https://docs.rs/jiff/latest/jiff/tz/struct.TimeZone.html
 
 ## Documentation
 

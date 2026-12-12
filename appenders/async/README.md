@@ -14,7 +14,6 @@ cargo add logforth-core logforth-append-async
 use std::num::NonZeroUsize;
 
 use logforth_append_async::AsyncBuilder;
-use logforth_core::LoggerBuilder;
 use logforth_core::append::Stderr;
 
 fn main() -> Result<(), logforth_core::error::Error> {
@@ -24,7 +23,7 @@ fn main() -> Result<(), logforth_core::error::Error> {
         .append(Stderr::new())
         .build()?;
 
-    let logger = LoggerBuilder::new()
+    let logger = logforth_core::builder()
         .append(async_append)
         .build();
 
@@ -51,7 +50,7 @@ On each `Append::append` call at a level accepted by its inner appenders, `Async
 - `AsyncGuard::flush` blocks until every previously queued record has been processed, even under `overflow_drop_incoming`.
 - Bind the guard to a named variable such as `_guard` in `main`. Dropping it closes intake on all clones sharing the worker (subsequent appends at enabled levels return an error) and waits for the worker to drain every accepted record except those shed by `overflow_drop_incoming`, even when `Logger` handles live in `static` items.
 
-The single-worker queue design is adapted from [`spdlog-rs`'s `AsyncPoolSink`](https://docs.rs/spdlog-rs/0.5.3/spdlog/sink/struct.AsyncPoolSink.html), simplified to a single ordered drain thread with synchronous `flush` barriers.
+The single-worker queue design is adapted from [`spdlog-rs`'s `AsyncPoolSink`](https://docs.rs/spdlog-rs/latest/spdlog/sink/struct.AsyncPoolSink.html), simplified to a single ordered drain thread with synchronous `flush` barriers.
 
 ## Documentation
 

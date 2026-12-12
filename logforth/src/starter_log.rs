@@ -47,9 +47,7 @@ mod sealed {
 /// use logforth::append;
 /// use logforth::starter_log::LogStarterExt;
 ///
-/// logforth::builder()
-///     .append(append::Stderr::default())
-///     .install();
+/// logforth::builder().append(append::Stderr::new()).install();
 /// ```
 pub trait LogStarterExt: sealed::Sealed + Sized {
     /// Installs `self` as the global [`log`] logger and updates [`log::set_max_level`] from the
@@ -204,7 +202,7 @@ impl LogStarter {
     /// ```no_run
     /// # use logforth::layout::PlainTextLayout;
     /// logforth::starter_log::stderr()
-    ///     .layout(PlainTextLayout::default())
+    ///     .layout(PlainTextLayout::new())
     ///     .install();
     /// log::error!("This error will be logged to stderr.");
     /// ```
