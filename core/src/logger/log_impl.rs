@@ -15,8 +15,8 @@
 use std::sync::Arc;
 
 use crate::append::Append;
-use crate::diagnostic::Diagnostic;
-use crate::diagnostic::OwnedDiagnostic;
+use crate::context::Context;
+use crate::context::ContextFields;
 use crate::error::Error;
 use crate::error::ErrorSink;
 use crate::filter::Filter;
@@ -29,8 +29,8 @@ use crate::record::Record;
 
 /// A lightweight handle to a shared logging pipeline.
 ///
-/// Clones share the pipeline and diagnostic context. Derive a handle with additional
-/// context using [`Self::with_fields`] or [`Self::with_diagnostic`].
+/// Clones share the pipeline and context. Derive a handle with additional
+/// context using [`Self::with_fields`] or [`Self::with_context`].
 #[derive(Debug, Clone, Default)]
 pub struct Logger {
     state: Option<Arc<LoggerState>>,
@@ -40,7 +40,7 @@ pub struct Logger {
 struct LoggerState {
     level_mask: LevelMask,
     pipeline: Arc<Pipeline>,
-    diagnostics: Vec<Arc<dyn Diagnostic>>,
+    contexts: Vec<Arc<dyn Context>>,
 }
 
 #[derive(Debug)]
@@ -57,15 +57,15 @@ struct Pipeline {
 }
 
 impl Pipeline {
-    fn log(&self, record: &Record, diags: &dyn Diagnostic) {
-        if !eval_filter_chain(&self.filters, record, diags) {
+    fn log(&self, record: &Record, ctx: &dyn Context) {
+        if !eval_filter_chain(&self.filters, record, ctx) {
             return;
         }
         for entry in &self.appends {
             if !entry.level_mask.contains(record.level()) {
                 continue;
             }
-            if let Err(err) = entry.append.append(record, diags) {
+            if let Err(err) = entry.append.append(record, ctx) {
                 let err = Error::new("failed to append record").with_source(err);
                 self.error_sink.sink(&err);
             }
@@ -95,7 +95,7 @@ impl Logger {
 
     pub(crate) fn new(
         filters: Vec<Box<dyn Filter>>,
-        diagnostics: Vec<Arc<dyn Diagnostic>>,
+        contexts: Vec<Arc<dyn Context>>,
         appends: Vec<Box<dyn Append>>,
         error_sink: Box<dyn ErrorSink>,
     ) -> Self {
@@ -128,7 +128,7 @@ impl Logger {
             state: Some(Arc::new(LoggerState {
                 level_mask,
                 pipeline: Arc::new(pipeline),
-                diagnostics,
+                contexts,
             })),
         }
     }
@@ -151,10 +151,10 @@ impl Logger {
         if !state.level_mask.contains(record.level()) {
             return;
         }
-        state.pipeline.log(record, &state.diagnostics);
+        state.pipeline.log(record, &state.contexts);
     }
 
-    /// Derives a handle that visits `diagnostic` after all context inherited from this handle.
+    /// Derives a handle that visits `context` after all inherited context sources.
     ///
     /// Both filters and appenders receive the derived context. Deriving from [`Self::noop`]
     /// returns another no-op logger without allocating.
@@ -164,31 +164,31 @@ impl Logger {
     /// ```
     /// use logforth_core::LoggerBuilder;
     /// use logforth_core::append::Stdout;
-    /// use logforth_core::diagnostic::ThreadLocalDiagnostic;
+    /// use logforth_core::context::ThreadLocalContext;
     ///
     /// let logger = LoggerBuilder::new().append(Stdout::new()).build();
-    /// let scoped = logger.with_diagnostic(ThreadLocalDiagnostic::new());
-    /// let _scope = ThreadLocalDiagnostic::scope([("request_id", "req-42")]);
+    /// let scoped = logger.with_context(ThreadLocalContext::new());
+    /// let _scope = ThreadLocalContext::scope([("request_id", "req-42")]);
     /// logforth_core::info!(scoped, "request started");
     /// ```
-    #[must_use = "use the returned logger to emit records with the additional diagnostic"]
-    pub fn with_diagnostic(&self, diagnostic: impl Diagnostic + 'static) -> Self {
+    #[must_use = "use the returned logger to emit records with the additional context"]
+    pub fn with_context(&self, context: impl Context + 'static) -> Self {
         let Some(state) = self.state.as_deref() else {
             return Self::noop();
         };
-        let mut diagnostics = Vec::with_capacity(state.diagnostics.len() + 1);
-        diagnostics.extend(state.diagnostics.iter().cloned());
-        diagnostics.push(Arc::new(diagnostic));
+        let mut contexts = Vec::with_capacity(state.contexts.len() + 1);
+        contexts.extend(state.contexts.iter().cloned());
+        contexts.push(Arc::new(context));
         Self {
             state: Some(Arc::new(LoggerState {
                 level_mask: state.level_mask,
                 pipeline: Arc::clone(&state.pipeline),
-                diagnostics,
+                contexts,
             })),
         }
     }
 
-    /// Derives a handle with additional owned fields supplied by a [`OwnedDiagnostic`].
+    /// Derives a handle with additional owned fields supplied by [`ContextFields`].
     ///
     /// Empty input returns a clone of this handle. A no-op logger skips iteration altogether.
     ///
@@ -212,10 +212,10 @@ impl Logger {
         if self.state.is_none() {
             return Self::noop();
         }
-        let diagnostic = OwnedDiagnostic::new(kvs);
-        if diagnostic.is_empty() {
+        let fields = ContextFields::new(kvs);
+        if fields.is_empty() {
             return self.clone();
         }
-        self.with_diagnostic(diagnostic)
+        self.with_context(fields)
     }
 }

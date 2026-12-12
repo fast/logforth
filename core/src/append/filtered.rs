@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use crate::append::Append;
-use crate::diagnostic::Diagnostic;
+use crate::context::Context;
 use crate::error::Error;
 use crate::filter::Filter;
 use crate::filter::eval_filter_chain;
@@ -88,13 +88,13 @@ impl Append for Filtered {
         self.level_mask
     }
 
-    fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
+    fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
         if !self.level_mask.contains(record.level()) {
             return Ok(());
         }
-        if !eval_filter_chain(&self.filters, record, diags) {
+        if !eval_filter_chain(&self.filters, record, ctx) {
             return Ok(());
         }
-        self.append.append(record, diags)
+        self.append.append(record, ctx)
     }
 }

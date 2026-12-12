@@ -22,7 +22,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use crate::diagnostic::Diagnostic;
+use crate::context::Context;
 use crate::record::Level;
 use crate::record::LevelMask;
 use crate::record::Record;
@@ -52,7 +52,7 @@ pub trait Filter: fmt::Debug + Send + Sync + 'static {
 
     /// Evaluates whether `record` should be accepted, rejected, or passed to subsequent filters
     /// in the chain.
-    fn filter(&self, record: &Record, diags: &dyn Diagnostic) -> FilterResult;
+    fn filter(&self, record: &Record, ctx: &dyn Context) -> FilterResult;
 }
 
 pub(crate) fn filter_chain_accepts_level(filters: &[Box<dyn Filter>], level: Level) -> bool {
@@ -79,10 +79,10 @@ pub(crate) fn filter_chain_mask(filters: &[Box<dyn Filter>]) -> LevelMask {
 pub(crate) fn eval_filter_chain(
     filters: &[Box<dyn Filter>],
     record: &Record,
-    diags: &dyn Diagnostic,
+    ctx: &dyn Context,
 ) -> bool {
     for filter in filters {
-        match filter.filter(record, diags) {
+        match filter.filter(record, ctx) {
             FilterResult::Reject => return false,
             FilterResult::Accept => return true,
             FilterResult::Neutral => {}
@@ -176,7 +176,7 @@ impl Filter for LevelFilter {
         }
     }
 
-    fn filter(&self, record: &Record, _: &dyn Diagnostic) -> FilterResult {
+    fn filter(&self, record: &Record, _: &dyn Context) -> FilterResult {
         self.filter_level(record.level())
     }
 }
@@ -186,8 +186,8 @@ impl<T: Filter + ?Sized> Filter for Box<T> {
         (**self).filter_level(level)
     }
 
-    fn filter(&self, record: &Record, diags: &dyn Diagnostic) -> FilterResult {
-        (**self).filter(record, diags)
+    fn filter(&self, record: &Record, ctx: &dyn Context) -> FilterResult {
+        (**self).filter(record, ctx)
     }
 }
 
@@ -196,8 +196,8 @@ impl<T: Filter + ?Sized> Filter for Arc<T> {
         (**self).filter_level(level)
     }
 
-    fn filter(&self, record: &Record, diags: &dyn Diagnostic) -> FilterResult {
-        (**self).filter(record, diags)
+    fn filter(&self, record: &Record, ctx: &dyn Context) -> FilterResult {
+        (**self).filter(record, ctx)
     }
 }
 
@@ -206,7 +206,7 @@ impl<T: Filter + ?Sized> Filter for &'static T {
         (**self).filter_level(level)
     }
 
-    fn filter(&self, record: &Record, diags: &dyn Diagnostic) -> FilterResult {
-        (**self).filter(record, diags)
+    fn filter(&self, record: &Record, ctx: &dyn Context) -> FilterResult {
+        (**self).filter(record, ctx)
     }
 }

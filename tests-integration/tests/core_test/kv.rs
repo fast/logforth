@@ -24,7 +24,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
 use logforth_core::append::Filtered;
-use logforth_core::diagnostic::Diagnostic;
+use logforth_core::context::Context;
 use logforth_core::error::Error;
 use logforth_core::filter::Filter;
 use logforth_core::filter::FilterResult;
@@ -356,7 +356,7 @@ impl Filter for RejectDrop {
         FilterResult::Neutral
     }
 
-    fn filter(&self, record: &Record, _: &dyn Diagnostic) -> FilterResult {
+    fn filter(&self, record: &Record, _: &dyn Context) -> FilterResult {
         if record.payload().as_str() == Some("drop") {
             FilterResult::Reject
         } else {

@@ -15,8 +15,8 @@
 use std::time::Duration;
 use std::time::SystemTime;
 
-use logforth::diagnostic::Diagnostic;
-use logforth::diagnostic::OwnedDiagnostic;
+use logforth::context::Context;
+use logforth::context::ContextFields;
 use logforth::kv::Key;
 use logforth::kv::Value;
 use logforth::layout::Layout;
@@ -24,8 +24,8 @@ use logforth::layout::google_cloud_logging::GoogleCloudLoggingLayout;
 use logforth::record::Level;
 use logforth::record::RecordBuilder;
 use serde_json::json;
-use tests_integration::FailingDiagnostic;
-use tests_integration::render_layout;
+use tests_integration::FailingContext;
+use tests_integration::format_record;
 
 #[test]
 fn gcl_layout_maps_severity_bands_omits_empty_source_location_and_preserves_prefix() {
@@ -49,7 +49,7 @@ fn gcl_layout_maps_severity_bands_omits_empty_source_location_and_preserves_pref
             .payload(format_args!("event"))
             .build();
         assert_eq!(
-            serde_json::from_str::<serde_json::Value>(&render_layout(&layout, &record, &()))
+            serde_json::from_str::<serde_json::Value>(&format_record(&layout, &record, &()))
                 .unwrap(),
             json!({"severity": expected_severity, "timestamp": "2023-11-14T22:13:20.1234567Z", "message": "event"}),
         );
@@ -76,19 +76,18 @@ fn gcl_layout_maps_severity_bands_omits_empty_source_location_and_preserves_pref
 }
 
 #[test]
-fn gcl_layout_routes_trace_fields_stringifies_labels_overrides_diags_and_preserves_128bit_numbers()
-{
+fn gcl_layout_routes_traces_stringifies_labels_overrides_context_and_preserves_128bit_numbers() {
     let ts = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-    let base_diags = OwnedDiagnostic::new([
+    let base_ctx = ContextFields::new([
         ("trace_id", "0123456789abcdef0123456789abcdef"),
         ("span_id", "0011223344556677"),
         ("trace_flags", "00"),
         ("region", "us-central1"),
-        ("label_override", "from-diag"),
-        ("shared", "from-diag"),
+        ("label_override", "from-context"),
+        ("shared", "from-context"),
     ]);
-    let flag_diags = OwnedDiagnostic::new([("sampled", false), ("trace_sampled", true)]);
-    let composed_diags: [&dyn Diagnostic; 2] = [&base_diags, &flag_diags];
+    let flag_ctx = ContextFields::new([("sampled", false), ("trace_sampled", true)]);
+    let composed_ctx: [&dyn Context; 2] = [&base_ctx, &flag_ctx];
 
     let dynamic_label = String::from("canary");
     let nested_list = [
@@ -120,7 +119,7 @@ fn gcl_layout_routes_trace_fields_stringifies_labels_overrides_diags_and_preserv
     let with_trace = GoogleCloudLoggingLayout::new()
         .trace_project_id("demo-proj")
         .label_keys(["region", "label_override", "port", "canary", "tier"]);
-    let raw = render_layout(&with_trace, &record, &composed_diags);
+    let raw = format_record(&with_trace, &record, &composed_ctx);
     let bounds = format!("[{},{},null]", i128::MIN, u128::MAX);
     assert!(raw.contains(&bounds), "{raw}");
     assert_eq!(
@@ -139,14 +138,14 @@ fn gcl_layout_routes_trace_fields_stringifies_labels_overrides_diags_and_preserv
 }
 
 #[test]
-fn gcl_layout_extracts_trace_context_only_from_diagnostics() {
+fn gcl_layout_extracts_trace_fields_only_from_context() {
     let layout = GoogleCloudLoggingLayout::new().trace_project_id("demo");
-    let ids = OwnedDiagnostic::new([
+    let ids = ContextFields::new([
         ("trace_id", "0123456789abcdef0123456789abcdef"),
         ("span_id", "0011223344556677"),
     ]);
-    let flags = OwnedDiagnostic::new([("trace_flags", "03")]);
-    let diags: [&dyn Diagnostic; 2] = [&ids, &flags];
+    let flags = ContextFields::new([("trace_flags", "03")]);
+    let ctx: [&dyn Context; 2] = [&ids, &flags];
     let kvs = [
         (
             Key::new("trace_id"),
@@ -161,11 +160,11 @@ fn gcl_layout_extracts_trace_context_only_from_diagnostics() {
         .key_values(&kvs[..])
         .build();
     let labeled = layout.label_keys(["trace_id", "span_id", "trace_flags"]);
-    let raw = render_layout(&labeled, &record, &());
+    let raw = format_record(&labeled, &record, &());
     let record_only = serde_json::from_str::<serde_json::Value>(&raw).unwrap();
     assert!(record_only.get("logging.googleapis.com/trace").is_none());
 
-    let raw = render_layout(&labeled, &record, &diags);
+    let raw = format_record(&labeled, &record, &ctx);
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&raw).unwrap(),
         json!({
@@ -179,22 +178,22 @@ fn gcl_layout_extracts_trace_context_only_from_diagnostics() {
 }
 
 #[test]
-fn gcl_layout_routes_diagnostic_fields_after_invalid_id_overrides() {
+fn gcl_layout_routes_context_fields_after_invalid_id_overrides() {
     let layout = GoogleCloudLoggingLayout::new().trace_project_id("demo");
     let record = RecordBuilder::new()
         .time(SystemTime::UNIX_EPOCH)
         .level(Level::Info)
         .payload(format_args!("event"))
         .build();
-    let ids = OwnedDiagnostic::new([
+    let ids = ContextFields::new([
         ("trace_id", "0123456789abcdef0123456789abcdef"),
         ("span_id", "0011223344556677"),
     ]);
-    let flags = OwnedDiagnostic::new([("trace_flags", "01")]);
-    let invalid_span = OwnedDiagnostic::new([("span_id", "invalid")]);
-    let unknown = OwnedDiagnostic::new([("trace_flags", "unknown")]);
-    let invalid_trace = OwnedDiagnostic::new([("trace_id", "invalid")]);
-    let diags: [&dyn Diagnostic; 5] = [&ids, &flags, &invalid_span, &unknown, &invalid_trace];
+    let flags = ContextFields::new([("trace_flags", "01")]);
+    let invalid_span = ContextFields::new([("span_id", "invalid")]);
+    let unknown = ContextFields::new([("trace_flags", "unknown")]);
+    let invalid_trace = ContextFields::new([("trace_id", "invalid")]);
+    let ctx: [&dyn Context; 5] = [&ids, &flags, &invalid_span, &unknown, &invalid_trace];
     let trace = "projects/demo/traces/0123456789abcdef0123456789abcdef";
     for (count, mut expected) in [
         (
@@ -210,7 +209,7 @@ fn gcl_layout_routes_diagnostic_fields_after_invalid_id_overrides() {
             json!({"trace_flags": "unknown", "span_id": "invalid", "trace_id": "invalid"}),
         ),
     ] {
-        let raw = render_layout(&layout, &record, &&diags[..count]);
+        let raw = format_record(&layout, &record, &&ctx[..count]);
         expected["severity"] = json!("INFO");
         expected["timestamp"] = json!("1970-01-01T00:00:00Z");
         expected["message"] = json!("event");
@@ -239,13 +238,13 @@ fn gcl_layout_surfaces_errors() {
         .time(SystemTime::UNIX_EPOCH)
         .payload(format_args!("ok"))
         .build();
-    let diag_err = layout
+    let ctx_err = layout
         .format(
             &valid_record,
-            &FailingDiagnostic::new("gcl diagnostic failure"),
+            &FailingContext::new("gcl context failure"),
             &mut buf,
         )
         .unwrap_err();
-    assert_eq!(diag_err.message(), "gcl diagnostic failure");
+    assert_eq!(ctx_err.message(), "gcl context failure");
     assert!(buf.starts_with(b"untouched"));
 }

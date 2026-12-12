@@ -19,7 +19,7 @@ use std::sync::Mutex;
 
 use jiff::tz::TimeZone;
 use logforth_core::append::Append;
-use logforth_core::diagnostic::Diagnostic;
+use logforth_core::context::Context;
 use logforth_core::error::Error;
 use logforth_core::layout::Layout;
 use logforth_core::layout::PlainTextLayout;
@@ -175,9 +175,9 @@ pub struct File {
 }
 
 impl Append for File {
-    fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
+    fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
         let mut bytes = Vec::with_capacity(256);
-        self.layout.format(record, diags, &mut bytes)?;
+        self.layout.format(record, ctx, &mut bytes)?;
         bytes.push(b'\n');
         let mut writer = self.writer.lock().unwrap_or_else(|e| e.into_inner());
         writer.write_all(&bytes)

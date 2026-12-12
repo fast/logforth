@@ -13,15 +13,15 @@
 // limitations under the License.
 
 use crate::append::Append;
-use crate::diagnostic::Diagnostic;
-use crate::diagnostic::OwnedDiagnostic;
+use crate::context::Context;
+use crate::context::ContextFields;
 use crate::error::Error;
 use crate::kv::KeyOwned;
 use crate::kv::ValueOwned;
 use crate::record::LevelMask;
 use crate::record::Record;
 
-/// An appender that adds diagnostic sources after the incoming context.
+/// An appender that adds context sources after the incoming context.
 ///
 /// Sources are visited in registration order. Wrapping a [`Filtered`](crate::append::Filtered)
 /// appender makes the added context visible to both its filters and its sink.
@@ -32,63 +32,63 @@ use crate::record::Record;
 /// use logforth_core::LoggerBuilder;
 /// use logforth_core::append::Filtered;
 /// use logforth_core::append::Stderr;
-/// use logforth_core::append::WithDiagnostic;
+/// use logforth_core::append::WithContext;
 /// use logforth_core::filter::LevelFilter;
 /// use logforth_core::record::Level;
 ///
 /// let warnings = Filtered::new(Stderr::new()).filter(LevelFilter::MoreSevereEqual(Level::Warn));
-/// let sink = WithDiagnostic::new(warnings).with_fields([("destination", "alerts")]);
+/// let sink = WithContext::new(warnings).fields([("destination", "alerts")]);
 /// let logger = LoggerBuilder::new().append(sink).build();
 /// logforth_core::warn!(logger, "disk space low");
 /// ```
 #[derive(Debug)]
-pub struct WithDiagnostic {
-    diagnostics: Vec<Box<dyn Diagnostic>>,
+pub struct WithContext {
+    contexts: Vec<Box<dyn Context>>,
     append: Box<dyn Append>,
 }
 
-impl WithDiagnostic {
-    /// Wraps an appender with no additional diagnostic sources.
+impl WithContext {
+    /// Wraps an appender with no additional context sources.
     pub fn new(append: impl Append) -> Self {
         Self {
-            diagnostics: vec![],
+            contexts: vec![],
             append: Box::new(append),
         }
     }
 
-    /// Adds a diagnostic source for records delivered to the wrapped appender.
-    pub fn diagnostic(mut self, diagnostic: impl Diagnostic + 'static) -> Self {
-        self.diagnostics.push(Box::new(diagnostic));
+    /// Adds a context source for records delivered to the wrapped appender.
+    pub fn context(mut self, context: impl Context + 'static) -> Self {
+        self.contexts.push(Box::new(context));
         self
     }
 
-    /// Adds owned diagnostic fields for records delivered to the wrapped appender.
+    /// Adds owned context fields for records delivered to the wrapped appender.
     ///
-    /// Empty input is a no-op and does not allocate a diagnostic source.
-    pub fn with_fields<K, V, I>(self, kvs: I) -> Self
+    /// Empty input is a no-op and does not allocate a context source.
+    pub fn fields<K, V, I>(self, kvs: I) -> Self
     where
         K: Into<KeyOwned>,
         V: Into<ValueOwned>,
         I: IntoIterator<Item = (K, V)>,
     {
-        let diagnostic = OwnedDiagnostic::new(kvs);
-        if diagnostic.is_empty() {
+        let fields = ContextFields::new(kvs);
+        if fields.is_empty() {
             return self;
         }
-        self.diagnostic(diagnostic)
+        self.context(fields)
     }
 }
 
-impl Append for WithDiagnostic {
+impl Append for WithContext {
     fn level_mask(&self) -> LevelMask {
         self.append.level_mask()
     }
 
-    fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
-        if self.diagnostics.is_empty() {
-            return self.append.append(record, diags);
+    fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
+        if self.contexts.is_empty() {
+            return self.append.append(record, ctx);
         }
-        let combined: [&dyn Diagnostic; 2] = [diags, &self.diagnostics];
+        let combined: [&dyn Context; 2] = [ctx, &self.contexts];
         self.append.append(record, &combined)
     }
 }

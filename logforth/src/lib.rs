@@ -17,9 +17,9 @@
 
 //! Composable structured logging pipelines for Rust.
 //!
-//! Emit structured events through a [`Logger`] handle. Filters and diagnostics on the logger
+//! Emit structured events through a [`Logger`] handle. Filters and contexts on the logger
 //! apply to every destination. To configure a single destination, wrap its appender with
-//! [`append::Filtered`] or [`append::WithDiagnostic`].
+//! [`append::Filtered`] or [`append::WithContext`].
 //!
 //! Applications can emit typed key-value records directly through Logforth's native macros with
 //! zero optional features enabled, or install Logforth as the global [`log`] backend to collect
@@ -74,7 +74,7 @@
 //! | [`record`]           | Log records, metadata, and severity levels.                                   |
 //! | [`kv`]               | Structured key-value fields.                                                  |
 //! | [`filter`]           | Filters that select records for a pipeline or an appender.                    |
-//! | [`diagnostic`]       | Context attached to records.                                                  |
+//! | [`context`]          | Context attached to records.                                                  |
 //! | [`layout`]           | Layouts that format records for output.                                       |
 //! | [`append`]           | Appenders that deliver records to destinations.                               |
 //! | [`error`](mod@error) | Internal errors ([`error::Error`]) and their handlers ([`error::ErrorSink`]). |
@@ -92,14 +92,14 @@
 //! | `append-fastrace`             | `append::fastrace` (`FastraceEvent`)                                                                   |
 //! | `append-file`                 | `append::file` (`File`, `FileBuilder`)                                                                 |
 //! | `append-journald`             | `append::journald` (`Journald`) on Unix                                                                |
-//! | `append-opentelemetry`        | `append::opentelemetry` (`OpentelemetryLog`, `MakeBody`, `MakeBodyLayout`)                             |
+//! | `append-opentelemetry`        | `append::opentelemetry` (`OpenTelemetryLog`, `MakeBody`, `MakeBodyLayout`)                             |
 //! | `append-syslog`               | `append::syslog` (`SocketSyslog`, `PosixSyslog` on Unix)                                               |
 //! | `layout-json`                 | `layout::json` (`JsonLayout`)                                                                          |
 //! | `layout-logfmt`               | `layout::logfmt` (`LogfmtLayout`)                                                                      |
 //! | `layout-text`                 | `layout::text` (`TextLayout`, `color`)                                                                 |
 //! | `layout-google-cloud-logging` | `layout::google_cloud_logging` (`GoogleCloudLoggingLayout`)                                            |
-//! | `diagnostic-task-local`       | `diagnostic::task_local` (`TaskLocalDiagnostic`, `FutureExt`)                                          |
-//! | `diagnostic-fastrace`         | `diagnostic::fastrace` (`FastraceDiagnostic`)                                                          |
+//! | `context-task-local`          | `context::task_local` (`TaskLocalContext`, `FutureExt`)                                                |
+//! | `context-fastrace`            | `context::fastrace` (`FastraceContext`)                                                                |
 //! | `filter-rustlog`              | `filter::rustlog` (`RustLogFilter`, `RustLogFilterBuilder`)                                            |
 //! | `bridge-log`                  | `bridge::log` (`LogBridge`)                                                                            |
 //! | `bridge-log-serde`            | `bridge::log` (`LogBridge`) with structured `log/kv_serde` values                                      |
@@ -151,15 +151,15 @@ pub mod bridge {
     pub use logforth_bridge_log as log;
 }
 
-/// Mapped Diagnostic Context (MDC).
-pub mod diagnostic {
-    pub use logforth_core::diagnostic::*;
-    #[cfg(feature = "diagnostic-fastrace")]
+/// Context sources for log records.
+pub mod context {
+    #[cfg(feature = "context-fastrace")]
     #[doc(inline)]
-    pub use logforth_diagnostic_fastrace as fastrace;
-    #[cfg(feature = "diagnostic-task-local")]
+    pub use logforth_context_fastrace as fastrace;
+    #[cfg(feature = "context-task-local")]
     #[doc(inline)]
-    pub use logforth_diagnostic_task_local as task_local;
+    pub use logforth_context_task_local as task_local;
+    pub use logforth_core::context::*;
 }
 
 /// Filters for log records.

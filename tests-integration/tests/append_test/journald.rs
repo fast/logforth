@@ -19,7 +19,7 @@ use std::time::Duration;
 use logforth::LoggerBuilder;
 use logforth::append::Append;
 use logforth::append::journald::Journald;
-use logforth::diagnostic::OwnedDiagnostic;
+use logforth::context::ContextFields;
 use logforth::kv::Key;
 use logforth::kv::Value;
 use logforth::record::Level;
@@ -246,7 +246,7 @@ fn journald_sanitizes_field_names_preserves_binary_bytes_and_emits_multi_value_f
             ("_trusted", &b"escaped-extra"[..]),
         ]);
 
-    let diag = OwnedDiagnostic::new([("env", "from-diag"), ("region", "ap-east-1")]);
+    let ctx = ContextFields::new([("env", "from-context"), ("region", "ap-east-1")]);
 
     let long_ascii_key = "a".repeat(80);
     let long_escaped_key = format!("_{}", "b".repeat(80));
@@ -274,7 +274,7 @@ fn journald_sanitizes_field_names_preserves_binary_bytes_and_emits_multi_value_f
         .key_values(&kvs[..])
         .payload(format_args!("structured"))
         .build();
-    appender.append(&record, &diag).unwrap();
+    appender.append(&record, &ctx).unwrap();
 
     let fields = parse_journal_entry(&recv_record_datagram(&listener));
 
@@ -283,7 +283,7 @@ fn journald_sanitizes_field_names_preserves_binary_bytes_and_emits_multi_value_f
         .filter(|(k, _)| k == "ENV")
         .map(|(_, v)| v.as_slice())
         .collect();
-    assert_eq!(env_values, vec![&b"from-record"[..], &b"from-diag"[..]]);
+    assert_eq!(env_values, vec![&b"from-record"[..], &b"from-context"[..]]);
     assert_eq!(find_field(&fields, "REGION"), Some(&b"ap-east-1"[..]));
 
     // Key sanitization rules.

@@ -56,7 +56,7 @@ use std::path::Path;
 use std::path::PathBuf;
 
 use logforth_core::append::Append;
-use logforth_core::diagnostic::Diagnostic;
+use logforth_core::context::Context;
 use logforth_core::error::Error;
 use logforth_core::kv::KeyView;
 use logforth_core::kv::ValueView;
@@ -140,7 +140,7 @@ fn validate_socket_path(path: &Path) -> Result<(), Error> {
 ///
 /// ## Structured fields and key mangling
 ///
-/// [`Record::key_values`], active [`Diagnostic`] entries, and global extra fields registered via
+/// [`Record::key_values`], active [`Context`] entries, and global extra fields registered via
 /// [`Journald::with_extra_field`] or [`Journald::with_extra_fields`] are emitted in that order as
 /// structured journal fields. Repeated field names produce multiple values. [`ValueView::Bytes`]
 /// values are written as raw binary payloads; all other values are formatted via
@@ -329,7 +329,7 @@ fn level_to_priority(level: Level) -> &'static [u8] {
 }
 
 impl Append for Journald {
-    fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
+    fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
         let mut buffer = Vec::with_capacity(INITIAL_BUFFER_CAPACITY + self.extra_fields.len());
 
         put_field_bytes(
@@ -375,7 +375,7 @@ impl Append for Journald {
                 put_field_length_encoded(&mut buffer, FieldName::WriteEscaped(key.as_str()), value);
                 Ok(())
             })?;
-        diags.visit(&mut |key: KeyView, value: ValueView| {
+        ctx.visit(&mut |key: KeyView, value: ValueView| {
             put_field_length_encoded(&mut buffer, FieldName::WriteEscaped(key.as_str()), value);
             Ok(())
         })?;

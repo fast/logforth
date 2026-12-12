@@ -759,9 +759,9 @@ dependencies = [
  "logforth-append-opentelemetry",
  "logforth-append-syslog",
  "logforth-bridge-log",
+ "logforth-context-fastrace",
+ "logforth-context-task-local",
  "logforth-core",
- "logforth-diagnostic-fastrace",
- "logforth-diagnostic-task-local",
  "logforth-filter-rustlog",
  "logforth-layout-google-cloud-logging",
  "logforth-layout-json",
@@ -831,14 +831,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "logforth-core"
-version = "0.6.0"
-dependencies = [
- "serde",
-]
-
-[[package]]
-name = "logforth-diagnostic-fastrace"
+name = "logforth-context-fastrace"
 version = "0.6.0"
 dependencies = [
  "fastrace",
@@ -846,10 +839,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "logforth-diagnostic-task-local"
+name = "logforth-context-task-local"
 version = "0.6.0"
 dependencies = [
  "logforth-core",
+]
+
+[[package]]
+name = "logforth-core"
+version = "0.6.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

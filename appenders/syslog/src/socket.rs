@@ -22,7 +22,7 @@ use std::sync::Mutex;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use logforth_core::append::Append;
-use logforth_core::diagnostic::Diagnostic;
+use logforth_core::context::Context;
 use logforth_core::error::Error;
 use logforth_core::layout::Layout;
 use logforth_core::record::Level;
@@ -202,7 +202,7 @@ impl SocketSyslogBuilder {
     /// Sets the layout used to format the message body.
     ///
     /// By default, `MSG` contains only [`Record::payload`]. Key-values,
-    /// diagnostics, and source location are omitted.
+    /// context fields, and source location are omitted.
     pub fn layout(mut self, layout: impl Layout) -> Self {
         self.layout = Some(Box::new(layout));
         self
@@ -308,10 +308,10 @@ pub struct SocketSyslog {
 }
 
 impl Append for SocketSyslog {
-    fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
+    fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
         let mut msg_buf = Vec::new();
         let message = if let Some(layout) = &self.layout {
-            layout.format(record, diags, &mut msg_buf)?;
+            layout.format(record, ctx, &mut msg_buf)?;
             msg_buf.as_slice()
         } else if let Some(payload) = record.payload_static() {
             payload.as_bytes()

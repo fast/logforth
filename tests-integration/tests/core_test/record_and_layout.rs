@@ -18,8 +18,8 @@ use std::time::SystemTime;
 
 use logforth_core::append::Testing;
 use logforth_core::builder;
-use logforth_core::diagnostic::Diagnostic;
-use logforth_core::diagnostic::OwnedDiagnostic;
+use logforth_core::context::Context;
+use logforth_core::context::ContextFields;
 use logforth_core::error::Error;
 use logforth_core::filter::LevelFilter;
 use logforth_core::kv::Key;
@@ -29,7 +29,7 @@ use logforth_core::layout::PlainTextLayout;
 use logforth_core::record::Level;
 use logforth_core::record::Record;
 use logforth_core::record::RecordBuilder;
-use tests_integration::FailingDiagnostic;
+use tests_integration::FailingContext;
 use tests_integration::RecordingErrorSink;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -226,7 +226,7 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
         (Key::new("port"), Value::u64(8080)),
         (Key::new("raw"), Value::bytes(b"\x00\nA")),
     ];
-    let diags = OwnedDiagnostic::new([("env", "prod")]);
+    let ctx = ContextFields::new([("env", "prod")]);
     let host = "0.0.0.0";
 
     let layout = PlainTextLayout::default();
@@ -234,11 +234,9 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
     let mut owned_buf = b"prefix|".to_vec();
 
     let mut format_both = |record: &Record<'_>| {
-        layout.format(record, &diags, &mut direct_buf).unwrap();
+        layout.format(record, &ctx, &mut direct_buf).unwrap();
         record.to_owned().with(|owned_record| {
-            layout
-                .format(&owned_record, &diags, &mut owned_buf)
-                .unwrap();
+            layout.format(&owned_record, &ctx, &mut owned_buf).unwrap();
         });
     };
     format_both(
@@ -268,7 +266,7 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
 
         buf.clear();
         let record = record.to_builder().key_values(&kvs[..1]).build();
-        layout.format(&record, &diags, &mut buf).unwrap();
+        layout.format(&record, &ctx, &mut buf).unwrap();
         assert_eq!(buf, b"0   INFO port=8080 env=prod");
     }
 
@@ -296,16 +294,16 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
         "-42000  ERROR clock skew"
     );
 
-    // Diagnostic visit errors propagate out of `PlainTextLayout::format`.
+    // Context visit errors propagate out of `PlainTextLayout::format`.
     let mut buf = b"prefix|".to_vec();
     let err = layout
         .format(
             &pre_epoch,
-            &FailingDiagnostic::new("diagnostic unavailable"),
+            &FailingContext::new("context unavailable"),
             &mut buf,
         )
         .unwrap_err();
-    assert_eq!(err.message(), "diagnostic unavailable");
+    assert_eq!(err.message(), "context unavailable");
     assert!(buf.starts_with(b"prefix|"));
 }
 
@@ -313,7 +311,7 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
 struct NonUtf8AndFallibleLayout;
 
 impl Layout for NonUtf8AndFallibleLayout {
-    fn format(&self, record: &Record, _: &dyn Diagnostic, buf: &mut Vec<u8>) -> Result<(), Error> {
+    fn format(&self, record: &Record, _: &dyn Context, buf: &mut Vec<u8>) -> Result<(), Error> {
         if record.level() == Level::Error {
             return Err(Error::new("layout rejected record"));
         }

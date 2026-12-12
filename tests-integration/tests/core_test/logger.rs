@@ -21,11 +21,11 @@ use std::sync::atomic::Ordering;
 use logforth_core::Logger;
 use logforth_core::append::Append;
 use logforth_core::append::Filtered;
-use logforth_core::append::WithDiagnostic;
+use logforth_core::append::WithContext;
 use logforth_core::builder;
-use logforth_core::diagnostic::Diagnostic;
-use logforth_core::diagnostic::OwnedDiagnostic;
-use logforth_core::diagnostic::ThreadLocalDiagnostic;
+use logforth_core::context::Context;
+use logforth_core::context::ContextFields;
+use logforth_core::context::ThreadLocalContext;
 use logforth_core::error::BlackHoleErrorSink;
 use logforth_core::error::Error;
 use logforth_core::error::ErrorSink;
@@ -97,7 +97,7 @@ fn deriving_from_noop_skips_field_iteration() {
         .build();
     for logger in [Logger::noop(), disabled] {
         let logger = logger
-            .with_diagnostic(ThreadLocalDiagnostic::default())
+            .with_context(ThreadLocalContext::default())
             .with_fields(UnusedFields);
         assert!(Level::ALL.into_iter().all(|level| !logger.enabled(level)));
     }
@@ -107,10 +107,10 @@ fn deriving_from_noop_skips_field_iteration() {
 fn derived_handles_inherit_ordered_context_and_isolate_siblings() {
     let sink = RecordingAppender::default();
     let base = builder()
-        .diagnostic(OwnedDiagnostic::new([("service", "api")]))
+        .context(ContextFields::new([("service", "api")]))
         .append(sink.clone())
         .build();
-    let parent = base.with_diagnostic(OwnedDiagnostic::new([("tenant", "acme")]));
+    let parent = base.with_context(ContextFields::new([("tenant", "acme")]));
     let first = parent.with_fields([("request", "first")]);
     let second = parent.with_fields([("request", "second")]);
 
@@ -127,9 +127,9 @@ fn derived_handles_inherit_ordered_context_and_isolate_siblings() {
     for (event, request) in events.iter().zip(["first", "second"]) {
         let mut expected = inherited.to_vec();
         expected.push(("request".to_owned(), request.to_owned()));
-        assert_eq!(event.diagnostics, expected);
+        assert_eq!(event.context, expected);
     }
-    assert_eq!(events[2].diagnostics, inherited);
+    assert_eq!(events[2].context, inherited);
     events[0].record.with(|record| {
         assert_eq!(
             record.key_values().get("request").and_then(|v| v.to_str()),
@@ -143,14 +143,16 @@ fn builder_method_order_is_commutative_while_preserving_chain_order() {
     let first = RecordingAppender::default();
     let second = RecordingAppender::default();
 
-    // Register appenders BEFORE filters and diagnostics: filters and diagnostics must still apply
+    // Register appenders BEFORE filters and context: filters and context must still apply
     // to both appenders in registration order.
     let logger = builder()
         .append(first.clone())
-        .diagnostic(OwnedDiagnostic::new([("first_diag", "1")]))
+        .context(ContextFields::new([("first_ctx", "1")]))
+        .fields(std::iter::empty::<(&str, &str)>())
         .filter(LevelFilter::MoreSevereEqual(Level::Info))
         .append(second.clone())
-        .diagnostic(OwnedDiagnostic::new([("second_diag", "2")]))
+        .fields([("region", "us-east")])
+        .context(ContextFields::new([("second_ctx", "2")]))
         .filter(LevelFilter::NotEqual(Level::Warn))
         .build();
 
@@ -180,16 +182,14 @@ fn builder_method_order_is_commutative_while_preserving_chain_order() {
     assert_eq!(first.payloads(), ["accepted-info"]);
     assert_eq!(second.payloads(), ["accepted-info"]);
     assert_eq!(
-        first.events()[0].diagnostics,
+        first.events()[0].context,
         [
-            ("first_diag".to_owned(), "1".to_owned()),
-            ("second_diag".to_owned(), "2".to_owned()),
+            ("first_ctx".to_owned(), "1".to_owned()),
+            ("region".to_owned(), "us-east".to_owned()),
+            ("second_ctx".to_owned(), "2".to_owned()),
         ]
     );
-    assert_eq!(
-        second.events()[0].diagnostics,
-        first.events()[0].diagnostics
-    );
+    assert_eq!(second.events()[0].context, first.events()[0].context);
 }
 
 #[derive(Debug)]
@@ -216,9 +216,9 @@ impl Filter for CountingFilter {
         self.inner.filter_level(level)
     }
 
-    fn filter(&self, record: &Record, diags: &dyn Diagnostic) -> FilterResult {
+    fn filter(&self, record: &Record, ctx: &dyn Context) -> FilterResult {
         self.filter_calls.fetch_add(1, Ordering::Release);
-        self.inner.filter(record, diags)
+        self.inner.filter(record, ctx)
     }
 }
 
@@ -234,7 +234,7 @@ impl Filter for SampledDebugPromoter {
         }
     }
 
-    fn filter(&self, record: &Record, diags: &dyn Diagnostic) -> FilterResult {
+    fn filter(&self, record: &Record, ctx: &dyn Context) -> FilterResult {
         if record.level() != Level::Debug {
             return FilterResult::Neutral;
         }
@@ -244,15 +244,15 @@ impl Filter for SampledDebugPromoter {
             .get("sampled")
             .and_then(|v| v.to_bool())
             .unwrap_or(false);
-        let mut diag_sampled = false;
-        let _ = diags.visit(&mut |k: KeyView, v: ValueView| {
+        let mut ctx_sampled = false;
+        let _ = ctx.visit(&mut |k: KeyView, v: ValueView| {
             if k.as_str() == "sampled" && v.to_bool() == Some(true) {
-                diag_sampled = true;
+                ctx_sampled = true;
             }
             Ok(())
         });
 
-        if record_sampled || diag_sampled {
+        if record_sampled || ctx_sampled {
             FilterResult::Accept
         } else {
             FilterResult::Neutral
@@ -279,24 +279,24 @@ fn pipeline_and_appender_filters_see_derived_fields() {
 }
 
 #[test]
-fn appender_diagnostics_are_visible_only_inside_the_wrapper() {
+fn appender_context_is_visible_only_inside_the_wrapper() {
     let inside = RecordingAppender::default();
     let outside = RecordingAppender::default();
     let sibling = RecordingAppender::default();
-    let sampled = OwnedDiagnostic::new([("sampled", true)]);
+    let sampled = ContextFields::new([("sampled", true)]);
     let logger = builder()
         .append(
-            WithDiagnostic::new(
+            WithContext::new(
                 Filtered::new(inside.clone())
                     .filter(SampledDebugPromoter)
                     .filter(LevelFilter::Off),
             )
-            .diagnostic(sampled.clone())
-            .with_fields(std::iter::empty::<(&str, &str)>())
-            .with_fields([("destination", "alerts")]),
+            .context(sampled.clone())
+            .fields(std::iter::empty::<(&str, &str)>())
+            .fields([("destination", "alerts")]),
         )
         .append(
-            Filtered::new(WithDiagnostic::new(outside.clone()).diagnostic(sampled))
+            Filtered::new(WithContext::new(outside.clone()).context(sampled))
                 .filter(SampledDebugPromoter)
                 .filter(LevelFilter::Off),
         )
@@ -306,7 +306,7 @@ fn appender_diagnostics_are_visible_only_inside_the_wrapper() {
     logforth_core::debug!(logger, "scoped");
     assert_eq!(inside.payloads(), ["scoped"]);
     assert_eq!(
-        inside.events()[0].diagnostics,
+        inside.events()[0].context,
         [
             ("sampled".to_owned(), "true".to_owned()),
             ("destination".to_owned(), "alerts".to_owned()),
@@ -314,7 +314,7 @@ fn appender_diagnostics_are_visible_only_inside_the_wrapper() {
     );
     assert!(outside.payloads().is_empty());
     assert_eq!(sibling.payloads(), ["scoped"]);
-    assert!(sibling.events()[0].diagnostics.is_empty());
+    assert!(sibling.events()[0].context.is_empty());
 }
 
 #[test]
@@ -330,12 +330,12 @@ fn level_bitmask_prunes_disabled_calls_while_promotion_filters_override_downstre
                 .filter(counting.clone()),
         )
         .append(
-            WithDiagnostic::new(
+            WithContext::new(
                 Filtered::new(promoted_sink.clone())
                     .filter(SampledDebugPromoter)
                     .filter(LevelFilter::MoreSevereEqual(Level::Error)),
             )
-            .diagnostic(ThreadLocalDiagnostic::default()),
+            .context(ThreadLocalContext::default()),
         )
         .build();
 
@@ -382,7 +382,7 @@ fn level_bitmask_prunes_disabled_calls_while_promotion_filters_override_downstre
         .payload(format_args!("scoped-debug"))
         .build();
     {
-        let _scope = ThreadLocalDiagnostic::scope([("sampled", true)]);
+        let _scope = ThreadLocalContext::scope([("sampled", true)]);
         logger.log(&debug);
     }
     assert_eq!(promoted_sink.payloads(), ["sampled-debug", "scoped-debug"]);
@@ -455,7 +455,7 @@ impl Filter for SubstringRejectFilter {
         FilterResult::Neutral
     }
 
-    fn filter(&self, record: &Record, _: &dyn Diagnostic) -> FilterResult {
+    fn filter(&self, record: &Record, _: &dyn Context) -> FilterResult {
         if record.payload().to_string().contains(self.0) {
             FilterResult::Reject
         } else {
@@ -468,14 +468,9 @@ impl Filter for SubstringRejectFilter {
 struct PrefixLayout(&'static str);
 
 impl Layout for PrefixLayout {
-    fn format(
-        &self,
-        record: &Record,
-        diags: &dyn Diagnostic,
-        buf: &mut Vec<u8>,
-    ) -> Result<(), Error> {
+    fn format(&self, record: &Record, ctx: &dyn Context, buf: &mut Vec<u8>) -> Result<(), Error> {
         write!(buf, "{}:{}", self.0, record.payload()).unwrap();
-        diags.visit(&mut |k: KeyView, v: ValueView| {
+        ctx.visit(&mut |k: KeyView, v: ValueView| {
             write!(buf, " {k}={v}").unwrap();
             Ok(())
         })
@@ -486,8 +481,8 @@ impl Layout for PrefixLayout {
 fn pointer_forwarding_covers_box_arc_and_static_across_all_five_traits() {
     static STATIC_FILTER: SubstringRejectFilter = SubstringRejectFilter("drop-static");
     static STATIC_LAYOUT: PrefixLayout = PrefixLayout("static");
-    static STATIC_DIAG: LazyLock<OwnedDiagnostic> =
-        LazyLock::new(|| OwnedDiagnostic::new([("origin", "static")]));
+    static STATIC_CONTEXT: LazyLock<ContextFields> =
+        LazyLock::new(|| ContextFields::new([("origin", "static")]));
     static STATIC_APPEND: LazyLock<RecordingAppender> =
         LazyLock::new(|| RecordingAppender::with_layout(&STATIC_LAYOUT));
     static STATIC_ERROR_SINK: LazyLock<RecordingErrorSink> =
@@ -495,7 +490,7 @@ fn pointer_forwarding_covers_box_arc_and_static_across_all_five_traits() {
 
     let arc_filter: Arc<dyn Filter> = Arc::new(SubstringRejectFilter("drop-arc"));
     let arc_layout: Arc<dyn Layout> = Arc::new(PrefixLayout("arc"));
-    let arc_diag = Arc::new(OwnedDiagnostic::new([("tenant", "acme")]));
+    let arc_ctx = Arc::new(ContextFields::new([("tenant", "acme")]));
     let arc_append = Arc::new(RecordingAppender::with_layout(arc_layout));
     let errors = RecordingErrorSink::default();
     let arc_error_sink: Arc<dyn ErrorSink> = Arc::new(errors.clone());
@@ -503,12 +498,12 @@ fn pointer_forwarding_covers_box_arc_and_static_across_all_five_traits() {
     let boxed_records = RecordingAppender::with_layout(box_layout);
     let box_append: Box<dyn Append> = Box::new(boxed_records.clone());
     let box_filter: Box<dyn Filter> = Box::new(SubstringRejectFilter("drop-box"));
-    let box_diag: Box<dyn Diagnostic> = Box::new(OwnedDiagnostic::new([("origin", "box")]));
+    let box_ctx: Box<dyn Context> = Box::new(ContextFields::new([("origin", "box")]));
     let box_error_sink: Box<dyn ErrorSink> = Box::new(arc_error_sink);
     let box_logger = builder()
         .error_sink(box_error_sink)
         .filter(box_filter)
-        .diagnostic(box_diag)
+        .context(box_ctx)
         .append(box_append)
         .append(FailingAppender::new("sink error"))
         .build();
@@ -519,20 +514,18 @@ fn pointer_forwarding_covers_box_arc_and_static_across_all_five_traits() {
     assert_eq!(errors.errors().len(), 1);
     assert!(errors.errors()[0].contains("sink error"));
 
-    let dyn_diag: Arc<dyn Diagnostic> = arc_diag.clone();
+    let dyn_ctx: Arc<dyn Context> = arc_ctx.clone();
     let dyn_append: Arc<dyn Append> = arc_append.clone();
     let logger = builder()
         .error_sink(&*STATIC_ERROR_SINK)
         .append(
-            WithDiagnostic::new(Filtered::new(arc_append.clone()).filter(arc_filter.clone()))
-                .diagnostic(arc_diag),
+            WithContext::new(Filtered::new(arc_append.clone()).filter(arc_filter.clone()))
+                .context(arc_ctx),
         )
+        .append(WithContext::new(Filtered::new(dyn_append).filter(arc_filter)).context(dyn_ctx))
         .append(
-            WithDiagnostic::new(Filtered::new(dyn_append).filter(arc_filter)).diagnostic(dyn_diag),
-        )
-        .append(
-            WithDiagnostic::new(Filtered::new(&*STATIC_APPEND).filter(&STATIC_FILTER))
-                .diagnostic(&*STATIC_DIAG),
+            WithContext::new(Filtered::new(&*STATIC_APPEND).filter(&STATIC_FILTER))
+                .context(&*STATIC_CONTEXT),
         )
         .append(Filtered::new(FailingAppender::new("static sink error")).filter(&STATIC_FILTER))
         .build();

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Structured key-value pairs for log records and diagnostic contexts.
+//! Structured key-value pairs for log records and contexts.
 //!
 //! Logforth models structured data across three layers:
 //! - **Borrowed carriers** ([`Key`], [`Value`], [`KeyValues`]) live on the caller stack; native
@@ -20,7 +20,7 @@
 //! - **Read-only views** ([`KeyView`], [`ValueView`], [`ListValue`], [`MapValue`], [`Visitor`])
 //!   unify inspection across borrowed and owned storage without intermediate allocations.
 //! - **Owned snapshots** ([`KeyOwned`], [`ValueOwned`]) carry `'static + Send + Sync` structured
-//!   trees across thread boundaries and diagnostic scopes.
+//!   trees across thread boundaries and context scopes.
 //!
 //! In native logging macros, [`debug`] and [`display`] defer formatting of borrowed field values.
 //! [`lazy`] wraps a closure in a [`ValueLazy`] for fields or message arguments that are expensive

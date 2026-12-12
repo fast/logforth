@@ -14,7 +14,7 @@
 
 //! OpenTelemetry Logs integration for Logforth.
 //!
-//! [`OpentelemetryLog`] sends each [`Record`] to its [`SdkLoggerProvider`] as an [`SdkLogRecord`].
+//! [`OpenTelemetryLog`] sends each [`Record`] to its [`SdkLoggerProvider`] as an [`SdkLogRecord`].
 //!
 //! - `timestamp` records the event time from [`Record::time`]. `observed_timestamp` records when
 //!   the appender observes the event.
@@ -22,14 +22,14 @@
 //!   the 24 [`Level`] variants.
 //! - `body` contains the formatted [`Record::payload`] as a string when nonempty. A custom
 //!   [`MakeBody`] supplies its own [`AnyValue`], such as the bytes produced by [`MakeBodyLayout`].
-//! - `trace_context` comes from [`Diagnostic`] entries when both `trace_id` and `span_id` are
-//!   nonzero hexadecimal IDs of 32 and 16 digits respectively. Optional `trace_flags` must be a
-//!   two-digit hexadecimal string. Unconsumed entries remain available as attributes.
+//! - `trace_context` comes from [`Context`] entries when both `trace_id` and `span_id` are nonzero
+//!   hexadecimal IDs of 32 and 16 digits respectively. Optional `trace_flags` must be a two-digit
+//!   hexadecimal string. Unconsumed entries remain available as attributes.
 //! - `attributes` begin with the available source location fields (`code.module.name` from
 //!   [`Record::module_path`], `code.file.path`, `code.line.number`, and `code.column.number`),
-//!   followed by diagnostic entries and then [`Record::key_values`]. By default only the last
+//!   followed by context entries and then [`Record::key_values`]. By default only the last
 //!   occurrence of each key survives, in its original position.
-//!   [`OpentelemetryLog::allow_duplicate_keys`] retains every occurrence.
+//!   [`OpenTelemetryLog::allow_duplicate_keys`] retains every occurrence.
 //!
 //! Attribute values map to typed [`AnyValue`] variants for strings, booleans, bytes, floating-point
 //! numbers, and integers that fit in `i64`. Lists and maps convert recursively. Larger integers,
@@ -39,7 +39,7 @@
 //! Build an [`SdkLoggerProvider`] with `with_batch_exporter`, `with_simple_exporter`, or a custom
 //! [`LogProcessor`](opentelemetry_sdk::logs::LogProcessor). Use [`Resource`](opentelemetry_sdk::Resource)
 //! to describe the service. To share one pipeline across channels, pass a provider clone and a
-//! distinct [`InstrumentationScope`] to each [`OpentelemetryLog::new`] call. The provider shuts
+//! distinct [`InstrumentationScope`] to each [`OpenTelemetryLog::new`] call. The provider shuts
 //! down when its last reference drops. For a [`Logger`][logforth_core::Logger] stored in a
 //! `static`, retain a provider clone and call [`SdkLoggerProvider::shutdown`] before exit.
 //!
@@ -48,7 +48,7 @@
 //! # Examples
 //!
 //! ```no_run
-//! use logforth_append_opentelemetry::OpentelemetryLog;
+//! use logforth_append_opentelemetry::OpenTelemetryLog;
 //! use logforth_append_opentelemetry::opentelemetry::InstrumentationScope;
 //! use logforth_append_opentelemetry::opentelemetry_sdk::logs::SdkLoggerProvider;
 //! use logforth_core::LoggerBuilder;
@@ -59,7 +59,7 @@
 //!     .with_batch_exporter(exporter)
 //!     .build();
 //! let scope = InstrumentationScope::builder("my_service").build();
-//! let appender = OpentelemetryLog::new(scope, provider.clone());
+//! let appender = OpenTelemetryLog::new(scope, provider.clone());
 //! let logger = LoggerBuilder::new().append(appender).build();
 //!
 //! logforth_core::info!(logger, "service started");
@@ -82,7 +82,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use logforth_core::append::Append;
-use logforth_core::diagnostic::Diagnostic;
+use logforth_core::context::Context;
 use logforth_core::error::Error;
 use logforth_core::kv::KeyView;
 use logforth_core::kv::ValueView;
@@ -122,7 +122,7 @@ const KEY_TRACE_FLAGS: &str = "trace_flags";
 /// # Examples
 ///
 /// ```no_run
-/// use logforth_append_opentelemetry::OpentelemetryLog;
+/// use logforth_append_opentelemetry::OpenTelemetryLog;
 /// use logforth_append_opentelemetry::opentelemetry::InstrumentationScope;
 /// use logforth_append_opentelemetry::opentelemetry_sdk::logs::SdkLoggerProvider;
 /// use logforth_core::LoggerBuilder;
@@ -133,7 +133,7 @@ const KEY_TRACE_FLAGS: &str = "trace_flags";
 ///     .with_batch_exporter(exporter)
 ///     .build();
 /// let scope = InstrumentationScope::builder("my_service").build();
-/// let appender = OpentelemetryLog::new(scope, provider.clone());
+/// let appender = OpenTelemetryLog::new(scope, provider.clone());
 /// let logger = LoggerBuilder::new().append(appender).build();
 ///
 /// logforth_core::info!(logger, "service started");
@@ -141,13 +141,13 @@ const KEY_TRACE_FLAGS: &str = "trace_flags";
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug)]
-pub struct OpentelemetryLog {
+pub struct OpenTelemetryLog {
     logger: SdkLogger,
     make_body: Option<Box<dyn MakeBody>>,
     allow_duplicate_keys: bool,
 }
 
-impl OpentelemetryLog {
+impl OpenTelemetryLog {
     /// Creates an appender for the supplied instrumentation scope.
     ///
     /// Start with `InstrumentationScope::builder("name")` and optionally set metadata with
@@ -157,7 +157,7 @@ impl OpentelemetryLog {
     /// # Examples
     ///
     /// ```
-    /// use logforth_append_opentelemetry::OpentelemetryLog;
+    /// use logforth_append_opentelemetry::OpenTelemetryLog;
     /// use opentelemetry::InstrumentationScope;
     /// use opentelemetry_sdk::logs::SdkLoggerProvider;
     ///
@@ -165,11 +165,11 @@ impl OpentelemetryLog {
     /// let scope = InstrumentationScope::builder("billing")
     ///     .with_version("1.2")
     ///     .build();
-    /// let appender = OpentelemetryLog::new(scope, provider);
+    /// let appender = OpenTelemetryLog::new(scope, provider);
     /// ```
     pub fn new(scope: InstrumentationScope, provider: SdkLoggerProvider) -> Self {
         let logger = provider.logger_with_scope(scope);
-        OpentelemetryLog {
+        OpenTelemetryLog {
             logger,
             make_body: None,
             allow_duplicate_keys: false,
@@ -184,13 +184,13 @@ impl OpentelemetryLog {
     ///
     /// ```
     /// use logforth_append_opentelemetry::MakeBodyLayout;
-    /// use logforth_append_opentelemetry::OpentelemetryLog;
+    /// use logforth_append_opentelemetry::OpenTelemetryLog;
     /// use logforth_layout_json::JsonLayout;
     /// use opentelemetry::InstrumentationScope;
     /// use opentelemetry_sdk::logs::SdkLoggerProvider;
     ///
     /// let provider = SdkLoggerProvider::builder().build();
-    /// let appender = OpentelemetryLog::new(
+    /// let appender = OpenTelemetryLog::new(
     ///     InstrumentationScope::builder("my_service").build(),
     ///     provider,
     /// )
@@ -201,7 +201,7 @@ impl OpentelemetryLog {
         self
     }
 
-    /// Emits every occurrence of each top-level attribute key in source location, diagnostic,
+    /// Emits every occurrence of each top-level attribute key in source location, context,
     /// then record order instead of keeping only the last occurrence.
     ///
     /// Enable this option only when your processor or backend accepts repeated keys.
@@ -209,13 +209,13 @@ impl OpentelemetryLog {
     /// # Examples
     ///
     /// ```
-    /// use logforth_append_opentelemetry::OpentelemetryLog;
+    /// use logforth_append_opentelemetry::OpenTelemetryLog;
     /// use opentelemetry::InstrumentationScope;
     /// use opentelemetry_sdk::logs::SdkLoggerProvider;
     ///
     /// let scope = InstrumentationScope::builder("billing").build();
     /// let provider = SdkLoggerProvider::builder().build();
-    /// let appender = OpentelemetryLog::new(scope, provider).allow_duplicate_keys();
+    /// let appender = OpenTelemetryLog::new(scope, provider).allow_duplicate_keys();
     /// ```
     pub fn allow_duplicate_keys(mut self) -> Self {
         self.allow_duplicate_keys = true;
@@ -223,8 +223,8 @@ impl OpentelemetryLog {
     }
 }
 
-impl Append for OpentelemetryLog {
-    fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
+impl Append for OpenTelemetryLog {
+    fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
         let mut log_record = self.logger.create_log_record();
         log_record.set_timestamp(record.time());
         log_record.set_observed_timestamp(SystemTime::now());
@@ -232,7 +232,7 @@ impl Append for OpentelemetryLog {
         log_record.set_severity_text(record.level().name());
 
         if let Some(make_body) = self.make_body.as_ref() {
-            log_record.set_body(make_body.create(record, diags)?);
+            log_record.set_body(make_body.create(record, ctx)?);
         } else if let Some(payload) = record.payload_static() {
             if !payload.is_empty() {
                 log_record.set_body(AnyValue::from(payload));
@@ -244,7 +244,7 @@ impl Append for OpentelemetryLog {
             }
         }
 
-        let trace_context = extract_trace_context(diags)?;
+        let trace_context = extract_trace_context(ctx)?;
         if let Some((trace_id, span_id, flags)) = trace_context {
             log_record.set_trace_context(trace_id, span_id, flags);
         }
@@ -256,7 +256,7 @@ impl Append for OpentelemetryLog {
         };
         if self.allow_duplicate_keys {
             add_source_location(&mut log_record, record, |_| true);
-            diags.visit(&mut |key: KeyView, value: ValueView| {
+            ctx.visit(&mut |key: KeyView, value: ValueView| {
                 if !consumed(key.as_str()) {
                     log_record.add_attribute(key_to_key(key), value_to_any_value(value));
                 }
@@ -267,7 +267,7 @@ impl Append for OpentelemetryLog {
             }
         } else {
             let mut attributes: Vec<(Key, Option<AnyValue>)> = Vec::new();
-            diags.visit(&mut |key: KeyView, value: ValueView| {
+            ctx.visit(&mut |key: KeyView, value: ValueView| {
                 if !consumed(key.as_str()) {
                     attributes.push((key_to_key(key), Some(value_to_any_value(value))));
                 }
@@ -392,9 +392,9 @@ fn log_level_to_otel_severity(level: Level) -> opentelemetry::logs::Severity {
 ///
 /// ```
 /// use logforth_append_opentelemetry::MakeBody;
-/// use logforth_append_opentelemetry::OpentelemetryLog;
+/// use logforth_append_opentelemetry::OpenTelemetryLog;
 /// use logforth_append_opentelemetry::opentelemetry::logs::AnyValue;
-/// use logforth_core::diagnostic::Diagnostic;
+/// use logforth_core::context::Context;
 /// use logforth_core::error::Error;
 /// use logforth_core::layout::Layout;
 /// use logforth_core::record::Record;
@@ -406,9 +406,9 @@ fn log_level_to_otel_severity(level: Level) -> opentelemetry::logs::Severity {
 /// struct MakeStringBody<L>(L);
 ///
 /// impl<L: Layout> MakeBody for MakeStringBody<L> {
-///     fn create(&self, record: &Record, diags: &dyn Diagnostic) -> Result<AnyValue, Error> {
+///     fn create(&self, record: &Record, ctx: &dyn Context) -> Result<AnyValue, Error> {
 ///         let mut bytes = Vec::new();
-///         self.0.format(record, diags, &mut bytes)?;
+///         self.0.format(record, ctx, &mut bytes)?;
 ///         let text = String::from_utf8(bytes)
 ///             .map_err(|err| Error::new("layout output is not valid UTF-8").with_source(err))?;
 ///         Ok(AnyValue::String(text.into()))
@@ -416,36 +416,36 @@ fn log_level_to_otel_severity(level: Level) -> opentelemetry::logs::Severity {
 /// }
 ///
 /// let provider = SdkLoggerProvider::builder().build();
-/// OpentelemetryLog::new(
+/// OpenTelemetryLog::new(
 ///     InstrumentationScope::builder("my_service").build(),
 ///     provider,
 /// )
 /// .with_make_body(MakeStringBody(JsonLayout::default()));
 /// ```
 pub trait MakeBody: fmt::Debug + Send + Sync + 'static {
-    /// Constructs the [`AnyValue`] body for `record` with active `diags`.
+    /// Constructs the [`AnyValue`] body for `record` and its context `ctx`.
     ///
     /// # Errors
     ///
     /// Returns an [`Error`] if constructing the body fails.
-    fn create(&self, record: &Record, diags: &dyn Diagnostic) -> Result<AnyValue, Error>;
+    fn create(&self, record: &Record, ctx: &dyn Context) -> Result<AnyValue, Error>;
 }
 
 impl<T: MakeBody + ?Sized> MakeBody for Box<T> {
-    fn create(&self, record: &Record, diags: &dyn Diagnostic) -> Result<AnyValue, Error> {
-        (**self).create(record, diags)
+    fn create(&self, record: &Record, ctx: &dyn Context) -> Result<AnyValue, Error> {
+        (**self).create(record, ctx)
     }
 }
 
 impl<T: MakeBody + ?Sized> MakeBody for Arc<T> {
-    fn create(&self, record: &Record, diags: &dyn Diagnostic) -> Result<AnyValue, Error> {
-        (**self).create(record, diags)
+    fn create(&self, record: &Record, ctx: &dyn Context) -> Result<AnyValue, Error> {
+        (**self).create(record, ctx)
     }
 }
 
 impl<T: MakeBody + ?Sized> MakeBody for &'static T {
-    fn create(&self, record: &Record, diags: &dyn Diagnostic) -> Result<AnyValue, Error> {
-        (**self).create(record, diags)
+    fn create(&self, record: &Record, ctx: &dyn Context) -> Result<AnyValue, Error> {
+        (**self).create(record, ctx)
     }
 }
 
@@ -467,20 +467,20 @@ impl MakeBodyLayout {
 }
 
 impl MakeBody for MakeBodyLayout {
-    fn create(&self, record: &Record, diags: &dyn Diagnostic) -> Result<AnyValue, Error> {
+    fn create(&self, record: &Record, ctx: &dyn Context) -> Result<AnyValue, Error> {
         let mut body = Vec::new();
-        self.layout.format(record, diags, &mut body)?;
+        self.layout.format(record, ctx, &mut body)?;
         Ok(AnyValue::Bytes(Box::new(body)))
     }
 }
 
 fn extract_trace_context(
-    diags: &dyn Diagnostic,
+    ctx: &dyn Context,
 ) -> Result<Option<(TraceId, SpanId, Option<TraceFlags>)>, Error> {
     let mut trace_id = None;
     let mut span_id = None;
     let mut trace_flags = None;
-    diags.visit(&mut |key: KeyView, value: ValueView| {
+    ctx.visit(&mut |key: KeyView, value: ValueView| {
         match key.as_str() {
             KEY_TRACE_ID => trace_id = parse_trace_id(value),
             KEY_SPAN_ID => span_id = parse_span_id(value),

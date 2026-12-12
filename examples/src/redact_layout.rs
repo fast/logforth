@@ -15,14 +15,14 @@
 //! How to log `serde` structs and redact sensitive fields in a custom `Layout`?
 //!
 //! Pass `kv::serde(&attempt)` to borrow a `serde::Serialize` struct as a structured log
-//! field, and wrap an inner `Layout` in a custom `Layout` that walks record fields and diagnostics
+//! field, and wrap an inner `Layout` in a custom `Layout` that walks record fields and context
 //! via `ValueView` to redact sensitive keys across nested maps and lists before formatting.
 
 use std::collections::BTreeMap;
 
 use logforth::append::Stdout;
-use logforth::diagnostic::Diagnostic;
-use logforth::diagnostic::OwnedDiagnostic;
+use logforth::context::Context;
+use logforth::context::ContextFields;
 use logforth::error::Error;
 use logforth::kv;
 use logforth::kv::KeyOwned;
@@ -80,34 +80,29 @@ fn redact_value(value: ValueView<'_>) -> ValueOwned {
 }
 
 impl Layout for RedactingJsonLayout {
-    fn format(
-        &self,
-        record: &Record,
-        diags: &dyn Diagnostic,
-        buf: &mut Vec<u8>,
-    ) -> Result<(), Error> {
+    fn format(&self, record: &Record, ctx: &dyn Context, buf: &mut Vec<u8>) -> Result<(), Error> {
         let redacted_kvs: Vec<_> = record
             .key_values()
             .iter()
             .map(|(k, v)| redact_field(k, v))
             .collect();
-        let mut redacted_diags = Vec::new();
-        diags.visit(&mut |key: KeyView, value: ValueView| {
-            redacted_diags.push(redact_field(key, value));
+        let mut redacted_fields = Vec::new();
+        ctx.visit(&mut |key: KeyView, value: ValueView| {
+            redacted_fields.push(redact_field(key, value));
             Ok(())
         })?;
         let redacted_record = record
             .to_builder()
             .key_values(KeyValues::from(redacted_kvs.as_slice()))
             .build();
-        let diags = OwnedDiagnostic::new(redacted_diags);
-        self.inner.format(&redacted_record, &diags, buf)
+        let ctx = ContextFields::new(redacted_fields);
+        self.inner.format(&redacted_record, &ctx, buf)
     }
 }
 
 fn main() {
     let logger = logforth::builder()
-        .diagnostic(OwnedDiagnostic::new([
+        .context(ContextFields::new([
             ("tenant", "acme"),
             ("api_key", "tenant-key"),
         ]))

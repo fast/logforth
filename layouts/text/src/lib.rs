@@ -22,8 +22,8 @@
 //! - the module path (unless unset or hidden with [`TextLayout::no_module_path`]);
 //! - the source location as `filename:line:column`, defaulting an unset line or column to `0`
 //!   (omitted when the filename is unset or [`TextLayout::no_file`] is set);
-//! - the message payload, followed by [`Record::key_values`] and [`Diagnostic`] entries as
-//!   `key=value` pairs.
+//! - the message payload, followed by [`Record::key_values`] and [`Context`] entries as `key=value`
+//!   pairs.
 //!
 //! [`color::stdout`] and [`color::stderr`] compute the color setting from the environment and
 //! the target stream.
@@ -61,7 +61,7 @@ use anstyle::Style;
 use jiff::Timestamp;
 use jiff::fmt::temporal::DateTimePrinter;
 use jiff::tz::TimeZone;
-use logforth_core::diagnostic::Diagnostic;
+use logforth_core::context::Context;
 use logforth_core::error::Error;
 use logforth_core::kv::KeyView;
 use logforth_core::kv::ValueView;
@@ -108,7 +108,7 @@ pub mod color;
 ///
 /// [`Layout::format`] returns an [`Error`] if timestamps are enabled and [`Record::time`] is
 /// outside the range of [`Timestamp`], if formatting fails, or if visiting key-values or
-/// diagnostics fails.
+/// context fields fails.
 ///
 /// # Examples
 ///
@@ -287,12 +287,7 @@ impl TextLayout {
 }
 
 impl Layout for TextLayout {
-    fn format(
-        &self,
-        record: &Record,
-        diags: &dyn Diagnostic,
-        buf: &mut Vec<u8>,
-    ) -> Result<(), Error> {
+    fn format(&self, record: &Record, ctx: &dyn Context, buf: &mut Vec<u8>) -> Result<(), Error> {
         if !self.no_timestamp {
             let ts = Timestamp::try_from(record.time())
                 .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
@@ -355,7 +350,7 @@ impl Layout for TextLayout {
         }
 
         record.key_values().visit(&mut writer)?;
-        diags.visit(&mut writer)
+        ctx.visit(&mut writer)
     }
 }
 

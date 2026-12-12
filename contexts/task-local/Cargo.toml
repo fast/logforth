@@ -13,11 +13,11 @@
 # limitations under the License.
 
 [package]
-name = "logforth-diagnostic-task-local"
+name = "logforth-context-task-local"
 version = "0.6.0"
 
-description = "Task-local diagnostic for Logforth."
-documentation = "https://docs.rs/logforth-diagnostic-task-local"
+description = "Task-local context for Logforth."
+documentation = "https://docs.rs/logforth-context-task-local"
 keywords = ["logging", "log", "async", "task", "future"]
 readme = "README.md"
 

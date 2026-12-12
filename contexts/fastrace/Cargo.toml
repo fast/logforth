@@ -13,11 +13,11 @@
 # limitations under the License.
 
 [package]
-name = "logforth-diagnostic-fastrace"
+name = "logforth-context-fastrace"
 version = "0.6.0"
 
-description = "Fastrace diagnostic for Logforth."
-documentation = "https://docs.rs/logforth-diagnostic-fastrace"
+description = "Fastrace context for Logforth."
+documentation = "https://docs.rs/logforth-context-fastrace"
 keywords = ["logging", "log", "fastrace"]
 readme = "README.md"
 

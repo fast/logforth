@@ -292,15 +292,17 @@ fn validate_archive(
     crates: &BTreeMap<String, Version>,
 ) -> Result<(), String> {
     for (name, versions) in archive {
-        if !crates.contains_key(name) {
-            return Err(format!("unknown publishable crate {name}"));
-        }
         if versions.is_empty() {
             return Err(format!("{name} has no archived versions"));
         }
         let mut prev_date = None;
         let mut prev_deps: Option<&BTreeMap<String, Version>> = None;
         for (idx, (ver, block)) in versions.iter().enumerate() {
+            if block.date.is_none() && !crates.contains_key(name) {
+                return Err(format!(
+                    "retired crate {name} v{ver} cannot have a staged release"
+                ));
+            }
             if !ver.pre.is_empty() || !ver.build.is_empty() {
                 return Err(format!("{name}: expected a stable version, found {ver}"));
             }
@@ -310,7 +312,7 @@ fn validate_archive(
                 ));
             }
             for (dep, dep_ver) in &block.deps {
-                if dep == name || !crates.contains_key(dep) {
+                if dep == name || !(crates.contains_key(dep) || archive.contains_key(dep)) {
                     return Err(format!("{name} v{ver}: invalid component dependency {dep}"));
                 }
                 if !dep_ver.pre.is_empty() || !dep_ver.build.is_empty() {
@@ -781,17 +783,19 @@ fn crate_history(
     from: Option<&Version>,
     to: Option<&Version>,
 ) -> Result<String, String> {
-    let comp_deps = workspace
-        .transitive_deps
-        .get(name)
-        .ok_or_else(|| format!("unknown publishable crate {name}"))?;
+    let comp_deps = workspace.transitive_deps.get(name);
+    if comp_deps.is_none() && !archive.contains_key(name) {
+        return Err(format!("unknown publishable crate {name}"));
+    }
     if let (Some(f), Some(t)) = (from, to)
         && f >= t
     {
         return Err(format!("expected --from ({f}) to be less than --to ({t})"));
     }
     let mut out = format!("# {name}\n");
-    if to.is_none() {
+    if to.is_none()
+        && let Some(comp_deps) = comp_deps
+    {
         out.push_str("\n## Unreleased\n");
         let mut entries = Vec::new();
         for fragment in fragments.values() {

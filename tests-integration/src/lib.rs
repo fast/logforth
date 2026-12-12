@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use logforth_core::append::Append;
-use logforth_core::diagnostic::Diagnostic;
+use logforth_core::context::Context;
 use logforth_core::error::Error;
 use logforth_core::error::ErrorSink;
 use logforth_core::kv::KeyView;
@@ -38,8 +38,8 @@ pub struct CapturedEvent {
     pub payload_static: Option<&'static str>,
     /// Formatted bytes produced by the configured [`Layout`].
     pub formatted: Vec<u8>,
-    /// Diagnostic entries `(key, value.to_string())` observed during `append`.
-    pub diagnostics: Vec<(String, String)>,
+    /// Context entries `(key, value.to_string())` observed during `append`.
+    pub context: Vec<(String, String)>,
 }
 
 #[derive(Debug)]
@@ -104,15 +104,15 @@ impl RecordingAppender {
 }
 
 impl Append for RecordingAppender {
-    fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
+    fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
         let mut formatted = Vec::new();
-        self.state.layout.format(record, diags, &mut formatted)?;
-        let diagnostics = collect_diagnostics(diags)?;
+        self.state.layout.format(record, ctx, &mut formatted)?;
+        let context = collect_context(ctx)?;
         let event = CapturedEvent {
             record: record.to_owned(),
             payload_static: record.payload_static(),
             formatted,
-            diagnostics,
+            context,
         };
         self.state.events.lock().unwrap().push(event);
         Ok(())
@@ -133,25 +133,25 @@ impl FailingAppender {
 }
 
 impl Append for FailingAppender {
-    fn append(&self, _: &Record, _: &dyn Diagnostic) -> Result<(), Error> {
+    fn append(&self, _: &Record, _: &dyn Context) -> Result<(), Error> {
         Err(Error::new(self.message))
     }
 }
 
-/// A [`Diagnostic`] test double that always fails with a fixed message.
+/// A [`Context`] test double that always fails with a fixed message.
 #[derive(Debug, Clone, Copy)]
-pub struct FailingDiagnostic {
+pub struct FailingContext {
     message: &'static str,
 }
 
-impl FailingDiagnostic {
-    /// Creates a diagnostic that returns the given error message when visited.
+impl FailingContext {
+    /// Creates a context that returns the given error message when visited.
     pub const fn new(message: &'static str) -> Self {
         Self { message }
     }
 }
 
-impl Diagnostic for FailingDiagnostic {
+impl Context for FailingContext {
     fn visit(&self, _: &mut dyn Visitor) -> Result<(), Error> {
         Err(Error::new(self.message))
     }
@@ -176,19 +176,19 @@ impl ErrorSink for RecordingErrorSink {
     }
 }
 
-/// Collects all entries from `diags` as `(key, value.to_string())` pairs.
-pub fn collect_diagnostics(diags: &dyn Diagnostic) -> Result<Vec<(String, String)>, Error> {
+/// Collects all entries from `ctx` as `(key, value.to_string())` pairs.
+pub fn collect_context(ctx: &dyn Context) -> Result<Vec<(String, String)>, Error> {
     let mut entries = Vec::new();
-    diags.visit(&mut |key: KeyView, value: ValueView| {
+    ctx.visit(&mut |key: KeyView, value: ValueView| {
         entries.push((key.as_str().to_owned(), value.to_string()));
         Ok(())
     })?;
     Ok(entries)
 }
 
-/// Formats a record and its diagnostics as UTF-8 text.
-pub fn render_layout<L: Layout>(layout: &L, record: &Record<'_>, diags: &dyn Diagnostic) -> String {
+/// Formats a record and its context as UTF-8 text.
+pub fn format_record<L: Layout>(layout: &L, record: &Record<'_>, ctx: &dyn Context) -> String {
     let mut buf = Vec::new();
-    layout.format(record, diags, &mut buf).unwrap();
+    layout.format(record, ctx, &mut buf).unwrap();
     String::from_utf8(buf).unwrap()
 }

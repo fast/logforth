@@ -21,27 +21,27 @@ use std::thread;
 use logforth_core::Logger;
 use logforth_core::append::Append;
 use logforth_core::builder;
-use logforth_core::diagnostic::Diagnostic;
-use logforth_core::diagnostic::OwnedDiagnostic;
-use logforth_core::diagnostic::ThreadLocalDiagnostic;
-use logforth_core::diagnostic::ThreadLocalDiagnosticGuard;
+use logforth_core::context::Context;
+use logforth_core::context::ContextFields;
+use logforth_core::context::ThreadLocalContext;
+use logforth_core::context::ThreadLocalGuard;
 use logforth_core::error::Error;
 use logforth_core::kv::Key;
 use logforth_core::kv::Value;
 use logforth_core::kv::Visitor;
 use logforth_core::record::Record;
 use logforth_core::record::RecordBuilder;
-use tests_integration::FailingDiagnostic;
+use tests_integration::FailingContext;
 use tests_integration::RecordingAppender;
-use tests_integration::collect_diagnostics;
+use tests_integration::collect_context;
 
 #[derive(Debug)]
-struct ScopedDiag<'a> {
+struct ScopedContext<'a> {
     key: &'a str,
     value: &'a str,
 }
 
-impl Diagnostic for ScopedDiag<'_> {
+impl Context for ScopedContext<'_> {
     fn visit(&self, visitor: &mut dyn Visitor) -> Result<(), Error> {
         visitor.visit(
             Key::borrowed(self.key).view(),
@@ -51,13 +51,13 @@ impl Diagnostic for ScopedDiag<'_> {
 }
 
 #[derive(Debug)]
-struct CountingDiag {
+struct CountingContext {
     key: &'static str,
     value: &'static str,
     calls: AtomicUsize,
 }
 
-impl Diagnostic for CountingDiag {
+impl Context for CountingContext {
     fn visit(&self, visitor: &mut dyn Visitor) -> Result<(), Error> {
         self.calls.fetch_add(1, Ordering::Relaxed);
         visitor.visit(
@@ -73,92 +73,92 @@ struct ScopedDecorator<A> {
 }
 
 impl<A: Append> Append for ScopedDecorator<A> {
-    fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
+    fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
         let dynamic_key = String::from("request_id");
         let dynamic_val = format!("req-{}", record.payload());
-        let extra = ScopedDiag {
+        let extra = ScopedContext {
             key: &dynamic_key,
             value: &dynamic_val,
         };
-        let chained: [&dyn Diagnostic; 2] = [diags, &extra];
+        let chained: [&dyn Context; 2] = [ctx, &extra];
         self.inner.append(record, &chained)
     }
 }
 
 #[test]
-fn composite_diagnostics_visit_in_order_chain_non_static_borrows_and_short_circuit() {
-    let none_diag: Option<OwnedDiagnostic> = None;
-    assert!(collect_diagnostics(&()).unwrap().is_empty());
-    assert!(collect_diagnostics(&none_diag).unwrap().is_empty());
+fn composite_contexts_visit_in_order_chain_non_static_borrows_and_short_circuit() {
+    let none_ctx: Option<ContextFields> = None;
+    assert!(collect_context(&()).unwrap().is_empty());
+    assert!(collect_context(&none_ctx).unwrap().is_empty());
 
-    let mut first = OwnedDiagnostic::new([("env", "prod")]);
-    let second = OwnedDiagnostic::new([("region", "us-east")]);
+    let mut first = ContextFields::new([("env", "prod")]);
+    let second = ContextFields::new([("region", "us-east")]);
     let optional = Some(&mut first);
-    let sources: [&dyn Diagnostic; 2] = [&optional, &second];
+    let sources: [&dyn Context; 2] = [&optional, &second];
     assert_eq!(
-        collect_diagnostics(&sources.as_slice()).unwrap(),
+        collect_context(&sources.as_slice()).unwrap(),
         [
             ("env".to_owned(), "prod".to_owned()),
             ("region".to_owned(), "us-east".to_owned()),
         ]
     );
 
-    // Boxed diagnostic containers also accept non-`'static` stack-borrowed trait objects.
+    // Boxed context containers also accept non-`'static` stack-borrowed trait objects.
     let dynamic_key = String::from("scoped_box");
     let dynamic_val = String::from("local");
-    let borrowed_boxes: Vec<Box<dyn Diagnostic + '_>> = vec![Box::new(ScopedDiag {
+    let borrowed_boxes: Vec<Box<dyn Context + '_>> = vec![Box::new(ScopedContext {
         key: &dynamic_key,
         value: &dynamic_val,
     })];
     assert_eq!(
-        collect_diagnostics(&borrowed_boxes).unwrap(),
+        collect_context(&borrowed_boxes).unwrap(),
         [("scoped_box".to_owned(), "local".to_owned())]
     );
 
-    // Decorator chains stack-borrowed non-'static diagnostics onto pipeline diagnostics.
+    // Decorator chains stack-borrowed non-'static context onto pipeline context.
     let sink = RecordingAppender::default();
     let logger = builder()
-        .diagnostic(OwnedDiagnostic::new([("service", "billing")]))
+        .context(ContextFields::new([("service", "billing")]))
         .append(ScopedDecorator {
             inner: sink.clone(),
         })
         .build();
     logger.log(&RecordBuilder::new().payload(format_args!("42")).build());
     assert_eq!(
-        sink.events()[0].diagnostics,
+        sink.events()[0].context,
         [
             ("service".to_owned(), "billing".to_owned()),
             ("request_id".to_owned(), "req-42".to_owned()),
         ]
     );
 
-    // Errors short-circuit remaining diagnostic sources.
-    let trailing = CountingDiag {
+    // Errors short-circuit remaining context sources.
+    let trailing = CountingContext {
         key: "after",
         value: "unreachable",
         calls: AtomicUsize::new(0),
     };
-    let err = collect_diagnostics(&[
-        &FailingDiagnostic::new("diagnostic read failed") as &dyn Diagnostic,
+    let err = collect_context(&[
+        &FailingContext::new("context read failed") as &dyn Context,
         &trailing,
     ])
     .unwrap_err();
-    assert_eq!(err.message(), "diagnostic read failed");
+    assert_eq!(err.message(), "context read failed");
     assert_eq!(trailing.calls.load(Ordering::Relaxed), 0);
 }
 
 #[test]
-fn owned_diagnostic_preserves_insertion_order() {
-    let empty = OwnedDiagnostic::default();
+fn context_fields_preserves_insertion_order() {
+    let empty = ContextFields::default();
     assert!(empty.is_empty());
     assert_eq!(empty.len(), 0);
-    assert!(collect_diagnostics(&empty).unwrap().is_empty());
+    assert!(collect_context(&empty).unwrap().is_empty());
 
-    let diag = OwnedDiagnostic::new([("z_key", 1_i32), ("a_key", 2_i32), ("z_key", 10_i32)]);
-    assert_eq!(diag.len(), 3);
-    assert!(!diag.is_empty());
+    let ctx = ContextFields::new([("z_key", 1_i32), ("a_key", 2_i32), ("z_key", 10_i32)]);
+    assert_eq!(ctx.len(), 3);
+    assert!(!ctx.is_empty());
     assert_eq!(
-        collect_diagnostics(&diag).unwrap(),
+        collect_context(&ctx).unwrap(),
         [
             ("z_key".to_owned(), "1".to_owned()),
             ("a_key".to_owned(), "2".to_owned()),
@@ -169,10 +169,10 @@ fn owned_diagnostic_preserves_insertion_order() {
 
 #[test]
 fn thread_local_scopes_deduplicate_shadow_restore_out_of_order_and_isolate_threads() {
-    let diag = ThreadLocalDiagnostic::default();
+    let ctx = ThreadLocalContext::default();
 
     let assert_entries = |expected: &[(&str, &str)]| {
-        let entries = collect_diagnostics(&diag).unwrap();
+        let entries = collect_context(&ctx).unwrap();
         assert_eq!(entries.len(), expected.len());
         let actual: BTreeMap<_, _> = entries
             .iter()
@@ -181,12 +181,12 @@ fn thread_local_scopes_deduplicate_shadow_restore_out_of_order_and_isolate_threa
         assert_eq!(actual, expected.iter().copied().collect());
     };
 
-    let empty_guard = ThreadLocalDiagnostic::scope(std::iter::empty::<(&str, &str)>());
-    assert!(collect_diagnostics(&diag).unwrap().is_empty());
+    let empty_guard = ThreadLocalContext::scope(std::iter::empty::<(&str, &str)>());
+    assert!(collect_context(&ctx).unwrap().is_empty());
     drop(empty_guard);
 
     // Duplicate keys within a single scope frame keep only the last entry.
-    let outer = ThreadLocalDiagnostic::scope([
+    let outer = ThreadLocalContext::scope([
         ("dup", "first"),
         ("tenant", "acme"),
         ("dup", "second"),
@@ -194,13 +194,13 @@ fn thread_local_scopes_deduplicate_shadow_restore_out_of_order_and_isolate_threa
     ]);
     assert_entries(&[("tenant", "acme"), ("dup", "second"), ("request", "outer")]);
 
-    // Other threads do not observe the current thread's diagnostic scopes.
+    // Other threads do not observe the current thread's context scopes.
     thread::spawn(|| {
-        let worker_diag = ThreadLocalDiagnostic::default();
-        assert!(collect_diagnostics(&worker_diag).unwrap().is_empty());
-        let _worker_scope = ThreadLocalDiagnostic::scope([("tenant", "worker-only")]);
+        let worker_ctx = ThreadLocalContext::default();
+        assert!(collect_context(&worker_ctx).unwrap().is_empty());
+        let _worker_scope = ThreadLocalContext::scope([("tenant", "worker-only")]);
         assert_eq!(
-            collect_diagnostics(&worker_diag).unwrap(),
+            collect_context(&worker_ctx).unwrap(),
             [("tenant".to_owned(), "worker-only".to_owned())]
         );
     })
@@ -208,7 +208,7 @@ fn thread_local_scopes_deduplicate_shadow_restore_out_of_order_and_isolate_threa
     .unwrap();
 
     // Nested scope shadows `request` and restores on drop.
-    let inner = ThreadLocalDiagnostic::scope([("request", "inner"), ("step", "auth")]);
+    let inner = ThreadLocalContext::scope([("request", "inner"), ("step", "auth")]);
     assert_entries(&[
         ("tenant", "acme"),
         ("dup", "second"),
@@ -218,29 +218,29 @@ fn thread_local_scopes_deduplicate_shadow_restore_out_of_order_and_isolate_threa
     drop(inner);
     assert_entries(&[("tenant", "acme"), ("dup", "second"), ("request", "outer")]);
     drop(outer);
-    assert!(collect_diagnostics(&diag).unwrap().is_empty());
+    assert!(collect_context(&ctx).unwrap().is_empty());
 
     // Out-of-order guard drop removes the outer frame while retaining the inner frame.
-    let outer = ThreadLocalDiagnostic::scope([("tenant", "acme"), ("request", "outer")]);
-    let inner = ThreadLocalDiagnostic::scope([("request", "inner")]);
+    let outer = ThreadLocalContext::scope([("tenant", "acme"), ("request", "outer")]);
+    let inner = ThreadLocalContext::scope([("request", "inner")]);
     drop(outer);
     assert_entries(&[("request", "inner")]);
     drop(inner);
-    assert!(collect_diagnostics(&diag).unwrap().is_empty());
+    assert!(collect_context(&ctx).unwrap().is_empty());
 }
 
 #[test]
-fn thread_local_diagnostic_degrades_to_empty_during_tls_destructor_teardown() {
+fn thread_local_context_degrades_to_empty_during_tls_destructor_teardown() {
     struct TeardownLogger {
         logger: Logger,
-        held_guard: Option<ThreadLocalDiagnosticGuard>,
+        held_guard: Option<ThreadLocalGuard>,
         tag: &'static str,
     }
 
     impl Drop for TeardownLogger {
         fn drop(&mut self) {
             drop(self.held_guard.take());
-            let _ephemeral = ThreadLocalDiagnostic::scope([("teardown", self.tag)]);
+            let _ephemeral = ThreadLocalContext::scope([("teardown", self.tag)]);
             self.logger.log(
                 &RecordBuilder::new()
                     .payload(format_args!("dtor-{}", self.tag))
@@ -250,22 +250,22 @@ fn thread_local_diagnostic_degrades_to_empty_during_tls_destructor_teardown() {
     }
 
     thread_local! {
-        static BEFORE_DIAG: RefCell<Option<TeardownLogger>> = const { RefCell::new(None) };
-        static AFTER_DIAG: RefCell<Option<TeardownLogger>> = const { RefCell::new(None) };
+        static BEFORE_CONTEXT: RefCell<Option<TeardownLogger>> = const { RefCell::new(None) };
+        static AFTER_CONTEXT: RefCell<Option<TeardownLogger>> = const { RefCell::new(None) };
     }
 
     let sink = RecordingAppender::default();
     let logger = builder()
-        .diagnostic(ThreadLocalDiagnostic::default())
+        .context(ThreadLocalContext::default())
         .append(sink.clone())
         .build();
 
     let thread_logger = logger.clone();
-    // Register destructors both before and after `ThreadLocalDiagnostic::scope` initializes its
+    // Register destructors both before and after `ThreadLocalContext::scope` initializes its
     // own TLS key so at least one destructor executes after `THREAD_LOCAL_STATE` is destroyed,
     // regardless of platform TLS destruction order.
     thread::spawn(move || {
-        BEFORE_DIAG.with(|slot| {
+        BEFORE_CONTEXT.with(|slot| {
             *slot.borrow_mut() = Some(TeardownLogger {
                 logger: thread_logger.clone(),
                 held_guard: None,
@@ -273,9 +273,9 @@ fn thread_local_diagnostic_degrades_to_empty_during_tls_destructor_teardown() {
             });
         });
 
-        let guard = ThreadLocalDiagnostic::scope([("active", "yes")]);
+        let guard = ThreadLocalContext::scope([("active", "yes")]);
 
-        AFTER_DIAG.with(|slot| {
+        AFTER_CONTEXT.with(|slot| {
             *slot.borrow_mut() = Some(TeardownLogger {
                 logger: thread_logger,
                 held_guard: Some(guard),

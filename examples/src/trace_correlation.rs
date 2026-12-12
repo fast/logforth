@@ -14,7 +14,7 @@
 
 //! How to correlate logs with `fastrace` spans and record warnings as span events?
 //!
-//! Attach `FastraceDiagnostic` to stdout so JSON logs carry the active trace and span IDs.
+//! Attach `FastraceContext` to stdout so JSON logs carry the active trace and span IDs.
 //! Record warnings and more severe logs as events on the caller's span through a filtered
 //! `FastraceEvent` appender.
 
@@ -28,9 +28,9 @@ use fastrace::collector::TraceId;
 use fastrace::local::LocalSpan;
 use logforth::append::Filtered;
 use logforth::append::Stdout;
-use logforth::append::WithDiagnostic;
+use logforth::append::WithContext;
 use logforth::append::fastrace::FastraceEvent;
-use logforth::diagnostic::fastrace::FastraceDiagnostic;
+use logforth::context::fastrace::FastraceContext;
 use logforth::filter::LevelFilter;
 use logforth::layout::json::JsonLayout;
 use logforth::record::Level;
@@ -55,8 +55,8 @@ fn main() {
     fastrace::set_reporter(StdoutSpanReporter, Config::default());
     let logger = logforth::builder()
         .append(
-            WithDiagnostic::new(Stdout::new().with_layout(JsonLayout::new().utc()))
-                .diagnostic(FastraceDiagnostic::new()),
+            WithContext::new(Stdout::new().with_layout(JsonLayout::new().utc()))
+                .context(FastraceContext::new()),
         )
         // Events use the caller's local span, which already identifies the trace and span.
         .append(

@@ -1,4 +1,4 @@
 changes = [
-  { category = "breaking", text = "Remove the `DispatchBuilder` re-export from the crate root; configure pipelines directly on `LoggerBuilder` and compose per-appender filters or diagnostics with `append::Filtered` and `append::WithDiagnostic`." },
+  { category = "breaking", text = "Remove the `DispatchBuilder` re-export from the crate root; configure pipelines directly on `LoggerBuilder` and compose per-appender filters or contexts with `append::Filtered` and `append::WithContext`." },
 ]
 crates = ["logforth"]

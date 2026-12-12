@@ -30,8 +30,8 @@ use logforth::append::Append;
 use logforth::append::Filtered;
 use logforth::append::asynchronous::Async;
 use logforth::append::asynchronous::AsyncBuilder;
-use logforth::diagnostic::Diagnostic;
-use logforth::diagnostic::ThreadLocalDiagnostic;
+use logforth::context::Context;
+use logforth::context::ThreadLocalContext;
 use logforth::error::Error;
 use logforth::filter::LevelFilter;
 use logforth::record::Level;
@@ -39,7 +39,7 @@ use logforth::record::LevelMask;
 use logforth::record::Record;
 use logforth::record::RecordBuilder;
 use tests_integration::FailingAppender;
-use tests_integration::FailingDiagnostic;
+use tests_integration::FailingContext;
 use tests_integration::RecordingAppender;
 use tests_integration::RecordingErrorSink;
 
@@ -57,16 +57,16 @@ fn async_appender_preserves_callsite_context_fans_out_in_order_and_flushes_on_dr
     static LOGGER: OnceLock<Logger> = OnceLock::new();
     let logger = LOGGER.get_or_init(|| {
         LoggerBuilder::new()
-            .diagnostic(ThreadLocalDiagnostic::new())
+            .context(ThreadLocalContext::new())
             .append(async_append)
             .build()
     });
 
     {
-        let _outer = ThreadLocalDiagnostic::scope([("req_id", "req-1"), ("stage", "ingress")]);
+        let _outer = ThreadLocalContext::scope([("req_id", "req-1"), ("stage", "ingress")]);
         logforth::info!(logger, ["seq" = 1u64], "accepted connection");
         {
-            let _inner = ThreadLocalDiagnostic::scope([("stage", "handler")]);
+            let _inner = ThreadLocalContext::scope([("stage", "handler")]);
             logforth::info!(logger, ["seq" = 2u64], "completed request");
         }
     }
@@ -76,14 +76,14 @@ fn async_appender_preserves_callsite_context_fans_out_in_order_and_flushes_on_dr
     let events = first_sink.events();
     assert_eq!(events.len(), 2);
     assert_eq!(
-        events[0].diagnostics,
+        events[0].context,
         vec![
             ("req_id".to_owned(), "req-1".to_owned()),
             ("stage".to_owned(), "ingress".to_owned()),
         ],
     );
     assert_eq!(
-        events[1].diagnostics,
+        events[1].context,
         vec![
             ("req_id".to_owned(), "req-1".to_owned()),
             ("stage".to_owned(), "handler".to_owned()),
@@ -118,11 +118,11 @@ fn async_mask_prunes_before_enqueue_and_before_each_worker_append() {
             self.0.level_mask()
         }
 
-        fn append(&self, record: &Record, diags: &dyn Diagnostic) -> Result<(), Error> {
+        fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
             if !self.level_mask().contains(record.level()) {
                 return Err(Error::new("appender called for excluded level"));
             }
-            self.0.append(record, diags)
+            self.0.append(record, ctx)
         }
     }
 
@@ -150,7 +150,7 @@ fn async_mask_prunes_before_enqueue_and_before_each_worker_append() {
     async_append
         .append(
             &RecordBuilder::new().level(Level::Debug).build(),
-            &FailingDiagnostic::new("unexpected snapshot"),
+            &FailingContext::new("unexpected snapshot"),
         )
         .unwrap();
     let logger = LoggerBuilder::new()
@@ -178,7 +178,7 @@ struct GatedAppender {
 }
 
 impl Append for GatedAppender {
-    fn append(&self, record: &Record, _: &dyn Diagnostic) -> Result<(), Error> {
+    fn append(&self, record: &Record, _: &dyn Context) -> Result<(), Error> {
         if self.block_first_append.swap(false, Ordering::AcqRel) {
             self.entered_append_tx.send(()).unwrap();
             self.append_gate.wait();
@@ -346,7 +346,7 @@ struct PanickingAppender {
 }
 
 impl Append for PanickingAppender {
-    fn append(&self, _: &Record, _: &dyn Diagnostic) -> Result<(), Error> {
+    fn append(&self, _: &Record, _: &dyn Context) -> Result<(), Error> {
         match self.append_step.fetch_add(1, Ordering::Relaxed) {
             0 => panic!("static panic"),
             1 => panic!("{}", String::from("owned panic")),
@@ -357,7 +357,7 @@ impl Append for PanickingAppender {
 }
 
 #[test]
-fn async_appender_isolates_worker_errors_and_panics_and_surfaces_callsite_diag_errors() {
+fn async_appender_isolates_worker_errors_and_panics_and_surfaces_callsite_context_errors() {
     let worker_errors = RecordingErrorSink::default();
     let healthy_sink = RecordingAppender::default();
 
@@ -371,12 +371,12 @@ fn async_appender_isolates_worker_errors_and_panics_and_surfaces_callsite_diag_e
         .build()
         .unwrap();
 
-    // Callsite diagnostic errors happen synchronously before enqueueing.
+    // Callsite context errors happen synchronously before enqueueing.
     assert!(
         async_append
             .append(
                 &RecordBuilder::new().payload(format_args!("skip")).build(),
-                &FailingDiagnostic::new("callsite diagnostic failure"),
+                &FailingContext::new("callsite context failure"),
             )
             .is_err()
     );

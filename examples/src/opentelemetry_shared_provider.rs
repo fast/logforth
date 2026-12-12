@@ -26,7 +26,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use logforth::Logger;
-use logforth::append::opentelemetry::OpentelemetryLog;
+use logforth::append::opentelemetry::OpenTelemetryLog;
 use logforth::append::opentelemetry::opentelemetry::InstrumentationScope;
 use logforth::append::opentelemetry::opentelemetry::KeyValue;
 use logforth::append::opentelemetry::opentelemetry_sdk::Resource;
@@ -103,7 +103,7 @@ fn init_telemetry() -> ProviderShutdownGuard {
             .with_version(version)
             .build();
         logforth::builder()
-            .append(OpentelemetryLog::new(scope, provider.clone()))
+            .append(OpenTelemetryLog::new(scope, provider.clone()))
             .build()
     };
     LOGGERS
@@ -121,7 +121,7 @@ fn main() {
     {
         let scope = InstrumentationScope::builder("backfill_job").build();
         let job = logforth::builder()
-            .append(OpentelemetryLog::new(scope, provider.clone()))
+            .append(OpenTelemetryLog::new(scope, provider.clone()))
             .build();
         logforth::info!(job, "backfill complete");
     }

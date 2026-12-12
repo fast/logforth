@@ -15,7 +15,7 @@
 use std::cell::RefCell;
 use std::marker::PhantomData;
 
-use crate::diagnostic::Diagnostic;
+use crate::context::Context;
 use crate::error::Error;
 use crate::kv::KeyOwned;
 use crate::kv::ValueOwned;
@@ -44,18 +44,18 @@ thread_local! {
     static THREAD_LOCAL_STATE: RefCell<ThreadLocalState> = const { RefCell::new(ThreadLocalState::new()) };
 }
 
-/// An RAII guard that removes scoped thread-local diagnostic entries when dropped, restoring any
+/// An RAII guard that removes scoped thread-local context entries when dropped, restoring any
 /// previously shadowed values on the current thread.
 ///
 /// This guard is `!Send` and `!Sync` because it operates on the creating thread's local storage.
-#[must_use = "dropping the guard immediately restores the previous thread-local diagnostic state"]
+#[must_use = "dropping the guard immediately restores the previous thread-local context state"]
 #[derive(Debug)]
-pub struct ThreadLocalDiagnosticGuard {
+pub struct ThreadLocalGuard {
     id: u64,
     not_send: PhantomData<*const ()>,
 }
 
-impl Drop for ThreadLocalDiagnosticGuard {
+impl Drop for ThreadLocalGuard {
     fn drop(&mut self) {
         if self.id == 0 {
             return;
@@ -71,23 +71,23 @@ impl Drop for ThreadLocalDiagnosticGuard {
     }
 }
 
-/// A diagnostic context that reads scoped key-value pairs from thread-local storage.
+/// A context that reads scoped key-value pairs from thread-local storage.
 ///
-/// Active entries are managed through [`ThreadLocalDiagnostic::scope`].
+/// Active entries are managed through [`ThreadLocalContext::scope`].
 ///
 /// # Examples
 ///
 /// ```
-/// use logforth_core::diagnostic::ThreadLocalDiagnostic;
+/// use logforth_core::context::ThreadLocalContext;
 ///
-/// let _guard = ThreadLocalDiagnostic::scope([("request_id", "req-42")]);
+/// let _guard = ThreadLocalContext::scope([("request_id", "req-42")]);
 /// ```
 #[derive(Default, Debug, Clone)]
 #[non_exhaustive]
-pub struct ThreadLocalDiagnostic {}
+pub struct ThreadLocalContext {}
 
-impl ThreadLocalDiagnostic {
-    /// Creates a new [`ThreadLocalDiagnostic`].
+impl ThreadLocalContext {
+    /// Creates a new [`ThreadLocalContext`].
     pub const fn new() -> Self {
         Self {}
     }
@@ -97,7 +97,7 @@ impl ThreadLocalDiagnostic {
     ///
     /// Nested scopes shadow outer values for the same key and restore them on drop, even if
     /// guards are dropped out of order.
-    pub fn scope<K, V, I>(kvs: I) -> ThreadLocalDiagnosticGuard
+    pub fn scope<K, V, I>(kvs: I) -> ThreadLocalGuard
     where
         K: Into<KeyOwned>,
         V: Into<ValueOwned>,
@@ -106,7 +106,7 @@ impl ThreadLocalDiagnostic {
         let entries: Box<[(KeyOwned, ValueOwned)]> =
             kvs.into_iter().map(|(k, v)| (k.into(), v.into())).collect();
         if entries.is_empty() {
-            return ThreadLocalDiagnosticGuard {
+            return ThreadLocalGuard {
                 id: 0,
                 not_send: PhantomData,
             };
@@ -122,14 +122,14 @@ impl ThreadLocalDiagnostic {
             })
             .unwrap_or(0);
 
-        ThreadLocalDiagnosticGuard {
+        ThreadLocalGuard {
             id,
             not_send: PhantomData,
         }
     }
 }
 
-impl Diagnostic for ThreadLocalDiagnostic {
+impl Context for ThreadLocalContext {
     fn visit(&self, visitor: &mut dyn Visitor) -> Result<(), Error> {
         THREAD_LOCAL_STATE
             .try_with(|state| {

@@ -13,7 +13,7 @@ For workspace architectural direction and cross-crate conventions, see [DESIGN.m
 | `appenders/*`       | Built-in appender crates (`async`, `fastrace`, `file`, `journald`, `opentelemetry`, `syslog`).                                    |
 | `layouts/*`         | Built-in layout crates (`google-cloud-logging`, `json`, `logfmt`, `text`).                                                        |
 | `filters/*`         | Built-in filter crates (`rustlog`).                                                                                               |
-| `diagnostics/*`     | Built-in diagnostic context crates (`fastrace`, `task-local`).                                                                    |
+| `contexts/*`        | Built-in context crates (`fastrace`, `task-local`).                                                                               |
 | `bridges/*`         | Ecosystem bridge crates (`log`).                                                                                                  |
 | `libs/*`            | Standalone utility crates that do not depend on `logforth-core`.                                                                  |
 | `examples`          | Runnable end-to-end usage scenarios built over the `logforth` facade.                                                             |

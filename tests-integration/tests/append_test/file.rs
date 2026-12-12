@@ -25,7 +25,7 @@ use logforth::LoggerBuilder;
 use logforth::append::Append;
 use logforth::append::file::FileBuilder;
 use logforth::append::file::jiff::tz::TimeZone;
-use logforth::diagnostic::Diagnostic;
+use logforth::context::Context;
 use logforth::error::Error;
 use logforth::layout::Layout;
 use logforth::record::Record;
@@ -36,7 +36,7 @@ use tempfile::tempdir;
 struct PayloadLayout;
 
 impl Layout for PayloadLayout {
-    fn format(&self, record: &Record, _: &dyn Diagnostic, buf: &mut Vec<u8>) -> Result<(), Error> {
+    fn format(&self, record: &Record, _: &dyn Context, buf: &mut Vec<u8>) -> Result<(), Error> {
         write!(buf, "{}", record.payload()).unwrap();
         Ok(())
     }

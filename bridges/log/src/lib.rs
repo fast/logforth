@@ -45,7 +45,7 @@
 //! | `Trace`        | `Trace`        |
 //!
 //! - **Filtering**. `Log::enabled` performs a conservative [`Logger::enabled`] level check. The
-//!   pipeline evaluates module/target prefixes and diagnostic context when processing the record.
+//!   pipeline evaluates module/target prefixes and context when processing the record.
 //! - **Flushing**. [`log::Log::flush`] does nothing. Use the configured sink or its guard to flush.
 //! - **Target routing**. [`LogBridge`] maps [`log::Record::target`] onto
 //!   [`Record::module_path`][logforth_core::record::Record::module_path]. An empty target maps to
@@ -55,7 +55,7 @@
 //!   number, so [`Record::column()`](logforth_core::record::Record::column) returns `None` for
 //!   bridged records. `PlainTextLayout`, `TextLayout`, and `LogfmtLayout` render the missing column
 //!   as `:0` when displaying the file location. `JsonLayout` omits `"column"`, and
-//!   `OpentelemetryLog` omits `"code.column.number"`.
+//!   `OpenTelemetryLog` omits `"code.column.number"`.
 //! - **Structured [`log::kv`]**. Primitives and borrowed strings are forwarded directly. The
 //!   optional `serde` Cargo feature preserves nested maps, lists, byte buffers, and enum variants
 //!   captured via `:serde`. Without it, those values fall back to `Display` formatting.

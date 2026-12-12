@@ -24,7 +24,7 @@ use logforth::LoggerBuilder;
 use logforth::append::Append;
 use logforth::append::opentelemetry::MakeBody;
 use logforth::append::opentelemetry::MakeBodyLayout;
-use logforth::append::opentelemetry::OpentelemetryLog;
+use logforth::append::opentelemetry::OpenTelemetryLog;
 use logforth::append::opentelemetry::opentelemetry::InstrumentationScope;
 use logforth::append::opentelemetry::opentelemetry::Key;
 use logforth::append::opentelemetry::opentelemetry::KeyValue;
@@ -35,10 +35,10 @@ use logforth::append::opentelemetry::opentelemetry::Value as OtelValue;
 use logforth::append::opentelemetry::opentelemetry::logs::AnyValue;
 use logforth::append::opentelemetry::opentelemetry_sdk::logs::InMemoryLogExporter;
 use logforth::append::opentelemetry::opentelemetry_sdk::logs::SdkLogRecord;
-use logforth::diagnostic::Diagnostic;
-use logforth::diagnostic::OwnedDiagnostic;
-use logforth::diagnostic::ThreadLocalDiagnostic;
-use logforth::diagnostic::fastrace::FastraceDiagnostic;
+use logforth::context::Context;
+use logforth::context::ContextFields;
+use logforth::context::ThreadLocalContext;
+use logforth::context::fastrace::FastraceContext;
 use logforth::error::Error;
 use logforth::kv;
 use logforth::kv::KeyOwned;
@@ -70,7 +70,7 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
                 .build(),
         )
         .build();
-    let appender = OpentelemetryLog::new(
+    let appender = OpenTelemetryLog::new(
         InstrumentationScope::builder("scope-service").build(),
         provider.clone(),
     );
@@ -110,7 +110,7 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
 
     provider.force_flush().unwrap();
     let second_scope = InstrumentationScope::builder("billing").build();
-    OpentelemetryLog::new(second_scope.clone(), provider.clone())
+    OpenTelemetryLog::new(second_scope.clone(), provider.clone())
         .append(&custom_record, &())
         .unwrap();
     provider.force_flush().unwrap();
@@ -168,21 +168,18 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
 }
 
 #[test]
-fn opentelemetry_appender_encodes_typed_attributes_and_diagnostics() {
+fn opentelemetry_appender_encodes_typed_attributes_and_context() {
     let exporter = InMemoryLogExporter::default();
     let provider = SdkLoggerProvider::builder()
         .with_batch_exporter(exporter.clone())
         .build();
-    let appender = OpentelemetryLog::new(
+    let appender = OpenTelemetryLog::new(
         InstrumentationScope::builder("typed-scope").build(),
         provider.clone(),
     );
-    let diag = OwnedDiagnostic::new([("env", "from-diag"), ("region", "us-east-1")]);
+    let ctx = ContextFields::new([("env", "from-context"), ("region", "us-east-1")]);
 
-    let logger = LoggerBuilder::new()
-        .diagnostic(diag)
-        .append(appender)
-        .build();
+    let logger = LoggerBuilder::new().context(ctx).append(appender).build();
 
     let nested_list = ValueOwned::list([ValueOwned::from(1i64), ValueOwned::from("two")]);
     let nested_map = ValueOwned::map([(KeyOwned::new("k"), ValueOwned::from(true))]);
@@ -273,14 +270,14 @@ fn opentelemetry_attribute_collisions_across_sources() {
         .with_simple_exporter(exporter.clone())
         .build();
     let appender = || {
-        OpentelemetryLog::new(
+        OpenTelemetryLog::new(
             InstrumentationScope::builder("attribute-collisions").build(),
             provider.clone(),
         )
     };
-    let diags = [
-        OwnedDiagnostic::new([("code.column.number", 20), ("code.line.number", 10)]),
-        OwnedDiagnostic::new([("code.column.number", 21)]),
+    let ctx = [
+        ContextFields::new([("code.column.number", 20), ("code.line.number", 10)]),
+        ContextFields::new([("code.column.number", 21)]),
     ];
     let fields = [
         (kv::Key::new("code.line.number"), Value::i64(30)),
@@ -292,10 +289,10 @@ fn opentelemetry_attribute_collisions_across_sources() {
         .key_values(&fields[..])
         .build();
 
-    appender().append(&record, &diags).unwrap();
+    appender().append(&record, &ctx).unwrap();
     appender()
         .allow_duplicate_keys()
-        .append(&record, &diags)
+        .append(&record, &ctx)
         .unwrap();
 
     let logs = exporter.get_emitted_logs().unwrap();
@@ -322,7 +319,7 @@ fn opentelemetry_attribute_collisions_across_sources() {
     }
     fields.push((KeyOwned::new("code.line.number"), ValueOwned::from(31i64)));
     let record = record.to_builder().key_values(&fields[..]).build();
-    appender().append(&record, &diags).unwrap();
+    appender().append(&record, &ctx).unwrap();
 
     let logs = exporter.get_emitted_logs().unwrap();
     let mut expected = vec![column(21)];
@@ -337,12 +334,12 @@ fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_inv
     let provider = SdkLoggerProvider::builder()
         .with_batch_exporter(exporter.clone())
         .build();
-    let appender = OpentelemetryLog::new(
+    let appender = OpenTelemetryLog::new(
         InstrumentationScope::builder("trace-scope").build(),
         provider.clone(),
     );
-    let emit = |record: &Record, diags: &dyn Diagnostic| {
-        appender.append(record, diags).unwrap();
+    let emit = |record: &Record, ctx: &dyn Context| {
+        appender.append(record, ctx).unwrap();
         provider.force_flush().unwrap();
         let log = exporter.get_emitted_logs().unwrap().pop().unwrap();
         exporter.reset();
@@ -364,7 +361,7 @@ fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_inv
         ("trace_sampled".to_owned(), AnyValue::Boolean(true)),
     ];
     let bare = RecordBuilder::new().build();
-    let fastrace = FastraceDiagnostic::new();
+    let fastrace = FastraceContext::new();
     let raw_trace_id = 0x0af7_6519_16cd_43dd_8448_eb21_1c80_319cu128;
     for (sampled, flags) in [
         (true, TraceFlags::SAMPLED),
@@ -392,18 +389,18 @@ fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_inv
     assert!(log.trace_context().is_none());
     assert_eq!(attrs_vec(&log), attributes);
 
-    let ids = OwnedDiagnostic::new([("trace_id", trace_hex), ("span_id", span_hex)]);
-    let unsampled = OwnedDiagnostic::new([("trace_flags", "00")]);
-    let sampled = OwnedDiagnostic::new([("trace_flags", "01")]);
-    let extra = OwnedDiagnostic::new([("trace_flags", "03")]);
-    let ids = &ids as &dyn Diagnostic;
-    for (diag, flags) in [
+    let ids = ContextFields::new([("trace_id", trace_hex), ("span_id", span_hex)]);
+    let unsampled = ContextFields::new([("trace_flags", "00")]);
+    let sampled = ContextFields::new([("trace_flags", "01")]);
+    let extra = ContextFields::new([("trace_flags", "03")]);
+    let ids = &ids as &dyn Context;
+    for (ctx, flags) in [
         (ids, None),
         (&[ids, &unsampled], Some(TraceFlags::NOT_SAMPLED)),
         (&[ids, &sampled], Some(TraceFlags::SAMPLED)),
         (&[ids, &extra], Some(TraceFlags::new(0x03))),
     ] {
-        let log = emit(&bare, diag);
+        let log = emit(&bare, ctx);
         let context = log.trace_context().unwrap();
         assert_eq!(context.trace_id, TraceId::from_hex(trace_hex).unwrap());
         assert_eq!(context.span_id, SpanId::from_hex(span_hex).unwrap());
@@ -411,8 +408,8 @@ fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_inv
         assert!(attrs_vec(&log).is_empty());
     }
 
-    let unknown = OwnedDiagnostic::new([("trace_flags", "unknown")]);
-    let ordinary = OwnedDiagnostic::new([("sampled", false), ("trace_sampled", true)]);
+    let unknown = ContextFields::new([("trace_flags", "unknown")]);
+    let ordinary = ContextFields::new([("sampled", false), ("trace_sampled", true)]);
     let shadowed = [ids, &unsampled, &unknown, &ordinary];
     let log = emit(&bare, &shadowed);
     assert_eq!(log.trace_context().unwrap().trace_flags, None);
@@ -425,16 +422,16 @@ fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_inv
         ]
     );
 
-    let thread_local = ThreadLocalDiagnostic::new();
+    let thread_local = ThreadLocalContext::new();
     {
-        let _guard = ThreadLocalDiagnostic::scope([("span_id", span_hex)]);
+        let _guard = ThreadLocalContext::scope([("span_id", span_hex)]);
         let log = emit(&bare, &thread_local);
         assert!(log.trace_context().is_none());
         assert_eq!(attrs_vec(&log), attributes[1..2]);
     }
-    let _guard = ThreadLocalDiagnostic::scope([("trace_id", "invalid")]);
-    let diags = [ids, &thread_local];
-    let log = emit(&bare, &diags);
+    let _guard = ThreadLocalContext::scope([("trace_id", "invalid")]);
+    let ctx = [ids, &thread_local];
+    let log = emit(&bare, &ctx);
     assert!(log.trace_context().is_none());
     assert_eq!(
         attrs_vec(&log),
@@ -451,7 +448,7 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
     struct FailingBody;
 
     impl MakeBody for FailingBody {
-        fn create(&self, _record: &Record, _diags: &dyn Diagnostic) -> Result<AnyValue, Error> {
+        fn create(&self, _record: &Record, _ctx: &dyn Context) -> Result<AnyValue, Error> {
             Err(Error::new("body encoding failure"))
         }
     }
@@ -460,7 +457,7 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
     let provider = SdkLoggerProvider::builder()
         .with_batch_exporter(exporter.clone())
         .build();
-    let appender = OpentelemetryLog::new(
+    let appender = OpenTelemetryLog::new(
         InstrumentationScope::builder("json-body").build(),
         provider.clone(),
     )
@@ -484,7 +481,7 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
     let provider = SdkLoggerProvider::builder()
         .with_batch_exporter(fail_exporter.clone())
         .build();
-    let fail_appender = OpentelemetryLog::new(
+    let fail_appender = OpenTelemetryLog::new(
         InstrumentationScope::builder("fail-body").build(),
         provider.clone(),
     )

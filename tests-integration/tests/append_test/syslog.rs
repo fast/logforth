@@ -32,8 +32,8 @@ use logforth::append::syslog::SocketSyslogBuilder;
 use logforth::append::syslog::SyslogContext;
 use logforth::append::syslog::SyslogFormat;
 use logforth::append::syslog::jiff::tz::TimeZone;
-use logforth::diagnostic::Diagnostic;
-use logforth::diagnostic::OwnedDiagnostic;
+use logforth::context::Context;
+use logforth::context::ContextFields;
 use logforth::error::Error;
 use logforth::layout::Layout;
 use logforth::layout::json::JsonLayout;
@@ -170,7 +170,7 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_propagates_layout_error
     struct InvalidUtf8;
 
     impl Layout for InvalidUtf8 {
-        fn format(&self, _: &Record, _: &dyn Diagnostic, buf: &mut Vec<u8>) -> Result<(), Error> {
+        fn format(&self, _: &Record, _: &dyn Context, buf: &mut Vec<u8>) -> Result<(), Error> {
             buf.extend_from_slice(b"bad-\xff-utf8");
             Ok(())
         }
@@ -180,7 +180,7 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_propagates_layout_error
     struct FailingLayout;
 
     impl Layout for FailingLayout {
-        fn format(&self, _: &Record, _: &dyn Diagnostic, _: &mut Vec<u8>) -> Result<(), Error> {
+        fn format(&self, _: &Record, _: &dyn Context, _: &mut Vec<u8>) -> Result<(), Error> {
             Err(Error::new("layout failure"))
         }
     }
@@ -199,7 +199,7 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_propagates_layout_error
     stream.set_read_timeout(TIMEOUT).unwrap();
     let mut reader = BufReader::new(stream);
     let logger = LoggerBuilder::new()
-        .diagnostic(OwnedDiagnostic::new([("region", "us-west")]))
+        .context(ContextFields::new([("region", "us-west")]))
         .append(appender)
         .build();
     logforth::info!(logger, ["order" = 42u64], "created");

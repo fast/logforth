@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "Rename the `diagnostic` module and `Diagnostic` trait to `context` and `Context`, and `ThreadLocalDiagnostic` and `ThreadLocalDiagnosticGuard` to `ThreadLocalContext` and `ThreadLocalGuard`." },
+]
+crates = ["logforth-core"]

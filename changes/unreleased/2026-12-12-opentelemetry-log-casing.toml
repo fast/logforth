@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "Rename `OpentelemetryLog` to `OpenTelemetryLog`." },
+]
+crates = ["logforth-append-opentelemetry"]

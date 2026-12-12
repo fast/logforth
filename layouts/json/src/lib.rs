@@ -25,7 +25,7 @@
 //! - `message`: [`Record::payload`];
 //! - `attributes`: structured [`Record::key_values`] in callsite insertion order (omitted when
 //!   empty);
-//! - `context`: structured [`Diagnostic`] entries (omitted when empty).
+//! - `context`: structured [`Context`] entries (omitted when empty).
 //!
 //! [`jiff`] is re-exported at the crate root so callers can configure [`TimeZone`] without adding a
 //! separate dependency.
@@ -54,7 +54,7 @@ use jiff::Timestamp;
 use jiff::fmt::StdFmtWrite;
 use jiff::fmt::temporal::DateTimePrinter;
 use jiff::tz::TimeZone;
-use logforth_core::diagnostic::Diagnostic;
+use logforth_core::context::Context;
 use logforth_core::error::Error;
 use logforth_core::kv::KeyValues;
 use logforth_core::kv::KeyView;
@@ -78,7 +78,7 @@ use serde::Serialize;
 /// # Structured Fields
 ///
 /// [`Record::key_values`] are serialized under `attributes` in callsite insertion order, and
-/// [`Diagnostic`] entries are serialized under `context`. Each object is omitted when empty,
+/// [`Context`] entries are serialized under `context`. Each object is omitted when empty,
 /// keeping user keys separate from top-level fields.
 ///
 /// # Timestamps
@@ -89,7 +89,7 @@ use serde::Serialize;
 /// # Errors
 ///
 /// [`Layout::format`] returns an [`Error`] if [`Record::time`] falls outside [`Timestamp`]'s
-/// representable range, if visiting [`Diagnostic`] fails, or if JSON serialization fails.
+/// representable range, if visiting [`Context`] fails, or if JSON serialization fails.
 ///
 /// # Examples
 ///
@@ -215,12 +215,7 @@ struct RecordLine<'a> {
 }
 
 impl Layout for JsonLayout {
-    fn format(
-        &self,
-        record: &Record,
-        diags: &dyn Diagnostic,
-        buf: &mut Vec<u8>,
-    ) -> Result<(), Error> {
+    fn format(&self, record: &Record, ctx: &dyn Context, buf: &mut Vec<u8>) -> Result<(), Error> {
         let ts = Timestamp::try_from(record.time())
             .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
 
@@ -245,10 +240,10 @@ impl Layout for JsonLayout {
 
         serde_json::to_writer(&mut *buf, &record_line).map_err(make_error)?;
 
-        let mut has_diag = false;
-        diags.visit(&mut |key: KeyView, value: ValueView| {
-            if !has_diag {
-                has_diag = true;
+        let mut has_ctx = false;
+        ctx.visit(&mut |key: KeyView, value: ValueView| {
+            if !has_ctx {
+                has_ctx = true;
                 let popped = buf.pop();
                 debug_assert_eq!(popped, Some(b'}'));
                 buf.extend_from_slice(b",\"context\":{");
@@ -260,7 +255,7 @@ impl Layout for JsonLayout {
             serde_json::to_writer(&mut *buf, &value).map_err(make_error)?;
             Ok(())
         })?;
-        if has_diag {
+        if has_ctx {
             buf.extend_from_slice(b"}}");
         }
         Ok(())
