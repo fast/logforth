@@ -56,7 +56,7 @@ Each `Record` is projected onto an `opentelemetry_sdk::logs::SdkLogRecord`:
 | `timestamp`                | `Record::time()` (event creation time, preserved across `Async` queues and explicit `RecordBuilder::time`).                                                         |
 | `observed_timestamp`       | `SystemTime::now()` captured when `OpenTelemetryLog::append` processes the record.                                                                                  |
 | `severity_number` / `text` | 1-to-1 mapping across all 24 `Level` variants (`Trace`..=`Fatal4` -> `Severity::Trace`..=`Severity::Fatal4`) and `Level::name()`.                                   |
-| `body`                     | `AnyValue::String` from `Record::payload()` (omitted when empty), or custom `AnyValue` via `MakeBody` (such as `MakeBodyLayout`).                                   |
+| `body`                     | `AnyValue::String` from `Record::payload()` (omitted when unset), or custom `AnyValue` via `MakeBody` (such as `MakeBodyLayout`).                                   |
 | `trace_context`            | Extracted from `Context` `("trace_id", "span_id")` (32- and 16-digit non-zero hex) and optional 2-digit hex `"trace_flags"`.                                     |
 | `attributes`               | Present `code.module.name` (`module_path`), `code.file.path`, `code.line.number`, `code.column.number`, remaining `Context` entries, and `Record::key_values()`. |
 

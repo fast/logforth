@@ -83,6 +83,7 @@
 //!
 //! Without [`SocketSyslogBuilder::layout`] or `PosixSyslogBuilder::layout`, both appenders emit
 //! only [`Record::payload`](logforth_core::record::Record::payload) as the message body (`MSG`).
+//! An unset payload produces an empty `MSG`.
 //! They omit [`Record::key_values`](logforth_core::record::Record::key_values),
 //! [`Context`](logforth_core::context::Context) entries, and source location. Configure `.layout(...)`
 //! with `JsonLayout::new()` or `LogfmtLayout::new()` for structured output. To include those

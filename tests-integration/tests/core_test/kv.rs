@@ -357,7 +357,7 @@ impl Filter for RejectDrop {
     }
 
     fn filter(&self, record: &Record, _: &dyn Context) -> FilterResult {
-        if record.payload().as_str() == Some("drop") {
+        if record.payload_static() == Some("drop") {
             FilterResult::Reject
         } else {
             FilterResult::Neutral
@@ -417,7 +417,7 @@ fn lazy_skips_rejected_records_and_memoizes_fields_and_payloads() {
             assert_eq!(record.key_values().get("k").unwrap().to_u64(), Some(0));
             let tree = record.key_values().get("tree").unwrap().to_map().unwrap();
             assert_eq!(tree.get("count").unwrap().to_u64(), Some(42));
-            assert_eq!(record.payload().to_string(), "0");
+            assert_eq!(record.payload().unwrap().to_string(), "0");
         });
     }
     assert_eq!(calls.load(Ordering::Relaxed), 1);

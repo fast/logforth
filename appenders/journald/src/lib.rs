@@ -113,7 +113,7 @@ fn validate_socket_path(path: &Path) -> Result<(), Error> {
 /// Every entry includes the following [standard journal fields]:
 ///
 /// - `PRIORITY`: Decimal syslog severity priority derived from [`Record::level`] (see below).
-/// - `MESSAGE`: Formatted [`Record::payload`].
+/// - `MESSAGE`: Formatted [`Record::payload`], when present.
 /// - `SYSLOG_PID`: Process ID from [`std::process::id`].
 /// - `SYSLOG_IDENTIFIER`: Process identifier when non-empty (defaults to the current executable
 ///   file name; see [`Journald::with_syslog_identifier`]).
@@ -337,11 +337,9 @@ impl Append for Journald {
             FieldName::WellFormed("PRIORITY"),
             level_to_priority(record.level()),
         );
-        put_field_length_encoded(
-            &mut buffer,
-            FieldName::WellFormed("MESSAGE"),
-            record.payload(),
-        );
+        if let Some(payload) = record.payload() {
+            put_field_length_encoded(&mut buffer, FieldName::WellFormed("MESSAGE"), payload);
+        }
 
         writeln!(&mut buffer, "SYSLOG_PID={}", std::process::id()).unwrap();
         if !self.syslog_identifier.is_empty() {

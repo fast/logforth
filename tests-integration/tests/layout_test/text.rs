@@ -29,15 +29,19 @@ use tests_integration::FailingContext;
 use tests_integration::format_record;
 
 #[test]
-fn text_layout_omits_separator_for_empty_payloads() {
+fn text_layout_omits_separator_only_for_unset_payloads() {
     let no_ts = TextLayout::new().no_timestamp();
     let base = RecordBuilder::new().build();
     let kvs = [(Key::new("port"), Value::u64(8080))];
     let ctx = ContextFields::new([("env", "prod")]);
     let empty = "";
     let payload = format_args!("{empty}");
-    for record in [base.to_builder().payload(payload).build(), base] {
-        assert_eq!(format_record(&no_ts, &record, &()), "  INFO");
+    let present = base.to_builder().payload(payload).build();
+    for (record, separator) in [(base, ""), (present, " ")] {
+        assert_eq!(
+            format_record(&no_ts, &record, &()),
+            format!("  INFO{separator}")
+        );
         let located = record
             .to_builder()
             .module_path_static("app::http")
@@ -46,12 +50,12 @@ fn text_layout_omits_separator_for_empty_payloads() {
             .build();
         assert_eq!(
             format_record(&no_ts, &located, &()),
-            "  INFO app::http: http.rs:42:0"
+            format!("  INFO app::http: http.rs:42:0{separator}")
         );
         let fields = located.to_builder().key_values(kvs.as_slice()).build();
         assert_eq!(
             format_record(&no_ts, &fields, &ctx),
-            "  INFO app::http: http.rs:42:0 port=8080 env=prod"
+            format!("  INFO app::http: http.rs:42:0{separator} port=8080 env=prod")
         );
     }
 }

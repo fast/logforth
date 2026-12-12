@@ -20,7 +20,7 @@
 //!   the appender observes the event.
 //! - `severity_number` and `severity_text` carry the OpenTelemetry severity and name for each of
 //!   the 24 [`Level`] variants.
-//! - `body` contains the formatted [`Record::payload`] as a string when nonempty. A custom
+//! - `body` contains the formatted [`Record::payload`] as a string when present. A custom
 //!   [`MakeBody`] supplies its own [`AnyValue`], such as the bytes produced by [`MakeBodyLayout`].
 //! - `trace_context` comes from [`Context`] entries when both `trace_id` and `span_id` are nonzero
 //!   hexadecimal IDs of 32 and 16 digits respectively. Optional `trace_flags` must be a two-digit
@@ -176,7 +176,7 @@ impl OpenTelemetryLog {
         }
     }
 
-    /// Overrides the default [`AnyValue::String`] body, which is omitted when the payload is empty.
+    /// Overrides the default [`AnyValue::String`] body, which is omitted when the payload is unset.
     ///
     /// Pass a custom [`MakeBody`] or wrap a layout in [`MakeBodyLayout`].
     ///
@@ -233,14 +233,11 @@ impl Append for OpenTelemetryLog {
 
         if let Some(make_body) = self.make_body.as_ref() {
             log_record.set_body(make_body.create(record, ctx)?);
-        } else if let Some(payload) = record.payload_static() {
-            if !payload.is_empty() {
-                log_record.set_body(AnyValue::from(payload));
-            }
-        } else {
-            let payload = record.payload().to_string();
-            if !payload.is_empty() {
-                log_record.set_body(AnyValue::from(payload));
+        } else if let Some(payload) = record.payload() {
+            if let Some(s) = payload.as_str() {
+                log_record.set_body(AnyValue::from(s));
+            } else {
+                log_record.set_body(AnyValue::from(payload.to_string()));
             }
         }
 

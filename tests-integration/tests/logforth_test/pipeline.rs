@@ -88,7 +88,7 @@ fn async_promotion_preserves_thread_and_task_local_context_and_serde_kv() {
     ];
     assert_eq!(events[0].context, context);
     events[0].record.with(|record| {
-        assert_eq!(record.payload().to_string(), "batch 3");
+        assert_eq!(record.payload().unwrap().to_string(), "batch 3");
         let fields = record.key_values();
         assert_eq!(fields.get("ready").unwrap().to_bool(), Some(true));
         let batch = fields.get("batch").unwrap().to_map().unwrap();

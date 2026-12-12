@@ -31,7 +31,7 @@ By default, `JsonLayout` serializes each record as a single-line JSON object:
 - `timestamp`: RFC 3339 timestamp with microsecond precision and timezone offset.
 - `level`: Severity name (`TRACE`..=`FATAL4`).
 - `module_path`, `file`, `line`, `column`: Source metadata fields, each omitted when unset.
-- `message`: Formatted message payload.
+- `message`: Formatted message payload, omitted when unset.
 - `attributes`: Structured record key-value pairs in callsite insertion order, omitted when empty.
 - `context`: Structured context entries, omitted when empty.
 

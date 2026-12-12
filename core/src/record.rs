@@ -30,8 +30,8 @@ use crate::kv;
 use crate::kv::KeyValues;
 use crate::str::RefStr;
 
-/// A borrowed log event carrying timestamp, severity, source location, payload, and structured
-/// key-values.
+/// A borrowed log event carrying timestamp, severity, source location, optional payload, and
+/// structured key-values.
 #[derive(Clone, Debug)]
 pub struct Record<'a> {
     // the observed time
@@ -45,7 +45,7 @@ pub struct Record<'a> {
     column: Option<u32>,
 
     // the payload
-    payload: fmt::Arguments<'a>,
+    payload: Option<fmt::Arguments<'a>>,
 
     // structural logging
     kvs: KeyValues<'a>,
@@ -112,15 +112,17 @@ impl<'a> Record<'a> {
         self.column
     }
 
-    /// Returns the formatted message arguments of the record.
-    pub const fn payload(&self) -> fmt::Arguments<'a> {
+    /// Returns the formatted message arguments of the record, if set.
+    pub const fn payload(&self) -> Option<fmt::Arguments<'a>> {
         self.payload
     }
 
-    /// Returns the message body as a `'static` string slice when it contains no formatting
-    /// placeholders.
+    /// Returns the message body if present and available as a static string.
     pub const fn payload_static(&self) -> Option<&'static str> {
-        self.payload.as_str()
+        match self.payload {
+            Some(payload) => payload.as_str(),
+            None => None,
+        }
     }
 
     /// Returns the structured key-value pairs attached to this record.
@@ -156,11 +158,10 @@ impl<'a> Record<'a> {
             file: self.file.map(|f| f.into_cow_static()),
             line: self.line,
             column: self.column,
-            payload: if let Some(s) = self.payload.as_str() {
-                Cow::Borrowed(s)
-            } else {
-                Cow::Owned(self.payload.to_string())
-            },
+            payload: self.payload.map(|payload| match payload.as_str() {
+                Some(s) => Cow::Borrowed(s),
+                None => Cow::Owned(payload.to_string()),
+            }),
             kvs: self
                 .kvs
                 .iter()
@@ -183,8 +184,8 @@ impl Default for RecordBuilder<'_> {
 }
 
 impl<'a> RecordBuilder<'a> {
-    /// Creates a builder with the current time, [`Level::Info`], an empty payload, and no
-    /// source location or application key-values.
+    /// Creates a builder with the current time, [`Level::Info`], and no payload, source location,
+    /// or application key-values.
     pub fn new() -> Self {
         RecordBuilder {
             record: Record {
@@ -194,7 +195,7 @@ impl<'a> RecordBuilder<'a> {
                 file: None,
                 line: None,
                 column: None,
-                payload: format_args!(""),
+                payload: None,
                 kvs: KeyValues::empty(),
             },
         }
@@ -205,9 +206,9 @@ impl<'a> RecordBuilder<'a> {
         self
     }
 
-    /// Sets [`Record::payload`].
-    pub fn payload(mut self, payload: fmt::Arguments<'a>) -> Self {
-        self.record.payload = payload;
+    /// Sets [`Record::payload`] from format arguments or clears it with `None`.
+    pub fn payload(mut self, payload: impl Into<Option<fmt::Arguments<'a>>>) -> Self {
+        self.record.payload = payload.into();
         self
     }
 
@@ -279,7 +280,7 @@ pub struct RecordOwned {
     column: Option<u32>,
 
     // the payload
-    payload: Cow<'static, str>,
+    payload: Option<Cow<'static, str>>,
 
     // structural logging
     kvs: Vec<(kv::KeyOwned, kv::ValueOwned)>,
@@ -289,16 +290,24 @@ impl RecordOwned {
     /// Invokes `f` with a borrowed [`Record`] view over this owned snapshot and returns its
     /// result.
     pub fn with<R>(&self, f: impl FnOnce(Record<'_>) -> R) -> R {
-        f(Record {
+        let mut record = Record {
             now: self.now,
             level: self.level,
             module_path: self.module_path.as_ref().map(RefStr::from),
             file: self.file.as_ref().map(RefStr::from),
             line: self.line,
             column: self.column,
-            payload: format_args!("{}", self.payload),
+            payload: None,
             kvs: KeyValues::from(self.kvs.as_slice()),
-        })
+        };
+        match &self.payload {
+            Some(payload) => {
+                let args = format_args!("{payload}");
+                record.payload = Some(args);
+                f(record)
+            }
+            None => f(record),
+        }
     }
 }
 

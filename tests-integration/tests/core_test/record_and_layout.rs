@@ -41,7 +41,7 @@ struct RecordSnapshot {
     filename: Option<String>,
     line: Option<u32>,
     column: Option<u32>,
-    payload: String,
+    payload: Option<String>,
     kvs: Vec<(String, String)>,
 }
 
@@ -54,7 +54,7 @@ fn snapshot_record(record: &Record<'_>) -> RecordSnapshot {
         filename: record.filename().map(str::to_owned),
         line: record.line(),
         column: record.column(),
-        payload: record.payload().to_string(),
+        payload: record.payload().map(|p| p.to_string()),
         kvs: record
             .key_values()
             .iter()
@@ -211,8 +211,12 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
     // Unset or root-only file paths produce `filename() == None`.
     let default_record = RecordBuilder::new().build();
     assert_eq!(default_record.filename(), None);
-    assert_eq!(default_record.payload_static(), Some(""));
-    assert!(default_record.to_owned().with(|r| r.filename().is_none()));
+    assert!(default_record.payload().is_none());
+    assert_eq!(default_record.payload_static(), None);
+    default_record.to_owned().with(|r| {
+        assert!(r.filename().is_none());
+        assert!(r.payload().is_none());
+    });
     assert_eq!(
         RecordBuilder::new().file_static("/").build().filename(),
         None
@@ -259,15 +263,19 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
     let base = RecordBuilder::new().time(SystemTime::UNIX_EPOCH).build();
     let empty = "";
     let payload = format_args!("{empty}");
-    for record in [base.to_builder().payload(payload).build(), base] {
+    let present = base.to_builder().payload(payload).build();
+    present
+        .to_owned()
+        .with(|r| assert_eq!(r.payload().unwrap().to_string(), ""));
+    for (record, expected) in [(base, "0   INFO"), (present, "0   INFO ")] {
         let mut buf = Vec::new();
         layout.format(&record, &(), &mut buf).unwrap();
-        assert_eq!(buf, b"0   INFO");
+        assert_eq!(buf, expected.as_bytes());
 
         buf.clear();
         let record = record.to_builder().key_values(&kvs[..1]).build();
         layout.format(&record, &ctx, &mut buf).unwrap();
-        assert_eq!(buf, b"0   INFO port=8080 env=prod");
+        assert_eq!(buf, format!("{expected} port=8080 env=prod").as_bytes());
     }
 
     let file_only = RecordBuilder::new()
@@ -316,7 +324,9 @@ impl Layout for NonUtf8AndFallibleLayout {
             return Err(Error::new("layout rejected record"));
         }
         buf.extend_from_slice(b"non-utf8:\xFF\xFE:");
-        buf.extend_from_slice(record.payload().to_string().as_bytes());
+        if let Some(payload) = record.payload() {
+            buf.extend_from_slice(payload.to_string().as_bytes());
+        }
         Ok(())
     }
 }

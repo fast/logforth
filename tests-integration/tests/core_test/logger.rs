@@ -456,7 +456,10 @@ impl Filter for SubstringRejectFilter {
     }
 
     fn filter(&self, record: &Record, _: &dyn Context) -> FilterResult {
-        if record.payload().to_string().contains(self.0) {
+        if record
+            .payload()
+            .is_some_and(|p| p.to_string().contains(self.0))
+        {
             FilterResult::Reject
         } else {
             FilterResult::Neutral
@@ -469,7 +472,13 @@ struct PrefixLayout(&'static str);
 
 impl Layout for PrefixLayout {
     fn format(&self, record: &Record, ctx: &dyn Context, buf: &mut Vec<u8>) -> Result<(), Error> {
-        write!(buf, "{}:{}", self.0, record.payload()).unwrap();
+        write!(
+            buf,
+            "{}:{}",
+            self.0,
+            record.payload().unwrap_or(format_args!(""))
+        )
+        .unwrap();
         ctx.visit(&mut |k: KeyView, v: ValueView| {
             write!(buf, " {k}={v}").unwrap();
             Ok(())

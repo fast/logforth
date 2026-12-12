@@ -76,14 +76,18 @@ impl RecordingAppender {
         self.state.events.lock().unwrap().clone()
     }
 
-    /// Returns the rendered payload strings of all captured events.
+    /// Returns rendered payloads, using an empty string for absent messages.
     pub fn payloads(&self) -> Vec<String> {
         self.state
             .events
             .lock()
             .unwrap()
             .iter()
-            .map(|event| event.record.with(|r| r.payload().to_string()))
+            .map(|event| {
+                event
+                    .record
+                    .with(|r| r.payload().map(|p| p.to_string()).unwrap_or_default())
+            })
             .collect()
     }
 
