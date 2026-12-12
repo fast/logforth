@@ -20,8 +20,6 @@
 //!   the appender observes the event.
 //! - `severity_number` and `severity_text` carry the OpenTelemetry severity and name for each of
 //!   the 24 [`Level`] variants.
-//! - A nonempty static string under `"event_name"` in [`Record::key_values`] supplies the native
-//!   `EventName` via [`LogRecord::set_event_name`]. Other values remain attributes.
 //! - `body` contains the formatted [`Record::payload`] as a string when nonempty. A custom
 //!   [`MakeBody`] supplies its own [`AnyValue`], such as the bytes produced by [`MakeBodyLayout`].
 //! - `trace_context` comes from [`Diagnostic`] entries when both `trace_id` and `span_id` are
@@ -114,16 +112,11 @@ const ATTR_CODE_LINE_NUMBER: &str = "code.line.number";
 const ATTR_CODE_COLUMN_NUMBER: &str = "code.column.number";
 
 // Keep synchronized with "Appendix: Key-Value Naming Conventions" in DESIGN.md.
-const KEY_EVENT_NAME: &str = "event_name";
 const KEY_TRACE_ID: &str = "trace_id";
 const KEY_SPAN_ID: &str = "span_id";
 const KEY_SAMPLED: &str = "sampled";
 
 /// An appender that sends log records to OpenTelemetry.
-///
-/// Use `["event_name" = "order.created"]` in a logging macro to set the native event name.
-/// String literals and [`kv::static_str`][logforth_core::kv::static_str] preserve static string
-/// provenance across `Async` delivery. The appender omits the extracted key from attributes.
 ///
 /// Retain a provider clone and call [`SdkLoggerProvider::shutdown`] before exit to flush pending
 /// records, especially when the [`Logger`][logforth_core::Logger] is stored in a `static`.
@@ -242,15 +235,6 @@ impl Append for OpentelemetryLog {
         log_record.set_severity_number(log_level_to_otel_severity(record.level()));
         log_record.set_severity_text(record.level().name());
 
-        let event_name = record
-            .key_values()
-            .get(KEY_EVENT_NAME)
-            .and_then(|v| v.to_static_str())
-            .filter(|s| !s.is_empty());
-        if let Some(name) = event_name {
-            log_record.set_event_name(name);
-        }
-
         if let Some(make_body) = self.make_body.as_ref() {
             log_record.set_body(make_body.create(record, diags)?);
         } else if let Some(payload) = record.payload_static() {
@@ -283,9 +267,6 @@ impl Append for OpentelemetryLog {
                 Ok(())
             })?;
             for (key, value) in record.key_values() {
-                if event_name.is_some() && key.as_str() == KEY_EVENT_NAME {
-                    continue;
-                }
                 log_record.add_attribute(key_to_key(key), value_to_any_value(value));
             }
         } else {
@@ -299,9 +280,6 @@ impl Append for OpentelemetryLog {
             let kvs = record.key_values();
             attributes.reserve(kvs.len());
             for (key, value) in kvs {
-                if event_name.is_some() && key.as_str() == KEY_EVENT_NAME {
-                    continue;
-                }
                 attributes.push((key_to_key(key), Some(value_to_any_value(value))));
             }
 

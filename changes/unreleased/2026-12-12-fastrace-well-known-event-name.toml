@@ -1,4 +1,0 @@
-changes = [
-  { category = "feature", text = "Extract a non-empty string `\"event_name\"` key from `Record::key_values()` as the `fastrace::Event` name in `FastraceEvent`, attaching non-empty payloads as a `\"message\"` property." },
-]
-crates = ["logforth-append-fastrace"]

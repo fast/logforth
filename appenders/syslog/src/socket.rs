@@ -36,8 +36,6 @@ use logforth_syslog::TcpTlsSender;
 use logforth_syslog::UdpSender;
 use logforth_syslog::UtcOffset;
 
-const KEY_EVENT_NAME: &str = "event_name";
-
 /// Wire format of emitted syslog messages.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[non_exhaustive]
@@ -347,10 +345,7 @@ impl Append for SocketSyslog {
                 &self.context,
                 severity,
                 record.time(),
-                record
-                    .key_values()
-                    .get(KEY_EVENT_NAME)
-                    .and_then(|v| v.to_str()),
+                None,
                 &[],
                 message,
             ),

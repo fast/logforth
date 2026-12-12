@@ -67,12 +67,11 @@ Logforth handles runtime operational failures such as I/O, rotation, serializati
 
 - Unprefixed well-known keys preserve standard field names in external log outputs while coordinating typed context between diagnostics, layouts, and appenders:
 
-| Key            | Value Type             | Producers              | Consumers and Semantics                                                                                                                                             |
-| :------------- | :--------------------- | :--------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `"event_name"` | `str` (`'static` OTel) | `Record::key_values()` | Extracted by `OpentelemetryLog` (`LogRecord::set_event_name`, static strings), `FastraceEvent` (`Event::new`), and `SocketSyslog` (`SyslogFormat::Rfc5424` `MSGID`) |
-| `"trace_id"`   | `str` (hex)            | `FastraceDiagnostic`   | Extracted by `GoogleCloudLoggingLayout` (`logging.googleapis.com/trace`) and `OpentelemetryLog` (`LogRecord::set_trace_context`)                                    |
-| `"span_id"`    | `str` (hex)            | `FastraceDiagnostic`   | Extracted by `GoogleCloudLoggingLayout` (`logging.googleapis.com/spanId`) and `OpentelemetryLog` (`LogRecord::set_trace_context`)                                   |
-| `"sampled"`    | `bool`                 | `FastraceDiagnostic`   | Extracted by `GoogleCloudLoggingLayout` (`logging.googleapis.com/trace_sampled`) and `OpentelemetryLog` (`TraceFlags`)                                              |
+| Key          | Value Type  | Producers            | Consumers and Semantics                                                                                                           |
+| :----------- | :---------- | :------------------- | :-------------------------------------------------------------------------------------------------------------------------------- |
+| `"trace_id"` | `str` (hex) | `FastraceDiagnostic` | Extracted by `GoogleCloudLoggingLayout` (`logging.googleapis.com/trace`) and `OpentelemetryLog` (`LogRecord::set_trace_context`)  |
+| `"span_id"`  | `str` (hex) | `FastraceDiagnostic` | Extracted by `GoogleCloudLoggingLayout` (`logging.googleapis.com/spanId`) and `OpentelemetryLog` (`LogRecord::set_trace_context`) |
+| `"sampled"`  | `bool`      | `FastraceDiagnostic` | Extracted by `GoogleCloudLoggingLayout` (`logging.googleapis.com/trace_sampled`) and `OpentelemetryLog` (`TraceFlags`)            |
 
 ### Precedence and Reserved Top-Level Fields
 

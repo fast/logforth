@@ -16,14 +16,11 @@
 //!
 //! [`FastraceEvent`] records log events onto the active thread-local [`fastrace`] span via
 //! [`LocalSpan::add_event`]:
-//! - Event name: the non-empty string value of `"event_name"` in [`Record::key_values`], or the
-//!   formatted [`Record::payload`] otherwise;
+//! - Event name: the formatted [`Record::payload`];
 //! - Event timestamp: recorded natively by `fastrace` in
 //!   [`EventRecord::timestamp_unix_ns`](fastrace::collector::EventRecord::timestamp_unix_ns);
-//! - Event properties: `("level", record.level().name())` comes first. When `"event_name"` supplies
-//!   the name, a non-empty formatted payload follows as `"message"` and record entries named
-//!   `"event_name"` are consumed. Active [`Diagnostic`] entries and remaining record entries follow
-//!   in order, formatted as strings.
+//! - Event properties: `("level", record.level().name())` comes first, followed by active
+//!   [`Diagnostic`] entries and [`Record::key_values`] in order, formatted as strings.
 //!
 //! [`FastraceEvent::append`] only records events when the current thread has a sampled local parent
 //! span (`sampled == true`) and the `fastrace/enable` Cargo feature is active in the final binary.
@@ -76,8 +73,6 @@ use logforth_core::kv::KeyView;
 use logforth_core::kv::ValueView;
 use logforth_core::record::Record;
 
-const KEY_EVENT_NAME: &str = "event_name";
-
 /// An appender that records log events on the active local [`fastrace`] span.
 ///
 /// # Examples
@@ -110,32 +105,8 @@ impl Append for FastraceEvent {
             None => Cow::Owned(record.payload().to_string()),
         };
 
-        let event_name =
-            record
-                .key_values()
-                .get(KEY_EVENT_NAME)
-                .and_then(|value| match value.to_static_str() {
-                    Some(s) => Some(Cow::Borrowed(s)),
-                    None => value.to_str().map(|s| Cow::Owned(s.to_owned())),
-                });
-        let (name, message_prop, consumed_event_name) = match event_name {
-            Some(name) if !name.is_empty() => {
-                (name, (!message.is_empty()).then_some(message), true)
-            }
-            _ => (message, None, false),
-        };
-
-        let mut properties = Vec::with_capacity(
-            1 + usize::from(message_prop.is_some())
-                + record
-                    .key_values()
-                    .len()
-                    .saturating_sub(usize::from(consumed_event_name)),
-        );
+        let mut properties = Vec::with_capacity(1 + record.key_values().len());
         properties.push((Cow::Borrowed("level"), Cow::Borrowed(record.level().name())));
-        if let Some(message) = message_prop {
-            properties.push((Cow::Borrowed("message"), message));
-        }
 
         let mut collect = |key: KeyView, value: ValueView| {
             let k = key.to_cow();
@@ -147,14 +118,9 @@ impl Append for FastraceEvent {
             Ok(())
         };
         diags.visit(&mut collect)?;
-        for (key, value) in record.key_values().iter() {
-            if consumed_event_name && key.as_str() == KEY_EVENT_NAME {
-                continue;
-            }
-            collect(key, value)?;
-        }
+        record.key_values().visit(&mut collect)?;
 
-        LocalSpan::add_event(Event::new(name).with_properties(|| properties));
+        LocalSpan::add_event(Event::new(message).with_properties(|| properties));
         Ok(())
     }
 }
