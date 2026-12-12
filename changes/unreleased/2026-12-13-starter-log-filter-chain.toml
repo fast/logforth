@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "Repeated `LogStarter::filter` calls now append filters to the chain in registration order (matching `LoggerBuilder::filter` and `Filtered::filter`) after the first call replaces the default `RUST_LOG` filter, instead of overwriting prior filters." },
+]
+crates = ["logforth"]

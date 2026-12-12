@@ -71,6 +71,10 @@ impl PosixSyslogBuilder {
     /// When unset, the appender passes no per-call facility override. `syslog(3)` inherits the
     /// default set by [`crate::posix_openlog`], or [`Facility::User`] (`LOG_USER`) if
     /// `openlog(3)` has not been called.
+    ///
+    /// Where `LOG_KERN` is zero (as on glibc), `syslog(3)` treats [`Facility::Kern`] as omitted
+    /// and uses the process default, so use [`crate::SocketSyslog`] for exact `Facility::Kern`
+    /// encoding on the wire.
     pub const fn facility(mut self, facility: Facility) -> Self {
         self.appender.facility = Some(facility);
         self

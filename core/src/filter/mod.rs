@@ -52,6 +52,10 @@ pub trait Filter: fmt::Debug + Send + Sync + 'static {
 
     /// Evaluates whether `record` should be accepted, rejected, or passed to subsequent filters
     /// in the chain.
+    ///
+    /// If visiting `ctx` returns an [`Error`](crate::error::Error), the filter chooses a fallback
+    /// such as [`FilterResult::Neutral`] or [`FilterResult::Reject`] to avoid promoting a record
+    /// based on partial context.
     fn filter(&self, record: &Record, ctx: &dyn Context) -> FilterResult;
 }
 

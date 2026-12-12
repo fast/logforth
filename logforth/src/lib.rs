@@ -106,6 +106,10 @@
 //! | `serde`                       | `kv::ValueOwned::from_serde`, `kv::serde`, and `serde::Serialize` for [`kv`]                           |
 //! | `starter-log`                 | `starter_log` presets with the `log` bridge, `RUST_LOG` filter, text and JSON layouts, and file output |
 //!
+//! Enabling `starter-log` pulls in `layout-json` (and thus `logforth-core/serde` for native
+//! `kv::serde`), but forwarding nested `log/kv_serde` values through `LogBridge` still requires
+//! `bridge-log-serde`.
+//!
 //! [`log`]: https://docs.rs/log/0.4.35/log/
 
 pub use logforth_core::Logger;
