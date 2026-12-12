@@ -72,7 +72,7 @@ use serde::Serialize;
 // Keep synchronized with "Appendix: Key-Value Naming Conventions" in DESIGN.md.
 const KEY_TRACE_ID: &str = "trace_id";
 const KEY_SPAN_ID: &str = "span_id";
-const KEY_SAMPLED: &str = "sampled";
+const KEY_TRACE_FLAGS: &str = "trace_flags";
 
 /// A [`Layout`] that formats log records for [Google Cloud Structured Logging].
 ///
@@ -98,8 +98,8 @@ const KEY_SAMPLED: &str = "sampled";
 ///
 /// With [`GoogleCloudLoggingLayout::trace_project_id`], a [`Diagnostic`] `trace_id` becomes
 /// `logging.googleapis.com/trace` in the form `projects/<project_id>/traces/<trace_id>`.
-/// Its optional `span_id` and boolean `sampled` become
-/// `logging.googleapis.com/spanId` and `logging.googleapis.com/trace_sampled`.
+/// The optional `span_id` becomes `logging.googleapis.com/spanId`. Bit 0 of the optional
+/// two-digit hexadecimal `trace_flags` string becomes `logging.googleapis.com/trace_sampled`.
 /// Trace and span IDs must be non-zero ASCII hex strings of 32 and 16 digits, respectively.
 ///
 /// [`Record::key_values`] and remaining [`Diagnostic`] entries are placed in the flattened
@@ -146,8 +146,9 @@ impl GoogleCloudLoggingLayout {
 
     /// Sets the Google Cloud project ID used to correlate logs with Cloud Trace.
     ///
-    /// Extracts `trace_id`, optional `span_id`, and optional boolean `sampled` from [`Diagnostic`]
-    /// context. The sampling flag is emitted as `logging.googleapis.com/trace_sampled`.
+    /// Extracts `trace_id`, optional `span_id`, and optional two-digit hexadecimal `trace_flags`
+    /// from [`Diagnostic`] context. Bit 0 of `trace_flags` is emitted as
+    /// `logging.googleapis.com/trace_sampled`.
     ///
     /// # Examples
     ///
@@ -223,6 +224,16 @@ fn copy_id<const N: usize>(value: ValueView<'_>) -> Option<[u8; N]> {
     valid_id(value, N)?.as_bytes().try_into().ok()
 }
 
+fn parse_trace_sampled(value: ValueView<'_>) -> Option<bool> {
+    let s = value.to_str()?;
+    if s.len() != 2 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    u8::from_str_radix(s, 16)
+        .ok()
+        .map(|flags| (flags & 0x01) != 0)
+}
+
 #[derive(Serialize)]
 struct SourceLocation<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -288,7 +299,7 @@ impl Layout for GoogleCloudLoggingLayout {
                 match key.as_str() {
                     KEY_TRACE_ID => diag_trace = copy_id::<32>(value),
                     KEY_SPAN_ID => diag_span = copy_id::<16>(value),
-                    KEY_SAMPLED => trace_sampled = value.to_bool(),
+                    KEY_TRACE_FLAGS => trace_sampled = parse_trace_sampled(value),
                     _ => {}
                 }
             }
@@ -317,7 +328,7 @@ impl Layout for GoogleCloudLoggingLayout {
                 remove(KEY_SPAN_ID);
             }
             if trace_sampled.is_some() {
-                remove(KEY_SAMPLED);
+                remove(KEY_TRACE_FLAGS);
             }
         } else {
             trace_sampled = None;

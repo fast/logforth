@@ -34,10 +34,10 @@ Each record is serialized as a single-line JSON object containing Google Cloud's
 {"port":8080,"severity":"INFO","timestamp":"2025-04-02T10:34:33.225602Z","message":"server listening","logging.googleapis.com/labels":{"env":"prod"},"logging.googleapis.com/sourceLocation":{"file":"src/main.rs","line":14,"function":"app"}}
 ```
 
-| Method                   | Effect                                                                                                                                                                                   |
-| :----------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `trace_project_id(proj)` | Extracts non-zero 32-digit hex `trace_id`, optional non-zero 16-digit hex `span_id`, and boolean `sampled` from `Diagnostic` into `logging.googleapis.com/{trace,spanId,trace_sampled}`. |
-| `label_keys(keys)`       | Routes matching structured keys into `logging.googleapis.com/labels` as JSON strings instead of flattening them into the top-level `jsonPayload`.                                        |
+| Method                   | Effect                                                                                                                                                                                                            |
+| :----------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `trace_project_id(proj)` | Extracts non-zero 32-digit hex `trace_id`, optional non-zero 16-digit hex `span_id`, and optional 2-digit hex `trace_flags` (bit 0) from `Diagnostic` into `logging.googleapis.com/{trace,spanId,trace_sampled}`. |
+| `label_keys(keys)`       | Routes matching structured keys into `logging.googleapis.com/labels` as JSON strings instead of flattening them into the top-level `jsonPayload`.                                                                 |
 
 Logforth's 24 OpenTelemetry-aligned `Level` variants map to canonical Google Cloud `LogSeverity` strings:
 

@@ -82,7 +82,7 @@ fn gcl_layout_routes_trace_fields_stringifies_labels_overrides_diags_and_preserv
     let base_diags = StaticDiagnostic::new([
         ("trace_id", "0123456789abcdef0123456789abcdef"),
         ("span_id", "0011223344556677"),
-        ("sampled", "non-bool-from-diag"),
+        ("trace_flags", "00"),
         ("region", "us-central1"),
         ("label_override", "from-diag"),
         ("shared", "from-diag"),
@@ -98,7 +98,7 @@ fn gcl_layout_routes_trace_fields_stringifies_labels_overrides_diags_and_preserv
     ];
     let nested_map = [(Key::new("min"), Value::i64(-42))];
     let kvs = [
-        (Key::new("sampled"), Value::bool(true)),
+        (Key::new("trace_flags"), Value::static_str("01")),
         (Key::new("label_override"), Value::static_str("from-record")),
         (Key::new("port"), Value::u64(8080)),
         (Key::new("canary"), Value::bool(true)),
@@ -127,7 +127,7 @@ fn gcl_layout_routes_trace_fields_stringifies_labels_overrides_diags_and_preserv
         serde_json::from_str::<serde_json::Value>(&raw).unwrap(),
         json!({
             "list": serde_json::from_str::<serde_json::Value>(&bounds).unwrap(), "map": {"min": -42},
-            "sampled": true, "shared": "from-record", "trace_sampled": true,
+            "trace_flags": "01", "sampled": false, "shared": "from-record", "trace_sampled": true,
             "severity": "WARNING", "timestamp": "2023-11-14T22:13:20Z", "message": "job delayed",
             "logging.googleapis.com/labels": {"canary": "true", "label_override": "from-record", "port": "8080", "region": "us-central1", "tier": "canary"},
             "logging.googleapis.com/trace": "projects/demo-proj/traces/0123456789abcdef0123456789abcdef",
@@ -145,14 +145,14 @@ fn gcl_layout_extracts_trace_context_only_from_diagnostics() {
         ("trace_id", "0123456789abcdef0123456789abcdef"),
         ("span_id", "0011223344556677"),
     ]);
-    let sampled = StaticDiagnostic::new([("sampled", true)]);
-    let diags: [&dyn Diagnostic; 2] = [&ids, &sampled];
+    let flags = StaticDiagnostic::new([("trace_flags", "03")]);
+    let diags: [&dyn Diagnostic; 2] = [&ids, &flags];
     let kvs = [
         (
             Key::new("trace_id"),
             Value::static_str("fedcba9876543210fedcba9876543210"),
         ),
-        (Key::new("sampled"), Value::bool(false)),
+        (Key::new("trace_flags"), Value::static_str("00")),
     ];
     let record = RecordBuilder::new()
         .time(SystemTime::UNIX_EPOCH)
@@ -160,7 +160,7 @@ fn gcl_layout_extracts_trace_context_only_from_diagnostics() {
         .payload(format_args!("event"))
         .key_values(&kvs[..])
         .build();
-    let labeled = layout.label_keys(["trace_id", "span_id", "sampled"]);
+    let labeled = layout.label_keys(["trace_id", "span_id", "trace_flags"]);
     let raw = render_layout(&labeled, &record, &());
     let record_only = serde_json::from_str::<serde_json::Value>(&raw).unwrap();
     assert!(record_only.get("logging.googleapis.com/trace").is_none());
@@ -170,7 +170,7 @@ fn gcl_layout_extracts_trace_context_only_from_diagnostics() {
         serde_json::from_str::<serde_json::Value>(&raw).unwrap(),
         json!({
             "severity": "INFO", "timestamp": "1970-01-01T00:00:00Z", "message": "event",
-            "logging.googleapis.com/labels": {"trace_id": "fedcba9876543210fedcba9876543210", "sampled": "false"},
+            "logging.googleapis.com/labels": {"trace_id": "fedcba9876543210fedcba9876543210", "trace_flags": "00"},
             "logging.googleapis.com/trace": "projects/demo/traces/0123456789abcdef0123456789abcdef",
             "logging.googleapis.com/spanId": "0011223344556677",
             "logging.googleapis.com/trace_sampled": true
@@ -190,24 +190,24 @@ fn gcl_layout_routes_diagnostic_fields_after_invalid_id_overrides() {
         ("trace_id", "0123456789abcdef0123456789abcdef"),
         ("span_id", "0011223344556677"),
     ]);
-    let sampled = StaticDiagnostic::new([("sampled", false)]);
+    let flags = StaticDiagnostic::new([("trace_flags", "01")]);
     let invalid_span = StaticDiagnostic::new([("span_id", "invalid")]);
-    let unknown = StaticDiagnostic::new([("sampled", "unknown")]);
+    let unknown = StaticDiagnostic::new([("trace_flags", "unknown")]);
     let invalid_trace = StaticDiagnostic::new([("trace_id", "invalid")]);
-    let diags: [&dyn Diagnostic; 5] = [&ids, &sampled, &invalid_span, &unknown, &invalid_trace];
+    let diags: [&dyn Diagnostic; 5] = [&ids, &flags, &invalid_span, &unknown, &invalid_trace];
     let trace = "projects/demo/traces/0123456789abcdef0123456789abcdef";
     for (count, mut expected) in [
         (
             3,
-            json!({"span_id": "invalid", "logging.googleapis.com/trace": trace, "logging.googleapis.com/trace_sampled": false}),
+            json!({"span_id": "invalid", "logging.googleapis.com/trace": trace, "logging.googleapis.com/trace_sampled": true}),
         ),
         (
             4,
-            json!({"sampled": "unknown", "span_id": "invalid", "logging.googleapis.com/trace": trace}),
+            json!({"trace_flags": "unknown", "span_id": "invalid", "logging.googleapis.com/trace": trace}),
         ),
         (
             5,
-            json!({"sampled": "unknown", "span_id": "invalid", "trace_id": "invalid"}),
+            json!({"trace_flags": "unknown", "span_id": "invalid", "trace_id": "invalid"}),
         ),
     ] {
         let raw = render_layout(&layout, &record, &&diags[..count]);

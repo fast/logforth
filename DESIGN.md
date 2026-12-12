@@ -12,11 +12,11 @@ This document states the workspace-wide architectural direction, pipeline invari
 
 Logforth separates three concerns into distinct primitives:
 
-| Dimension            | Question Answered                                         | Representation in Logforth                                                               |
-| :------------------- | :-------------------------------------------------------- | :--------------------------------------------------------------------------------------- |
-| Source location      | Where in the source tree was the event emitted?           | Compile-time `module_path`, `file`, `line`, and `column`                                 |
-| Channel (`Logger`)   | Which reliability, schema, and lifecycle stream owns it?  | Explicit `Logger` handles and derived context handles sharing an immutable pipeline      |
-| Fan-out (`Append`)   | Which output slices and destinations receive this stream? | Ordered `Append` sinks and combinators (`Filtered`, `WithDiagnostic`, `Async`) in a DAG |
+| Dimension          | Question Answered                                         | Representation in Logforth                                                              |
+| :----------------- | :-------------------------------------------------------- | :-------------------------------------------------------------------------------------- |
+| Source location    | Where in the source tree was the event emitted?           | Compile-time `module_path`, `file`, `line`, and `column`                                |
+| Channel (`Logger`) | Which reliability, schema, and lifecycle stream owns it?  | Explicit `Logger` handles and derived context handles sharing an immutable pipeline     |
+| Fan-out (`Append`) | Which output slices and destinations receive this stream? | Ordered `Append` sinks and combinators (`Filtered`, `WithDiagnostic`, `Async`) in a DAG |
 
 - `Logger` is a single-word `Clone` handle over a shared immutable pipeline, with no ambient global singleton in `logforth-core`. Applications expose process-wide channels through explicit statics or dependency injection, derive lightweight context-bound handles via `Logger::with_fields` and `Logger::with_diagnostic` (sharing the underlying pipeline without duplicating sinks), and libraries accepting an optional logger default to a zero-allocation `Logger::noop()`.
 - All five extension points (`Filter`, `Diagnostic`, `Layout`, `Append`, and `ErrorSink`) are open object-safe traits paired with concrete types rather than closed enums or ad-hoc callbacks, forwarding owned and shared pointers (`Box<T>`, `Arc<T>`, and `&'static T`) so loggers and appender combinators compose as a directed acyclic graph. `Diagnostic` omits a `'static` supertrait bound so decorators (`WithDiagnostic`, derived handles) can chain stack-borrowed per-call context without allocation, enforcing `'static` only when registering long-lived diagnostics on `LoggerBuilder`, `Logger::with_diagnostic`, or `WithDiagnostic`.
@@ -67,11 +67,11 @@ Logforth handles runtime operational failures such as I/O, rotation, serializati
 
 - Unprefixed well-known keys preserve standard field names in external log outputs while coordinating typed context between diagnostics, layouts, and appenders:
 
-| Key          | Value Type  | Producers            | Consumers and Semantics                                                                                                           |
-| :----------- | :---------- | :------------------- | :-------------------------------------------------------------------------------------------------------------------------------- |
-| `"trace_id"` | `str` (hex) | `FastraceDiagnostic` | Extracted by `GoogleCloudLoggingLayout` (`logging.googleapis.com/trace`) and `OpentelemetryLog` (`LogRecord::set_trace_context`)  |
-| `"span_id"`  | `str` (hex) | `FastraceDiagnostic` | Extracted by `GoogleCloudLoggingLayout` (`logging.googleapis.com/spanId`) and `OpentelemetryLog` (`LogRecord::set_trace_context`) |
-| `"sampled"`  | `bool`      | `FastraceDiagnostic` | Extracted by `GoogleCloudLoggingLayout` (`logging.googleapis.com/trace_sampled`) and `OpentelemetryLog` (`TraceFlags`)            |
+| Key             | Value Type     | Producers            | Consumers and Semantics                                                                                                           |
+| :-------------- | :------------- | :------------------- | :-------------------------------------------------------------------------------------------------------------------------------- |
+| `"trace_id"`    | `str` (32 hex) | `FastraceDiagnostic` | Extracted by `GoogleCloudLoggingLayout` (`logging.googleapis.com/trace`) and `OpentelemetryLog` (`LogRecord::set_trace_context`)  |
+| `"span_id"`     | `str` (16 hex) | `FastraceDiagnostic` | Extracted by `GoogleCloudLoggingLayout` (`logging.googleapis.com/spanId`) and `OpentelemetryLog` (`LogRecord::set_trace_context`) |
+| `"trace_flags"` | `str` (2 hex)  | `FastraceDiagnostic` | Extracted by `GoogleCloudLoggingLayout` (`logging.googleapis.com/trace_sampled`, bit 0) and `OpentelemetryLog` (`TraceFlags`)     |
 
 ### Precedence and Reserved Top-Level Fields
 
