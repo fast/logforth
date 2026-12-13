@@ -1,0 +1,4 @@
+changes = [
+  { category = "fix", text = "`SdElement::new` now rejects reserved (`0`, `u32::MAX`) Private Enterprise Numbers and sub-identifiers outside `u32`." },
+]
+crates = ["logforth-syslog"]

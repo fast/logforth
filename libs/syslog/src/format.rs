@@ -230,9 +230,12 @@ impl<'a> SdElement<'a> {
     pub fn new(id: &'a str, params: &'a [SdParam<'a>]) -> Result<Self, FormatError> {
         let qualified = id.split_once('@').is_some_and(|(name, number)| {
             !name.is_empty()
-                && number
-                    .split('.')
-                    .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+                && number.split('.').enumerate().all(|(index, part)| {
+                    part.bytes().all(|b| b.is_ascii_digit())
+                        && part
+                            .parse::<u32>()
+                            .is_ok_and(|value| index != 0 || (1..u32::MAX).contains(&value))
+                })
         });
         let registered = matches!(
             id,
