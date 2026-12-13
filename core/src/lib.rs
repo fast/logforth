@@ -70,7 +70,7 @@
 //! | Errors      | [`error::Error`], [`error::ErrorSink`], [`error::StderrErrorSink`], [`error::BlackHoleErrorSink`]                               | Propagate operational errors into best-effort terminal sinks without panic.          |
 //!
 //! The logging macros preserve string literal values in key-values across owned snapshots. Use
-//! [`kv::static_str`] to preserve a static string supplied by name.
+//! [`kv::Value::static_str`] to preserve a static string supplied by name.
 //!
 //! # Pipeline and safety contracts
 //!
