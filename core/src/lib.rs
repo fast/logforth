@@ -83,7 +83,8 @@
 //!   [`error::ErrorSink`] must never route log records back into their owning [`Logger`].
 //! - **Non-panicking operational errors**: Runtime formatting and I/O failures return
 //!   [`error::Error`] and route to the active [`error::ErrorSink`] rather than crashing the host
-//!   application.
+//!   application (except [`append::Testing`], which prints via `eprintln!` for test-harness
+//!   capture).
 
 pub mod append;
 pub mod context;

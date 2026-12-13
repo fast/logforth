@@ -53,9 +53,12 @@ pub enum LevelHint {
 /// A filter applied to log records in a pipeline or a
 /// [`Filtered`](crate::append::Filtered) appender.
 pub trait Filter: fmt::Debug + Send + Sync + 'static {
-    /// Returns an upper bound on [`Filter::filter`] for every record at `level`.
+    /// Returns an upper bound on [`Filter::filter`] for every record at `level` over the filter's
+    /// registered lifetime.
     ///
-    /// The chain uses this hint at build time to skip disabled levels before constructing records.
+    /// The chain caches this hint at build time to skip disabled levels before constructing
+    /// records. Dynamic implementations may return a stricter decision at runtime, but cannot
+    /// widen beyond the cached hint.
     fn level_hint(&self, level: Level) -> LevelHint;
 
     /// Evaluates whether `record` should be accepted, rejected, or passed to subsequent filters

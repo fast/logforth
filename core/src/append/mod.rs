@@ -49,9 +49,12 @@ pub use self::with_context::WithContext;
 /// Implementations must remain thread-safe (`Send + Sync`) and must never route log records back
 /// into their owning [`Logger`](crate::Logger).
 pub trait Append: fmt::Debug + Send + Sync + 'static {
-    /// Returns the levels this appender may process.
+    /// Returns an upper bound on the levels this appender may process over its registered
+    /// lifetime.
     ///
     /// Pipelines cache this mask during configuration and skip records at excluded levels.
+    /// Dynamic implementations may skip additional levels at runtime inside [`Append::append`],
+    /// but widening beyond the cached mask has no effect.
     fn level_mask(&self) -> LevelMask {
         LevelMask::ALL
     }
