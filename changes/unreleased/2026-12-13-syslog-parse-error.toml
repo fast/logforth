@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "Remove `Copy` from `ParseError`. Borrow the error or clone it before passing it by value if you need to reuse it." },
+]
+crates = ["logforth-syslog", "logforth-append-syslog"]
