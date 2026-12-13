@@ -13,30 +13,19 @@
 // limitations under the License.
 
 //! Process-global POSIX `syslog(3)` logging.
+//!
+//! Functions in this module call the target C library's `openlog(3)`, `syslog(3)`, and
+//! `closelog(3)` directly without an extra Rust-side lock. POSIX requires these functions to be
+//! thread-safe; on platforms whose C library does not synchronize process-global syslog state,
+//! callers must serialize concurrent calls externally.
 
 use std::ffi::CStr;
 use std::ffi::c_int;
 use std::ops::BitOr;
 use std::ops::BitOrAssign;
-#[cfg(any(
-    target_os = "solaris",
-    target_os = "illumos",
-    target_os = "android",
-    target_os = "openbsd"
-))]
-use std::sync::Mutex;
 
 use crate::Facility;
 use crate::Severity;
-
-// These libc implementations share mutable state between syslog calls.
-#[cfg(any(
-    target_os = "solaris",
-    target_os = "illumos",
-    target_os = "android",
-    target_os = "openbsd"
-))]
-static SYSLOG_LOCK: Mutex<()> = Mutex::new(());
 
 /// Options passed to POSIX `openlog(3)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -166,13 +155,6 @@ fn native_facility(facility: Facility) -> libc::c_int {
 ///
 /// The C library may retain the identity pointer for subsequent writes.
 pub fn openlog(ident: Option<&'static CStr>, options: LogOptions, facility: Facility) {
-    #[cfg(any(
-        target_os = "solaris",
-        target_os = "illumos",
-        target_os = "android",
-        target_os = "openbsd"
-    ))]
-    let _guard = SYSLOG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let ident = ident.map_or(std::ptr::null(), CStr::as_ptr);
     // SAFETY: ident is null or points to a NUL-terminated string with static lifetime.
     unsafe {
@@ -182,13 +164,6 @@ pub fn openlog(ident: Option<&'static CStr>, options: LogOptions, facility: Faci
 
 /// Closes the process-global syslog connection through `closelog(3)`.
 pub fn closelog() {
-    #[cfg(any(
-        target_os = "solaris",
-        target_os = "illumos",
-        target_os = "android",
-        target_os = "openbsd"
-    ))]
-    let _guard = SYSLOG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     // SAFETY: closelog takes no arguments and operates on libc's process-global state.
     unsafe {
         libc::closelog();
@@ -228,13 +203,6 @@ fn syslog_bytes(facility: Option<Facility>, severity: Severity, message: &[u8]) 
         *dest = if b == 0 { b' ' } else { b };
     }
     let ptr = buf.as_ptr().cast::<libc::c_char>();
-    #[cfg(any(
-        target_os = "solaris",
-        target_os = "illumos",
-        target_os = "android",
-        target_os = "openbsd"
-    ))]
-    let _guard = SYSLOG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     // SAFETY: the constant "%s" format consumes one C string. The buffer is live for
     // the call and its final zero byte follows the entire NUL-sanitized message.
     unsafe {
