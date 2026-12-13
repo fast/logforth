@@ -38,9 +38,7 @@ impl fmt::Display for FormatError {
             FormatErrorKind::InvalidSdId => "invalid structured-data ID",
             FormatErrorKind::DuplicateSdId => "duplicate structured-data ID",
             FormatErrorKind::InvalidSdParamName => "invalid structured-data parameter name",
-            FormatErrorKind::InvalidMessage => {
-                "message starts with a UTF-8 BOM but is not valid UTF-8"
-            }
+            FormatErrorKind::InvalidMessage => "invalid message",
         })
     }
 }
@@ -59,7 +57,7 @@ pub enum FormatErrorKind {
     DuplicateSdId,
     /// A structured-data parameter name is malformed.
     InvalidSdParamName,
-    /// The message starts with a UTF-8 BOM but is not valid UTF-8.
+    /// The message body is malformed.
     InvalidMessage,
 }
 
@@ -450,8 +448,7 @@ pub fn format_rfc3164(
 /// # Errors
 ///
 /// Returns an error for an unrepresentable timestamp, duplicate structured-data
-/// IDs, or a message that starts with a UTF-8 BOM but is not valid UTF-8.
-/// On error the buffer retains its original contents.
+/// IDs, or an invalid message. On error the buffer retains its original contents.
 pub fn format_rfc5424(
     buf: &mut Vec<u8>,
     header: &SyslogHeader,
