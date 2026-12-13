@@ -45,11 +45,13 @@ fn starter_log_custom_layout_filter_and_error_sink_wiring() {
         let error_sink = RecordingErrorSink::default();
         let logger = preset
             .filter(LevelFilter::MoreSevereEqual(Level::Warn))
+            .filter(LevelFilter::MoreVerbose(Level::Fatal))
             .layout(FailingLayout)
             .error_sink(error_sink.clone())
             .try_build()
             .unwrap();
         logforth::info!(logger, "filtered");
+        logforth::fatal!(logger, "filtered");
         assert!(error_sink.errors().is_empty());
         logforth::error!(logger, "layout fails");
         assert_eq!(error_sink.errors().len(), 1);

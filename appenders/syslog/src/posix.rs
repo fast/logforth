@@ -25,11 +25,12 @@ use crate::socket::log_level_to_syslog_severity;
 
 /// An appender that writes through POSIX `syslog(3)`.
 ///
-/// [`crate::SocketSyslog`] formats RFC 3164 or RFC 5424 headers in Rust using [`Record::time`].
+/// [`SocketSyslog`][crate::SocketSyslog] formats RFC 3164 or RFC 5424 headers in Rust using
+/// [`Record::time`].
 /// This appender passes only the priority and message body to libc's `syslog(3)`. The C library
 /// prepends `<PRI>`, the OS timestamp at call time, and the ident and optional `[pid]` configured
-/// through [`crate::posix_openlog`]. When wrapped in `Async`, the header therefore records
-/// the time of the `syslog(3)` call.
+/// through [`posix_openlog`][crate::posix_openlog]. When wrapped in `Async`, the header therefore
+/// records the time of the `syslog(3)` call.
 ///
 /// Without [`PosixSyslogBuilder::layout`], the body contains only [`Record::payload`]. It omits
 /// [`Record::key_values`], [`Context`] entries, and source location.
@@ -69,8 +70,11 @@ impl PosixSyslogBuilder {
     /// Sets the facility passed to `syslog(3)` for each record.
     ///
     /// When unset, the appender passes no per-call facility override. `syslog(3)` inherits the
-    /// default set by [`crate::posix_openlog`], or [`Facility::User`] (`LOG_USER`) if
-    /// `openlog(3)` has not been called.
+    /// default set by [`posix_openlog`][crate::posix_openlog], or [`Facility::User`] (`LOG_USER`)
+    /// if `openlog(3)` has not been called.
+    ///
+    /// [`Facility::Kern`] (`LOG_KERN`) is reserved for kernel messages. Passing it from a user
+    /// process leaves the facility unset, so `syslog(3)` falls back to the process default.
     pub const fn facility(mut self, facility: Facility) -> Self {
         self.appender.facility = Some(facility);
         self

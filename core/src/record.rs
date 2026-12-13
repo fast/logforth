@@ -34,7 +34,7 @@ use crate::str::RefStr;
 /// key-values.
 #[derive(Clone, Debug)]
 pub struct Record<'a> {
-    // the observed time
+    // the event timestamp
     now: SystemTime,
 
     // the metadata
@@ -52,7 +52,7 @@ pub struct Record<'a> {
 }
 
 impl<'a> Record<'a> {
-    /// Returns the timestamp observed when the record was created.
+    /// Returns the timestamp when the record was created (or set via [`RecordBuilder::time`]).
     pub const fn time(&self) -> SystemTime {
         self.now
     }
@@ -268,7 +268,7 @@ impl<'a> RecordBuilder<'a> {
 /// An owned `'static` snapshot of a [`Record`] suitable for sending across threads or channels.
 #[derive(Clone, Debug)]
 pub struct RecordOwned {
-    // the observed time
+    // the event timestamp
     now: SystemTime,
 
     // the metadata
