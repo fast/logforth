@@ -17,11 +17,19 @@
 
 //! Syslog priorities, message formatting, and delivery.
 //!
-//! Combine a [`Facility`] and [`Severity`] to encode the priority of an RFC 3164 or RFC 5424
-//! message. Both formatters append to a caller-owned byte buffer. [`Sender`] delivers these bytes
-//! over datagram sockets or framed, reconnectable streams. [`TcpTlsSender`] supports RFC 5425 TLS
-//! over TCP. On Unix, the `posix` module also provides the process-global
-//! POSIX `syslog(3)` backend.
+//! Encode priorities from [`Facility`] and [`Severity`], format [RFC 3164] ([`format_rfc3164`])
+//! or [RFC 5424] ([`format_rfc5424`]) bytes into a reusable buffer with [`SyslogHeader`], and
+//! deliver them through [`UdpSender`], [`TcpSender`] ([RFC 6587] [`Framing`]), [`TcpTlsSender`]
+//! ([RFC 5425]), or the unified [`Sender`] enum.
+//!
+//! On Unix (`cfg(unix)`), this crate also provides local Unix domain socket senders
+//! (`UnixDatagramSender`, `UnixStreamSender`, `Sender::unix`) and the process-global `posix`
+//! `syslog(3)` module.
+//!
+//! [RFC 3164]: https://datatracker.ietf.org/doc/html/rfc3164
+//! [RFC 5424]: https://datatracker.ietf.org/doc/html/rfc5424
+//! [RFC 5425]: https://datatracker.ietf.org/doc/html/rfc5425
+//! [RFC 6587]: https://datatracker.ietf.org/doc/html/rfc6587
 //!
 //! # Examples
 //!
