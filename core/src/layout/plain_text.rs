@@ -35,6 +35,9 @@ use crate::record::Record;
 /// `filename:line:column` when [`Record::filename`] is set, defaulting an unset line or column to
 /// `0`. The location is omitted when the filename is unset.
 ///
+/// When [`Record::payload`] is `None`, the message is omitted. A present message is written
+/// verbatim after a single space, even if it formats to an empty string.
+///
 /// ```text
 /// 1760092868730397000  ERROR simple: simple.rs:24:5 Hello error!
 /// 1760092868730572000   WARN simple: simple.rs:25:5 Hello warn!
@@ -106,11 +109,8 @@ impl Layout for PlainTextLayout {
             write!(writer, " {file}:{line}:{column}").map_err(make_error)?;
         }
 
-        let msg_start = writer.0.len();
-        writer.0.push(b' ');
-        write!(writer, "{}", record.payload()).map_err(make_error)?;
-        if writer.0.len() == msg_start + 1 {
-            writer.0.pop();
+        if let Some(payload) = record.payload() {
+            write!(writer, " {payload}").map_err(make_error)?;
         }
 
         record.key_values().visit(&mut writer)?;

@@ -37,7 +37,7 @@ use logforth::record::Record;
 #[derive(Debug, Clone)]
 struct CapturedRecord {
     level: Level,
-    message: String,
+    message: Option<String>,
     fields: BTreeMap<String, ValueOwned>,
 }
 
@@ -63,7 +63,7 @@ impl Append for CapturedLogs {
         record.key_values().visit(&mut capture)?;
         let captured = CapturedRecord {
             level: record.level(),
-            message: record.payload().to_string(),
+            message: record.payload().map(|p| p.to_string()),
             fields,
         };
         self.records.lock().unwrap().push(captured);
@@ -105,7 +105,10 @@ fn main() {
     assert_eq!(records.len(), 2);
     let started = &records[0];
     assert_eq!(started.level, Level::Info);
-    assert_eq!(started.message, "Reconciling invoice inv-42");
+    assert_eq!(
+        started.message.as_deref(),
+        Some("Reconciling invoice inv-42")
+    );
     assert_eq!(started.fields["invoice_id"].view().to_str(), Some("inv-42"));
     assert_eq!(started.fields["amount_cents"].view().to_i64(), Some(12500));
     assert_eq!(started.fields["service"].view().to_str(), Some("billing"));
@@ -113,7 +116,7 @@ fn main() {
 
     let retry = &records[1];
     assert_eq!(retry.level, Level::Warn);
-    assert_eq!(retry.message, "Routing retry 2 to canary");
+    assert_eq!(retry.message.as_deref(), Some("Routing retry 2 to canary"));
     assert_eq!(retry.fields["retry_count"].view().to_u64(), Some(2));
     assert_eq!(retry.fields["env"].view().to_str(), Some("canary"));
     println!("Verified {} invoice reconciliation records.", records.len());

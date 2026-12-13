@@ -55,6 +55,14 @@ fn gcl_layout_maps_severity_bands_omits_empty_source_location_and_preserves_pref
         );
     }
 
+    let bare = RecordBuilder::new().time(ts).build();
+    let empty = bare.to_builder().payload(format_args!("")).build();
+    for (record, expected) in [(bare, None), (empty, Some(json!("")))] {
+        let value: serde_json::Value =
+            serde_json::from_str(&format_record(&layout, &record, &())).unwrap();
+        assert_eq!(value.get("message"), expected.as_ref());
+    }
+
     let partial_location = RecordBuilder::new()
         .time(ts)
         .level(Level::Info)

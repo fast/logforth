@@ -83,14 +83,15 @@ fn json_layout_formats_timestamps_precisions_and_location_omission() {
         );
     }
 
-    let unset_location = RecordBuilder::new()
-        .time(ts)
-        .level(Level::Info)
-        .payload(format_args!("ready"))
-        .build();
+    let bare = RecordBuilder::new().time(ts).build();
     assert_eq!(
-        format_record(&zulu, &unset_location, &()),
-        r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO","message":"ready"}"#,
+        format_record(&zulu, &bare, &()),
+        r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO"}"#,
+    );
+    let empty = bare.to_builder().payload(format_args!("")).build();
+    assert_eq!(
+        format_record(&zulu, &empty, &()),
+        r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO","message":""}"#,
     );
 }
 

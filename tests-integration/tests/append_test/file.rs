@@ -37,7 +37,9 @@ struct PayloadLayout;
 
 impl Layout for PayloadLayout {
     fn format(&self, record: &Record, _: &dyn Context, buf: &mut Vec<u8>) -> Result<(), Error> {
-        write!(buf, "{}", record.payload()).unwrap();
+        if let Some(payload) = record.payload() {
+            write!(buf, "{payload}").unwrap();
+        }
         Ok(())
     }
 }
