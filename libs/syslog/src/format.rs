@@ -21,7 +21,7 @@ use crate::Facility;
 use crate::Severity;
 
 /// A failure to encode a syslog message or structured-data field.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct FormatError(FormatErrorKind);
 
 impl FormatError {

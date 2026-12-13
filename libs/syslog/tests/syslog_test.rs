@@ -42,13 +42,13 @@ fn standard_codes_names_and_priorities_round_trip() {
         let facility = Facility::from_code(code).unwrap();
         assert_eq!(facility.code(), code);
         assert_eq!(facility.to_string(), name);
-        assert_eq!(name.to_uppercase().parse(), Ok(facility));
+        assert_eq!(name.to_uppercase().parse::<Facility>().unwrap(), facility);
         let header = SyslogHeader::empty().with_facility(facility);
         for (rank, name) in (0u8..).zip(severities.split_whitespace()) {
             let severity = Severity::from_code(rank).unwrap();
             assert_eq!(severity.code(), rank);
             assert_eq!(severity.to_string(), name);
-            assert_eq!(name.to_uppercase().parse(), Ok(severity));
+            assert_eq!(name.to_uppercase().parse::<Severity>().unwrap(), severity);
             let pri = code * 8 + rank;
             assert_eq!(facility.priority(severity), pri);
             let mut buf = Vec::new();
@@ -66,7 +66,7 @@ fn standard_codes_names_and_priorities_round_trip() {
         ("LogAlert", Facility::LogAlert),
         ("Cron2", Facility::Clock),
     ] {
-        assert_eq!(alias.parse(), Ok(expected));
+        assert_eq!(alias.parse::<Facility>().unwrap(), expected);
     }
     for (alias, expected) in [
         ("Emergency", Severity::Emergency),
@@ -76,7 +76,7 @@ fn standard_codes_names_and_priorities_round_trip() {
         ("Warn", Severity::Warning),
         ("Informational", Severity::Informational),
     ] {
-        assert_eq!(alias.parse(), Ok(expected));
+        assert_eq!(alias.parse::<Severity>().unwrap(), expected);
     }
     let _: ParseError = "unknown".parse::<Facility>().unwrap_err();
     let _: ParseError = "unknown".parse::<Severity>().unwrap_err();
