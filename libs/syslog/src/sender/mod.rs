@@ -397,6 +397,7 @@ impl TcpTlsSender {
     ///         let mut conn = ClientConnection::new(Arc::clone(&config), name.clone())
     ///             .map_err(io::Error::other)?;
     ///         conn.complete_io(&mut tcp)?;
+    ///         // Wrap StreamOwned to send TLS close_notify on drop for RFC 5425 §4.4 compliance.
     ///         Ok(StreamOwned::new(conn, tcp))
     ///     })
     /// }
