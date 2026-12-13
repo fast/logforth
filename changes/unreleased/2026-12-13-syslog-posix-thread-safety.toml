@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "`posix::{openlog, syslog, closelog}` now rely on the target C library's POSIX thread-safety contract instead of synchronizing calls internally; callers on platforms whose C library does not synchronize process-global `syslog(3)` state must serialize concurrent calls externally." },
+]
+crates = ["logforth-syslog"]
