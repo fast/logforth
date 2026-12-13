@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![deny(missing_docs)]
+
 //! OpenTelemetry Logs integration for Logforth.
 //!
 //! [`OpenTelemetryLog`] sends each [`Record`] to its [`SdkLoggerProvider`] as an [`SdkLogRecord`].
@@ -70,9 +73,6 @@
 //! provider.shutdown()?;
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
-
-#![cfg_attr(docsrs, feature(doc_cfg))]
-#![deny(missing_docs)]
 
 pub extern crate opentelemetry;
 pub extern crate opentelemetry_sdk;

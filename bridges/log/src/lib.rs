@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![deny(missing_docs)]
+
 //! [`LogBridge`] adapts a [`Logger`] to [`log::Log`], forwarding records from the [`log`] facade
 //! into a Logforth pipeline.
 //!
@@ -73,9 +76,6 @@
 //! To use `log::info!(logger: bridge, ...)` without installing a global logger, also raise the
 //! process-wide [`log::max_level()`] (default `Off`), for example with
 //! `log::set_max_level(log::max_level().max(bridge.max_level()))`.
-
-#![cfg_attr(docsrs, feature(doc_cfg))]
-#![deny(missing_docs)]
 
 pub extern crate log;
 

@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![deny(missing_docs)]
+
 //! Composable asynchronous [`Append`] decorator backed by a dedicated worker thread.
 //!
 //! [`Async`] skips records whose level is disabled by every downstream appender. For other records,
@@ -52,9 +55,6 @@
 //! logforth_core::info!(logger, ["port" = 8080], "server started");
 //! # Ok::<(), logforth_core::error::Error>(())
 //! ```
-
-#![cfg_attr(docsrs, feature(doc_cfg))]
-#![deny(missing_docs)]
 
 use std::any::Any;
 use std::num::NonZeroUsize;

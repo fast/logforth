@@ -12,6 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#![no_std]
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![deny(missing_docs)]
+
 //! Dependency-free [`logfmt`](https://brandur.org/logfmt) (`key=value`) encoder and decoder.
 //!
 //! Create an [`Encoder`] with `Encoder::new(&mut buf)` for each record. It appends space-separated
@@ -56,10 +60,6 @@
 //! );
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
-
-#![no_std]
-#![cfg_attr(docsrs, feature(doc_cfg))]
-#![deny(missing_docs)]
 
 extern crate alloc;
 

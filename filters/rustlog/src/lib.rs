@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![deny(missing_docs)]
+
 //! Prefix and fallback log filtering compatible with `RUST_LOG` directive syntax.
 //!
 //! [`RustLogFilter`] implements [`Filter`] using an unmatched fallback [`LevelFilter`] and zero or
@@ -75,9 +78,6 @@
 //! # drop(logger);
 //! # Ok::<(), logforth_core::error::Error>(())
 //! ```
-
-#![cfg_attr(docsrs, feature(doc_cfg))]
-#![deny(missing_docs)]
 
 use std::collections::BTreeMap;
 use std::env::VarError;

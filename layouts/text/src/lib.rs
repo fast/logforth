@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![deny(missing_docs)]
+
 //! Human-readable text layout with timezone-aware timestamps and optional ANSI colors.
 //!
 //! [`TextLayout`] implements [`Layout`] by rendering:
@@ -47,9 +50,6 @@
 //!
 //! logforth_core::info!(logger, ["port" = 8080], "server started");
 //! ```
-
-#![cfg_attr(docsrs, feature(doc_cfg))]
-#![deny(missing_docs)]
 
 pub extern crate anstyle;
 pub extern crate jiff;

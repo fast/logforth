@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![deny(missing_docs)]
+
 //! Single-line JSON layout for [Google Cloud Structured Logging].
 //!
 //! [`GoogleCloudLoggingLayout`] implements [`Layout`] by serializing each [`Record`] and its
@@ -50,9 +53,6 @@
 //!
 //! logforth_core::info!(logger, ["env" = "prod", "port" = 8080], "server started");
 //! ```
-
-#![cfg_attr(docsrs, feature(doc_cfg))]
-#![deny(missing_docs)]
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;

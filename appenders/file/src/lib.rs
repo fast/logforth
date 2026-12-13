@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![deny(missing_docs)]
+
 //! File appender for writing log records to a single file or rotating segment files.
 //!
 //! [`File`] formats each record with a configured [`Layout`](logforth_core::layout::Layout),
@@ -92,9 +95,6 @@
 //! # drop(logger);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
-
-#![cfg_attr(docsrs, feature(doc_cfg))]
-#![deny(missing_docs)]
 
 pub extern crate jiff;
 

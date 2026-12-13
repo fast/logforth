@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![deny(missing_docs)]
+
 //! Core pipeline primitives, structured records, and extension traits for Logforth.
 //!
 //! `logforth-core` defines the foundational contracts shared across the Logforth ecosystem with
@@ -81,9 +84,6 @@
 //! - **Non-panicking operational errors**: Runtime formatting and I/O failures return
 //!   [`error::Error`] and route to the active [`error::ErrorSink`] rather than crashing the host
 //!   application.
-
-#![cfg_attr(docsrs, feature(doc_cfg))]
-#![deny(missing_docs)]
 
 pub mod append;
 pub mod context;

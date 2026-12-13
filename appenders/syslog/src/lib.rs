@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![deny(missing_docs)]
+
 //! [`SocketSyslog`] defaults to [RFC 5424] over UDP (including broadcast), TCP, and TLS over TCP.
 //! Unix domain sockets default to [RFC 3164] with timestamps in the system local time zone and
 //! the hostname omitted. On Unix, `PosixSyslog` delivers records through the process-wide
@@ -114,9 +117,6 @@
 //! logforth_core::info!(logger, "server started");
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
-
-#![cfg_attr(docsrs, feature(doc_cfg))]
-#![deny(missing_docs)]
 
 pub extern crate jiff;
 

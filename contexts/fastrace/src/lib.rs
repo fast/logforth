@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![deny(missing_docs)]
+
 //! Context integration with [`fastrace`].
 //!
 //! [`FastraceContext`] checks for an active local [`fastrace`] span on the current thread.
@@ -43,9 +46,6 @@
 //! let _guard = root.set_local_parent();
 //! logforth_core::info!(logger, "inside span");
 //! ```
-
-#![cfg_attr(docsrs, feature(doc_cfg))]
-#![deny(missing_docs)]
 
 use fastrace::collector::SpanContext;
 use logforth_core::context::Context;

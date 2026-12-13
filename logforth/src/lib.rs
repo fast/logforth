@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![deny(missing_docs)]
+
 //! Composable structured logging pipelines for Rust.
 //!
 //! Emit structured events through a [`Logger`] handle. Filters and contexts on the logger
@@ -104,9 +107,6 @@
 //! | `starter-log`                 | `starter_log` presets with the `log` bridge, `RUST_LOG` filter, text and JSON layouts, and file output |
 //!
 //! [`log`]: https://docs.rs/log/0.4.35/log/
-
-#![cfg_attr(docsrs, feature(doc_cfg))]
-#![deny(missing_docs)]
 
 pub use logforth_core::Logger;
 pub use logforth_core::LoggerBuilder;
