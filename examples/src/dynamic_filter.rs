@@ -47,15 +47,12 @@ impl Filter for DebugRequestFilter {
 
     fn filter(&self, record: &Record, ctx: &dyn Context) -> FilterResult {
         let mut debug_enabled = false;
-        let result = ctx.visit(&mut |key: KeyView, value: ValueView| {
+        let _ = ctx.visit(&mut |key: KeyView, value: ValueView| {
             if key.as_str() == "debug" && value.to_bool() == Some(true) {
                 debug_enabled = true;
             }
             Ok(())
         });
-        if result.is_err() {
-            return FilterResult::Neutral;
-        }
         if debug_enabled && record.level() >= Level::Debug {
             FilterResult::Accept
         } else {
