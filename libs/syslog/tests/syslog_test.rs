@@ -25,7 +25,7 @@ use logforth_syslog::ParseError;
 use logforth_syslog::SdElement;
 use logforth_syslog::SdParam;
 use logforth_syslog::Severity;
-use logforth_syslog::SyslogContext;
+use logforth_syslog::SyslogHeader;
 use logforth_syslog::TcpTlsSender;
 use logforth_syslog::UdpSender;
 use logforth_syslog::UtcOffset;
@@ -43,7 +43,7 @@ fn standard_codes_names_and_priorities_round_trip() {
         assert_eq!(facility.code(), code);
         assert_eq!(facility.to_string(), name);
         assert_eq!(name.to_uppercase().parse(), Ok(facility));
-        let context = SyslogContext::empty().with_facility(facility);
+        let header = SyslogHeader::empty().with_facility(facility);
         for (rank, name) in (0u8..).zip(severities.split_whitespace()) {
             let severity = Severity::from_code(rank).unwrap();
             assert_eq!(severity.code(), rank);
@@ -52,7 +52,7 @@ fn standard_codes_names_and_priorities_round_trip() {
             let pri = code * 8 + rank;
             assert_eq!(facility.priority(severity), pri);
             let mut buf = Vec::new();
-            format_rfc5424(&mut buf, &context, severity, UNIX_EPOCH, None, &[], b"").unwrap();
+            format_rfc5424(&mut buf, &header, severity, UNIX_EPOCH, None, &[], b"").unwrap();
             assert!(buf.starts_with(format!("<{pri}>1 ").as_bytes()));
         }
     }
@@ -84,11 +84,11 @@ fn standard_codes_names_and_priorities_round_trip() {
 
 #[test]
 fn rfc3164_local_time_and_optional_header_fields() {
-    let empty = SyslogContext::empty();
+    let empty = SyslogHeader::empty();
     let app = empty.clone().with_app_name("app");
     let daemon = app.clone().with_proc_id("777");
     let long_tag = format!(":a[b]{}", "x".repeat(40));
-    for (context, suffix) in [
+    for (header, suffix) in [
         (daemon.clone().with_hostname("host"), "host app[777]: msg"),
         (daemon, "app[777]: msg"),
         (app, "app: msg"),
@@ -110,7 +110,7 @@ fn rfc3164_local_time_and_optional_header_fields() {
             let mut buf = Vec::new();
             format_rfc3164(
                 &mut buf,
-                &context,
+                &header,
                 Severity::Notice,
                 UNIX_EPOCH + Duration::from_secs(seconds),
                 offset,
@@ -125,7 +125,7 @@ fn rfc3164_local_time_and_optional_header_fields() {
 #[test]
 fn rfc5424_filters_header_fields_and_escapes_structured_data() {
     let field = format!(" \né{}\x7f", "x".repeat(256));
-    let context = SyslogContext::empty()
+    let header = SyslogHeader::empty()
         .with_hostname(&field)
         .with_app_name(&field)
         .with_proc_id(&field);
@@ -145,7 +145,7 @@ fn rfc5424_filters_header_fields_and_escapes_structured_data() {
     let mut buf = Vec::new();
     format_rfc5424(
         &mut buf,
-        &context,
+        &header,
         Severity::Notice,
         UNIX_EPOCH + Duration::from_nanos(123_456_789),
         Some(&field),
@@ -183,7 +183,7 @@ fn invalid_structured_data_and_timestamps_preserve_previous_output() {
     let mut buf = b"previous record".to_vec();
     let err = format_rfc5424(
         &mut buf,
-        &SyslogContext::empty(),
+        &SyslogHeader::empty(),
         Severity::Notice,
         UNIX_EPOCH,
         None,
@@ -194,7 +194,7 @@ fn invalid_structured_data_and_timestamps_preserve_previous_output() {
     assert_eq!(err.kind(), FormatErrorKind::DuplicateSdId);
     assert_eq!(buf, b"previous record");
 
-    let context = SyslogContext::empty();
+    let header = SyslogHeader::empty();
     for offset in [
         Duration::from_secs(62_167_219_201),
         Duration::new(62_167_219_200, 1_000),
@@ -204,7 +204,7 @@ fn invalid_structured_data_and_timestamps_preserve_previous_output() {
         };
         let err = format_rfc3164(
             &mut buf,
-            &context,
+            &header,
             Severity::Notice,
             time,
             UtcOffset::UTC,
@@ -215,7 +215,7 @@ fn invalid_structured_data_and_timestamps_preserve_previous_output() {
         assert_eq!(buf, b"previous record");
         let err = format_rfc5424(
             &mut buf,
-            &context,
+            &header,
             Severity::Notice,
             time,
             None,
@@ -239,7 +239,7 @@ fn utc_offset_bounds() {
 
 #[test]
 fn civil_timestamp_boundaries() {
-    let context = SyslogContext::empty();
+    let header = SyslogHeader::empty();
     let year_zero = UNIX_EPOCH.checked_sub(Duration::from_secs(62_167_219_200));
     let year_10000 = UNIX_EPOCH.checked_add(Duration::from_secs(253_402_300_800));
     let last = year_10000.and_then(|t| t.checked_sub(Duration::from_micros(1)));
@@ -264,12 +264,12 @@ fn civil_timestamp_boundaries() {
     ] {
         let Some(time) = time else { continue };
         let mut buf = Vec::new();
-        format_rfc5424(&mut buf, &context, Severity::Notice, time, None, &[], b"").unwrap();
+        format_rfc5424(&mut buf, &header, Severity::Notice, time, None, &[], b"").unwrap();
         assert_eq!(buf, format!("<13>1 {timestamp} - - - - -").as_bytes());
         buf.clear();
         format_rfc3164(
             &mut buf,
-            &context,
+            &header,
             Severity::Notice,
             time,
             UtcOffset::UTC,
@@ -283,7 +283,7 @@ fn civil_timestamp_boundaries() {
     if let Some(year_10000) = year_10000 {
         let err = format_rfc5424(
             &mut buf,
-            &context,
+            &header,
             Severity::Notice,
             year_10000,
             None,
@@ -298,7 +298,7 @@ fn civil_timestamp_boundaries() {
         let Some(time) = time else { continue };
         let offset = UtcOffset::from_seconds(seconds).unwrap();
         let err =
-            format_rfc3164(&mut buf, &context, Severity::Notice, time, offset, b"").unwrap_err();
+            format_rfc3164(&mut buf, &header, Severity::Notice, time, offset, b"").unwrap_err();
         assert_eq!(err.kind(), FormatErrorKind::TimestampOutOfRange);
         assert_eq!(buf, b"previous record");
     }
@@ -316,7 +316,7 @@ fn rfc5424_marks_only_unmarked_utf8_and_omits_absent_message() {
         let mut buf = Vec::new();
         format_rfc5424(
             &mut buf,
-            &SyslogContext::empty(),
+            &SyslogHeader::empty(),
             Severity::Notice,
             UNIX_EPOCH,
             None,

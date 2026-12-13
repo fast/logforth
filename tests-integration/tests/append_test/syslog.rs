@@ -29,7 +29,7 @@ use logforth::append::syslog::Facility;
 use logforth::append::syslog::Framing;
 use logforth::append::syslog::SocketSyslog;
 use logforth::append::syslog::SocketSyslogBuilder;
-use logforth::append::syslog::SyslogContext;
+use logforth::append::syslog::SyslogHeader;
 use logforth::append::syslog::SyslogFormat;
 use logforth::append::syslog::jiff::tz::TimeZone;
 use logforth::context::Context;
@@ -43,8 +43,8 @@ use logforth::record::RecordBuilder;
 
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
 
-fn billing_context() -> SyslogContext {
-    SyslogContext::empty()
+fn billing_header() -> SyslogHeader {
+    SyslogHeader::empty()
         .with_facility(Facility::Local0)
         .with_hostname("node-1")
         .with_app_name("billing")
@@ -65,7 +65,7 @@ fn syslog_udp_formats_rfc3164_and_rfc5424_across_severity_bands() {
     let appender: SocketSyslog = SocketSyslogBuilder::udp(addr)
         .unwrap()
         .format(SyslogFormat::Rfc3164(TimeZone::UTC))
-        .header(billing_context())
+        .header(billing_header())
         .build();
 
     for (level, code) in [
@@ -99,10 +99,10 @@ fn syslog_udp_formats_rfc3164_and_rfc5424_across_severity_bands() {
         );
     }
 
-    for (context, prefix, suffix) in [
-        (SyslogContext::empty(), "<14>1 ", " - - - - - rfc5424-body"),
+    for (header, prefix, suffix) in [
+        (SyslogHeader::empty(), "<14>1 ", " - - - - - rfc5424-body"),
         (
-            billing_context(),
+            billing_header(),
             "<134>1 ",
             " node-1 billing 777 - - rfc5424-body",
         ),
@@ -110,7 +110,7 @@ fn syslog_udp_formats_rfc3164_and_rfc5424_across_severity_bands() {
         let client = UdpSocket::bind("127.0.0.1:0").unwrap();
         client.connect(addr).unwrap();
         let appender = SocketSyslogBuilder::udp_socket(client)
-            .header(context)
+            .header(header)
             .build();
         appender
             .append(
@@ -143,7 +143,7 @@ fn syslog_delivers_nested_records_from_display() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let appender = SocketSyslogBuilder::tcp(listener.local_addr().unwrap())
         .unwrap()
-        .header(billing_context())
+        .header(billing_header())
         .build();
     let logger = LoggerBuilder::new().append(appender).build();
     let (done, completed) = mpsc::channel();
@@ -188,7 +188,7 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_propagates_layout_error
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let appender = SocketSyslogBuilder::tcp(listener.local_addr().unwrap())
         .unwrap()
-        .header(billing_context())
+        .header(billing_header())
         .layout(JsonLayout::new().utc())
         .build();
     let (stream, client_addr) = listener.accept().unwrap();
@@ -233,7 +233,7 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_propagates_layout_error
     ] {
         let appender = SocketSyslogBuilder::tcp(addr)
             .unwrap()
-            .header(billing_context())
+            .header(billing_header())
             .framing(Framing::LineFeed)
             .format(format)
             .layout(InvalidUtf8)
@@ -266,7 +266,7 @@ fn tls_delivers_octet_counted_rfc5424_records_and_wraps_handshake_errors() {
     let addr = listener.local_addr().unwrap();
     let appender = SocketSyslogBuilder::tcp_tls(addr, |tcp| Ok(io::BufWriter::new(tcp)))
         .unwrap()
-        .header(billing_context())
+        .header(billing_header())
         .build();
     let record = RecordBuilder::new()
         .time(UNIX_EPOCH)
@@ -335,12 +335,12 @@ mod unix {
             .read_until(b'\0', &mut bytes)
             .unwrap();
         let message = std::str::from_utf8(&bytes).unwrap();
-        let context = SyslogContext::from_system();
+        let header = SyslogHeader::from_system();
         let suffix = format!(
             " {} {} {} - - stream message\0",
-            context.hostname().unwrap_or("-"),
-            context.app_name().unwrap_or("-"),
-            context.proc_id().unwrap_or("-")
+            header.hostname().unwrap_or("-"),
+            header.app_name().unwrap_or("-"),
+            header.proc_id().unwrap_or("-")
         );
         assert!(
             message.starts_with("<14>1 ") && message.ends_with(&suffix),

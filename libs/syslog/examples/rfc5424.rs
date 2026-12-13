@@ -28,7 +28,7 @@ use logforth_syslog::Framing;
 use logforth_syslog::SdElement;
 use logforth_syslog::SdParam;
 use logforth_syslog::Severity;
-use logforth_syslog::SyslogContext;
+use logforth_syslog::SyslogHeader;
 use logforth_syslog::TcpSender;
 use logforth_syslog::format_rfc5424;
 
@@ -56,7 +56,7 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             }
         });
 
-        let context = SyslogContext::empty()
+        let header = SyslogHeader::empty()
             .with_facility(Facility::Local0)
             .with_hostname("payments-01")
             .with_app_name("payment-worker")
@@ -78,7 +78,7 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             message.clear();
             format_rfc5424(
                 &mut message,
-                &context,
+                &header,
                 Severity::Notice,
                 SystemTime::now(),
                 Some("payment"),

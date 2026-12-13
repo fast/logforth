@@ -26,13 +26,13 @@
 //! use std::time::UNIX_EPOCH;
 //!
 //! use logforth_syslog::Severity;
-//! use logforth_syslog::SyslogContext;
+//! use logforth_syslog::SyslogHeader;
 //! use logforth_syslog::format_rfc5424;
 //!
 //! let mut buf = Vec::new();
 //! format_rfc5424(
 //!     &mut buf,
-//!     &SyslogContext::empty(),
+//!     &SyslogHeader::empty(),
 //!     Severity::Notice,
 //!     UNIX_EPOCH,
 //!     None,
@@ -58,7 +58,7 @@ pub use self::format::FormatError;
 pub use self::format::FormatErrorKind;
 pub use self::format::SdElement;
 pub use self::format::SdParam;
-pub use self::format::SyslogContext;
+pub use self::format::SyslogHeader;
 pub use self::format::UtcOffset;
 pub use self::format::format_rfc3164;
 pub use self::format::format_rfc5424;

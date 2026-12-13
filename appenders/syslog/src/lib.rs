@@ -74,7 +74,7 @@
 //! # Message format, body layout, and severity mapping
 //!
 //! [`SocketSyslog`] formats the RFC 3164 or RFC 5424 header in Rust using
-//! [`Record::time`](logforth_core::record::Record::time) and [`SyslogContext`].
+//! [`Record::time`](logforth_core::record::Record::time) and [`SyslogHeader`].
 //! With [`SyslogFormat::Rfc5424`], `MSGID` and `STRUCTURED-DATA` are always `-`.
 //! On Unix, `PosixSyslog` passes only the priority and message body to libc's `syslog(3)`.
 //! The C library prepends `<PRI>`, a timestamp from the OS clock, and the ident and optional
@@ -124,7 +124,7 @@ pub use logforth_syslog::Facility;
 pub use logforth_syslog::Framing;
 pub use logforth_syslog::ParseError;
 pub use logforth_syslog::Severity;
-pub use logforth_syslog::SyslogContext;
+pub use logforth_syslog::SyslogHeader;
 #[cfg(unix)]
 pub use logforth_syslog::posix::LogOptions as PosixSyslogOptions;
 #[cfg(unix)]
