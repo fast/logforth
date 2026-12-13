@@ -15,10 +15,9 @@
 //! How to export structured logs and active trace context to OpenTelemetry?
 //!
 //! Build an `SdkLoggerProvider` with a batch exporter and a service resource. Pass the payment
-//! scope and provider to `OpenTelemetryLog::new`, then add `FastraceContext` to the logger
-//! to attach the active span's trace context.
-//! Retain a `provider` clone and call `provider.shutdown()` before exit to flush the batch and
-//! shut down the exporter.
+//! scope and provider to `OpenTelemetryLog::new`, then add `FastraceContext` to the logger to
+//! attach the active span's trace context. Retain a `provider` clone and call `provider.shutdown()`
+//! before exit to flush the batch and shut down the exporter.
 
 use fastrace::Span;
 use fastrace::collector::SpanContext;

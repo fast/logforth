@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![deny(missing_docs)]
+
 //! Appender integration with [`fastrace`].
 //!
 //! [`FastraceEvent`] records log events onto the active thread-local [`fastrace`] span via
@@ -57,9 +60,6 @@
 //!
 //! fastrace::flush();
 //! ```
-
-#![cfg_attr(docsrs, feature(doc_cfg))]
-#![deny(missing_docs)]
 
 use std::borrow::Cow;
 

@@ -12,13 +12,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![deny(missing_docs)]
+
 //! Core pipeline primitives, structured records, and extension traits for Logforth.
 //!
 //! `logforth-core` defines the foundational contracts shared across the Logforth ecosystem with
-//! zero mandatory third-party dependencies: explicit [`Logger`] channels, [`Record`](record::Record)
-//! metadata and payloads, [`kv`] structured fields, native logging macros, and the
-//! five extension traits ([`filter::Filter`], [`context::Context`], [`layout::Layout`],
-//! [`append::Append`], and [`error::ErrorSink`]).
+//! zero mandatory third-party dependencies: explicit [`Logger`] channels,
+//! [`Record`](record::Record) metadata and messages, [`kv`] structured fields, native logging
+//! macros, and the five extension traits ([`filter::Filter`], [`context::Context`],
+//! [`layout::Layout`], [`append::Append`], and [`error::ErrorSink`]).
 //!
 //! Most applications can use the `logforth` facade crate, which re-exports this crate alongside
 //! optional appender, layout, filter, context, and bridge crates. Depend on `logforth-core`
@@ -66,8 +69,8 @@
 //! | Appending   | [`append::Append`], [`append::Stdout`], [`append::Stderr`], [`append::Testing`]                                                 | Deliver structured records or formatted byte streams to output destinations.         |
 //! | Errors      | [`error::Error`], [`error::ErrorSink`], [`error::StderrErrorSink`], [`error::BlackHoleErrorSink`]                               | Propagate operational errors into best-effort terminal sinks without panic.          |
 //!
-//! The logging macros preserve string literal values in key-values
-//! across owned snapshots. Use [`kv::static_str`] to preserve a static string supplied by name.
+//! The logging macros preserve string literal values in key-values across owned snapshots. Use
+//! [`kv::static_str`] to preserve a static string supplied by name.
 //!
 //! # Pipeline and safety contracts
 //!
@@ -81,9 +84,6 @@
 //! - **Non-panicking operational errors**: Runtime formatting and I/O failures return
 //!   [`error::Error`] and route to the active [`error::ErrorSink`] rather than crashing the host
 //!   application.
-
-#![cfg_attr(docsrs, feature(doc_cfg))]
-#![deny(missing_docs)]
 
 pub mod append;
 pub mod context;

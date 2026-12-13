@@ -20,10 +20,9 @@
 //!
 //! Most applications do **not** need to depend on `logforth-bridge-log` or construct [`LogBridge`]
 //! directly. Prefer the [`logforth`](https://docs.rs/logforth/0.32.0/logforth/) facade crate with
-//! the `starter-log` feature.
-//! Its [`logforth::starter_log`] module provides `RUST_LOG`-driven presets (`stdout()`,
-//! `stderr()`, and `testing()`) and adds `.install()` and `.try_install()` directly to
-//! `LoggerBuilder` and `Logger`.
+//! the `starter-log` feature. Its [`logforth::starter_log`] module provides `RUST_LOG`-driven
+//! presets (`stdout()`, `stderr()`, and `testing()`) and adds `.install()` and `.try_install()`
+//! directly to `LoggerBuilder` and `Logger`.
 //!
 //! Use `logforth-bridge-log` when composing split `logforth-*` crates on top of `logforth-core`
 //! without the `logforth` facade, or when passing an explicit [`LogBridge`] to

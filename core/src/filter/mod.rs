@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Filters for selecting or promoting log records in a pipeline or a [`Filtered`](crate::append::Filtered) appender.
+//! Filters for selecting or promoting log records in a pipeline or a
+//! [`Filtered`](crate::append::Filtered) appender.
 //!
 //! Each chain evaluates its filters in registration order until one accepts or rejects the record.
 //! An empty chain or a chain of neutral decisions accepts the record. Pipelines and filtered
@@ -49,7 +50,8 @@ pub enum LevelHint {
     MayAccept,
 }
 
-/// A filter applied to log records in a pipeline or a [`Filtered`](crate::append::Filtered) appender.
+/// A filter applied to log records in a pipeline or a
+/// [`Filtered`](crate::append::Filtered) appender.
 pub trait Filter: fmt::Debug + Send + Sync + 'static {
     /// Returns an upper bound on [`Filter::filter`] for every record at `level`.
     ///

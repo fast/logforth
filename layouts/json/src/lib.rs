@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![deny(missing_docs)]
+
 //! Single-line JSON layout for formatting structured log records.
 //!
 //! [`JsonLayout`] formats each [`Record`] as a single-line JSON object containing:
@@ -44,9 +47,6 @@
 //!
 //! logforth_core::info!(logger, ["port" = 8080], "server started");
 //! ```
-
-#![cfg_attr(docsrs, feature(doc_cfg))]
-#![deny(missing_docs)]
 
 pub extern crate jiff;
 

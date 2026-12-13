@@ -12,12 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![deny(missing_docs)]
+
 //! Syslog priorities, message formatting, and delivery.
 //!
-//! Combine a [`Facility`] and [`Severity`] to encode the priority of an RFC 3164 or
-//! RFC 5424 message. Both formatters append to a caller-owned byte buffer. [`Sender`]
-//! delivers these bytes over datagram sockets or framed, reconnectable streams. [`TcpTlsSender`]
-//! supports RFC 5425 TLS over TCP. On Unix, the `posix` module also provides the process-global
+//! Combine a [`Facility`] and [`Severity`] to encode the priority of an RFC 3164 or RFC 5424
+//! message. Both formatters append to a caller-owned byte buffer. [`Sender`] delivers these bytes
+//! over datagram sockets or framed, reconnectable streams. [`TcpTlsSender`] supports RFC 5425 TLS
+//! over TCP. On Unix, the `posix` module also provides the process-global
 //! POSIX `syslog(3)` backend.
 //!
 //! # Examples
@@ -42,9 +45,6 @@
 //! assert_eq!(buf, b"<13>1 1970-01-01T00:00:00.000000Z - - - - - ready");
 //! # Ok::<(), logforth_syslog::FormatError>(())
 //! ```
-
-#![cfg_attr(docsrs, feature(doc_cfg))]
-#![deny(missing_docs)]
 
 #[cfg(unix)]
 #[expect(

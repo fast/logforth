@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![deny(missing_docs)]
+
 //! Human-readable text layout with timezone-aware timestamps and optional ANSI colors.
 //!
 //! [`TextLayout`] implements [`Layout`] by rendering:
@@ -47,9 +50,6 @@
 //!
 //! logforth_core::info!(logger, ["port" = 8080], "server started");
 //! ```
-
-#![cfg_attr(docsrs, feature(doc_cfg))]
-#![deny(missing_docs)]
 
 pub extern crate anstyle;
 pub extern crate jiff;
@@ -103,8 +103,8 @@ pub mod color;
 /// omitted when the filename is unset or [`TextLayout::no_file`] is set.
 ///
 /// [`TextLayout::precision`] defaults to `6` for microseconds, and [`TextLayout::timezone`]
-/// defaults to [`TimeZone::system`]. Use [`TextLayout::utc`] for UTC timestamps.
-/// Use [`TextLayout::no_timestamp`] to hide timestamps.
+/// defaults to [`TimeZone::system`]. Use [`TextLayout::utc`] for UTC timestamps. Use
+/// [`TextLayout::no_timestamp`] to hide timestamps.
 ///
 /// # Errors
 ///

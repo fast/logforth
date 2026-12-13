@@ -12,14 +12,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#![no_std]
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![deny(missing_docs)]
+
 //! Dependency-free [`logfmt`](https://brandur.org/logfmt) (`key=value`) encoder and decoder.
 //!
 //! Create an [`Encoder`] with `Encoder::new(&mut buf)` for each record. It appends space-separated
-//! fields to the buffer. For multi-line streams, append `b'\n'` after each record.
-//! The encoder strips whitespace, control characters, `=`, and `"` from keys and returns
+//! fields to the buffer. For multi-line streams, append `b'\n'` after each record. The encoder
+//! strips whitespace, control characters, `=`, and `"` from keys and returns
 //! [`EncodeErrorKind::InvalidKey`] if nothing remains. String values containing any of these
-//! characters and the literal string `"null"` are quoted. [`Encoder::encode_null`] writes an
-//! unquoted `null`.
+//! characters and the literal string `"null"` are quoted.
+//! [`Encoder::encode_null`] writes an unquoted `null`.
 //!
 //! [`Decoder::new(line)`][Decoder::new] yields `Result<(&str, Cow<str>), DecodeError>`.
 //! Keys and unescaped values borrow from the input. Quoted values with escapes are unescaped
@@ -56,10 +60,6 @@
 //! );
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
-
-#![no_std]
-#![cfg_attr(docsrs, feature(doc_cfg))]
-#![deny(missing_docs)]
 
 extern crate alloc;
 

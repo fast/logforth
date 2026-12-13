@@ -3,6 +3,5 @@ changes = [
 ]
 crates = [
   "logforth-append-opentelemetry",
-  "logforth-context-fastrace",
   "logforth-layout-google-cloud-logging",
 ]

@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![deny(missing_docs)]
+
 //! Runtime-agnostic task-local context for [`Future`]s.
 //!
 //! [`FutureExt::with_task_local_context`] wraps a [`Future`] in a [`TaskLocalFuture`]. Its
@@ -49,9 +52,6 @@
 //! let mut cx = task::Context::from_waker(Waker::noop());
 //! assert_eq!(pin!(fut).poll(&mut cx), Poll::Ready(()));
 //! ```
-
-#![cfg_attr(docsrs, feature(doc_cfg))]
-#![deny(missing_docs)]
 
 use std::cell::RefCell;
 use std::pin::Pin;
