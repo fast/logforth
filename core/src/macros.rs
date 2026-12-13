@@ -59,7 +59,7 @@ pub mod __private {
         level: Level,
         loc: &'static Location,
         kvs: &[(Key<'_>, Value<'_>)],
-        payload: Option<fmt::Arguments<'_>>,
+        message: Option<fmt::Arguments<'_>>,
     ) {
         let record = RecordBuilder::new()
             .level(level)
@@ -68,7 +68,7 @@ pub mod __private {
             .line(Some(loc.line))
             .column(Some(loc.column))
             .key_values(KeyValues::from(kvs))
-            .payload(payload)
+            .message(message)
             .build();
         logger.log(&record);
     }
@@ -110,7 +110,7 @@ macro_rules! __log_impl {
     (@entry $logger:expr, $level:expr, $kv:tt, $($arg:tt)+) => {
         $crate::__log_impl!(@emit $logger, $level, $kv, ::core::option::Option::Some(::core::format_args!($($arg)+)))
     };
-    (@emit $logger:expr, $level:expr, $kv:tt, $payload:expr) => {{
+    (@emit $logger:expr, $level:expr, $kv:tt, $message:expr) => {{
         let __logforth_logger: &$crate::Logger = &($logger);
         let __logforth_level: $crate::record::Level = $level;
         if __logforth_logger.level_mask().contains(__logforth_level) {
@@ -132,7 +132,7 @@ macro_rules! __log_impl {
                     &LOC
                 },
                 $crate::__log_impl!(@fields $kv),
-                $payload,
+                $message,
             );
         }
     }};
@@ -141,7 +141,7 @@ macro_rules! __log_impl {
 /// Logs a record at the specified [`Level`](crate::record::Level) to a [`Logger`](crate::Logger).
 ///
 /// An optional list of application fields precedes the formatted message. Omitting the message
-/// leaves [`Record::payload`](crate::record::Record::payload) unset (`None`).
+/// leaves [`Record::message`](crate::record::Record::message) unset (`None`).
 ///
 /// `$logger` (any [`Logger`](crate::Logger) or reference/smart pointer dereferencing to one) and
 /// `$level` are evaluated once. The fields and format arguments are evaluated at

@@ -16,7 +16,7 @@
 //!
 //! [`FastraceEvent`] records log events onto the active thread-local [`fastrace`] span via
 //! [`LocalSpan::add_event`]:
-//! - Event name: the formatted [`Record::payload`], or an empty string when unset;
+//! - Event name: the formatted [`Record::message`], or an empty string when unset;
 //! - Event timestamp: recorded natively by `fastrace` in
 //!   [`EventRecord::timestamp_unix_ns`](fastrace::collector::EventRecord::timestamp_unix_ns);
 //! - Event properties: `("level", record.level().name())` comes first, followed by active
@@ -100,10 +100,10 @@ impl Append for FastraceEvent {
             return Ok(());
         }
 
-        let message = match record.payload() {
-            Some(payload) => match payload.as_str() {
+        let message = match record.message() {
+            Some(message) => match message.as_str() {
                 Some(s) => Cow::Borrowed(s),
-                None => Cow::Owned(payload.to_string()),
+                None => Cow::Owned(message.to_string()),
             },
             None => Cow::Borrowed(""),
         };

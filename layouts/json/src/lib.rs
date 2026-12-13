@@ -22,7 +22,7 @@
 //! - `file`: [`Record::file`] (omitted when unset);
 //! - `line`: [`Record::line`] (omitted when unset);
 //! - `column`: [`Record::column`] (omitted when unset);
-//! - `message`: [`Record::payload`], omitted when `None`;
+//! - `message`: [`Record::message`], omitted when `None`;
 //! - `attributes`: structured [`Record::key_values`] in callsite insertion order (omitted when
 //!   empty);
 //! - `context`: structured [`Context`] entries (omitted when empty).
@@ -231,7 +231,7 @@ impl Layout for JsonLayout {
             file: record.file(),
             line: record.line(),
             column: record.column(),
-            message: record.payload(),
+            message: record.message(),
             attributes: record.key_values(),
         };
 

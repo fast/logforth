@@ -29,14 +29,14 @@ use tests_integration::FailingContext;
 use tests_integration::format_record;
 
 #[test]
-fn text_layout_omits_separator_only_for_unset_payloads() {
+fn text_layout_omits_separator_only_for_unset_messages() {
     let no_ts = TextLayout::new().no_timestamp();
     let base = RecordBuilder::new().build();
     let kvs = [(Key::new("port"), Value::u64(8080))];
     let ctx = ContextFields::new([("env", "prod")]);
     let empty = "";
-    let payload = format_args!("{empty}");
-    let present = base.to_builder().payload(payload).build();
+    let message = format_args!("{empty}");
+    let present = base.to_builder().message(message).build();
     for (record, separator) in [(base, ""), (present, " ")] {
         assert_eq!(
             format_record(&no_ts, &record, &()),
@@ -73,7 +73,7 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
         .line(Some(42))
         .column(Some(7))
         .key_values(kvs.as_slice())
-        .payload(format_args!("server started"))
+        .message(format_args!("server started"))
         .build();
 
     // `timezone(TimeZone::UTC)` emits `+00:00`, whereas `utc()` emits `Z`, and the last call wins.
@@ -148,7 +148,7 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
     let unset_location = RecordBuilder::new()
         .time(ts)
         .level(Level::Info)
-        .payload(format_args!("server started"))
+        .message(format_args!("server started"))
         .build();
     assert_eq!(
         format_record(&base_offset_utc, &unset_location, &()),
@@ -173,7 +173,7 @@ fn text_layout_colors_levels_by_severity_band() {
         .info_color(AnsiColor::Cyan)
         .debug_color(AnsiColor::Magenta)
         .trace_color(AnsiColor::Blue);
-    let message = RecordBuilder::new().payload(format_args!("msg")).build();
+    let message = RecordBuilder::new().message(format_args!("msg")).build();
     for plain in [&layout, &custom, &custom.clone().color(true).color(false)] {
         assert_eq!(format_record(plain, &message, &()), "  INFO msg");
     }
@@ -202,7 +202,7 @@ fn text_layout_surfaces_out_of_range_timestamp_and_context_errors_without_panick
     let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);
     let bad_ts_record = RecordBuilder::new()
         .time(out_of_range)
-        .payload(format_args!("overflow"))
+        .message(format_args!("overflow"))
         .build();
 
     let layout = TextLayout::new().timezone(TimeZone::UTC);
@@ -222,7 +222,7 @@ fn text_layout_surfaces_out_of_range_timestamp_and_context_errors_without_panick
 
     let valid_record = RecordBuilder::new()
         .time(SystemTime::UNIX_EPOCH)
-        .payload(format_args!("ok"))
+        .message(format_args!("ok"))
         .build();
     let ctx_err = layout
         .format(

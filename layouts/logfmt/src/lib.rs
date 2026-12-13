@@ -24,7 +24,7 @@
 //! - `position`: `{filename}:{line}:{column}` from [`Record::filename`], [`Record::line`], and
 //!   [`Record::column`], defaulting an unset line or column to `0` (omitted when the filename is
 //!   unset);
-//! - `message`: [`Record::payload`], omitted when `None`;
+//! - `message`: [`Record::message`], omitted when `None`;
 //! - [`Context`] entries and [`Record::key_values`].
 //!
 //! [`jiff`] is re-exported at the crate root so callers can configure [`TimeZone`] without adding a
@@ -211,13 +211,13 @@ impl Layout for LogfmtLayout {
                 .map_err(|err| encode_error("position", err))?;
         }
 
-        if let Some(payload) = record.payload() {
-            match payload.as_str() {
+        if let Some(message) = record.message() {
+            match message.as_str() {
                 Some(msg) => enc
                     .encode_str("message", msg)
                     .map_err(|err| encode_error("message", err))?,
-                None => enc.encode("message", payload).map_err(|err| {
-                    Error::new("failed to format record payload").with_source(err)
+                None => enc.encode("message", message).map_err(|err| {
+                    Error::new("failed to format record message").with_source(err)
                 })?,
             }
         }

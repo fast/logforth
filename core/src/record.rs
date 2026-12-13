@@ -30,8 +30,8 @@ use crate::kv;
 use crate::kv::KeyValues;
 use crate::str::RefStr;
 
-/// A borrowed log event carrying timestamp, severity, source location, optional payload, and
-/// structured key-values.
+/// A borrowed log event carrying timestamp, severity, source location, an optional formatted
+/// message, and structured key-values.
 #[derive(Clone, Debug)]
 pub struct Record<'a> {
     // the event timestamp
@@ -44,8 +44,8 @@ pub struct Record<'a> {
     line: Option<u32>,
     column: Option<u32>,
 
-    // the payload
-    payload: Option<fmt::Arguments<'a>>,
+    // the message
+    message: Option<fmt::Arguments<'a>>,
 
     // structural logging
     kvs: KeyValues<'a>,
@@ -112,15 +112,15 @@ impl<'a> Record<'a> {
         self.column
     }
 
-    /// Returns the formatted message arguments of the record, if set.
-    pub const fn payload(&self) -> Option<fmt::Arguments<'a>> {
-        self.payload
+    /// Returns the format arguments for the optional message.
+    pub const fn message(&self) -> Option<fmt::Arguments<'a>> {
+        self.message
     }
 
     /// Returns the message body if present and available as a static string.
-    pub const fn payload_static(&self) -> Option<&'static str> {
-        match self.payload {
-            Some(payload) => payload.as_str(),
+    pub const fn message_static(&self) -> Option<&'static str> {
+        match self.message {
+            Some(message) => message.as_str(),
             None => None,
         }
     }
@@ -140,7 +140,7 @@ impl<'a> Record<'a> {
                 file: self.file,
                 line: self.line,
                 column: self.column,
-                payload: self.payload,
+                message: self.message,
                 kvs: self.kvs,
             },
         }
@@ -149,7 +149,7 @@ impl<'a> Record<'a> {
     /// Converts this borrowed record into a `'static` [`RecordOwned`] snapshot.
     ///
     /// Fields backed by `'static` strings preserve their static borrows without heap allocation,
-    /// while formatted payloads and borrowed values are materialized.
+    /// while formatted messages and borrowed values are materialized.
     pub fn to_owned(&self) -> RecordOwned {
         RecordOwned {
             now: self.now,
@@ -158,9 +158,9 @@ impl<'a> Record<'a> {
             file: self.file.map(|f| f.into_cow_static()),
             line: self.line,
             column: self.column,
-            payload: self.payload.map(|payload| match payload.as_str() {
+            message: self.message.map(|message| match message.as_str() {
                 Some(s) => Cow::Borrowed(s),
-                None => Cow::Owned(payload.to_string()),
+                None => Cow::Owned(message.to_string()),
             }),
             kvs: self
                 .kvs
@@ -184,7 +184,7 @@ impl Default for RecordBuilder<'_> {
 }
 
 impl<'a> RecordBuilder<'a> {
-    /// Creates a builder with the current time, [`Level::Info`], and no payload, source location,
+    /// Creates a builder with the current time, [`Level::Info`], and no message, source location,
     /// or application key-values.
     pub fn new() -> Self {
         RecordBuilder {
@@ -195,7 +195,7 @@ impl<'a> RecordBuilder<'a> {
                 file: None,
                 line: None,
                 column: None,
-                payload: None,
+                message: None,
                 kvs: KeyValues::empty(),
             },
         }
@@ -206,9 +206,9 @@ impl<'a> RecordBuilder<'a> {
         self
     }
 
-    /// Sets [`Record::payload`] from format arguments or clears it with `None`.
-    pub fn payload(mut self, payload: impl Into<Option<fmt::Arguments<'a>>>) -> Self {
-        self.record.payload = payload.into();
+    /// Sets [`Record::message`] from format arguments or clears it with `None`.
+    pub fn message(mut self, message: impl Into<Option<fmt::Arguments<'a>>>) -> Self {
+        self.record.message = message.into();
         self
     }
 
@@ -279,8 +279,8 @@ pub struct RecordOwned {
     line: Option<u32>,
     column: Option<u32>,
 
-    // the payload
-    payload: Option<Cow<'static, str>>,
+    // the message
+    message: Option<Cow<'static, str>>,
 
     // structural logging
     kvs: Vec<(kv::KeyOwned, kv::ValueOwned)>,
@@ -297,13 +297,13 @@ impl RecordOwned {
             file: self.file.as_ref().map(RefStr::from),
             line: self.line,
             column: self.column,
-            payload: None,
+            message: None,
             kvs: KeyValues::from(self.kvs.as_slice()),
         };
-        match &self.payload {
-            Some(payload) => {
-                let args = format_args!("{payload}");
-                record.payload = Some(args);
+        match &self.message {
+            Some(message) => {
+                let args = format_args!("{message}");
+                record.message = Some(args);
                 f(record)
             }
             None => f(record),

@@ -201,7 +201,7 @@ impl SocketSyslogBuilder {
 
     /// Sets the layout used to format the message body.
     ///
-    /// By default, `MSG` contains only [`Record::payload`] and is empty when unset.
+    /// By default, `MSG` contains only [`Record::message`] and is empty when unset.
     /// Key-values, context fields, and source location are omitted.
     pub fn layout(mut self, layout: impl Layout) -> Self {
         self.layout = Some(Box::new(layout));
@@ -313,11 +313,11 @@ impl Append for SocketSyslog {
         let message = if let Some(layout) = &self.layout {
             layout.format(record, ctx, &mut msg_buf)?;
             msg_buf.as_slice()
-        } else if let Some(payload) = record.payload() {
-            if let Some(s) = payload.as_str() {
+        } else if let Some(message) = record.message() {
+            if let Some(s) = message.as_str() {
                 s.as_bytes()
             } else {
-                write!(msg_buf, "{payload}").map_err(|err| {
+                write!(msg_buf, "{message}").map_err(|err| {
                     Error::new("failed to format syslog message").with_source(err)
                 })?;
                 msg_buf.as_slice()

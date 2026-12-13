@@ -18,7 +18,7 @@
 //! it snapshots the [`Record`] and its [`Context`] on the calling thread. A single
 //! background worker delivers queued records in FIFO order to sinks that enable their level.
 //!
-//! - **Callsite context preservation**: payload formatting, key-values, and context fields are
+//! - **Callsite context preservation**: message formatting, key-values, and context fields are
 //!   captured on the calling thread, so thread-local and task-local context is preserved.
 //! - **Configurable backpressure**: buffering is unbounded by default, or bounded via
 //!   [`AsyncBuilder::max_buffered_records`] with either blocking backpressure

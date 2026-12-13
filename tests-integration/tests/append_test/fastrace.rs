@@ -68,7 +68,7 @@ fn spans_for_trace(trace_id: TraceId) -> Vec<SpanRecord> {
 }
 
 #[test]
-fn fastrace_event_records_payloads_structured_fields_and_nested_spans_on_flush() {
+fn fastrace_event_records_messages_structured_fields_and_nested_spans_on_flush() {
     let _ = global_spans();
     let trace_id = TraceId(0x1001);
 
@@ -134,7 +134,7 @@ fn fastrace_event_skips_untraced_and_unsampled_logs_and_propagates_sampled_visit
     let _ = global_spans();
     let appender = FastraceEvent::new();
     let probe = FailingContext::new("context failure");
-    let record = RecordBuilder::new().payload(format_args!("event")).build();
+    let record = RecordBuilder::new().message(format_args!("event")).build();
     appender.append(&record, &probe).unwrap();
 
     let unsampled_trace = TraceId(0x1002);

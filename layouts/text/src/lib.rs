@@ -22,10 +22,10 @@
 //! - the module path (unless unset or hidden with [`TextLayout::no_module_path`]);
 //! - the source location as `filename:line:column`, defaulting an unset line or column to `0`
 //!   (omitted when the filename is unset or [`TextLayout::no_file`] is set);
-//! - the message payload, followed by [`Record::key_values`] and [`Context`] entries as `key=value`
+//! - the message, followed by [`Record::key_values`] and [`Context`] entries as `key=value`
 //!   pairs.
 //!
-//! When [`Record::payload`] is `None`, the message is omitted. A present message is written
+//! When [`Record::message`] is `None`, the message is omitted. A present message is written
 //! verbatim after a single space, even if it formats to an empty string.
 //!
 //! [`color::stdout`] and [`color::stderr`] compute the color setting from the environment and
@@ -345,8 +345,8 @@ impl Layout for TextLayout {
             write!(writer, " {file}:{line}:{column}").map_err(make_error)?;
         }
 
-        if let Some(payload) = record.payload() {
-            write!(writer, " {payload}").map_err(make_error)?;
+        if let Some(message) = record.message() {
+            write!(writer, " {message}").map_err(make_error)?;
         }
 
         record.key_values().visit(&mut writer)?;

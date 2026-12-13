@@ -41,7 +41,7 @@ struct RecordSnapshot {
     filename: Option<String>,
     line: Option<u32>,
     column: Option<u32>,
-    payload: Option<String>,
+    message: Option<String>,
     kvs: Vec<(String, String)>,
 }
 
@@ -54,7 +54,7 @@ fn snapshot_record(record: &Record<'_>) -> RecordSnapshot {
         filename: record.filename().map(str::to_owned),
         line: record.line(),
         column: record.column(),
-        payload: record.payload().map(|p| p.to_string()),
+        message: record.message().map(|message| message.to_string()),
         kvs: record
             .key_values()
             .iter()
@@ -140,13 +140,13 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
         .line(Some(77))
         .column(Some(12))
         .key_values(kvs.as_slice())
-        .payload(format_args!("static payload"))
+        .message(format_args!("static message"))
         .build();
 
     assert_eq!(static_record.module_path_static(), Some("app::net"));
     assert_eq!(static_record.file_static(), Some("src/net/listener.rs"));
     assert_eq!(static_record.filename(), Some("listener.rs"));
-    assert_eq!(static_record.payload_static(), Some("static payload"));
+    assert_eq!(static_record.message_static(), Some("static message"));
 
     let expected_snapshot = snapshot_record(&static_record);
     let reprojected_snapshot = static_record.to_owned().with(|reprojected| {
@@ -174,13 +174,13 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
     let check_rebuilt = |rebuilt: &Record<'_>| {
         assert_eq!(rebuilt.module_path_static(), None);
         assert_eq!(rebuilt.file_static(), None);
-        assert_eq!(rebuilt.payload_static(), None);
+        assert_eq!(rebuilt.message_static(), None);
 
         let rebuilt_snapshot = snapshot_record(rebuilt);
         let owned_snapshot = rebuilt.to_owned().with(|reprojected| {
             assert_eq!(reprojected.module_path_static(), None);
             assert_eq!(reprojected.file_static(), None);
-            assert_eq!(reprojected.payload_static(), None);
+            assert_eq!(reprojected.message_static(), None);
             snapshot_record(&reprojected)
         });
         assert_eq!(owned_snapshot, rebuilt_snapshot);
@@ -192,7 +192,7 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
             .file(Some(&dynamic_file))
             .line(None)
             .column(None)
-            .payload(format_args!("bound to {dynamic_host}"))
+            .message(format_args!("bound to {dynamic_host}"))
             .build(),
     );
 
@@ -201,7 +201,7 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
         let temp = static_record
             .to_builder()
             .file(Some(&dynamic_file))
-            .payload(format_args!(""))
+            .message(format_args!(""))
             .build();
         (temp.filename(), temp.key_values())
     };
@@ -211,11 +211,11 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
     // Unset or root-only file paths produce `filename() == None`.
     let default_record = RecordBuilder::new().build();
     assert_eq!(default_record.filename(), None);
-    assert!(default_record.payload().is_none());
-    assert_eq!(default_record.payload_static(), None);
+    assert!(default_record.message().is_none());
+    assert_eq!(default_record.message_static(), None);
     default_record.to_owned().with(|r| {
         assert!(r.filename().is_none());
-        assert!(r.payload().is_none());
+        assert!(r.message().is_none());
     });
     assert_eq!(
         RecordBuilder::new().file_static("/").build().filename(),
@@ -252,7 +252,7 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
             .line(Some(42))
             .column(Some(7))
             .key_values(kvs.as_slice())
-            .payload(format_args!("listening on {host}"))
+            .message(format_args!("listening on {host}"))
             .build(),
     );
 
@@ -262,11 +262,11 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
 
     let base = RecordBuilder::new().time(SystemTime::UNIX_EPOCH).build();
     let empty = "";
-    let payload = format_args!("{empty}");
-    let present = base.to_builder().payload(payload).build();
+    let message = format_args!("{empty}");
+    let present = base.to_builder().message(message).build();
     present
         .to_owned()
-        .with(|r| assert_eq!(r.payload().unwrap().to_string(), ""));
+        .with(|r| assert_eq!(r.message().unwrap().to_string(), ""));
     for (record, expected) in [(base, "0   INFO"), (present, "0   INFO ")] {
         let mut buf = Vec::new();
         layout.format(&record, &(), &mut buf).unwrap();
@@ -291,7 +291,7 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
     let pre_epoch = RecordBuilder::new()
         .time(SystemTime::UNIX_EPOCH - Duration::from_micros(42))
         .level(Level::Error)
-        .payload(format_args!("clock skew"))
+        .message(format_args!("clock skew"))
         .build();
     let mut pre_epoch_buf = Vec::new();
     layout
@@ -324,8 +324,8 @@ impl Layout for NonUtf8AndFallibleLayout {
             return Err(Error::new("layout rejected record"));
         }
         buf.extend_from_slice(b"non-utf8:\xFF\xFE:");
-        if let Some(payload) = record.payload() {
-            buf.extend_from_slice(payload.to_string().as_bytes());
+        if let Some(message) = record.message() {
+            buf.extend_from_slice(message.to_string().as_bytes());
         }
         Ok(())
     }
@@ -342,13 +342,13 @@ fn testing_appender_handles_lossy_utf8_and_propagates_layout_errors() {
     logger.log(
         &RecordBuilder::new()
             .level(Level::Info)
-            .payload(format_args!("captured-by-test-harness"))
+            .message(format_args!("captured-by-test-harness"))
             .build(),
     );
     logger.log(
         &RecordBuilder::new()
             .level(Level::Error)
-            .payload(format_args!("triggers-layout-error"))
+            .message(format_args!("triggers-layout-error"))
             .build(),
     );
 

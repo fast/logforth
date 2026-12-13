@@ -33,12 +33,12 @@ use logforth::record::RecordBuilder;
 use tempfile::tempdir;
 
 #[derive(Debug)]
-struct PayloadLayout;
+struct MessageLayout;
 
-impl Layout for PayloadLayout {
+impl Layout for MessageLayout {
     fn format(&self, record: &Record, _: &dyn Context, buf: &mut Vec<u8>) -> Result<(), Error> {
-        if let Some(payload) = record.payload() {
-            write!(buf, "{payload}").unwrap();
+        if let Some(message) = record.message() {
+            write!(buf, "{message}").unwrap();
         }
         Ok(())
     }
@@ -46,7 +46,7 @@ impl Layout for PayloadLayout {
 
 fn append_str(appender: &impl Append, text: &str) -> Result<(), Error> {
     appender.append(
-        &RecordBuilder::new().payload(format_args!("{text}")).build(),
+        &RecordBuilder::new().message(format_args!("{text}")).build(),
         &(),
     )
 }
@@ -92,7 +92,7 @@ fn validates_filename_and_suffix_before_creating_directory_and_supports_dots() {
     ] {
         let appender = FileBuilder::new(&path, stem)
             .filename_suffix(suffix)
-            .layout(PayloadLayout)
+            .layout(MessageLayout)
             .build()
             .unwrap();
         append_str(&appender, "record").unwrap();
@@ -103,7 +103,7 @@ fn validates_filename_and_suffix_before_creating_directory_and_supports_dots() {
     let cleared = FileBuilder::new(&path, "cleared")
         .filename_suffix("log")
         .filename_suffix("")
-        .layout(PayloadLayout)
+        .layout(MessageLayout)
         .build()
         .unwrap();
     append_str(&cleared, "ok").unwrap();
@@ -114,13 +114,13 @@ fn validates_filename_and_suffix_before_creating_directory_and_supports_dots() {
 fn checks_size_before_writing_including_newline_and_keeps_oversized_records_whole() {
     let dir = tempdir().unwrap();
     let appender = FileBuilder::new(dir.path(), "app")
-        .layout(PayloadLayout)
+        .layout(MessageLayout)
         .rollover_size(NonZeroU64::new(6).unwrap())
         .build()
         .unwrap();
 
-    for payload in ["oversized", "ab", "cd", "1234", "xy", "another oversized"] {
-        append_str(&appender, payload).unwrap();
+    for message in ["oversized", "ab", "cd", "1234", "xy", "another oversized"] {
+        append_str(&appender, message).unwrap();
     }
 
     let expected = [
@@ -147,7 +147,7 @@ fn resumes_under_limit_segment_on_startup_and_advances_when_full() {
     {
         let first = FileBuilder::new(dir.path(), "app")
             .filename_suffix("log")
-            .layout(PayloadLayout)
+            .layout(MessageLayout)
             .rollover_size(limit)
             .build()
             .unwrap();
@@ -158,7 +158,7 @@ fn resumes_under_limit_segment_on_startup_and_advances_when_full() {
         // Existing app.1.log is 3 bytes (< 6), so startup resumes it and fills it to 6 bytes.
         let second = FileBuilder::new(dir.path(), "app")
             .filename_suffix("log")
-            .layout(PayloadLayout)
+            .layout(MessageLayout)
             .rollover_size(limit)
             .build()
             .unwrap();
@@ -169,7 +169,7 @@ fn resumes_under_limit_segment_on_startup_and_advances_when_full() {
         // Existing app.1.log is now 6 bytes (== limit), so startup opens app.2.log immediately.
         let third = FileBuilder::new(dir.path(), "app")
             .filename_suffix("log")
-            .layout(PayloadLayout)
+            .layout(MessageLayout)
             .rollover_size(limit)
             .build()
             .unwrap();
@@ -209,7 +209,7 @@ fn size_retention_prunes_oldest_numeric_segments_and_ignores_non_matching_entrie
 
     let appender = FileBuilder::new(dir.path(), "my_app")
         .filename_suffix("log")
-        .layout(PayloadLayout)
+        .layout(MessageLayout)
         .rollover_size(NonZeroU64::MIN)
         .max_log_files(NonZeroUsize::new(2).unwrap())
         .build()
@@ -266,7 +266,7 @@ fn startup_retention_applies_limit_across_multiple_periods() {
 fn append_mode_writes_at_eof_after_external_truncation() {
     let dir = tempdir().unwrap();
     for size in [None, NonZeroU64::new(100)] {
-        let mut builder = FileBuilder::new(dir.path(), "typed.log").layout(PayloadLayout);
+        let mut builder = FileBuilder::new(dir.path(), "typed.log").layout(MessageLayout);
         if let Some(max) = size {
             builder = builder.rollover_size(max);
         }
@@ -314,14 +314,14 @@ fn reentrant_display_runs_outside_file_write_lock() {
     impl fmt::Display for ReentrantDisplay {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             logforth::info!(self.logger, "inner-from-display");
-            f.write_str("outer-payload")
+            f.write_str("outer-message")
         }
     }
 
     let dir = tempdir().unwrap();
     let file = FileBuilder::new(dir.path(), "reentrant")
         .filename_suffix("log")
-        .layout(PayloadLayout)
+        .layout(MessageLayout)
         .build()
         .unwrap();
     let logger = LoggerBuilder::new().append(file).build();
@@ -339,6 +339,6 @@ fn reentrant_display_runs_outside_file_write_lock() {
     let lines: Vec<&str> = content.lines().collect();
     assert_eq!(
         lines,
-        vec!["inner-from-display", "outer-payload", "after-reentrant"]
+        vec!["inner-from-display", "outer-message", "after-reentrant"]
     );
 }

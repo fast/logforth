@@ -20,7 +20,7 @@
 //! - `severity`: [`Record::level`] maps to one of eight Google Cloud `LogSeverity` values: `DEBUG`,
 //!   `INFO`, `NOTICE`, `WARNING`, `ERROR`, `CRITICAL`, `ALERT`, or `EMERGENCY`;
 //! - `timestamp`: UTC RFC 3339 timestamp derived from [`Record::time`];
-//! - `message`: [`Record::payload`], omitted when `None`;
+//! - `message`: [`Record::message`], omitted when `None`;
 //! - `logging.googleapis.com/labels`: indexed string labels selected via
 //!   [`GoogleCloudLoggingLayout::label_keys`] (omitted when empty);
 //! - `logging.googleapis.com/trace`, `logging.googleapis.com/spanId`, and
@@ -347,7 +347,7 @@ impl Layout for GoogleCloudLoggingLayout {
             extra_fields: payload_fields,
             timestamp,
             severity: level_to_gcp_severity(record.level()),
-            message: record.payload(),
+            message: record.message(),
             labels,
             trace,
             span_id,

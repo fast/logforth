@@ -173,8 +173,8 @@ impl LogBridge {
             builder.file(record.file())
         };
 
-        // payload
-        builder = builder.payload(*record.args());
+        // message
+        builder = builder.message(*record.args());
 
         let collector = kv::KvCollector::collect(record.key_values());
         let owned_keys = collector.owned_keys;

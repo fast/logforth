@@ -54,7 +54,7 @@ fn main() -> Result<(), logforth_core::error::Error> {
 | `format(fmt)`                | Selects `SyslogFormat::Rfc5424`, `SyslogFormat::rfc3164()` (system local time), or `SyslogFormat::Rfc3164(TimeZone)` (`logforth_append_syslog::jiff`).     |
 | `header(header)`             | Sets the `SyslogContext` (`Facility`, hostname, app name, proc ID; defaults to `SyslogContext::from_system()`, except Unix RFC 3164 omits the hostname).   |
 | `framing(framing)`           | Overrides stream `Framing` (`LineFeed`, `CarriageReturnLineFeed`, `Nul`, or `OctetCounting`).                                                              |
-| `layout(layout)`             | Formats `MSG` with a `Layout` instead of emitting only `Record::payload()`.                                                                                |
+| `layout(layout)`             | Formats `MSG` with a `Layout` instead of emitting only `Record::message()`.                                                                                |
 
 `tcp_tls(addr, handshake)` resolves the address and connects and reconnects TCP for you; your `handshake` closure wraps each new `TcpStream` with the TLS library of your choice. It defaults to `SyslogFormat::Rfc5424` with `Framing::OctetCounting`.
 
@@ -114,7 +114,7 @@ fn build_native_tls_syslog(connector: TlsConnector) -> Result<SocketSyslog, logf
 ## Message format, POSIX syslog, and severity mapping
 
 - **Syslog header**: `SocketSyslog` builds the RFC 3164 or RFC 5424 header from `Record::time()` and `SyslogContext` (in `SyslogFormat::Rfc5424`, `MSGID` and `STRUCTURED-DATA` are emitted as `-`). `PosixSyslog` (`cfg(unix)`) lets `syslog(3)` add `<PRI>`, timestamp, ident, and pid, configured via `posix_openlog`. When wrapped in `Async`, `PosixSyslog`'s timestamp is the time of the `syslog(3)` call rather than `Record::time()`.
-- **Payload-only default**: Without `SocketSyslogBuilder::layout` or `PosixSyslogBuilder::layout`, both `SocketSyslog` and `PosixSyslog` emit only `Record::payload()` as the message body (`MSG`); `Record::key_values()`, `Context` entries, and source location metadata (`module_path`, `file`, `line`, `column`) are omitted.
+- **Message-only default**: Without `SocketSyslogBuilder::layout` or `PosixSyslogBuilder::layout`, both `SocketSyslog` and `PosixSyslog` emit only `Record::message()` as the message body (`MSG`); `Record::key_values()`, `Context` entries, and source location metadata (`module_path`, `file`, `line`, `column`) are omitted.
 - **Configuring a `Layout`**: Attach `.layout(...)` when structured fields or source locations should be rendered into `MSG`, such as `JsonLayout::new()`, `LogfmtLayout::new()`, or `TextLayout::new().no_timestamp()`. Disabling `TextLayout`'s timestamp avoids duplicating the syslog header timestamp, while its uncolored default avoids writing terminal escape sequences to syslog.
 
 Each `Level` maps to one of the 8 syslog severities following the OpenTelemetry severity mapping:

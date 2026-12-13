@@ -20,7 +20,7 @@
 //!   the appender observes the event.
 //! - `severity_number` and `severity_text` carry the OpenTelemetry severity and name for each of
 //!   the 24 [`Level`] variants.
-//! - `body` contains the formatted [`Record::payload`] as a string when present. A custom
+//! - `body` contains the formatted [`Record::message`] as a string when present. A custom
 //!   [`MakeBody`] can supply its own [`AnyValue`], such as the bytes produced by
 //!   [`MakeBodyLayout`], or return `Ok(None)` to omit the [`SdkLogRecord`] body.
 //! - `trace_context` comes from [`Context`] entries when both `trace_id` and `span_id` are nonzero
@@ -177,7 +177,7 @@ impl OpenTelemetryLog {
         }
     }
 
-    /// Overrides the default [`AnyValue::String`] body, which is omitted when the payload is unset.
+    /// Overrides the default [`AnyValue::String`] body, which is omitted when the message is unset.
     ///
     /// Pass a custom [`MakeBody`] or wrap a layout in [`MakeBodyLayout`].
     ///
@@ -236,11 +236,11 @@ impl Append for OpenTelemetryLog {
             if let Some(body) = make_body.create(record, ctx)? {
                 log_record.set_body(body);
             }
-        } else if let Some(payload) = record.payload() {
-            if let Some(s) = payload.as_str() {
+        } else if let Some(message) = record.message() {
+            if let Some(s) = message.as_str() {
                 log_record.set_body(AnyValue::from(s));
             } else {
-                log_record.set_body(AnyValue::from(payload.to_string()));
+                log_record.set_body(AnyValue::from(message.to_string()));
             }
         }
 
@@ -428,7 +428,7 @@ fn log_level_to_otel_severity(level: Level) -> opentelemetry::logs::Severity {
 pub trait MakeBody: fmt::Debug + Send + Sync + 'static {
     /// Constructs the [`AnyValue`] body for `record` and its context `ctx`.
     ///
-    /// Return `Ok(None)` to omit the [`SdkLogRecord`] body even when the payload is present.
+    /// Return `Ok(None)` to omit the [`SdkLogRecord`] body even when the message is present.
     ///
     /// # Errors
     ///

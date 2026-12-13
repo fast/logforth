@@ -75,7 +75,7 @@ struct ScopedDecorator<A> {
 impl<A: Append> Append for ScopedDecorator<A> {
     fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
         let dynamic_key = String::from("request_id");
-        let dynamic_val = format!("req-{}", record.payload().unwrap_or(format_args!("")));
+        let dynamic_val = format!("req-{}", record.message().unwrap_or(format_args!("")));
         let extra = ScopedContext {
             key: &dynamic_key,
             value: &dynamic_val,
@@ -123,7 +123,7 @@ fn composite_contexts_visit_in_order_chain_non_static_borrows_and_short_circuit(
             inner: sink.clone(),
         })
         .build();
-    logger.log(&RecordBuilder::new().payload(format_args!("42")).build());
+    logger.log(&RecordBuilder::new().message(format_args!("42")).build());
     assert_eq!(
         sink.events()[0].context,
         [
@@ -243,7 +243,7 @@ fn thread_local_context_degrades_to_empty_during_tls_destructor_teardown() {
             let _ephemeral = ThreadLocalContext::scope([("teardown", self.tag)]);
             self.logger.log(
                 &RecordBuilder::new()
-                    .payload(format_args!("dtor-{}", self.tag))
+                    .message(format_args!("dtor-{}", self.tag))
                     .build(),
             );
         }
@@ -286,7 +286,7 @@ fn thread_local_context_degrades_to_empty_during_tls_destructor_teardown() {
     .join()
     .expect("TLS destructor logging and guard drop must not panic");
 
-    let mut payloads = sink.payloads();
-    payloads.sort();
-    assert_eq!(payloads, ["dtor-after", "dtor-before"]);
+    let mut messages = sink.messages();
+    messages.sort();
+    assert_eq!(messages, ["dtor-after", "dtor-before"]);
 }

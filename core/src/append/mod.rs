@@ -14,7 +14,7 @@
 
 //! Sinks that deliver log records to output targets.
 //!
-//! [`Append`] receives structured [`Record`] metadata, payload, and [`Context`] directly
+//! [`Append`] receives structured [`Record`] metadata, message, and [`Context`] directly
 //! so protocol-native sinks can encode typed fields without intermediate text serialization, while
 //! byte-stream sinks compose a [`Layout`](crate::layout::Layout) internally and own record framing (such as
 //! a trailing newline).

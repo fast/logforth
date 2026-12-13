@@ -84,7 +84,7 @@ impl Logger {
     /// const NOOP: Logger = Logger::noop();
     /// NOOP.log(
     ///     &RecordBuilder::new()
-    ///         .payload(format_args!("ignored"))
+    ///         .message(format_args!("ignored"))
     ///         .build(),
     /// );
     /// ```

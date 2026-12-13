@@ -37,7 +37,7 @@ fn logfmt_layout_formats_timestamps_precisions_and_location_omission() {
         .file_static("src/server/http.rs")
         .line(Some(42))
         .column(Some(7))
-        .payload(format_args!("ready"))
+        .message(format_args!("ready"))
         .build();
 
     let offset_utc = LogfmtLayout::new().timezone(TimeZone::UTC);
@@ -83,7 +83,7 @@ fn logfmt_layout_formats_timestamps_precisions_and_location_omission() {
         format_record(&zulu, &bare, &()),
         "timestamp=2023-11-14T22:13:20.123456Z level=INFO",
     );
-    let empty = bare.to_builder().payload(format_args!("")).build();
+    let empty = bare.to_builder().message(format_args!("")).build();
     assert_eq!(
         format_record(&zulu, &empty, &()),
         "timestamp=2023-11-14T22:13:20.123456Z level=INFO message=",
@@ -124,7 +124,7 @@ fn logfmt_layout_maps_record_values_and_context() {
             .file_static("src/my worker.rs")
             .line(Some(99))
             .key_values(kvs.as_slice())
-            .payload(format_args!("failed"))
+            .message(format_args!("failed"))
             .build(),
         &ctx,
     );
@@ -147,7 +147,7 @@ fn logfmt_layout_rejects_empty_keys_and_surfaces_timestamp_and_context_errors() 
     let record = RecordBuilder::new()
         .time(ts)
         .key_values(kvs.as_slice())
-        .payload(format_args!("msg"))
+        .message(format_args!("msg"))
         .build();
     assert!(layout.format(&record, &(), &mut buf).is_err());
     assert!(buf.starts_with(b"untouched"));
@@ -156,7 +156,7 @@ fn logfmt_layout_rejects_empty_keys_and_surfaces_timestamp_and_context_errors() 
     let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);
     let bad_ts_record = RecordBuilder::new()
         .time(out_of_range)
-        .payload(format_args!("overflow"))
+        .message(format_args!("overflow"))
         .build();
     assert!(layout.format(&bad_ts_record, &(), &mut buf).is_err());
     assert!(buf.starts_with(b"untouched"));
@@ -164,7 +164,7 @@ fn logfmt_layout_rejects_empty_keys_and_surfaces_timestamp_and_context_errors() 
 
     let valid_record = RecordBuilder::new()
         .time(ts)
-        .payload(format_args!("ok"))
+        .message(format_args!("ok"))
         .build();
     assert!(
         layout

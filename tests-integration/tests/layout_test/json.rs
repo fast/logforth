@@ -42,7 +42,7 @@ fn json_layout_formats_timestamps_precisions_and_location_omission() {
         .file_static("src/server/http.rs")
         .line(Some(42))
         .column(None)
-        .payload(format_args!("ready"))
+        .message(format_args!("ready"))
         .build();
 
     let offset_utc = JsonLayout::new().timezone(TimeZone::UTC);
@@ -88,7 +88,7 @@ fn json_layout_formats_timestamps_precisions_and_location_omission() {
         format_record(&zulu, &bare, &()),
         r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO"}"#,
     );
-    let empty = bare.to_builder().payload(format_args!("")).build();
+    let empty = bare.to_builder().message(format_args!("")).build();
     assert_eq!(
         format_record(&zulu, &empty, &()),
         r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO","message":""}"#,
@@ -127,7 +127,7 @@ fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
             .file_static("src/worker.rs")
             .line(Some(99))
             .key_values(kvs.as_slice())
-            .payload(format_args!("handled \"req\" {req_id}\nnext"))
+            .message(format_args!("handled \"req\" {req_id}\nnext"))
             .build(),
         &ctx,
     );
@@ -162,7 +162,7 @@ fn json_layout_surfaces_errors() {
     let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);
     let bad_ts_record = RecordBuilder::new()
         .time(out_of_range)
-        .payload(format_args!("overflow"))
+        .message(format_args!("overflow"))
         .build();
     let mut buf = b"untouched".to_vec();
     assert!(layout.format(&bad_ts_record, &(), &mut buf).is_err());
@@ -171,7 +171,7 @@ fn json_layout_surfaces_errors() {
 
     let valid_record = RecordBuilder::new()
         .time(ts)
-        .payload(format_args!("ok"))
+        .message(format_args!("ok"))
         .build();
     let ctx_err = layout
         .format(
