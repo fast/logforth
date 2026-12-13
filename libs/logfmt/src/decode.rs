@@ -197,7 +197,7 @@ fn hex_unit(input: &str) -> Option<u16> {
 }
 
 /// A syntax error returned by [`Decoder`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct DecodeError {
     kind: DecodeErrorKind,
     offset: usize,
