@@ -104,13 +104,13 @@ impl LogStarterExt for LogStarter {
 }
 
 #[derive(Debug)]
-enum StarterAppender {
+enum StarterAppend {
     Stdout,
     Stderr,
     Testing,
 }
 
-impl StarterAppender {
+impl StarterAppend {
     fn default_color(&self) -> bool {
         match self {
             Self::Stdout => color::stdout(),
@@ -137,7 +137,7 @@ impl StarterAppender {
 /// log::error!("This error will be logged to stdout.");
 /// ```
 pub fn stdout() -> LogStarter {
-    LogStarter::new(StarterAppender::Stdout)
+    LogStarter::new(StarterAppend::Stdout)
 }
 
 /// Creates a starter preset writing to [`append::Stderr`] and respecting `RUST_LOG`.
@@ -149,7 +149,7 @@ pub fn stdout() -> LogStarter {
 /// log::error!("This error will be logged to stderr.");
 /// ```
 pub fn stderr() -> LogStarter {
-    LogStarter::new(StarterAppender::Stderr)
+    LogStarter::new(StarterAppend::Stderr)
 }
 
 /// Creates a starter preset writing to [`append::Testing`] and respecting `RUST_LOG`.
@@ -161,7 +161,7 @@ pub fn stderr() -> LogStarter {
 /// log::error!("This error will be logged to stderr and respect test output capture.");
 /// ```
 pub fn testing() -> LogStarter {
-    LogStarter::new(StarterAppender::Testing)
+    LogStarter::new(StarterAppend::Testing)
 }
 
 /// A single-appender preset builder for installing Logforth into the [`log`] facade.
@@ -176,16 +176,16 @@ pub fn testing() -> LogStarter {
 #[derive(Debug)]
 #[must_use = "call `install` or `build` to finalize the starter logger"]
 pub struct LogStarter {
-    appender: StarterAppender,
+    append: StarterAppend,
     use_default_filter: bool,
     layout: Option<Box<dyn Layout>>,
     builder: LoggerBuilder,
 }
 
 impl LogStarter {
-    fn new(appender: StarterAppender) -> Self {
+    fn new(append: StarterAppend) -> Self {
         Self {
-            appender,
+            append,
             use_default_filter: true,
             layout: None,
             builder: builder(),
@@ -291,7 +291,7 @@ impl LogStarter {
     /// ```
     pub fn try_build(self) -> Result<Logger, Error> {
         let Self {
-            appender,
+            append,
             use_default_filter,
             layout,
             mut builder,
@@ -301,10 +301,10 @@ impl LogStarter {
             builder = builder.filter(RustLogFilterBuilder::from_default_env()?.build());
         }
         let builder = match layout {
-            Some(layout) => appender.append_to(builder, layout),
+            Some(layout) => append.append_to(builder, layout),
             None => {
-                let layout = TextLayout::new().color(appender.default_color());
-                appender.append_to(builder, layout)
+                let layout = TextLayout::new().color(append.default_color());
+                append.append_to(builder, layout)
             }
         };
         Ok(builder.build())
