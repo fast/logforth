@@ -21,10 +21,10 @@ use crate::kv::ValueOwned;
 use crate::record::LevelMask;
 use crate::record::Record;
 
-/// An appender that adds context sources after the incoming context.
+/// A combinator that adds context sources after the incoming context.
 ///
 /// Sources are visited in registration order. Wrapping a [`Filtered`](crate::append::Filtered)
-/// appender makes the added context visible to both its filters and its sink.
+/// combinator makes the added context visible to both its filters and its inner appender.
 ///
 /// # Examples
 ///
@@ -37,8 +37,8 @@ use crate::record::Record;
 /// use logforth_core::record::Level;
 ///
 /// let warnings = Filtered::new(Stderr::new()).filter(LevelFilter::MoreSevereEqual(Level::Warn));
-/// let sink = WithContext::new(warnings).fields([("destination", "alerts")]);
-/// let logger = LoggerBuilder::new().append(sink).build();
+/// let appender = WithContext::new(warnings).fields([("destination", "alerts")]);
+/// let logger = LoggerBuilder::new().append(appender).build();
 /// logforth_core::warn!(logger, "disk space low");
 /// ```
 #[derive(Debug)]

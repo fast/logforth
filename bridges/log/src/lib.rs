@@ -46,7 +46,7 @@
 //!
 //! - **Filtering**. `Log::enabled` checks the level against [`Logger::level_mask`]. The pipeline
 //!   evaluates module/target prefixes and context when processing the record.
-//! - **Flushing**. [`log::Log::flush`] does nothing. Use the configured sink or its guard to flush.
+//! - **Flushing**. [`log::Log::flush`] does nothing. Use the configured appender or its guard to flush.
 //! - **Target routing**. [`LogBridge`] maps [`log::Record::target`] onto
 //!   [`Record::module_path`][logforth_core::record::Record::module_path]. An empty target maps to
 //!   `None`. A target equal to [`log::Record::module_path_static`]'s path retains its static

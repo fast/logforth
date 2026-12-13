@@ -89,7 +89,7 @@ pub mod color;
 ///
 /// # Coloring
 ///
-/// Severity labels are uncolored by default so file, pipe, and syslog sinks do not receive ANSI
+/// Severity labels are uncolored by default so file, pipe, and syslog outputs do not receive ANSI
 /// escape sequences. Pass `true` to [`TextLayout::color`] to enable coloring, `false` to disable
 /// it, or use [`color::stdout`] or [`color::stderr`] to follow the environment and target stream.
 ///

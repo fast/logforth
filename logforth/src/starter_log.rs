@@ -16,7 +16,7 @@
 //!
 //! Enabling the `starter-log` Cargo feature provides a starter pack (`bridge-log`,
 //! `filter-rustlog`, `layout-text`, `layout-json`, and `append-file`) alongside this module. Use
-//! [`stdout`], [`stderr`], or [`testing`] for single-sink setups driven by `RUST_LOG`, or import
+//! [`stdout`], [`stderr`], or [`testing`] for single-appender setups driven by `RUST_LOG`, or import
 //! [`LogStarterExt`] to call `.install()` / `.try_install()` directly on a [`LoggerBuilder`] or
 //! [`Logger`] constructed via [`builder`].
 
@@ -104,13 +104,13 @@ impl LogStarterExt for LogStarter {
 }
 
 #[derive(Debug)]
-enum StarterSink {
+enum StarterAppender {
     Stdout,
     Stderr,
     Testing,
 }
 
-impl StarterSink {
+impl StarterAppender {
     fn default_color(&self) -> bool {
         match self {
             Self::Stdout => color::stdout(),
@@ -137,7 +137,7 @@ impl StarterSink {
 /// log::error!("This error will be logged to stdout.");
 /// ```
 pub fn stdout() -> LogStarter {
-    LogStarter::new(StarterSink::Stdout)
+    LogStarter::new(StarterAppender::Stdout)
 }
 
 /// Creates a starter preset writing to [`append::Stderr`] and respecting `RUST_LOG`.
@@ -149,7 +149,7 @@ pub fn stdout() -> LogStarter {
 /// log::error!("This error will be logged to stderr.");
 /// ```
 pub fn stderr() -> LogStarter {
-    LogStarter::new(StarterSink::Stderr)
+    LogStarter::new(StarterAppender::Stderr)
 }
 
 /// Creates a starter preset writing to [`append::Testing`] and respecting `RUST_LOG`.
@@ -161,10 +161,10 @@ pub fn stderr() -> LogStarter {
 /// log::error!("This error will be logged to stderr and respect test output capture.");
 /// ```
 pub fn testing() -> LogStarter {
-    LogStarter::new(StarterSink::Testing)
+    LogStarter::new(StarterAppender::Testing)
 }
 
-/// A single-sink preset builder for installing Logforth into the [`log`] facade.
+/// A single-appender preset builder for installing Logforth into the [`log`] facade.
 ///
 /// Uses [`RustLogFilterBuilder::from_default_env`] to read `RUST_LOG`, defaulting to `Error` when
 /// unset, and reports logging errors through [`StderrErrorSink`][crate::error::StderrErrorSink].
@@ -176,16 +176,16 @@ pub fn testing() -> LogStarter {
 #[derive(Debug)]
 #[must_use = "call `install` or `build` to finalize the starter logger"]
 pub struct LogStarter {
-    sink: StarterSink,
+    appender: StarterAppender,
     use_default_filter: bool,
     layout: Option<Box<dyn Layout>>,
     builder: LoggerBuilder,
 }
 
 impl LogStarter {
-    fn new(sink: StarterSink) -> Self {
+    fn new(appender: StarterAppender) -> Self {
         Self {
-            sink,
+            appender,
             use_default_filter: true,
             layout: None,
             builder: builder(),
@@ -291,7 +291,7 @@ impl LogStarter {
     /// ```
     pub fn try_build(self) -> Result<Logger, Error> {
         let Self {
-            sink,
+            appender,
             use_default_filter,
             layout,
             mut builder,
@@ -301,10 +301,10 @@ impl LogStarter {
             builder = builder.filter(RustLogFilterBuilder::from_default_env()?.build());
         }
         let builder = match layout {
-            Some(layout) => sink.append_to(builder, layout),
+            Some(layout) => appender.append_to(builder, layout),
             None => {
-                let layout = TextLayout::new().color(sink.default_color());
-                sink.append_to(builder, layout)
+                let layout = TextLayout::new().color(appender.default_color());
+                appender.append_to(builder, layout)
             }
         };
         Ok(builder.build())

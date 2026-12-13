@@ -21,14 +21,14 @@ use crate::filter::filter_chain_mask;
 use crate::record::LevelMask;
 use crate::record::Record;
 
-/// An appender that forwards records accepted by its ordered filter chain.
+/// A combinator that forwards records accepted by its ordered filter chain.
 ///
 /// The first accept or reject decision ends the chain. If all filters are neutral,
 /// the record passes to the wrapped appender.
 ///
 /// # Examples
 ///
-/// Select warnings and more severe records for one sink:
+/// Select warnings and more severe records for one appender:
 ///
 /// ```
 /// use logforth_core::LoggerBuilder;
@@ -51,10 +51,10 @@ use crate::record::Record;
 /// use logforth_core::filter::LevelFilter;
 /// use logforth_core::record::Level;
 ///
-/// let sink = Filtered::new(Stdout::new())
+/// let appender = Filtered::new(Stdout::new())
 ///     .filter(LevelFilter::MoreSevereEqual(Level::Info))
 ///     .filter(LevelFilter::MoreVerbose(Level::Error));
-/// let logger = LoggerBuilder::new().append(sink).build();
+/// let logger = LoggerBuilder::new().append(appender).build();
 /// assert!(logger.level_mask().contains(Level::Warn));
 /// assert!(!logger.level_mask().contains(Level::Error));
 /// ```

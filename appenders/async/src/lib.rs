@@ -14,9 +14,9 @@
 
 //! Composable asynchronous [`Append`] decorator backed by a dedicated worker thread.
 //!
-//! [`Async`] skips records whose level is disabled by every downstream sink. For other records,
+//! [`Async`] skips records whose level is disabled by every downstream appender. For other records,
 //! it snapshots the [`Record`] and its [`Context`] on the calling thread. A single
-//! background worker delivers queued records in FIFO order to sinks that enable their level.
+//! background worker delivers queued records in FIFO order to appenders that enable their level.
 //!
 //! - **Callsite context preservation**: message formatting, key-values, and context fields are
 //!   captured on the calling thread, so thread-local and task-local context is preserved.
