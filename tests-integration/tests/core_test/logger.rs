@@ -17,12 +17,16 @@ use std::sync::Arc;
 use std::sync::LazyLock;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
+use std::time::SystemTime;
 
 use logforth_core::Logger;
 use logforth_core::append::Append;
 use logforth_core::append::Filtered;
 use logforth_core::append::WithContext;
 use logforth_core::builder;
+use logforth_core::clock::Clock;
+use logforth_core::clock::SystemClock;
 use logforth_core::context::Context;
 use logforth_core::context::ContextFields;
 use logforth_core::context::ThreadLocalContext;
@@ -46,6 +50,109 @@ use tests_integration::RecordingAppender;
 use tests_integration::RecordingErrorSink;
 
 const NOOP_LOGGER: Logger = Logger::noop();
+const _BUILDER: RecordBuilder<'static> = RecordBuilder::new();
+
+#[derive(Debug, Default)]
+struct CountingClock(AtomicUsize);
+
+impl Clock for CountingClock {
+    fn now(&self) -> SystemTime {
+        let tick = self.0.fetch_add(1, Ordering::Relaxed) + 1;
+        SystemTime::UNIX_EPOCH + Duration::from_secs(tick as u64)
+    }
+}
+
+#[test]
+fn noop_and_disabled_levels_skip_the_clock() {
+    let clock = Arc::new(CountingClock::default());
+    let empty = builder().clock(clock.clone()).build();
+    let warnings = builder()
+        .clock(clock.clone())
+        .filter(LevelFilter::MoreSevereEqual(Level::Warn))
+        .append(RecordingAppender::default())
+        .build();
+
+    for logger in [Logger::noop(), empty, warnings] {
+        logforth_core::info!(logger, "disabled");
+        logger.log(&RecordBuilder::new().level(Level::Info).build());
+    }
+    assert_eq!(clock.0.load(Ordering::Relaxed), 0);
+}
+
+#[test]
+fn filters_and_appenders_share_one_timestamp_per_log_call() {
+    #[derive(Debug, Default)]
+    struct CaptureTimes(std::sync::Mutex<Vec<SystemTime>>);
+
+    impl Filter for CaptureTimes {
+        fn level_hint(&self, _: Level) -> LevelHint {
+            LevelHint::MayDefer
+        }
+
+        fn filter(&self, record: &Record, _: &dyn Context) -> FilterResult {
+            self.0.lock().unwrap().push(record.time());
+            FilterResult::Neutral
+        }
+    }
+
+    static CLOCK: CountingClock = CountingClock(AtomicUsize::new(0));
+    let clock: Box<dyn Clock> = Box::new(&CLOCK);
+    let filter = Arc::new(CaptureTimes::default());
+    let first = RecordingAppender::default();
+    let second = RecordingAppender::default();
+    let logger = builder()
+        .clock(clock)
+        .filter(filter.clone())
+        .append(first.clone())
+        .append(Filtered::new(second.clone()).filter(filter.clone()))
+        .build();
+    let scoped = logger.with_fields([("tenant", "acme")]);
+    let record = RecordBuilder::new().build();
+    logforth_core::info!(logger, "started");
+    logger.log(&record);
+    scoped.log(&record);
+
+    assert_eq!(CLOCK.0.load(Ordering::Relaxed), 3);
+    let times = [1, 2, 3].map(|s| SystemTime::UNIX_EPOCH + Duration::from_secs(s));
+    assert_eq!(
+        *filter.0.lock().unwrap(),
+        times.into_iter().flat_map(|t| [t, t]).collect::<Vec<_>>()
+    );
+    for sink in [first, second] {
+        let captured: Vec<_> = sink
+            .events()
+            .iter()
+            .map(|event| event.record.with(|record| record.time()))
+            .collect();
+        assert_eq!(captured, times);
+    }
+}
+
+#[test]
+fn explicit_epoch_bypasses_the_clock() {
+    let clock = Arc::new(CountingClock::default());
+    let sink = RecordingAppender::default();
+    let logger = builder().clock(clock.clone()).append(sink.clone()).build();
+    let record = RecordBuilder::new().time(SystemTime::UNIX_EPOCH).build();
+    logger.log(&record.to_builder().build());
+
+    assert_eq!(clock.0.load(Ordering::Relaxed), 0);
+    sink.events()[0].record.with(|record| {
+        assert_eq!(record.time(), SystemTime::UNIX_EPOCH);
+    });
+}
+
+#[test]
+fn unstamped_records_use_the_system_clock_when_read_directly() {
+    let clock = SystemClock::new();
+    let before = clock.now();
+    let time = RecordBuilder::new().build().time();
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    assert!(time > SystemTime::UNIX_EPOCH);
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    assert_eq!(time, SystemTime::UNIX_EPOCH);
+    assert!((before..=clock.now()).contains(&time));
+}
 
 #[test]
 fn noop_and_empty_loggers_do_not_dispatch_records() {

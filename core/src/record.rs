@@ -25,6 +25,7 @@ use std::ops;
 use std::str::FromStr;
 use std::time::SystemTime;
 
+use crate::clock;
 use crate::error::Error;
 use crate::kv;
 use crate::kv::KeyValues;
@@ -35,7 +36,7 @@ use crate::str::RefStr;
 #[derive(Clone, Debug)]
 pub struct Record<'a> {
     // the event timestamp
-    now: SystemTime,
+    now: Option<SystemTime>,
 
     // the metadata
     level: Level,
@@ -52,9 +53,23 @@ pub struct Record<'a> {
 }
 
 impl<'a> Record<'a> {
-    /// Returns the timestamp when the record was created (or set via [`RecordBuilder::time`]).
-    pub const fn time(&self) -> SystemTime {
-        self.now
+    /// Returns the record's timestamp.
+    ///
+    /// [`Logger::log`][crate::Logger::log] stamps records without an explicit time using the
+    /// logger's clock. Direct reads of unstamped records query [`clock::SystemClock`] each time.
+    pub fn time(&self) -> SystemTime {
+        self.now.unwrap_or_else(clock::default_now)
+    }
+
+    pub(crate) const fn has_time(&self) -> bool {
+        self.now.is_some()
+    }
+
+    pub(crate) fn with_time(&self, time: SystemTime) -> Self {
+        Self {
+            now: Some(time),
+            ..self.clone()
+        }
     }
 
     /// Returns the severity [`Level`] of the record.
@@ -153,7 +168,7 @@ impl<'a> Record<'a> {
     /// while formatted messages and borrowed values are materialized.
     pub fn to_owned(&self) -> RecordOwned {
         RecordOwned {
-            now: self.now,
+            now: self.time(),
             level: self.level,
             module_path: self.module_path.map(|m| m.into_cow_static()),
             file: self.file.map(|f| f.into_cow_static()),
@@ -185,12 +200,13 @@ impl Default for RecordBuilder<'_> {
 }
 
 impl<'a> RecordBuilder<'a> {
-    /// Creates a builder with the current time, [`Level::Info`], and no message, source location,
-    /// or application key-values.
-    pub fn new() -> Self {
+    /// Creates a builder with [`Level::Info`] and no message, source location, or fields.
+    ///
+    /// The timestamp stays unset until [`Self::time`] is called or the record is logged.
+    pub const fn new() -> Self {
         RecordBuilder {
             record: Record {
-                now: SystemTime::now(),
+                now: None,
                 level: Level::Info,
                 module_path: None,
                 file: None,
@@ -201,9 +217,10 @@ impl<'a> RecordBuilder<'a> {
             },
         }
     }
+
     /// Sets [`Record::time`].
     pub fn time(mut self, time: SystemTime) -> Self {
-        self.record.now = time;
+        self.record.now = Some(time);
         self
     }
 
@@ -292,7 +309,7 @@ impl RecordOwned {
     /// result.
     pub fn with<R>(&self, f: impl FnOnce(Record<'_>) -> R) -> R {
         let mut record = Record {
-            now: self.now,
+            now: Some(self.now),
             level: self.level,
             module_path: self.module_path.as_ref().map(RefStr::from),
             file: self.file.as_ref().map(RefStr::from),

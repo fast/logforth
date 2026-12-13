@@ -13,8 +13,11 @@
 // limitations under the License.
 
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use crate::append::Append;
+use crate::clock;
+use crate::clock::Clock;
 use crate::context::Context;
 use crate::context::ContextFields;
 use crate::error::Error;
@@ -52,10 +55,18 @@ struct AppendEntry {
 struct Pipeline {
     filters: Vec<Box<dyn Filter>>,
     appends: Vec<AppendEntry>,
+    clock: Option<Box<dyn Clock>>,
     error_sink: Box<dyn ErrorSink>,
 }
 
 impl Pipeline {
+    fn now(&self) -> SystemTime {
+        match &self.clock {
+            Some(clock) => clock.now(),
+            None => clock::default_now(),
+        }
+    }
+
     fn log(&self, record: &Record, ctx: &dyn Context) {
         if !eval_filter_chain(&self.filters, record, ctx) {
             return;
@@ -96,6 +107,7 @@ impl Logger {
         filters: Vec<Box<dyn Filter>>,
         contexts: Vec<Arc<dyn Context>>,
         appends: Vec<Box<dyn Append>>,
+        clock: Option<Box<dyn Clock>>,
         error_sink: Box<dyn ErrorSink>,
     ) -> Self {
         if appends.is_empty() {
@@ -121,6 +133,7 @@ impl Logger {
         let pipeline = Pipeline {
             filters,
             appends: entries,
+            clock,
             error_sink,
         };
         Self {
@@ -141,6 +154,9 @@ impl Logger {
 
     /// Delivers accepted records to eligible appenders in registration order.
     ///
+    /// After the level check, records without an explicit time receive a single timestamp
+    /// shared by all filters and appenders.
+    ///
     /// Each append failure is forwarded to the logger's [`ErrorSink`]. Remaining appenders
     /// still receive the record.
     pub fn log(&self, record: &Record) {
@@ -150,7 +166,12 @@ impl Logger {
         if !state.level_mask.contains(record.level()) {
             return;
         }
-        state.pipeline.log(record, &state.contexts);
+        if record.has_time() {
+            state.pipeline.log(record, &state.contexts);
+        } else {
+            let stamped = record.with_time(state.pipeline.now());
+            state.pipeline.log(&stamped, &state.contexts);
+        }
     }
 
     /// Derives a handle that visits `context` after all inherited context sources.

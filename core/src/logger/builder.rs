@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use crate::Logger;
 use crate::append::Append;
+use crate::clock::Clock;
 use crate::context::Context;
 use crate::context::ContextFields;
 use crate::error::ErrorSink;
@@ -54,6 +55,7 @@ pub struct LoggerBuilder {
     filters: Vec<Box<dyn Filter>>,
     contexts: Vec<Arc<dyn Context>>,
     appends: Vec<Box<dyn Append>>,
+    clock: Option<Box<dyn Clock>>,
     error_sink: Box<dyn ErrorSink>,
 }
 
@@ -70,6 +72,7 @@ impl LoggerBuilder {
             filters: vec![],
             contexts: vec![],
             appends: vec![],
+            clock: None,
             error_sink: Box::new(StderrErrorSink::new()),
         }
     }
@@ -108,6 +111,14 @@ impl LoggerBuilder {
         self
     }
 
+    /// Sets the clock shared by this logger and its derived handles.
+    ///
+    /// Records without an explicit timestamp default to [`SystemClock`][crate::clock::SystemClock].
+    pub fn clock(mut self, clock: impl Clock) -> Self {
+        self.clock = Some(Box::new(clock));
+        self
+    }
+
     /// Sets the [`ErrorSink`] for append failures.
     pub fn error_sink(mut self, error_sink: impl ErrorSink) -> Self {
         self.error_sink = Box::new(error_sink);
@@ -117,6 +128,12 @@ impl LoggerBuilder {
     /// Builds the logger, returning [`Logger::noop`] when no appenders are registered or no levels
     /// are enabled.
     pub fn build(self) -> Logger {
-        Logger::new(self.filters, self.contexts, self.appends, self.error_sink)
+        Logger::new(
+            self.filters,
+            self.contexts,
+            self.appends,
+            self.clock,
+            self.error_sink,
+        )
     }
 }

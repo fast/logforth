@@ -73,6 +73,10 @@ name = "redact_layout"
 path = "src/redact_layout.rs"
 
 [[example]]
+name = "custom_clock"
+path = "src/custom_clock.rs"
+
+[[example]]
 name = "testing_capture"
 path = "src/testing_capture.rs"
 

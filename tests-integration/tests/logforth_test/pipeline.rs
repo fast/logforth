@@ -15,25 +15,35 @@
 use std::collections::BTreeMap;
 use std::pin::Pin;
 use std::pin::pin;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
 use std::task::Context;
 use std::task::Poll;
 use std::task::Waker;
+use std::time::Duration;
+use std::time::SystemTime;
 
 use fastrace::Span;
 use fastrace::collector::SpanContext;
 use fastrace::collector::SpanId;
 use fastrace::collector::TraceId;
+use logforth::append::Append;
 use logforth::append::Filtered;
 use logforth::append::WithContext;
 use logforth::append::asynchronous::AsyncBuilder;
 use logforth::append::file::File;
 use logforth::append::file::FileBuilder;
 use logforth::bridge::log::LogBridge;
+use logforth::clock::Clock;
+use logforth::context;
 use logforth::context::ThreadLocalContext;
 use logforth::context::fastrace::FastraceContext;
 use logforth::context::task_local::FutureExt;
 use logforth::context::task_local::TaskLocalContext;
 use logforth::error::BlackHoleErrorSink;
+use logforth::error::Error;
 use logforth::error::StderrErrorSink;
 use logforth::filter::LevelFilter;
 use logforth::filter::rustlog::RustLogFilter;
@@ -42,7 +52,60 @@ use logforth::kv;
 use logforth::layout::json::JsonLayout;
 use logforth::layout::logfmt::LogfmtLayout;
 use logforth::record::Level;
+use logforth::record::Record;
 use tests_integration::RecordingAppender;
+
+#[test]
+fn async_json_preserves_the_log_bridge_call_time() {
+    #[derive(Debug)]
+    struct ManualClock(AtomicU64);
+
+    impl Clock for ManualClock {
+        fn now(&self) -> SystemTime {
+            SystemTime::UNIX_EPOCH + Duration::from_millis(self.0.load(Ordering::Relaxed))
+        }
+    }
+
+    #[derive(Debug)]
+    struct GatedSink(Mutex<RecordingAppender>);
+
+    impl Append for GatedSink {
+        fn append(&self, record: &Record, ctx: &dyn context::Context) -> Result<(), Error> {
+            self.0.lock().unwrap().append(record, ctx)
+        }
+    }
+
+    let clock = Arc::new(ManualClock(AtomicU64::new(1_234)));
+    let output = RecordingAppender::with_layout(JsonLayout::new().utc());
+    let sink = Arc::new(GatedSink(Mutex::new(output)));
+    let (async_append, guard) = AsyncBuilder::new("bridge-clock")
+        .append(sink.clone())
+        .build()
+        .unwrap();
+    let logger = logforth::builder()
+        .clock(clock.clone())
+        .append(async_append)
+        .build();
+    let bridge = LogBridge::new(logger);
+
+    // Keep the worker from formatting the record until the clock has advanced.
+    let gate = sink.0.lock().unwrap();
+    <LogBridge as log::Log>::log(
+        &bridge,
+        &log::Record::builder()
+            .level(log::Level::Info)
+            .args(format_args!("bridged"))
+            .build(),
+    );
+    clock.0.fetch_add(1_000, Ordering::Relaxed);
+    drop(gate);
+    guard.flush().unwrap();
+
+    let lines = sink.0.lock().unwrap().lines();
+    assert_eq!(lines.len(), 1);
+    let record: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
+    assert_eq!(record["timestamp"], "1970-01-01T00:00:01.234000Z");
+}
 
 #[test]
 fn async_promotion_preserves_thread_and_task_local_context_and_serde_kv() {

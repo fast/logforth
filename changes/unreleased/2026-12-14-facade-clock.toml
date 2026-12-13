@@ -1,0 +1,4 @@
+changes = [
+  { category = "feature", text = "Re-export `logforth_core::clock` as `logforth::clock`." },
+]
+crates = ["logforth"]
