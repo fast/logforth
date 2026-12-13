@@ -16,7 +16,7 @@
 //!
 //! Each chain evaluates its filters in registration order until one accepts or rejects the record.
 //! An empty chain or a chain of neutral decisions accepts the record. Pipelines and filtered
-//! appenders also evaluate [`Filter::filter_level`] across [`Level::ALL`] during configuration
+//! appenders also evaluate [`Filter::level_hint`] across [`Level::ALL`] during configuration
 //! to skip disabled levels before a record is built.
 
 use std::fmt;
@@ -38,17 +38,23 @@ pub enum FilterResult {
     Neutral,
 }
 
+/// An upper bound on [`Filter::filter`] decisions at a given level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LevelHint {
+    /// The filter always returns [`FilterResult::Reject`].
+    AlwaysReject,
+    /// The filter returns only [`FilterResult::Neutral`] or [`FilterResult::Reject`].
+    MayDefer,
+    /// The filter may return any decision, including [`FilterResult::Accept`].
+    MayAccept,
+}
+
 /// A filter applied to log records in a pipeline or a [`Filtered`](crate::append::Filtered) appender.
 pub trait Filter: fmt::Debug + Send + Sync + 'static {
-    /// Returns the most permissive result (`Accept > Neutral > Reject`) that [`Self::filter`] may
-    /// return for any record at `level`.
+    /// Returns an upper bound on [`Filter::filter`] for every record at `level`.
     ///
-    /// Evaluated per severity level when configuring the filter chain so [`Logger`](crate::Logger) skips
-    /// disabled levels before a record is built. Narrowing filters that never promote records
-    /// return [`FilterResult::Neutral`] (or [`FilterResult::Reject`] for disabled levels); filters
-    /// that may dynamically promote records ahead of downstream thresholds return
-    /// [`FilterResult::Accept`] for levels they may promote.
-    fn filter_level(&self, level: Level) -> FilterResult;
+    /// The chain uses this hint at build time to skip disabled levels before constructing records.
+    fn level_hint(&self, level: Level) -> LevelHint;
 
     /// Evaluates whether `record` should be accepted, rejected, or passed to subsequent filters
     /// in the chain.
@@ -57,10 +63,10 @@ pub trait Filter: fmt::Debug + Send + Sync + 'static {
 
 pub(crate) fn filter_chain_accepts_level(filters: &[Box<dyn Filter>], level: Level) -> bool {
     for filter in filters {
-        match filter.filter_level(level) {
-            FilterResult::Reject => return false,
-            FilterResult::Accept => return true,
-            FilterResult::Neutral => {}
+        match filter.level_hint(level) {
+            LevelHint::AlwaysReject => return false,
+            LevelHint::MayAccept => return true,
+            LevelHint::MayDefer => {}
         }
     }
     true
@@ -168,22 +174,26 @@ impl LevelFilter {
 }
 
 impl Filter for LevelFilter {
-    fn filter_level(&self, level: Level) -> FilterResult {
+    fn level_hint(&self, level: Level) -> LevelHint {
         if self.test(level) {
+            LevelHint::MayDefer
+        } else {
+            LevelHint::AlwaysReject
+        }
+    }
+
+    fn filter(&self, record: &Record, _: &dyn Context) -> FilterResult {
+        if self.test(record.level()) {
             FilterResult::Neutral
         } else {
             FilterResult::Reject
         }
     }
-
-    fn filter(&self, record: &Record, _: &dyn Context) -> FilterResult {
-        self.filter_level(record.level())
-    }
 }
 
 impl<T: Filter + ?Sized> Filter for Box<T> {
-    fn filter_level(&self, level: Level) -> FilterResult {
-        (**self).filter_level(level)
+    fn level_hint(&self, level: Level) -> LevelHint {
+        (**self).level_hint(level)
     }
 
     fn filter(&self, record: &Record, ctx: &dyn Context) -> FilterResult {
@@ -192,8 +202,8 @@ impl<T: Filter + ?Sized> Filter for Box<T> {
 }
 
 impl<T: Filter + ?Sized> Filter for Arc<T> {
-    fn filter_level(&self, level: Level) -> FilterResult {
-        (**self).filter_level(level)
+    fn level_hint(&self, level: Level) -> LevelHint {
+        (**self).level_hint(level)
     }
 
     fn filter(&self, record: &Record, ctx: &dyn Context) -> FilterResult {
@@ -202,8 +212,8 @@ impl<T: Filter + ?Sized> Filter for Arc<T> {
 }
 
 impl<T: Filter + ?Sized> Filter for &'static T {
-    fn filter_level(&self, level: Level) -> FilterResult {
-        (**self).filter_level(level)
+    fn level_hint(&self, level: Level) -> LevelHint {
+        (**self).level_hint(level)
     }
 
     fn filter(&self, record: &Record, ctx: &dyn Context) -> FilterResult {

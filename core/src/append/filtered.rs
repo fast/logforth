@@ -39,7 +39,7 @@ use crate::record::Record;
 ///
 /// let warnings = Filtered::new(Stderr::new()).filter(LevelFilter::MoreSevereEqual(Level::Warn));
 /// let logger = LoggerBuilder::new().append(warnings).build();
-/// assert!(!logger.enabled(Level::Info));
+/// assert!(!logger.level_mask().contains(Level::Info));
 /// ```
 ///
 /// Combine two thresholds to select a range of levels:
@@ -55,8 +55,8 @@ use crate::record::Record;
 ///     .filter(LevelFilter::MoreSevereEqual(Level::Info))
 ///     .filter(LevelFilter::MoreVerbose(Level::Error));
 /// let logger = LoggerBuilder::new().append(sink).build();
-/// assert!(logger.enabled(Level::Warn));
-/// assert!(!logger.enabled(Level::Error));
+/// assert!(logger.level_mask().contains(Level::Warn));
+/// assert!(!logger.level_mask().contains(Level::Error));
 /// ```
 #[derive(Debug)]
 pub struct Filtered {

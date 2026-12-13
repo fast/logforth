@@ -15,10 +15,10 @@
 //! How to dynamically enable `DEBUG` logs for flagged requests while keeping `INFO` globally?
 //!
 //! Register a custom `Filter` ahead of `LevelFilter::MoreSevereEqual(Level::Info)`. Returning
-//! `FilterResult::Accept` from `filter_level` keeps `DEBUG` active in the logger's precomputed
-//! level mask, and returning `FilterResult::Accept` from `filter` when a request context flag
-//! is set bypasses the downstream `INFO` filter; returning `FilterResult::Neutral` defers all
-//! other traffic to `LevelFilter`.
+//! `LevelHint::MayAccept` from `level_hint` keeps `DEBUG` in the logger's level mask.
+//! For flagged requests, `filter` returns `FilterResult::Accept` to bypass the downstream
+//! `INFO` threshold for records at `DEBUG` or above. Otherwise, `FilterResult::Neutral`
+//! leaves the decision to `LevelFilter`.
 
 use logforth::Logger;
 use logforth::append::Stdout;
@@ -27,6 +27,7 @@ use logforth::context::ThreadLocalContext;
 use logforth::filter::Filter;
 use logforth::filter::FilterResult;
 use logforth::filter::LevelFilter;
+use logforth::filter::LevelHint;
 use logforth::kv::KeyView;
 use logforth::kv::ValueView;
 use logforth::layout::text::TextLayout;
@@ -37,11 +38,11 @@ use logforth::record::Record;
 struct DebugRequestFilter;
 
 impl Filter for DebugRequestFilter {
-    fn filter_level(&self, level: Level) -> FilterResult {
+    fn level_hint(&self, level: Level) -> LevelHint {
         if level >= Level::Debug {
-            FilterResult::Accept
+            LevelHint::MayAccept
         } else {
-            FilterResult::Neutral
+            LevelHint::MayDefer
         }
     }
 

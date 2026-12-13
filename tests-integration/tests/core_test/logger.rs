@@ -32,6 +32,7 @@ use logforth_core::error::ErrorSink;
 use logforth_core::filter::Filter;
 use logforth_core::filter::FilterResult;
 use logforth_core::filter::LevelFilter;
+use logforth_core::filter::LevelHint;
 use logforth_core::kv::Key;
 use logforth_core::kv::KeyView;
 use logforth_core::kv::Value;
@@ -66,12 +67,7 @@ fn noop_and_empty_loggers_do_not_dispatch_records() {
         empty_logger,
         filter_only_logger,
     ] {
-        for level in Level::ALL {
-            assert!(
-                !logger.enabled(level),
-                "expected {level} to be disabled on no-op logger"
-            );
-        }
+        assert!(logger.level_mask().is_empty());
         logger.log(&record);
     }
 
@@ -99,7 +95,7 @@ fn deriving_from_noop_skips_field_iteration() {
         let logger = logger
             .with_context(ThreadLocalContext::default())
             .with_fields(UnusedFields);
-        assert!(Level::ALL.into_iter().all(|level| !logger.enabled(level)));
+        assert!(logger.level_mask().is_empty());
     }
 }
 
@@ -156,9 +152,9 @@ fn builder_method_order_is_commutative_while_preserving_chain_order() {
         .filter(LevelFilter::NotEqual(Level::Warn))
         .build();
 
-    assert!(!logger.enabled(Level::Debug));
-    assert!(logger.enabled(Level::Info));
-    assert!(!logger.enabled(Level::Warn));
+    assert!(!logger.level_mask().contains(Level::Debug));
+    assert!(logger.level_mask().contains(Level::Info));
+    assert!(!logger.level_mask().contains(Level::Warn));
 
     logger.log(
         &RecordBuilder::new()
@@ -212,8 +208,8 @@ impl CountingFilter {
 }
 
 impl Filter for CountingFilter {
-    fn filter_level(&self, level: Level) -> FilterResult {
-        self.inner.filter_level(level)
+    fn level_hint(&self, level: Level) -> LevelHint {
+        self.inner.level_hint(level)
     }
 
     fn filter(&self, record: &Record, ctx: &dyn Context) -> FilterResult {
@@ -226,11 +222,11 @@ impl Filter for CountingFilter {
 struct SampledDebugPromoter;
 
 impl Filter for SampledDebugPromoter {
-    fn filter_level(&self, level: Level) -> FilterResult {
+    fn level_hint(&self, level: Level) -> LevelHint {
         if level == Level::Debug {
-            FilterResult::Accept
+            LevelHint::MayAccept
         } else {
-            FilterResult::Neutral
+            LevelHint::MayDefer
         }
     }
 
@@ -340,12 +336,12 @@ fn level_bitmask_prunes_disabled_calls_while_promotion_filters_override_downstre
         .build();
 
     // Branch 1 accepts Info..=Fatal4 except Warn; Branch 2 accepts Debug | Error..=Fatal4.
-    assert!(!logger.enabled(Level::Trace));
-    assert!(logger.enabled(Level::Debug));
-    assert!(!logger.enabled(Level::Debug2));
-    assert!(logger.enabled(Level::Info));
-    assert!(!logger.enabled(Level::Warn));
-    assert!(logger.enabled(Level::Error));
+    assert!(!logger.level_mask().contains(Level::Trace));
+    assert!(logger.level_mask().contains(Level::Debug));
+    assert!(!logger.level_mask().contains(Level::Debug2));
+    assert!(logger.level_mask().contains(Level::Info));
+    assert!(!logger.level_mask().contains(Level::Warn));
+    assert!(logger.level_mask().contains(Level::Error));
 
     // Statically disabled levels (Trace, Warn) and Branch-1-disabled levels (Debug) must never
     // invoke `CountingFilter::filter` on Branch 1.
@@ -451,8 +447,8 @@ fn error_routing_isolates_failing_appenders_across_branches() {
 struct SubstringRejectFilter(&'static str);
 
 impl Filter for SubstringRejectFilter {
-    fn filter_level(&self, _: Level) -> FilterResult {
-        FilterResult::Neutral
+    fn level_hint(&self, _: Level) -> LevelHint {
+        LevelHint::MayDefer
     }
 
     fn filter(&self, record: &Record, _: &dyn Context) -> FilterResult {
