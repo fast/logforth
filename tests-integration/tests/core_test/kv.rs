@@ -18,6 +18,7 @@ use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::fmt;
 use std::num::NonZeroU128;
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
@@ -136,6 +137,29 @@ fn log_value_and_value_owned_project_scalars_containers_and_wrappers() {
     let items: Vec<_> = list_view.into_iter().collect();
     assert_eq!(items[0].to_i64(), Some(1));
     assert_eq!(items[1].to_static_str(), Some("two"));
+}
+
+#[test]
+fn debug_and_display_map_optional_references() {
+    let some = Some(String::from("hello"));
+    let debug = some.as_ref().map(kv::debug);
+    let display = some.as_ref().map(kv::display);
+    assert!(debug.log_value().view().to_debug().is_some());
+    assert!(display.log_value().view().to_display().is_some());
+    assert_eq!(debug.unwrap().to_string(), r#""hello""#);
+    assert_eq!(display.unwrap().to_string(), "hello");
+
+    let none = None::<String>;
+    let debug = none.as_ref().map(kv::debug);
+    let display = none.as_ref().map(kv::display);
+    assert!(debug.log_value().view().is_none());
+    assert!(display.log_value().view().is_none());
+
+    let path = Path::new("/tmp/logforth.log");
+    let direct = kv::display(path.display());
+    let mapped = Some(path).map(|p| kv::display(p.display()));
+    assert_eq!(direct.to_string(), "/tmp/logforth.log");
+    assert_eq!(mapped.log_value().view().to_string(), "/tmp/logforth.log");
 }
 
 #[test]
@@ -453,6 +477,14 @@ impl Serialize for FallibleSerialize {
 
 #[test]
 fn serde_captures_structured_trees_and_degrades_gracefully_on_failure() {
+    let owned = kv::serde(vec![1_u64, 2]);
+    let values = Some(vec![1_u64, 2]);
+    let borrowed = values.as_ref().map(kv::serde);
+    for field in [owned.log_value(), borrowed.log_value()] {
+        let list = field.view().to_list().unwrap();
+        assert!(list.iter().map(|v| v.to_u64()).eq([Some(1), Some(2)]));
+    }
+
     let payload = ComplexPayload {
         unit: (),
         marker: UnitMarker,
@@ -573,7 +605,7 @@ fn serde_captures_structured_trees_and_degrades_gracefully_on_failure() {
         Some("<serde error: cannot serialize secret>")
     );
     assert_eq!(
-        kv::serde(&FallibleSerialize).view().to_str(),
+        kv::serde(FallibleSerialize).view().to_str(),
         Some("<serde error: cannot serialize secret>")
     );
     assert_eq!(
