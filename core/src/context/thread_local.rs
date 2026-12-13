@@ -92,8 +92,8 @@ impl ThreadLocalContext {
         Self {}
     }
 
-    /// Scopes key-value pairs on the current thread and returns an
-    /// RAII guard that removes this scope when dropped.
+    /// Scopes key-value pairs on the current thread and returns an RAII guard that removes
+    /// this scope when dropped.
     ///
     /// Nested scopes shadow outer values for the same key and restore them on drop, even if
     /// guards are dropped out of order.

@@ -44,10 +44,9 @@
 //! | `prefix=`      | Equivalent to `prefix` ([`LevelFilter::All`] for module paths starting with `prefix`). |
 //!
 //! Level names are ASCII case-insensitive. All 24 [`Level`] variants are accepted: `trace`,
-//! `trace2`..`trace4`, `debug`..`debug4`, `info`..`info4`, `warn`..`warn4`, `error`..`error4`,
-//! and `fatal`..`fatal4`. The pseudo-level `off` selects [`LevelFilter::Off`], and `all` selects
-//! [`LevelFilter::All`].
-//! Malformed directives fail fast by returning [`Error`].
+//! `trace2`..`trace4`, `debug`..`debug4`, `info`..`info4`, `warn`..`warn4`, `error`..`error4`, and
+//! `fatal`..`fatal4`. The pseudo-level `off` selects [`LevelFilter::Off`], and `all` selects
+//! [`LevelFilter::All`]. Malformed directives fail fast by returning [`Error`].
 //!
 //! # Module path matching and filter semantics
 //!

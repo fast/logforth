@@ -447,8 +447,8 @@ pub fn format_rfc3164(
 ///
 /// # Errors
 ///
-/// Returns an error for an unrepresentable timestamp, duplicate structured-data
-/// IDs, or an invalid message. On error the buffer retains its original contents.
+/// Returns an error for an unrepresentable timestamp, duplicate structured-data IDs,
+/// or an invalid message. On error the buffer retains its original contents.
 pub fn format_rfc5424(
     buf: &mut Vec<u8>,
     header: &SyslogHeader,

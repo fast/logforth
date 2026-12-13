@@ -831,9 +831,8 @@ impl<'a> Value<'a> {
 ///
 /// Native logging macros use this trait to borrow the value in a field such as `["key" = value]`.
 /// Use [`debug`] or [`display`] to defer formatting a field, or [`lazy`] to create a [`ValueLazy`]
-/// field from a `Send` initializer.
-/// With the `serde` feature enabled, `kv::serde` creates a [`ValueLazy`] field from a borrowed
-/// `serde::Serialize + Sync` value.
+/// field from a `Send` initializer. With the `serde` feature enabled, `kv::serde` creates a
+/// [`ValueLazy`] field from a borrowed `serde::Serialize + Sync` value.
 ///
 /// Custom implementations can expose a scalar with [`Value::str`] or [`Value::u64`], borrow a
 /// snapshot with [`Value::owned`] or [`Value::lazy_owned`], or defer formatting with

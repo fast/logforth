@@ -103,8 +103,8 @@ pub mod color;
 /// omitted when the filename is unset or [`TextLayout::no_file`] is set.
 ///
 /// [`TextLayout::precision`] defaults to `6` for microseconds, and [`TextLayout::timezone`]
-/// defaults to [`TimeZone::system`]. Use [`TextLayout::utc`] for UTC timestamps.
-/// Use [`TextLayout::no_timestamp`] to hide timestamps.
+/// defaults to [`TimeZone::system`]. Use [`TextLayout::utc`] for UTC timestamps. Use
+/// [`TextLayout::no_timestamp`] to hide timestamps.
 ///
 /// # Errors
 ///

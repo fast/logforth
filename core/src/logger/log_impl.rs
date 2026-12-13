@@ -28,8 +28,8 @@ use crate::record::Record;
 
 /// A lightweight handle to a shared logging pipeline.
 ///
-/// Clones share the pipeline and context. Derive a handle with additional
-/// context using [`Self::with_fields`] or [`Self::with_context`].
+/// Clones share the pipeline and context. Derive a handle with additional context using
+/// [`Self::with_fields`] or [`Self::with_context`].
 #[derive(Debug, Clone, Default)]
 pub struct Logger {
     state: Option<Arc<LoggerState>>,

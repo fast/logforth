@@ -12,18 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#![cfg_attr(docsrs, feature(doc_cfg))]
-#![deny(missing_docs)]
-
 //! [`LogBridge`] adapts a [`Logger`] to [`log::Log`], forwarding records from the [`log`] facade
 //! into a Logforth pipeline.
 //!
 //! Most applications do **not** need to depend on `logforth-bridge-log` or construct [`LogBridge`]
 //! directly. Prefer the [`logforth`](https://docs.rs/logforth/0.32.0/logforth/) facade crate with
-//! the `starter-log` feature.
-//! Its [`logforth::starter_log`] module provides `RUST_LOG`-driven presets (`stdout()`,
-//! `stderr()`, and `testing()`) and adds `.install()` and `.try_install()` directly to
-//! `LoggerBuilder` and `Logger`.
+//! the `starter-log` feature. Its [`logforth::starter_log`] module provides `RUST_LOG`-driven
+//! presets (`stdout()`, `stderr()`, and `testing()`) and adds `.install()` and `.try_install()`
+//! directly to `LoggerBuilder` and `Logger`.
 //!
 //! Use `logforth-bridge-log` when composing split `logforth-*` crates on top of `logforth-core`
 //! without the `logforth` facade, or when passing an explicit [`LogBridge`] to
@@ -77,6 +73,9 @@
 //! To use `log::info!(logger: bridge, ...)` without installing a global logger, also raise the
 //! process-wide [`log::max_level()`] (default `Off`), for example with
 //! `log::set_max_level(log::max_level().max(bridge.max_level()))`.
+
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![deny(missing_docs)]
 
 pub extern crate log;
 

@@ -38,11 +38,12 @@
 //! `"null"`.
 //!
 //! Build an [`SdkLoggerProvider`] with `with_batch_exporter`, `with_simple_exporter`, or a custom
-//! [`LogProcessor`](opentelemetry_sdk::logs::LogProcessor). Use [`Resource`](opentelemetry_sdk::Resource)
-//! to describe the service. To share one pipeline across channels, pass a provider clone and a
-//! distinct [`InstrumentationScope`] to each [`OpenTelemetryLog::new`] call. The provider shuts
-//! down when its last reference drops. For a [`Logger`][logforth_core::Logger] stored in a
-//! `static`, retain a provider clone and call [`SdkLoggerProvider::shutdown`] before exit.
+//! [`LogProcessor`](opentelemetry_sdk::logs::LogProcessor). Use
+//! [`Resource`](opentelemetry_sdk::Resource) to describe the service. To share one pipeline across
+//! channels, pass a provider clone and a distinct [`InstrumentationScope`] to each
+//! [`OpenTelemetryLog::new`] call. The provider shuts down when its last reference drops. For a
+//! [`Logger`][logforth_core::Logger] stored in a `static`, retain a provider clone and call
+//! [`SdkLoggerProvider::shutdown`] before exit.
 //!
 //! This crate re-exports [`opentelemetry`] and [`opentelemetry_sdk`] at its root.
 //!

@@ -31,8 +31,8 @@ pub fn builder() -> LoggerBuilder {
 
 /// A builder for a [`Logger`] with pipeline-wide filters and context sources.
 ///
-/// Filters apply to all appenders. Filters, contexts, and appenders each preserve
-/// their registration order.
+/// Filters apply to all appenders. Filters, contexts, and appenders each preserve their
+/// registration order.
 ///
 /// # Examples
 ///

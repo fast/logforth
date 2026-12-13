@@ -12,9 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#![cfg_attr(docsrs, feature(doc_cfg))]
-#![deny(missing_docs)]
-
 //! [`SocketSyslog`] defaults to [RFC 5424] over UDP (including broadcast), TCP, and TLS over TCP.
 //! Unix domain sockets default to [RFC 3164] with timestamps in the system local time zone and
 //! the hostname omitted. On Unix, `PosixSyslog` delivers records through the process-wide
@@ -30,9 +27,9 @@
 //! framing.
 //!
 //! [`SocketSyslogBuilder::tcp_tls`] resolves the address once and connects over TCP. Its closure
-//! wraps each connected [`TcpStream`](std::net::TcpStream) in a TLS session and can set socket options first.
-//! After a send error, the next record opens a new TCP connection and runs the closure
-//! again. TLS defaults to RFC 5424 messages with RFC 5425 octet-counting framing.
+//! wraps each connected [`TcpStream`](std::net::TcpStream) in a TLS session and can set socket
+//! options first. After a send error, the next record opens a new TCP connection and runs the
+//! closure again. TLS defaults to RFC 5424 messages with RFC 5425 octet-counting framing.
 //!
 //! With an application-configured rustls client:
 //!
@@ -74,20 +71,20 @@
 //! # Message format, body layout, and severity mapping
 //!
 //! [`SocketSyslog`] formats the RFC 3164 or RFC 5424 header in Rust using
-//! [`Record::time`](logforth_core::record::Record::time) and [`SyslogHeader`].
-//! With [`SyslogFormat::Rfc5424`], `MSGID` and `STRUCTURED-DATA` are always `-`.
-//! On Unix, `PosixSyslog` passes only the priority and message body to libc's `syslog(3)`.
-//! The C library prepends `<PRI>`, a timestamp from the OS clock, and the ident and optional
-//! `[pid]` configured through `posix_openlog`. When wrapped in `Async`, this timestamp
-//! reflects the time of the `syslog(3)` call rather than the record time.
+//! [`Record::time`](logforth_core::record::Record::time) and [`SyslogHeader`]. With
+//! [`SyslogFormat::Rfc5424`], `MSGID` and `STRUCTURED-DATA` are always `-`. On Unix, `PosixSyslog`
+//! passes only the priority and message body to libc's `syslog(3)`. The C library prepends `<PRI>`,
+//! a timestamp from the OS clock, and the ident and optional `[pid]` configured through
+//! `posix_openlog`. When wrapped in `Async`, this timestamp reflects the time of the `syslog(3)`
+//! call rather than the record time.
 //!
 //! Without [`SocketSyslogBuilder::layout`] or `PosixSyslogBuilder::layout`, both appenders emit
 //! only [`Record::message`](logforth_core::record::Record::message) as the message body (`MSG`).
-//! An unset message produces an empty `MSG`.
-//! They omit [`Record::key_values`](logforth_core::record::Record::key_values),
-//! [`Context`](logforth_core::context::Context) entries, and source location. Configure `.layout(...)`
-//! with `JsonLayout::new()` or `LogfmtLayout::new()` for structured output. To include those
-//! fields in uncolored text without repeating the header timestamp, use
+//! An unset message produces an empty `MSG`. They omit
+//! [`Record::key_values`](logforth_core::record::Record::key_values),
+//! [`Context`](logforth_core::context::Context) entries, and source location. Configure
+//! `.layout(...)` with `JsonLayout::new()` or `LogfmtLayout::new()` for structured output. To
+//! include those fields in uncolored text without repeating the header timestamp, use
 //! `TextLayout::new().no_timestamp()`.
 //!
 //! Each [`Level`](logforth_core::record::Level) maps to a [`Severity`] and numeric code.
@@ -117,6 +114,9 @@
 //! logforth_core::info!(logger, "server started");
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![deny(missing_docs)]
 
 pub extern crate jiff;
 
