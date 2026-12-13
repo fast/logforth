@@ -161,8 +161,8 @@ fn native_facility(facility: Facility) -> libc::c_int {
 
 /// Configures the process-global identity, options, and default facility through `openlog(3)`.
 ///
-/// Passing [`Facility::Kern`] (`LOG_KERN`, reserved for kernel messages) from a user process
-/// leaves the default facility, initially [`Facility::User`] (`LOG_USER`), unchanged.
+/// [`Facility::Kern`] (`LOG_KERN`) is reserved for kernel messages, and how `openlog(3)` handles
+/// it or non-POSIX facility codes depends on the target C library.
 ///
 /// The C library may retain the identity pointer for subsequent writes.
 pub fn openlog(ident: Option<&'static CStr>, options: LogOptions, facility: Facility) {
@@ -198,7 +198,8 @@ pub fn closelog() {
 /// Logs a message through `syslog(3)`, replacing interior NULs with spaces.
 ///
 /// `None` or [`Facility::Kern`] (`LOG_KERN`, reserved for kernel messages) selects the process
-/// default set by `openlog(3)`, initially [`Facility::User`] (`LOG_USER`).
+/// default set by `openlog(3)`, initially [`Facility::User`] (`LOG_USER`). Handling of non-POSIX
+/// facility codes depends on the target C library.
 pub fn syslog(facility: Option<Facility>, severity: Severity, message: impl AsRef<[u8]>) {
     syslog_bytes(facility, severity, message.as_ref());
 }
