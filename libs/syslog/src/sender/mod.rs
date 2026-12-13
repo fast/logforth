@@ -29,7 +29,7 @@ pub use self::unix::UnixDatagramSender;
 #[cfg(unix)]
 pub use self::unix::UnixStreamSender;
 
-/// Record boundaries for syslog stream transports.
+/// Record boundaries for syslog stream transports (RFC 6587 / RFC 5425).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[non_exhaustive]
 pub enum Framing {

@@ -59,9 +59,9 @@ Runnable scenarios live in [`examples/rfc5424.rs`](examples/rfc5424.rs) and [`ex
 | Senders and framing | `Framing`, `UdpSender`, `TcpSender`, `TcpTlsSender`, `UnixDatagramSender` (`cfg(unix)`), `UnixStreamSender` (`cfg(unix)`), `Sender` | Framed and datagram delivery over UDP, TCP, TCP+TLS, and Unix domain sockets with lazy reconnect on stream transports. |
 | POSIX `<syslog.h>`  | `posix::{LogOptions, openlog, syslog, closelog}` (`cfg(unix)`)                                                                      | Direct FFI wrapper over POSIX `openlog(3)`, `syslog(3)`, and `closelog(3)` with NUL sanitization.                      |
 
-- **RFC 3164 (`format_rfc3164`)**: Emits `<PRI>Mmm dd hh:mm:ss [HOSTNAME ]TAG[PID]: MSG` at a caller-supplied `UtcOffset` (`UtcOffset::UTC` or `UtcOffset::from_seconds`). Omitting `hostname` skips the `HOSTNAME` token (matching `glibc` `syslog(3)`) so local daemons such as rsyslog and `systemd-journald` parse `TAG` and `PID` accurately.
+- **RFC 3164 (`format_rfc3164`)**: Emits `<PRI>Mmm dd hh:mm:ss [HOSTNAME ]TAG[PID]: MSG` at a caller-supplied `UtcOffset` (`UtcOffset::UTC` or `UtcOffset::from_seconds`). Omitting `hostname` skips the `HOSTNAME` token (matching `glibc` `syslog(3)`) so local daemons such as rsyslog and `systemd-journald` parse `TAG` and `PID` accurately. Message bytes are appended verbatim without enforcing RFC 3164's 1024-byte limit.
 - **RFC 5424 (`format_rfc5424`)**: Emits microsecond UTC timestamps, sanitized `PRINTUSASCII` headers (RFC 5424 §6.2), validated and escaped `STRUCTURED-DATA` (RFC 5424 §6.3), and a UTF-8 BOM only for non-empty, unmarked non-ASCII UTF-8 messages while rejecting BOM-prefixed invalid UTF-8 (RFC 5424 §6.4).
-- **POSIX `<syslog.h>` (`cfg(unix)`)**: `posix::openlog` takes `Option<&'static CStr>` for `ident`, `posix::closelog` resets the descriptor, and `posix::syslog` replaces interior NUL bytes with spaces before calling `syslog(3)`.
+- **POSIX `<syslog.h>` (`cfg(unix)`)**: `posix::openlog` takes `Option<&'static CStr>` for `ident`, `posix::closelog` resets the descriptor, and `posix::syslog` replaces interior NUL bytes with spaces before calling `syslog(3)`. Concurrency safety delegates to the target C library per POSIX.
 
 ## Transports, framing, and TLS
 

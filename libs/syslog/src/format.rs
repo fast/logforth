@@ -367,11 +367,13 @@ impl CivilTime {
 
 /// Appends an RFC 3164 message using local time at the supplied UTC offset.
 ///
-/// An absent hostname is omitted for local socket delivery.
+/// An absent hostname is omitted for local socket delivery. Appends `message` bytes verbatim
+/// without enforcing RFC 3164's 1024-byte packet limit.
 ///
 /// # Errors
 ///
-/// Returns an error if the local year is outside `0..=9999`, preserving the buffer.
+/// Returns an error for an unrepresentable local timestamp. On error the buffer retains its
+/// original contents.
 pub fn format_rfc3164(
     buf: &mut Vec<u8>,
     header: &SyslogHeader,
@@ -443,7 +445,8 @@ pub fn format_rfc3164(
 
 /// Appends an RFC 5424 message with a UTC timestamp at microsecond precision.
 ///
-/// Valid non-ASCII UTF-8 messages receive a BOM unless already marked.
+/// Keeps up to 32 non-space printable ASCII bytes from `msg_id` (or `-` when empty).
+/// Valid non-ASCII UTF-8 messages receive a UTF-8 BOM unless already marked.
 ///
 /// # Errors
 ///

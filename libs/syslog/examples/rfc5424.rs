@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Forward payment audit events to a loopback collector using RFC 5425 framing.
+//! Forward payment audit events to a loopback collector using RFC 6587 octet-counting framing.
 
 use std::error::Error;
 use std::io;
