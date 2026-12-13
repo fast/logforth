@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "Change `MakeBody::create` to return `Result<Option<AnyValue>, Error>` so custom body builders can omit `SdkLogRecord` body per record by returning `Ok(None)`." },
+]
+crates = ["logforth-append-opentelemetry"]
