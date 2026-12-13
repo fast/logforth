@@ -139,6 +139,21 @@ fn log_value_and_value_owned_project_scalars_containers_and_wrappers() {
 }
 
 #[test]
+fn debug_and_display_map_optional_references() {
+    let some = Some(String::from("hello"));
+    let debug = some.as_ref().map(kv::debug);
+    let display = some.as_ref().map(kv::display);
+    assert!(debug.log_value().view().to_debug().is_some());
+    assert!(display.log_value().view().to_display().is_some());
+
+    let none = None::<String>;
+    let debug = none.as_ref().map(kv::debug);
+    let display = none.as_ref().map(kv::display);
+    assert!(debug.log_value().view().is_none());
+    assert!(display.log_value().view().is_none());
+}
+
+#[test]
 fn value_view_integer_accessors_convert_losslessly_and_reject_out_of_range_values() {
     const {
         assert!(ValueView::None.is_none());

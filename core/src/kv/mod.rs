@@ -63,7 +63,7 @@ pub use self::value_serde::serde;
 /// let err = std::io::Error::other("timeout");
 /// assert!(kv::debug(&err).view().to_debug().is_some());
 /// ```
-pub const fn debug(d: &(dyn fmt::Debug + Sync)) -> Value<'_> {
+pub const fn debug<T: fmt::Debug + Sync>(d: &T) -> Value<'_> {
     Value::debug(d)
 }
 
@@ -79,7 +79,7 @@ pub const fn debug(d: &(dyn fmt::Debug + Sync)) -> Value<'_> {
 /// let err = std::io::Error::other("timeout");
 /// assert_eq!(kv::display(&err).view().to_string(), "timeout");
 /// ```
-pub const fn display(d: &(dyn fmt::Display + Sync)) -> Value<'_> {
+pub const fn display<T: fmt::Display + Sync>(d: &T) -> Value<'_> {
     Value::display(d)
 }
 
