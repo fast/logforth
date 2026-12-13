@@ -177,7 +177,7 @@ pub fn testing() -> LogStarter {
 #[must_use = "call `install` or `build` to finalize the starter logger"]
 pub struct LogStarter {
     sink: StarterSink,
-    has_filter: bool,
+    use_default_filter: bool,
     layout: Option<Box<dyn Layout>>,
     builder: LoggerBuilder,
 }
@@ -186,7 +186,7 @@ impl LogStarter {
     fn new(sink: StarterSink) -> Self {
         Self {
             sink,
-            has_filter: false,
+            use_default_filter: true,
             layout: None,
             builder: builder(),
         }
@@ -228,7 +228,7 @@ impl LogStarter {
     /// ```
     pub fn filter(mut self, filter: impl Filter) -> Self {
         self.builder = self.builder.filter(filter);
-        self.has_filter = true;
+        self.use_default_filter = false;
         self
     }
 
@@ -292,12 +292,12 @@ impl LogStarter {
     pub fn try_build(self) -> Result<Logger, Error> {
         let Self {
             sink,
-            has_filter,
+            use_default_filter,
             layout,
             mut builder,
         } = self;
 
-        if !has_filter {
+        if use_default_filter {
             builder = builder.filter(RustLogFilterBuilder::from_default_env()?.build());
         }
         let builder = match layout {
