@@ -20,7 +20,7 @@
 //! - `severity`: [`Record::level`] maps to one of eight Google Cloud `LogSeverity` values: `DEBUG`,
 //!   `INFO`, `NOTICE`, `WARNING`, `ERROR`, `CRITICAL`, `ALERT`, or `EMERGENCY`;
 //! - `timestamp`: UTC RFC 3339 timestamp derived from [`Record::time`];
-//! - `message`: [`Record::payload`];
+//! - `message`: [`Record::payload`], omitted when `None`;
 //! - `logging.googleapis.com/labels`: indexed string labels selected via
 //!   [`GoogleCloudLoggingLayout::label_keys`] (omitted when empty);
 //! - `logging.googleapis.com/trace`, `logging.googleapis.com/spanId`, and
@@ -250,7 +250,8 @@ struct RecordLine<'a> {
     extra_fields: BTreeMap<KeyOwned, ValueOwned>,
     severity: &'a str,
     timestamp: jiff::Timestamp,
-    message: std::fmt::Arguments<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    message: Option<std::fmt::Arguments<'a>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     #[serde(rename = "logging.googleapis.com/labels")]
     labels: BTreeMap<KeyOwned, Cow<'static, str>>,

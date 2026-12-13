@@ -78,14 +78,15 @@ fn logfmt_layout_formats_timestamps_precisions_and_location_omission() {
     }
 
     // Unset `module_path` and `filename` omit `module` and `position` instead of empty/`:0` fields.
-    let unset_location = RecordBuilder::new()
-        .time(ts)
-        .level(Level::Info)
-        .payload(format_args!("ready"))
-        .build();
+    let bare = RecordBuilder::new().time(ts).build();
     assert_eq!(
-        format_record(&zulu, &unset_location, &()),
-        "timestamp=2023-11-14T22:13:20.123456Z level=INFO message=ready",
+        format_record(&zulu, &bare, &()),
+        "timestamp=2023-11-14T22:13:20.123456Z level=INFO",
+    );
+    let empty = bare.to_builder().payload(format_args!("")).build();
+    assert_eq!(
+        format_record(&zulu, &empty, &()),
+        "timestamp=2023-11-14T22:13:20.123456Z level=INFO message=",
     );
 
     let file_without_coordinates = record

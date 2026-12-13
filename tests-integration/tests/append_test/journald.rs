@@ -156,6 +156,13 @@ fn journald_maps_severity_bands_and_encodes_envelope_and_multiline_messages() {
         .unwrap()
         .with_syslog_identifier("");
 
+    for (payload, expected) in [(None, None), (Some(format_args!("")), Some(b"".as_slice()))] {
+        let record = RecordBuilder::new().payload(payload).build();
+        appender.append(&record, &()).unwrap();
+        let fields = parse_journal_entry(&recv_record_datagram(&listener));
+        assert_eq!(find_field(&fields, "MESSAGE"), expected);
+    }
+
     // Bare record without source location or syslog identifier omits optional fields.
     let bare = RecordBuilder::new()
         .level(Level::Info)

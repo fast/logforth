@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "Change `Record::payload` to return `Option<fmt::Arguments<'a>>` (defaulting to `None` on `RecordBuilder::new()` and payload-less logging macros, and accepting `impl Into<Option<fmt::Arguments<'a>>>` in `RecordBuilder::payload`); `PlainTextLayout` omits the payload when `None` and renders ` {payload}` verbatim when `Some`." },
+]
+crates = ["logforth-core"]

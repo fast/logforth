@@ -44,7 +44,7 @@ When `SpanContext::current_local_parent()` returns a sampled span context (`samp
 
 | `EventRecord` field | Value                                                                                                  |
 | :------------------ | :----------------------------------------------------------------------------------------------------- |
-| `name`              | Formatted `Record::payload()`.                                                                         |
+| `name`              | Formatted `Record::payload()` (empty string when unset).                                               |
 | `timestamp_unix_ns` | Recorded natively by `fastrace` when the event is added to the span.                                   |
 | `properties`        | `("level", record.level().name())`, followed by active `Context` fields and `Record::key_values()`. |
 

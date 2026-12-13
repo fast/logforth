@@ -59,7 +59,7 @@ pub mod __private {
         level: Level,
         loc: &'static Location,
         kvs: &[(Key<'_>, Value<'_>)],
-        payload: fmt::Arguments<'_>,
+        payload: Option<fmt::Arguments<'_>>,
     ) {
         let record = RecordBuilder::new()
             .level(level)
@@ -104,7 +104,13 @@ macro_rules! __log_impl {
             $crate::__log_impl!(@capture $value),
         )),*]
     };
-    (@entry $logger:expr, $level:expr, $kv:tt, $($arg:tt)+) => {{
+    (@entry $logger:expr, $level:expr, $kv:tt) => {
+        $crate::__log_impl!(@emit $logger, $level, $kv, ::core::option::Option::None)
+    };
+    (@entry $logger:expr, $level:expr, $kv:tt, $($arg:tt)+) => {
+        $crate::__log_impl!(@emit $logger, $level, $kv, ::core::option::Option::Some(::core::format_args!($($arg)+)))
+    };
+    (@emit $logger:expr, $level:expr, $kv:tt, $payload:expr) => {{
         let __logforth_logger: &$crate::Logger = &($logger);
         let __logforth_level: $crate::record::Level = $level;
         if __logforth_logger.enabled(__logforth_level) {
@@ -126,7 +132,7 @@ macro_rules! __log_impl {
                     &LOC
                 },
                 $crate::__log_impl!(@fields $kv),
-                ::core::format_args!($($arg)+),
+                $payload,
             );
         }
     }};
@@ -135,7 +141,7 @@ macro_rules! __log_impl {
 /// Logs a record at the specified [`Level`](crate::record::Level) to a [`Logger`](crate::Logger).
 ///
 /// An optional list of application fields precedes the formatted message. Omitting the message
-/// leaves the body empty.
+/// leaves [`Record::payload`](crate::record::Record::payload) unset (`None`).
 ///
 /// `$logger` (any [`Logger`](crate::Logger) or reference/smart pointer dereferencing to one) and
 /// `$level` are evaluated once. The fields and format arguments are evaluated at
@@ -166,7 +172,7 @@ macro_rules! __log_impl {
 #[macro_export]
 macro_rules! log {
     ($logger:expr, $level:expr, [$($kv:tt)*] $(,)?) => {
-        $crate::__log_impl!(@entry $logger, $level, [$($kv)*], "")
+        $crate::__log_impl!(@entry $logger, $level, [$($kv)*])
     };
     ($logger:expr, $level:expr, [$($kv:tt)*], $($arg:tt)+) => {
         $crate::__log_impl!(@entry $logger, $level, [$($kv)*], $($arg)+)

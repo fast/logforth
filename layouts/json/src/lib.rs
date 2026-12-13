@@ -22,7 +22,7 @@
 //! - `file`: [`Record::file`] (omitted when unset);
 //! - `line`: [`Record::line`] (omitted when unset);
 //! - `column`: [`Record::column`] (omitted when unset);
-//! - `message`: [`Record::payload`];
+//! - `message`: [`Record::payload`], omitted when `None`;
 //! - `attributes`: structured [`Record::key_values`] in callsite insertion order (omitted when
 //!   empty);
 //! - `context`: structured [`Context`] entries (omitted when empty).
@@ -209,7 +209,8 @@ struct RecordLine<'a> {
     line: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     column: Option<u32>,
-    message: std::fmt::Arguments<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    message: Option<std::fmt::Arguments<'a>>,
     #[serde(skip_serializing_if = "KeyValues::is_empty")]
     attributes: KeyValues<'a>,
 }

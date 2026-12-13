@@ -75,7 +75,7 @@ struct ScopedDecorator<A> {
 impl<A: Append> Append for ScopedDecorator<A> {
     fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
         let dynamic_key = String::from("request_id");
-        let dynamic_val = format!("req-{}", record.payload());
+        let dynamic_val = format!("req-{}", record.payload().unwrap_or(format_args!("")));
         let extra = ScopedContext {
             key: &dynamic_key,
             value: &dynamic_val,

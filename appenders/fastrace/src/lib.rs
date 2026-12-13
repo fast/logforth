@@ -16,7 +16,7 @@
 //!
 //! [`FastraceEvent`] records log events onto the active thread-local [`fastrace`] span via
 //! [`LocalSpan::add_event`]:
-//! - Event name: the formatted [`Record::payload`];
+//! - Event name: the formatted [`Record::payload`], or an empty string when unset;
 //! - Event timestamp: recorded natively by `fastrace` in
 //!   [`EventRecord::timestamp_unix_ns`](fastrace::collector::EventRecord::timestamp_unix_ns);
 //! - Event properties: `("level", record.level().name())` comes first, followed by active
@@ -100,9 +100,12 @@ impl Append for FastraceEvent {
             return Ok(());
         }
 
-        let message = match record.payload_static() {
-            Some(msg) => Cow::Borrowed(msg),
-            None => Cow::Owned(record.payload().to_string()),
+        let message = match record.payload() {
+            Some(payload) => match payload.as_str() {
+                Some(s) => Cow::Borrowed(s),
+                None => Cow::Owned(payload.to_string()),
+            },
+            None => Cow::Borrowed(""),
         };
 
         let mut properties = Vec::with_capacity(1 + record.key_values().len());
