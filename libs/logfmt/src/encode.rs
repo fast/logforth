@@ -200,7 +200,7 @@ fn append_escaped_str(buf: &mut Vec<u8>, s: &str) {
 }
 
 /// An error returned by [`Encoder`] when encoding a key or value fails.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct EncodeError {
     kind: EncodeErrorKind,
 }
