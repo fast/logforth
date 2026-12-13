@@ -145,8 +145,8 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 
 | Category  | APIs                                                                  | Feature                          | Use                                                                              |
 | :-------- | :-------------------------------------------------------------------- | :------------------------------- | :------------------------------------------------------------------------------- |
-| Core APIs | [`Logger`], [`Record`], [`kv`], [`info!`]                             | *built-in*                       | Build loggers and emit structured records with key-value fields.                 |
-|           | [`ValueOwned::from_serde`], `kv::serde`                               | `serde`                          | Convert `serde::Serialize` values into [`kv`] fields and serialize [`kv`] types. |
+| Core APIs | [`Logger`], [`Record`], [`kv`], [`info!`]                             | *built-in*                       | Build loggers and emit structured records with key-values.                       |
+|           | [`ValueOwned::from_serde`], `kv::serde`                               | `serde`                          | Convert `serde::Serialize` values into [`kv`] values and serialize [`kv`] types. |
 | Appenders | [`Stdout`], [`Stderr`], [`Testing`], `Filtered`, `WithContext`        | *built-in*                       | Write formatted lines or compose per-appender filters and contexts.              |
 |           | [`File`]                                                              | `append-file`                    | Write to a single file or time- and size-rotated log files.                      |
 |           | [`Async`], [`AsyncGuard`]                                             | `append-async`                   | Offload downstream appender I/O onto a background worker thread.                 |
@@ -161,9 +161,9 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 |           | [`GoogleCloudLoggingLayout`]                                          | `layout-google-cloud-logging`    | Structured JSON output for Google Cloud Logging.                                 |
 | Filters   | [`LevelFilter`]                                                       | *built-in*                       | Filter records by severity threshold.                                            |
 |           | [`RustLogFilter`]                                                     | `filter-rustlog`                 | Filter by module path prefix using `RUST_LOG` directives.                        |
-| Contexts  | [`ContextFields`]                                                     | *built-in*                       | Attach owned key-value fields such as service name or version.                   |
-|           | [`ThreadLocalContext`]                                                | *built-in*                       | Attach scoped key-value fields on the current thread.                            |
-|           | [`TaskLocalContext`]                                                  | `context-task-local`             | Attach scoped key-value fields to an async `Future`.                             |
+| Contexts  | [`ContextFields`]                                                     | *built-in*                       | Attach owned context fields such as service name or version.                     |
+|           | [`ThreadLocalContext`]                                                | *built-in*                       | Attach scoped context fields on the current thread.                              |
+|           | [`TaskLocalContext`]                                                  | `context-task-local`             | Attach scoped context fields to an async `Future`.                               |
 |           | [`FastraceContext`]                                                   | `context-fastrace`               | Attach trace and span IDs from active [`fastrace`] spans.                        |
 | Errors    | [`Error`], [`ErrorSink`], [`StderrErrorSink`], [`BlackHoleErrorSink`] | *built-in*                       | Route internal operational errors to stderr or a silent no-op sink.              |
 | Bridges   | [`starter_log`]                                                       | `starter-log`                    | Quick-start presets for installing Logforth as the global [`log`] backend.       |

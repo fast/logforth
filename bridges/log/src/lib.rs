@@ -46,11 +46,12 @@
 //!
 //! - **Filtering**. `Log::enabled` checks the level against [`Logger::level_mask`]. The pipeline
 //!   evaluates module/target prefixes and context when processing the record.
-//! - **Flushing**. [`log::Log::flush`] does nothing. Use the configured appender or its guard to flush.
+//! - **Flushing**. [`log::Log::flush`] does nothing. Use the configured appender or its guard to
+//!   flush.
 //! - **Target routing**. [`LogBridge`] maps [`log::Record::target`] onto
 //!   [`Record::module_path`][logforth_core::record::Record::module_path]. An empty target maps to
 //!   `None`. A target equal to [`log::Record::module_path_static`]'s path retains its static
-//!   provenance. Only application fields are forwarded as key-values.
+//!   provenance. Structured `log::kv` entries are forwarded as record key-values.
 //! - **Source location**. The physical file and line are preserved. [`log::Record`] has no column
 //!   number, so [`Record::column()`](logforth_core::record::Record::column) returns `None` for
 //!   bridged records. `PlainTextLayout`, `TextLayout`, and `LogfmtLayout` render the missing column

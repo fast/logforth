@@ -140,13 +140,14 @@ macro_rules! __log_impl {
 
 /// Logs a record at the specified [`Level`](crate::record::Level) to a [`Logger`](crate::Logger).
 ///
-/// An optional list of application fields precedes the formatted message. Omitting the message
+/// An optional list of key-values precedes the formatted message. Omitting the message
 /// leaves [`Record::message`](crate::record::Record::message) unset (`None`).
 ///
 /// `$logger` (any [`Logger`](crate::Logger) or reference/smart pointer dereferencing to one) and
-/// `$level` are evaluated once. The fields and format arguments are evaluated at
-/// most once and only when enabled. Fields require string literal keys. String literal values
-/// retain their static provenance, and other expressions borrow non-`Copy` locals in place.
+/// `$level` are evaluated once. The key-values and format arguments are evaluated at most once and
+/// only when the logger's level mask includes `$level`. Key-values require string literal keys.
+/// String literal values retain their static provenance, and other expressions borrow non-`Copy`
+/// locals in place.
 ///
 /// # Examples
 ///

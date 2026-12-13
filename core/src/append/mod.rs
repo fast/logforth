@@ -15,8 +15,8 @@
 //! Appenders and combinators that deliver log records to output targets.
 //!
 //! [`Append`] receives structured [`Record`] metadata, message, and [`Context`] directly
-//! so protocol-native appenders can encode typed fields without intermediate text serialization, while
-//! byte-stream appenders compose a [`Layout`](crate::layout::Layout) internally and own record framing
+//! so protocol-native appenders can encode typed fields without intermediate text serialization,
+//! while byte-stream appenders compose a [`Layout`](crate::layout::Layout) internally and own record framing
 //! (such as a trailing newline).
 //!
 //! `Box<T>`, `Arc<T>`, and `&'static T` forward [`Append`]. The latter two let pipelines share a

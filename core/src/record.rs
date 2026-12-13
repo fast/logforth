@@ -62,7 +62,8 @@ impl<'a> Record<'a> {
         self.level
     }
 
-    /// Returns the module path used for routing, if set. Native macros use the Rust module path.
+    /// Returns the module path used for routing, if set. Native macros populate the Rust module
+    /// path; bridges may map a logical routing path here.
     pub const fn module_path(&self) -> Option<&'a str> {
         match self.module_path {
             Some(s) => Some(s.get()),

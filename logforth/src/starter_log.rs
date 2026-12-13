@@ -16,9 +16,9 @@
 //!
 //! Enabling the `starter-log` Cargo feature provides a starter pack (`bridge-log`,
 //! `filter-rustlog`, `layout-text`, `layout-json`, and `append-file`) alongside this module. Use
-//! [`stdout`], [`stderr`], or [`testing`] for single-appender setups driven by `RUST_LOG`, or import
-//! [`LogStarterExt`] to call `.install()` / `.try_install()` directly on a [`LoggerBuilder`] or
-//! [`Logger`] constructed via [`builder`].
+//! [`stdout`], [`stderr`], or [`testing`] for single-appender setups driven by `RUST_LOG`, or
+//! import [`LogStarterExt`] to call `.install()` / `.try_install()` directly on a [`LoggerBuilder`]
+//! or [`Logger`] constructed via [`builder`].
 
 use logforth_bridge_log::LogBridge;
 
