@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "`kv::debug`, `kv::display`, and `kv::serde` now take values by value (accepting both references and owned temporaries such as `path.display()`) and return field adapters (`ValueDebug<T>`, `ValueDisplay<T>`, and `ValueLazy`), enabling direct use in combinators such as `Option::map`; use `Value::debug` or `Value::display` when constructing a `Value` directly." },
+]
+crates = ["logforth-core"]

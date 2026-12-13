@@ -22,13 +22,15 @@
 //! - **Owned snapshots** ([`KeyOwned`], [`ValueOwned`]) carry `'static + Send + Sync` structured
 //!   trees across thread boundaries and context scopes.
 //!
-//! In native logging macros, [`debug`] and [`display`] defer formatting of borrowed field values.
+//! [`debug`] and [`display`] wrap owned values or references in [`ValueDebug`] and [`ValueDisplay`]
+//! to defer formatting until a field or message argument is rendered.
 //! [`lazy`] wraps a closure in a [`ValueLazy`] for fields or message arguments that are expensive
 //! to compute.
 //!
-//! With the `serde` feature enabled, `kv::serde` creates a [`ValueLazy`] that serializes on first
-//! access, `ValueOwned::from_serde` and `ValueOwned::try_from_serde` capture snapshots
-//! immediately, and key-value carriers and views implement `serde::Serialize`.
+//! With the `serde` feature enabled, `kv::serde` wraps an owned value or reference in a
+//! [`ValueLazy`] that serializes on first access and implements [`LogValue`] when the input is
+//! `Send`. `ValueOwned::from_serde` and `ValueOwned::try_from_serde` capture snapshots immediately.
+//! Key-value carriers and views also implement `serde::Serialize` with this feature.
 //!
 //! Iteration over [`KeyValues`] and [`MapValue`] preserves insertion order, while point lookups via
 //! [`KeyValues::get`] and [`MapValue::get`] resolve duplicate keys using last-entry-wins order.
@@ -51,36 +53,37 @@ mod value_serde;
 #[cfg(feature = "serde")]
 pub use self::value_serde::serde;
 
-/// Captures a borrowed value lazily through its [`fmt::Debug`] representation.
-///
-/// Equivalent to [`Value::debug`].
+/// Defers formatting a value or reference through [`fmt::Debug`].
 ///
 /// # Examples
 ///
 /// ```
 /// use logforth_core::kv;
 ///
-/// let err = std::io::Error::other("timeout");
-/// assert!(kv::debug(&err).view().to_debug().is_some());
+/// assert_eq!(kv::debug(vec![1, 2]).to_string(), "[1, 2]");
 /// ```
-pub const fn debug(d: &(dyn fmt::Debug + Sync)) -> Value<'_> {
-    Value::debug(d)
+pub const fn debug<T: fmt::Debug>(value: T) -> ValueDebug<T> {
+    ValueDebug::new(value)
 }
 
-/// Captures a borrowed value lazily through its [`fmt::Display`] representation.
-///
-/// Equivalent to [`Value::display`].
+/// Defers formatting a value or reference through [`fmt::Display`].
 ///
 /// # Examples
 ///
 /// ```
+/// use std::path::Path;
+///
 /// use logforth_core::kv;
 ///
 /// let err = std::io::Error::other("timeout");
-/// assert_eq!(kv::display(&err).view().to_string(), "timeout");
+/// assert_eq!(kv::display(&err).to_string(), "timeout");
+///
+/// let path = Path::new("logforth.log");
+/// let field = kv::display(path.display());
+/// assert_eq!(field.to_string(), "logforth.log");
 /// ```
-pub const fn display(d: &(dyn fmt::Display + Sync)) -> Value<'_> {
-    Value::display(d)
+pub const fn display<T: fmt::Display>(value: T) -> ValueDisplay<T> {
+    ValueDisplay::new(value)
 }
 
 /// Defers computing a structured field or message argument until its first dereference or display.
@@ -102,23 +105,6 @@ where
     T: Into<ValueOwned>,
 {
     ValueLazy::new(move || init().into())
-}
-
-/// Captures a `'static` string slice while preserving its static provenance across owned
-/// snapshots.
-///
-/// Equivalent to [`Value::static_str`].
-///
-/// # Examples
-///
-/// ```
-/// use logforth_core::kv;
-///
-/// let name = kv::static_str("order.created");
-/// assert_eq!(name.view().to_static_str(), Some("order.created"));
-/// ```
-pub const fn static_str(s: &'static str) -> Value<'static> {
-    Value::static_str(s)
 }
 
 /// A visitor that walks structured key-value pairs.
@@ -807,8 +793,8 @@ impl<'a> Value<'a> {
     ///
     /// Inspection dereferences the source, which can be any `Deref<Target = ValueOwned> + Sync`
     /// type, including the [`ValueLazy`] returned by [`lazy`] with a `Send` initializer.
-    /// For serializable `Sync` values with the `serde` feature enabled, `kv::serde` provides a
-    /// [`ValueLazy`] source.
+    /// With the `serde` feature enabled, `kv::serde` provides a [`ValueLazy`] source for
+    /// `serde::Serialize + Send` inputs.
     ///
     /// # Examples
     ///
@@ -830,9 +816,11 @@ impl<'a> Value<'a> {
 /// A value that can be captured as a borrowed structured [`Value`] for logging.
 ///
 /// Native logging macros use this trait to borrow the value in a field such as `["key" = value]`.
-/// Use [`debug`] or [`display`] to defer formatting a field, or [`lazy`] to create a [`ValueLazy`]
-/// field from a `Send` initializer. With the `serde` feature enabled, `kv::serde` creates a
-/// [`ValueLazy`] field from a borrowed `serde::Serialize + Sync` value.
+/// [`debug`] and [`display`] defer formatting through [`ValueDebug`] and [`ValueDisplay`]. Both
+/// accept owned values or references and implement [`LogValue`] when the input is `Sync`.
+/// [`lazy`] creates a [`ValueLazy`] field from a `Send` initializer. With the `serde` feature
+/// enabled, `kv::serde` creates a [`ValueLazy`] field from a `serde::Serialize + Send` input,
+/// including a shared reference to a serializable `Sync` value.
 ///
 /// Custom implementations can expose a scalar with [`Value::str`] or [`Value::u64`], borrow a
 /// snapshot with [`Value::owned`] or [`Value::lazy_owned`], or defer formatting with
@@ -1193,6 +1181,56 @@ impl ValueOwned {
     /// Creates an owned value from an insertion-ordered sequence of owned key-value pairs.
     pub fn map(m: impl IntoIterator<Item = (KeyOwned, ValueOwned)>) -> ValueOwned {
         ValueOwned(ValueOwnedState::Map(m.into_iter().collect()))
+    }
+}
+
+/// A value that uses [`fmt::Debug`] for display and structured logging.
+///
+/// With a `Sync` input that implements [`fmt::Debug`], the adapter implements [`LogValue`].
+#[derive(Debug, Clone, Copy)]
+pub struct ValueDebug<T>(T);
+
+impl<T> ValueDebug<T> {
+    /// Wraps a value or reference for deferred [`fmt::Debug`] formatting.
+    pub const fn new(value: T) -> Self {
+        Self(value)
+    }
+}
+
+impl<T: fmt::Debug> fmt::Display for ValueDebug<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&self.0, f)
+    }
+}
+
+impl<T: fmt::Debug + Sync> LogValue for ValueDebug<T> {
+    fn log_value(&self) -> Value<'_> {
+        Value::debug(&self.0)
+    }
+}
+
+/// A value that uses [`fmt::Display`] for display and structured logging.
+///
+/// With a `Sync` input that implements [`fmt::Display`], the adapter implements [`LogValue`].
+#[derive(Debug, Clone, Copy)]
+pub struct ValueDisplay<T>(T);
+
+impl<T> ValueDisplay<T> {
+    /// Wraps a value or reference for deferred [`fmt::Display`] formatting.
+    pub const fn new(value: T) -> Self {
+        Self(value)
+    }
+}
+
+impl<T: fmt::Display> fmt::Display for ValueDisplay<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.0, f)
+    }
+}
+
+impl<T: fmt::Display + Sync> LogValue for ValueDisplay<T> {
+    fn log_value(&self) -> Value<'_> {
+        Value::display(&self.0)
     }
 }
 

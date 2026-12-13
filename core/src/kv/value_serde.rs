@@ -60,12 +60,14 @@ impl ValueOwned {
     }
 }
 
-/// Borrows a [`serde::Serialize`](::serde::Serialize) value for lazy logging.
+/// Defers serialization of a [`serde::Serialize`](::serde::Serialize) value until first access.
+///
+/// Pass `value` directly or `&value` to borrow it without moving it. The result implements
+/// [`LogValue`][crate::kv::LogValue] when `T: Send`, including `&U` when `U: Sync`.
 ///
 /// The first dereference or display serializes the value through [`ValueOwned::from_serde`].
-/// Serialization errors yield the string `"<serde error: {message}>"`. When `T: Sync`, the
-/// result implements [`LogValue`][crate::kv::LogValue] for structured fields. For an eager
-/// snapshot, use [`ValueOwned::from_serde`] or [`ValueOwned::try_from_serde`].
+/// Serialization errors yield the string `"<serde error: {message}>"`. For an eager snapshot,
+/// use [`ValueOwned::from_serde`] or [`ValueOwned::try_from_serde`].
 ///
 /// Non-string map keys use the [`ValueView`][crate::kv::ValueView] `Display` representation. For
 /// example, `1` becomes `"1"` and `None` becomes `"<none>"`. This conversion is lossy and can
@@ -77,13 +79,11 @@ impl ValueOwned {
 /// ```
 /// use logforth_core::kv;
 ///
-/// let field = kv::serde(&[2, 3]);
+/// let field = kv::serde([2, 3]);
 /// assert_eq!(field.to_string(), "[2, 3]");
 /// ```
-pub const fn serde<T: serde::Serialize + ?Sized>(
-    value: &T,
-) -> ValueLazy<impl FnOnce() -> ValueOwned + '_> {
-    ValueLazy::new(move || ValueOwned::from_serde(value))
+pub const fn serde<T: serde::Serialize>(value: T) -> ValueLazy<impl FnOnce() -> ValueOwned> {
+    ValueLazy::new(move || ValueOwned::from_serde(&value))
 }
 
 #[derive(Debug)]

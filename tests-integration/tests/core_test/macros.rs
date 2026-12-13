@@ -149,7 +149,7 @@ fn macro_captures_string_provenance_and_mixed_expressions() {
             "literal" = "lit",
             "raw" = r#"raw"#,
             "borrowed" = borrowed,
-            "constant" = kv::static_str(CONST_STR),
+            "constant" = Value::static_str(CONST_STR),
             "neg" = -n,
             "neg_sum" = -(n + 1),
             "minus_one" = -1,
