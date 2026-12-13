@@ -125,52 +125,16 @@ impl SocketSyslogBuilder {
 
     /// Connects over TCP using RFC 5424 messages and RFC 5425 octet-counting framing.
     ///
-    /// The closure wraps each connected [`TcpStream`] in a TLS session and can configure socket
-    /// options first. After a send error, the next record reconnects to the resolved
-    /// addresses and calls the closure with the new stream.
+    /// The `handshake` closure configures each [`TcpStream`] and authenticates the collector.
+    /// After a write or flush error, the next record reconnects to the resolved addresses and
+    /// calls the closure again.
+    ///
+    /// See [`TcpTlsSender::connect`][logforth_syslog::TcpTlsSender::connect] for TLS handshake
+    /// examples and RFC 5425 §4.4 `close_notify` guidance.
     ///
     /// # Errors
     ///
     /// Returns an error if address resolution, TCP connection, or the TLS handshake fails.
-    ///
-    /// # Examples
-    ///
-    /// With an application-configured rustls client:
-    ///
-    /// ```ignore
-    /// use std::io;
-    /// use std::sync::Arc;
-    ///
-    /// use logforth_append_syslog::{SocketSyslog, SocketSyslogBuilder};
-    /// use rustls::pki_types::ServerName;
-    /// use rustls::{ClientConfig, ClientConnection, StreamOwned};
-    ///
-    /// fn connect(config: Arc<ClientConfig>) -> Result<SocketSyslog, Box<dyn std::error::Error>> {
-    ///     let name = ServerName::try_from("logs.example.com").map_err(io::Error::other)?;
-    ///     Ok(SocketSyslogBuilder::tcp_tls("logs.example.com:6514", move |mut tcp| {
-    ///         tcp.set_nodelay(true)?;
-    ///         let mut conn = ClientConnection::new(Arc::clone(&config), name.clone())
-    ///             .map_err(io::Error::other)?;
-    ///         conn.complete_io(&mut tcp)?;
-    ///         Ok(StreamOwned::new(conn, tcp))
-    ///     })?.build())
-    /// }
-    /// ```
-    ///
-    /// With a native-tls connector:
-    ///
-    /// ```ignore
-    /// use std::io;
-    ///
-    /// use logforth_append_syslog::{SocketSyslog, SocketSyslogBuilder};
-    /// use native_tls::TlsConnector;
-    ///
-    /// fn connect(connector: TlsConnector) -> Result<SocketSyslog, Box<dyn std::error::Error>> {
-    ///     Ok(SocketSyslogBuilder::tcp_tls("logs.example.com:6514", move |tcp| {
-    ///         connector.connect("logs.example.com", tcp).map_err(io::Error::other)
-    ///     })?.build())
-    /// }
-    /// ```
     pub fn tcp_tls<S, F>(addr: impl ToSocketAddrs, handshake: F) -> Result<Self, Error>
     where
         S: io::Write + Send + 'static,
