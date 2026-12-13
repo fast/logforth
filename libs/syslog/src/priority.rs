@@ -268,7 +268,7 @@ impl FromStr for Severity {
 }
 
 /// An unrecognized syslog facility or severity name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParseError(&'static str);
 
 impl fmt::Display for ParseError {
