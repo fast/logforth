@@ -1,0 +1,4 @@
+changes = [
+  { category = "fix", text = "`format_rfc5424` now returns `FormatErrorKind::InvalidMessage` without modifying the output buffer when a message starts with a UTF-8 BOM followed by invalid UTF-8." },
+]
+crates = ["logforth-syslog"]

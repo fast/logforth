@@ -38,6 +38,9 @@ impl fmt::Display for FormatError {
             FormatErrorKind::InvalidSdId => "invalid structured-data ID",
             FormatErrorKind::DuplicateSdId => "duplicate structured-data ID",
             FormatErrorKind::InvalidSdParamName => "invalid structured-data parameter name",
+            FormatErrorKind::InvalidMessage => {
+                "message starts with a UTF-8 BOM but is not valid UTF-8"
+            }
         })
     }
 }
@@ -56,6 +59,8 @@ pub enum FormatErrorKind {
     DuplicateSdId,
     /// A structured-data parameter name is malformed.
     InvalidSdParamName,
+    /// The message starts with a UTF-8 BOM but is not valid UTF-8.
+    InvalidMessage,
 }
 
 /// Reusable facility and header fields for syslog messages.
@@ -444,8 +449,9 @@ pub fn format_rfc3164(
 ///
 /// # Errors
 ///
-/// Returns an error for an unrepresentable timestamp or duplicate structured-data
-/// IDs. On error the buffer retains its original contents.
+/// Returns an error for an unrepresentable timestamp, duplicate structured-data
+/// IDs, or a message that starts with a UTF-8 BOM but is not valid UTF-8.
+/// On error the buffer retains its original contents.
 pub fn format_rfc5424(
     buf: &mut Vec<u8>,
     header: &SyslogHeader,
@@ -461,6 +467,20 @@ pub fn format_rfc5424(
             return Err(FormatError(FormatErrorKind::DuplicateSdId));
         }
     }
+
+    const UTF8_BOM: &[u8] = b"\xef\xbb\xbf";
+
+    let prepend_bom = if message.is_ascii() {
+        false
+    } else if let Some(rest) = message.strip_prefix(UTF8_BOM) {
+        if std::str::from_utf8(rest).is_err() {
+            return Err(FormatError(FormatErrorKind::InvalidMessage));
+        }
+        false
+    } else {
+        std::str::from_utf8(message).is_ok()
+    };
+
     append_priority(buf, header, severity);
     write!(
         buf,
@@ -511,8 +531,8 @@ pub fn format_rfc5424(
     }
     if !message.is_empty() {
         buf.push(b' ');
-        if std::str::from_utf8(message).is_ok_and(|s| !s.is_ascii() && !s.starts_with('\u{FEFF}')) {
-            buf.extend_from_slice(b"\xef\xbb\xbf");
+        if prepend_bom {
+            buf.extend_from_slice(UTF8_BOM);
         }
         buf.extend_from_slice(message);
     }
