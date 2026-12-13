@@ -167,7 +167,21 @@ fn rfc5424_filters_header_fields_and_escapes_structured_data() {
 
 #[test]
 fn invalid_structured_data_and_timestamps_preserve_previous_output() {
-    for id in ["noat", "req@", "@123", "req@32473.", "a=b@123"] {
+    for id in ["event@1", "event@4294967294", "event@32473.0.4294967295"] {
+        SdElement::new(id, &[]).unwrap();
+    }
+    for id in [
+        "noat",
+        "req@",
+        "@123",
+        "req@32473.",
+        "a=b@123",
+        "event@0",
+        "event@4294967295",
+        "event@4294967296",
+        "event@32473.4294967296",
+        "event@+123",
+    ] {
         assert_eq!(
             SdElement::new(id, &[]).unwrap_err().kind(),
             FormatErrorKind::InvalidSdId
