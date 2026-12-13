@@ -20,8 +20,8 @@
 //! temporarily shadow colliding keys until the inner future completes.
 
 use logforth::append::Stdout;
-use logforth::context::task_local::FutureExt;
-use logforth::context::task_local::TaskLocalContext;
+use logforth::context::FutureExt;
+use logforth::context::TaskLocalContext;
 use logforth::layout::logfmt::LogfmtLayout;
 
 #[tokio::main(flavor = "current_thread")]

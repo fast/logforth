@@ -1,4 +1,4 @@
 changes = [
-  { category = "breaking", text = "Rename the `diagnostic` module to `context` and replace the `diagnostic-fastrace` and `diagnostic-task-local` features (backed by `logforth-diagnostic-*`) with `context-fastrace` and `context-task-local` (backed by `logforth-context-fastrace` and `logforth-context-task-local`)." },
+  { category = "breaking", text = "Rename the `diagnostic` module to `context`, replace `diagnostic-fastrace` with `context-fastrace` (backed by `logforth-context-fastrace`), and remove `diagnostic-task-local` now that `TaskLocalContext`, `TaskLocalFuture`, and `FutureExt` are built into `context`." },
 ]
 crates = ["logforth"]

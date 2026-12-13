@@ -163,7 +163,7 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 |           | [`RustLogFilter`]                                                     | `filter-rustlog`                 | Filter by module path prefix using `RUST_LOG` directives.                        |
 | Contexts  | [`ContextFields`]                                                     | *built-in*                       | Attach owned context fields such as service name or version.                     |
 |           | [`ThreadLocalContext`]                                                | *built-in*                       | Attach scoped context fields on the current thread.                              |
-|           | [`TaskLocalContext`]                                                  | `context-task-local`             | Attach scoped context fields to an async `Future`.                               |
+|           | [`TaskLocalContext`]                                                  | *built-in*                       | Attach scoped context fields to an async `Future`.                               |
 |           | [`FastraceContext`]                                                   | `context-fastrace`               | Attach trace and span IDs from active [`fastrace`] spans.                        |
 | Errors    | [`Error`], [`ErrorSink`], [`StderrErrorSink`], [`BlackHoleErrorSink`] | *built-in*                       | Route internal operational errors to stderr or a silent no-op sink.              |
 | Bridges   | [`starter_log`]                                                       | `starter-log`                    | Quick-start presets for installing Logforth as the global [`log`] backend.       |
@@ -194,7 +194,7 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 [`RustLogFilter`]: https://docs.rs/logforth/0.32.0/logforth/filter/rustlog/struct.RustLogFilter.html
 [`ContextFields`]: https://docs.rs/logforth/0.32.0/logforth/context/struct.ContextFields.html
 [`ThreadLocalContext`]: https://docs.rs/logforth/0.32.0/logforth/context/struct.ThreadLocalContext.html
-[`TaskLocalContext`]: https://docs.rs/logforth/0.32.0/logforth/context/task_local/struct.TaskLocalContext.html
+[`TaskLocalContext`]: https://docs.rs/logforth/0.32.0/logforth/context/struct.TaskLocalContext.html
 [`FastraceContext`]: https://docs.rs/logforth/0.32.0/logforth/context/fastrace/struct.FastraceContext.html
 [`Error`]: https://docs.rs/logforth/0.32.0/logforth/error/struct.Error.html
 [`StderrErrorSink`]: https://docs.rs/logforth/0.32.0/logforth/error/struct.StderrErrorSink.html

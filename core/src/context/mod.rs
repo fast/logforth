@@ -32,6 +32,11 @@ use crate::kv;
 mod fields;
 pub use self::fields::ContextFields;
 
+mod task_local;
+pub use self::task_local::FutureExt;
+pub use self::task_local::TaskLocalContext;
+pub use self::task_local::TaskLocalFuture;
+
 mod thread_local;
 pub use self::thread_local::ThreadLocalContext;
 pub use self::thread_local::ThreadLocalGuard;
