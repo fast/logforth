@@ -353,10 +353,13 @@ type Writer = Box<dyn Write + Send>;
 
 /// A framed syslog sender for TLS over TCP.
 ///
-/// RFC 5425 §4.4 requires sending a TLS `close_notify` alert before closing the session.
-/// This sender stores a type-erased [`Write`] stream. If the stream does not send the alert on
-/// drop (for example, `rustls::StreamOwned`), wrap it in a type whose [`Drop`] implementation
-/// sends `close_notify`.
+/// The caller supplies a TLS stream that authenticates the collector during the handshake.
+/// The sender writes and flushes each frame through [`Write`]. Flushing keeps the session open.
+///
+/// [RFC 5425 §4.4](https://www.rfc-editor.org/rfc/rfc5425.html#section-4.4) requires a TLS
+/// `close_notify` alert before closing the connection. The stream must send it when dropped.
+/// Shutdown is best effort because [`Drop`] cannot return errors and the sender also drops
+/// the stream after a write or flush failure. See [`Self::connect`] for a rustls example.
 pub struct TcpTlsSender {
     inner: FramedStream<Writer>,
 }
@@ -380,30 +383,55 @@ impl TcpTlsSender {
     ///
     /// # Examples
     ///
-    /// With an application-configured rustls client:
+    /// In rustls 0.23, `send_close_notify` queues the alert. The wrapper flushes it to the socket
+    /// when the sender drops the stream.
     ///
     /// ```ignore
     /// use std::io;
+    /// use std::io::Write;
+    /// use std::net::TcpStream;
     /// use std::sync::Arc;
+    /// use std::time::Duration;
     ///
     /// use logforth_syslog::TcpTlsSender;
+    /// use rustls::ClientConfig;
+    /// use rustls::ClientConnection;
+    /// use rustls::StreamOwned;
     /// use rustls::pki_types::ServerName;
-    /// use rustls::{ClientConfig, ClientConnection, StreamOwned};
+    ///
+    /// struct TlsWriter(StreamOwned<ClientConnection, TcpStream>);
+    ///
+    /// impl Write for TlsWriter {
+    ///     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+    ///         self.0.write(buf)
+    ///     }
+    ///
+    ///     fn flush(&mut self) -> io::Result<()> {
+    ///         self.0.flush()
+    ///     }
+    /// }
+    ///
+    /// impl Drop for TlsWriter {
+    ///     fn drop(&mut self) {
+    ///         self.0.conn.send_close_notify();
+    ///         let _ = self.0.flush();
+    ///     }
+    /// }
     ///
     /// fn connect(config: Arc<ClientConfig>) -> io::Result<TcpTlsSender> {
     ///     let name = ServerName::try_from("logs.example.com").map_err(io::Error::other)?;
     ///     TcpTlsSender::connect("logs.example.com:6514", move |mut tcp| {
-    ///         tcp.set_nodelay(true)?;
+    ///         tcp.set_write_timeout(Some(Duration::from_secs(5)))?;
     ///         let mut conn = ClientConnection::new(Arc::clone(&config), name.clone())
     ///             .map_err(io::Error::other)?;
     ///         conn.complete_io(&mut tcp)?;
-    ///         // Wrap StreamOwned to send TLS close_notify on drop for RFC 5425 §4.4 compliance.
-    ///         Ok(StreamOwned::new(conn, tcp))
+    ///         Ok(TlsWriter(StreamOwned::new(conn, tcp)))
     ///     })
     /// }
     /// ```
     ///
-    /// With a native-tls connector:
+    /// For native-tls, the handshake looks like this. To handle shutdown explicitly, wrap the
+    /// returned stream as above and call `TlsStream::shutdown` in `drop`.
     ///
     /// ```ignore
     /// use std::io;

@@ -69,30 +69,74 @@ Runnable scenarios live in [`examples/rfc5424.rs`](examples/rfc5424.rs) and [`ex
 - **Socket senders**: `UdpSender`, `TcpSender`, `UnixDatagramSender`, and `UnixStreamSender` operate directly on `std` sockets (each with `from_socket` / `from_stream` for caller-configured sockets). `UnixDatagramSender::connect` sends by path so daemon restarts recover automatically.
 - **Local Unix sockets**: `Sender::unix(path)` connects by datagram or falls back to a `Nul`-framed stream (common paths: `/dev/log` on Linux, `/var/run/log` on BSD). On macOS, prefer `posix` when process-global `syslog(3)` suffices.
 - **Custom dialers**: Use `connect_with` (or deferred-connect `from_dialer`) on `TcpSender`, `TcpTlsSender`, and `UnixStreamSender` when you need custom timeouts, socket options, per-reconnect DNS resolution, or startup when the collector is unreachable.
-- **TCP over TLS (`TcpTlsSender::connect`)**: Resolves `addr`, manages TCP connect/reconnect, and passes each `TcpStream` to your `handshake` closure so you bring your own TLS library without extra Cargo features:
+
+## TCP over TLS
+
+`TcpTlsSender::connect` opens a TCP connection and calls your `handshake` closure on each connection, including reconnects. The closure authenticates the collector and returns a `Write + Send + 'static` stream. The sender flushes each frame and keeps the session open.
+
+[RFC 5425 section 4.4](https://www.rfc-editor.org/rfc/rfc5425.html#section-4.4) requires a TLS `close_notify` alert before closing the connection. In [rustls 0.23](https://docs.rs/rustls/0.23.42/rustls/), `send_close_notify` queues the alert. The wrapper below flushes it when the sender drops the stream. Shutdown is best effort because `Drop` cannot report errors.
+
+This example connects to a collector on `127.0.0.1:6514` with a certificate valid for `localhost`. Put its issuing CA certificate in `ca.pem`.
 
 ```rust
 use std::io;
+use std::io::Write;
+use std::net::TcpStream;
 use std::sync::Arc;
+use std::time::Duration;
 
 use logforth_syslog::TcpTlsSender;
 use rustls::ClientConfig;
 use rustls::ClientConnection;
+use rustls::RootCertStore;
 use rustls::StreamOwned;
+use rustls::pki_types::CertificateDer;
 use rustls::pki_types::ServerName;
+use rustls::pki_types::pem::PemObject;
 
-fn connect_rustls(config: Arc<ClientConfig>) -> io::Result<TcpTlsSender> {
-    let server_name = ServerName::try_from("logs.example.com")
-        .map_err(io::Error::other)?
-        .to_owned();
-    TcpTlsSender::connect("logs.example.com:6514", move |mut tcp| {
-        let mut conn = ClientConnection::new(Arc::clone(&config), server_name.clone())
+struct TlsWriter(StreamOwned<ClientConnection, TcpStream>);
+
+impl Write for TlsWriter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
+    }
+}
+
+impl Drop for TlsWriter {
+    fn drop(&mut self) {
+        self.0.conn.send_close_notify();
+        let _ = self.0.flush();
+    }
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut roots = RootCertStore::empty();
+    roots.add(CertificateDer::from_pem_file("ca.pem")?)?;
+    let config = Arc::new(
+        ClientConfig::builder()
+            .with_root_certificates(roots)
+            .with_no_client_auth(),
+    );
+    let name = ServerName::try_from("localhost")?;
+    let mut sender = TcpTlsSender::connect("127.0.0.1:6514", move |mut tcp| {
+        tcp.set_write_timeout(Some(Duration::from_secs(5)))?;
+        let mut conn = ClientConnection::new(Arc::clone(&config), name.clone())
             .map_err(io::Error::other)?;
         conn.complete_io(&mut tcp)?;
-        Ok(StreamOwned::new(conn, tcp))
-    })
+        Ok(TlsWriter(StreamOwned::new(conn, tcp)))
+    })?;
+
+    sender.send(b"<13>1 - - billing - - - ready")?;
+    drop(sender);
+    Ok(())
 }
 ```
+
+The following [native-tls](https://docs.rs/native-tls/0.2.18/native_tls/) example shows the handshake. For explicit shutdown, wrap the returned stream as above and call `TlsStream::shutdown` in `drop`.
 
 ```rust
 use std::io;

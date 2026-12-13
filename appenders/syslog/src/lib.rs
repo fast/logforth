@@ -29,47 +29,10 @@
 //! default to line-feed framing. The stream fallback in `SocketSyslogBuilder::unix` uses NUL
 //! framing.
 //!
-//! [`SocketSyslogBuilder::tcp_tls`] resolves the address once and connects over TCP. Its closure
-//! wraps each connected [`TcpStream`](std::net::TcpStream) in a TLS session and can set socket
-//! options first. After a send error, the next record opens a new TCP connection and runs the
-//! closure again. TLS defaults to RFC 5424 messages with RFC 5425 octet-counting framing.
-//!
-//! With an application-configured rustls client:
-//!
-//! ```ignore
-//! use std::io;
-//! use std::sync::Arc;
-//!
-//! use logforth_append_syslog::{SocketSyslog, SocketSyslogBuilder};
-//! use rustls::pki_types::ServerName;
-//! use rustls::{ClientConfig, ClientConnection, StreamOwned};
-//!
-//! fn connect(config: Arc<ClientConfig>) -> Result<SocketSyslog, Box<dyn std::error::Error>> {
-//!     let name = ServerName::try_from("logs.example.com").map_err(io::Error::other)?;
-//!     Ok(SocketSyslogBuilder::tcp_tls("logs.example.com:6514", move |mut tcp| {
-//!         tcp.set_nodelay(true)?;
-//!         let mut conn = ClientConnection::new(Arc::clone(&config), name.clone())
-//!             .map_err(io::Error::other)?;
-//!         conn.complete_io(&mut tcp)?;
-//!         Ok(StreamOwned::new(conn, tcp))
-//!     })?.build())
-//! }
-//! ```
-//!
-//! With a native-tls connector:
-//!
-//! ```ignore
-//! use std::io;
-//!
-//! use logforth_append_syslog::{SocketSyslog, SocketSyslogBuilder};
-//! use native_tls::TlsConnector;
-//!
-//! fn connect(connector: TlsConnector) -> Result<SocketSyslog, Box<dyn std::error::Error>> {
-//!     Ok(SocketSyslogBuilder::tcp_tls("logs.example.com:6514", move |tcp| {
-//!         connector.connect("logs.example.com", tcp).map_err(io::Error::other)
-//!     })?.build())
-//! }
-//! ```
+//! [`SocketSyslogBuilder::tcp_tls`] defaults to RFC 5424 messages with RFC 5425 octet-counting
+//! framing. After a write or flush error, the appender reconnects on the next record.
+//! Your closure authenticates the collector on each connection and returns a stream that
+//! handles TLS shutdown when dropped.
 //!
 //! # Message format, body layout, and severity mapping
 //!

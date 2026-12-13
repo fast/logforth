@@ -56,12 +56,14 @@ fn main() -> Result<(), logforth_core::error::Error> {
 | `framing(framing)`           | Overrides stream `Framing` (`LineFeed`, `CarriageReturnLineFeed`, `Nul`, or `OctetCounting`).                                                              |
 | `layout(layout)`             | Formats `MSG` with a `Layout` instead of emitting only `Record::message()`.                                                                                |
 
-`tcp_tls(addr, handshake)` resolves the address and connects and reconnects TCP for you; your `handshake` closure wraps each new `TcpStream` with the TLS library of your choice. It defaults to `SyslogFormat::Rfc5424` with `Framing::OctetCounting`.
+`tcp_tls(addr, handshake)` manages TCP connections and defaults to `SyslogFormat::Rfc5424` with `Framing::OctetCounting`. The closure authenticates the collector on each connection and returns a stream that handles TLS shutdown. The appender flushes each frame and keeps the session open.
 
-With [`rustls`](https://docs.rs/rustls/0.23.42/rustls/):
+With [rustls](https://docs.rs/rustls/0.23.42/rustls/), wrap `StreamOwned` to queue and flush the `close_notify` alert required by [RFC 5425 section 4.4](https://www.rfc-editor.org/rfc/rfc5425.html#section-4.4). This is best effort because `Drop` cannot return errors. Keep the logger in a local scope if you rely on this shutdown step. Static loggers are never dropped at process exit.
 
 ```rust
 use std::io;
+use std::io::Write;
+use std::net::TcpStream;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -71,6 +73,25 @@ use rustls::ClientConfig;
 use rustls::ClientConnection;
 use rustls::StreamOwned;
 use rustls::pki_types::ServerName;
+
+struct TlsWriter(StreamOwned<ClientConnection, TcpStream>);
+
+impl Write for TlsWriter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
+    }
+}
+
+impl Drop for TlsWriter {
+    fn drop(&mut self) {
+        self.0.conn.send_close_notify();
+        let _ = self.0.flush();
+    }
+}
 
 fn build_rustls_syslog(tls_config: Arc<ClientConfig>) -> Result<SocketSyslog, logforth_core::error::Error> {
     let server_name = ServerName::try_from("logs.example.com")
@@ -82,7 +103,7 @@ fn build_rustls_syslog(tls_config: Arc<ClientConfig>) -> Result<SocketSyslog, lo
         let mut conn = ClientConnection::new(Arc::clone(&tls_config), server_name.clone())
             .map_err(io::Error::other)?;
         conn.complete_io(&mut tcp)?;
-        Ok(StreamOwned::new(conn, tcp))
+        Ok(TlsWriter(StreamOwned::new(conn, tcp)))
     })?
     .build();
 
@@ -90,7 +111,7 @@ fn build_rustls_syslog(tls_config: Arc<ClientConfig>) -> Result<SocketSyslog, lo
 }
 ```
 
-With [`native-tls`](https://docs.rs/native-tls/0.2.18/native_tls/):
+The [native-tls](https://docs.rs/native-tls/0.2.18/native_tls/) example shows the handshake. For explicit shutdown, wrap the returned stream as above and call `TlsStream::shutdown` in `drop`.
 
 ```rust
 use std::io;
