@@ -84,7 +84,7 @@ impl Logger {
     /// const NOOP: Logger = Logger::noop();
     /// NOOP.log(
     ///     &RecordBuilder::new()
-    ///         .payload(format_args!("ignored"))
+    ///         .message(format_args!("ignored"))
     ///         .build(),
     /// );
     /// ```
@@ -187,7 +187,7 @@ impl Logger {
         }
     }
 
-    /// Derives a handle with additional owned fields supplied by [`ContextFields`].
+    /// Derives a handle with additional owned context fields supplied by [`ContextFields`].
     ///
     /// Empty input returns a clone of this handle. A no-op logger skips iteration altogether.
     ///

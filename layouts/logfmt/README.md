@@ -17,7 +17,7 @@ use logforth_layout_logfmt::LogfmtLayout;
 
 fn main() {
     let logger = LoggerBuilder::new()
-        .append(Stderr::new().with_layout(LogfmtLayout::new().utc()))
+        .append(Stderr::new().layout(LogfmtLayout::new().utc()))
         .build();
 
     logforth_core::info!(logger, ["port" = 8080], "server listening");
@@ -32,7 +32,7 @@ By default, `LogfmtLayout` renders each record as space-separated `key=value` pa
 - `level`: Severity name (`TRACE`..=`FATAL4`).
 - `module`: Module path, omitted when unset.
 - `position`: `{filename}:{line}:{column}`, omitted when filename is unset; unset line or column numbers default to `0`.
-- `message`: Formatted message payload (omitted when unset), followed by active context and structured key-value entries.
+- `message`: Formatted message (omitted when unset), followed by active context and structured key-value entries.
 
 ```text
 timestamp=2025-03-31T21:04:28.991239+08:00 level=INFO module=app::http position=server.rs:53:5 message="server listening" port=8080

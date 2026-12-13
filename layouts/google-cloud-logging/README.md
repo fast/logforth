@@ -21,7 +21,7 @@ fn main() {
         .label_keys(["env"]);
 
     let logger = LoggerBuilder::new()
-        .append(Stdout::new().with_layout(layout))
+        .append(Stdout::new().layout(layout))
         .build();
 
     logforth_core::info!(logger, ["env" = "prod", "port" = 8080], "server listening");

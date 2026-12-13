@@ -88,7 +88,7 @@ fn max_level_and_enabled_reflect_appender_filters() {
         bridge.log(&record);
     }
     assert_eq!(source.0.get(), 1);
-    assert_eq!(appender.payloads(), ["bridge"]);
+    assert_eq!(appender.messages(), ["bridge"]);
 }
 
 #[test]
@@ -363,7 +363,7 @@ fn child_global_try_install_sets_max_level_and_preserves_it_on_duplicate_install
     assert_eq!(log::max_level(), log::LevelFilter::Info);
     log::info!("visible");
     log::debug!("hidden");
-    assert_eq!(appender.payloads(), ["visible"]);
+    assert_eq!(appender.messages(), ["visible"]);
     let err = LogBridge::default().try_install().unwrap_err();
     assert!(err.source().unwrap().is::<log::SetLoggerError>());
     assert_eq!(log::max_level(), log::LevelFilter::Info);

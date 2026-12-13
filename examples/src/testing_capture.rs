@@ -14,7 +14,7 @@
 
 //! How to capture and assert structured log records in tests?
 //!
-//! Implement `Append` on `CapturedLogs` to snapshot each record's level, formatted payload, and
+//! Implement `Append` on `CapturedLogs` to snapshot each record's level, formatted message, and
 //! structured key-value and context fields into `ValueOwned` entries.
 //! Visiting context before record key-values preserves call-site override precedence so tests
 //! can assert exact levels, messages, and typed field values.
@@ -63,7 +63,7 @@ impl Append for CapturedLogs {
         record.key_values().visit(&mut capture)?;
         let captured = CapturedRecord {
             level: record.level(),
-            message: record.payload().map(|p| p.to_string()),
+            message: record.message().map(|message| message.to_string()),
             fields,
         };
         self.records.lock().unwrap().push(captured);

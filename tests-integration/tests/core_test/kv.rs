@@ -358,7 +358,7 @@ impl Filter for RejectDrop {
     }
 
     fn filter(&self, record: &Record, _: &dyn Context) -> FilterResult {
-        if record.payload_static() == Some("drop") {
+        if record.message_static() == Some("drop") {
             FilterResult::Reject
         } else {
             FilterResult::Neutral
@@ -367,7 +367,7 @@ impl Filter for RejectDrop {
 }
 
 #[test]
-fn lazy_skips_rejected_records_and_memoizes_fields_and_payloads() {
+fn lazy_skips_rejected_records_and_memoizes_fields_and_messages() {
     struct CountCalls(AtomicUsize);
 
     impl Serialize for CountCalls {
@@ -404,12 +404,12 @@ fn lazy_skips_rejected_records_and_memoizes_fields_and_payloads() {
     assert_eq!(calls.load(Ordering::Relaxed), 0);
     assert_eq!(serde_calls.0.load(Ordering::Relaxed), 0);
 
-    let payload_calls = AtomicUsize::new(0);
+    let message_calls = AtomicUsize::new(0);
     logforth_core::warn!(
         logger,
         ["k" = kv::lazy(count), "tree" = kv::serde(&serde_calls)],
         "{}",
-        kv::lazy(|| payload_calls.fetch_add(1, Ordering::Relaxed))
+        kv::lazy(|| message_calls.fetch_add(1, Ordering::Relaxed))
     );
     let events = sink.events();
     assert_eq!(events.len(), 2);
@@ -418,11 +418,11 @@ fn lazy_skips_rejected_records_and_memoizes_fields_and_payloads() {
             assert_eq!(record.key_values().get("k").unwrap().to_u64(), Some(0));
             let tree = record.key_values().get("tree").unwrap().to_map().unwrap();
             assert_eq!(tree.get("count").unwrap().to_u64(), Some(42));
-            assert_eq!(record.payload().unwrap().to_string(), "0");
+            assert_eq!(record.message().unwrap().to_string(), "0");
         });
     }
     assert_eq!(calls.load(Ordering::Relaxed), 1);
-    assert_eq!(payload_calls.load(Ordering::Relaxed), 1);
+    assert_eq!(message_calls.load(Ordering::Relaxed), 1);
     assert_eq!(serde_calls.0.load(Ordering::Relaxed), 1);
     assert_eq!(
         kv::serde("unsized str").view().to_str(),

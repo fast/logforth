@@ -55,7 +55,7 @@ fn main() {
     fastrace::set_reporter(StdoutSpanReporter, Config::default());
     let logger = logforth::builder()
         .append(
-            WithContext::new(Stdout::new().with_layout(JsonLayout::new().utc()))
+            WithContext::new(Stdout::new().layout(JsonLayout::new().utc()))
                 .context(FastraceContext::new()),
         )
         // Events use the caller's local span, which already identifies the trace and span.

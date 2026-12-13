@@ -30,8 +30,8 @@ mod logging {
     use logforth::layout::text::TextLayout;
     use logforth::record::Level;
 
-    static SINK: LazyLock<Arc<Stdout>> =
-        LazyLock::new(|| Arc::new(Stdout::new().with_layout(TextLayout::new().utc())));
+    static APPENDER: LazyLock<Arc<Stdout>> =
+        LazyLock::new(|| Arc::new(Stdout::new().layout(TextLayout::new().utc())));
 
     pub fn module_logger(default_level: Level) -> Logger {
         let filter = match std::env::var("RUST_LOG") {
@@ -48,7 +48,7 @@ mod logging {
         };
         logforth::builder()
             .filter(filter)
-            .append(Arc::clone(&SINK))
+            .append(Arc::clone(&APPENDER))
             .build()
     }
 }

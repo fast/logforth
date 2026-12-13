@@ -50,7 +50,7 @@ fn main() -> Result<(), Error> {
         .build();
     let logger = logforth::builder()
         .filter(filter)
-        .append(Stdout::new().with_layout(LogfmtLayout::new().utc()))
+        .append(Stdout::new().layout(LogfmtLayout::new().utc()))
         .build();
     LogBridge::new(logger.clone()).try_install()?;
 

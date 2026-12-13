@@ -90,7 +90,7 @@ fn async_appender_preserves_callsite_context_fans_out_in_order_and_flushes_on_dr
         ],
     );
     assert_eq!(
-        second_sink.payloads(),
+        second_sink.messages(),
         vec!["accepted connection", "completed request"],
     );
 
@@ -98,7 +98,7 @@ fn async_appender_preserves_callsite_context_fans_out_in_order_and_flushes_on_dr
     drop(guard);
 
     assert_eq!(
-        second_sink.payloads(),
+        second_sink.messages(),
         vec![
             "accepted connection",
             "completed request",
@@ -163,9 +163,9 @@ fn async_mask_prunes_before_enqueue_and_before_each_worker_append() {
     logforth::warn!(logger, "warn");
     guard.flush().unwrap();
 
-    assert_eq!(sync.payloads(), ["debug", "info", "warn"]);
-    assert_eq!(warnings.payloads(), ["warn"]);
-    assert_eq!(info.payloads(), ["info"]);
+    assert_eq!(sync.messages(), ["debug", "info", "warn"]);
+    assert_eq!(warnings.messages(), ["warn"]);
+    assert_eq!(info.messages(), ["info"]);
     assert!(errors.errors().is_empty());
 }
 
@@ -186,7 +186,7 @@ impl Append for GatedAppender {
         self.seen
             .lock()
             .unwrap()
-            .push(record.payload().unwrap().to_string());
+            .push(record.message().unwrap().to_string());
         Ok(())
     }
 }
@@ -206,13 +206,13 @@ fn async_appender_drains_all_accepted_records_during_concurrent_shutdown() {
             let appender = &appender;
             producers.push(scope.spawn(move || {
                 let first = format!("t{tid}-0");
-                append_payload(appender, &first).unwrap();
+                append_message(appender, &first).unwrap();
                 let mut accepted = vec![first];
                 start.wait();
                 for i in 1..200 {
-                    let payload = format!("t{tid}-{i}");
-                    if append_payload(appender, &payload).is_ok() {
-                        accepted.push(payload);
+                    let message = format!("t{tid}-{i}");
+                    if append_message(appender, &message).is_ok() {
+                        accepted.push(message);
                     }
                 }
                 accepted
@@ -227,17 +227,17 @@ fn async_appender_drains_all_accepted_records_during_concurrent_shutdown() {
         accepted
     });
 
-    let mut delivered = sink.payloads();
+    let mut delivered = sink.messages();
     delivered.sort_unstable();
     accepted.sort_unstable();
     assert_eq!(delivered, accepted);
-    assert!(append_payload(&appender, "after shutdown").is_err());
+    assert!(append_message(&appender, "after shutdown").is_err());
 }
 
-fn append_payload(appender: &Async, payload: &str) -> Result<(), Error> {
+fn append_message(appender: &Async, message: &str) -> Result<(), Error> {
     appender.append(
         &RecordBuilder::new()
-            .payload(format_args!("{payload}"))
+            .message(format_args!("{message}"))
             .build(),
         &(),
     )
@@ -272,7 +272,7 @@ fn async_appender_blocks_flush_and_sheds_load_under_drop_incoming() {
     let emit = |msg: &'static str| {
         async_append
             .append(
-                &RecordBuilder::new().payload(format_args!("{msg}")).build(),
+                &RecordBuilder::new().message(format_args!("{msg}")).build(),
                 &(),
             )
             .unwrap();
@@ -319,15 +319,15 @@ fn async_appender_drains_blocked_producer_on_shutdown_without_deadlock() {
         .build()
         .unwrap();
 
-    append_payload(&appender, "first").unwrap();
+    append_message(&appender, "first").unwrap();
     entered_append_rx.recv().unwrap();
-    append_payload(&appender, "second").unwrap();
+    append_message(&appender, "second").unwrap();
 
     let started = Barrier::new(2);
     let third = thread::scope(|scope| {
         let producer = scope.spawn(|| {
             started.wait();
-            append_payload(&appender, "third")
+            append_message(&appender, "third")
         });
         started.wait();
         append_gate.wait();
@@ -378,7 +378,7 @@ fn async_appender_isolates_worker_errors_and_panics_and_surfaces_callsite_contex
     assert!(
         async_append
             .append(
-                &RecordBuilder::new().payload(format_args!("skip")).build(),
+                &RecordBuilder::new().message(format_args!("skip")).build(),
                 &FailingContext::new("callsite context failure"),
             )
             .is_err()
@@ -393,7 +393,7 @@ fn async_appender_isolates_worker_errors_and_panics_and_surfaces_callsite_contex
     guard.flush().unwrap();
 
     // All four records still reached the healthy sibling appender.
-    assert_eq!(healthy_sink.payloads(), vec!["m1", "m2", "m3", "m4"]);
+    assert_eq!(healthy_sink.messages(), vec!["m1", "m2", "m3", "m4"]);
 
     // The worker reports three appender panics and four disk errors.
     assert_eq!(worker_errors.errors().len(), 7);

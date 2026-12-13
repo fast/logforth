@@ -60,15 +60,15 @@ pub enum FormatErrorKind {
 
 /// Reusable facility and header fields for syslog messages.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SyslogContext {
+pub struct SyslogHeader {
     facility: Facility,
     hostname: Option<String>,
     app_name: Option<String>,
     proc_id: Option<String>,
 }
 
-impl SyslogContext {
-    /// Creates a user-facility context with empty header fields.
+impl SyslogHeader {
+    /// Creates a header with the user facility and all other fields empty.
     pub const fn empty() -> Self {
         Self {
             facility: Facility::User,
@@ -80,16 +80,16 @@ impl SyslogContext {
 
     /// Reads the hostname, executable basename, and process ID.
     pub fn from_system() -> Self {
-        let mut context = Self::empty().with_proc_id(std::process::id().to_string());
+        let mut header = Self::empty().with_proc_id(std::process::id().to_string());
         if let Some(hostname) = system_hostname() {
-            context = context.with_hostname(hostname);
+            header = header.with_hostname(hostname);
         }
         if let Ok(path) = std::env::current_exe()
             && let Some(name) = path.file_name()
         {
-            context = context.with_app_name(name.to_string_lossy());
+            header = header.with_app_name(name.to_string_lossy());
         }
-        context
+        header
     }
 
     /// Returns the facility used to encode message priorities.
@@ -161,7 +161,7 @@ impl SyslogContext {
     }
 }
 
-impl Default for SyslogContext {
+impl Default for SyslogHeader {
     fn default() -> Self {
         Self::from_system()
     }
@@ -263,8 +263,8 @@ impl<'a> SdElement<'a> {
     }
 }
 
-fn append_priority(buf: &mut Vec<u8>, context: &SyslogContext, severity: Severity) {
-    let priority = context.facility().priority(severity);
+fn append_priority(buf: &mut Vec<u8>, header: &SyslogHeader, severity: Severity) {
+    let priority = header.facility().priority(severity);
     buf.push(b'<');
     if priority >= 100 {
         buf.push(b'0' + priority / 100);
@@ -368,7 +368,7 @@ impl CivilTime {
 /// Returns an error if the local year is outside `0..=9999`, preserving the buffer.
 pub fn format_rfc3164(
     buf: &mut Vec<u8>,
-    context: &SyslogContext,
+    header: &SyslogHeader,
     severity: Severity,
     time: SystemTime,
     offset: UtcOffset,
@@ -386,7 +386,7 @@ pub fn format_rfc3164(
         second,
         ..
     } = CivilTime::from_system_time(time, offset)?;
-    append_priority(buf, context, severity);
+    append_priority(buf, header, severity);
     buf.extend_from_slice(MONTHS[month as usize - 1]);
     buf.extend_from_slice(&[
         b' ',
@@ -402,18 +402,18 @@ pub fn format_rfc3164(
         b'0' + second / 10,
         b'0' + second % 10,
     ]);
-    if let Some(host) = context.hostname() {
+    if let Some(host) = header.hostname() {
         buf.push(b' ');
         buf.extend_from_slice(host.as_bytes());
     }
-    let mut tag = context
+    let mut tag = header
         .app_name()
         .unwrap_or_default()
         .bytes()
         .filter(|b| !matches!(b, b':' | b'[' | b']'))
         .take(32)
         .peekable();
-    let mut pid = context
+    let mut pid = header
         .proc_id()
         .unwrap_or_default()
         .bytes()
@@ -445,7 +445,7 @@ pub fn format_rfc3164(
 /// IDs. On error the buffer retains its original contents.
 pub fn format_rfc5424(
     buf: &mut Vec<u8>,
-    context: &SyslogContext,
+    header: &SyslogHeader,
     severity: Severity,
     time: SystemTime,
     msg_id: Option<&str>,
@@ -458,7 +458,7 @@ pub fn format_rfc5424(
             return Err(FormatError(FormatErrorKind::DuplicateSdId));
         }
     }
-    append_priority(buf, context, severity);
+    append_priority(buf, header, severity);
     write!(
         buf,
         "1 {:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:06}Z",
@@ -471,7 +471,7 @@ pub fn format_rfc5424(
         dt.nanos / 1_000
     )
     .expect("writing to a Vec cannot fail");
-    for field in [context.hostname(), context.app_name(), context.proc_id()] {
+    for field in [header.hostname(), header.app_name(), header.proc_id()] {
         buf.push(b' ');
         buf.extend_from_slice(field.unwrap_or("-").as_bytes());
     }

@@ -58,7 +58,7 @@ fn noop_and_empty_loggers_do_not_dispatch_records() {
 
     let record = RecordBuilder::new()
         .level(Level::Fatal4)
-        .payload(format_args!("ignored"))
+        .message(format_args!("ignored"))
         .build();
 
     for logger in [
@@ -159,24 +159,24 @@ fn builder_method_order_is_commutative_while_preserving_chain_order() {
     logger.log(
         &RecordBuilder::new()
             .level(Level::Debug)
-            .payload(format_args!("dropped-debug"))
+            .message(format_args!("dropped-debug"))
             .build(),
     );
     logger.log(
         &RecordBuilder::new()
             .level(Level::Warn)
-            .payload(format_args!("dropped-warn"))
+            .message(format_args!("dropped-warn"))
             .build(),
     );
     logger.log(
         &RecordBuilder::new()
             .level(Level::Info)
-            .payload(format_args!("accepted-info"))
+            .message(format_args!("accepted-info"))
             .build(),
     );
 
-    assert_eq!(first.payloads(), ["accepted-info"]);
-    assert_eq!(second.payloads(), ["accepted-info"]);
+    assert_eq!(first.messages(), ["accepted-info"]);
+    assert_eq!(second.messages(), ["accepted-info"]);
     assert_eq!(
         first.events()[0].context,
         [
@@ -271,7 +271,7 @@ fn pipeline_and_appender_filters_see_derived_fields() {
     let sampled = logger.with_fields([("sampled", true)]);
     logforth_core::debug!(logger, "unsampled");
     logforth_core::debug!(sampled, "sampled");
-    assert_eq!(sink.payloads(), ["sampled"]);
+    assert_eq!(sink.messages(), ["sampled"]);
 }
 
 #[test]
@@ -300,7 +300,7 @@ fn appender_context_is_visible_only_inside_the_wrapper() {
         .build();
 
     logforth_core::debug!(logger, "scoped");
-    assert_eq!(inside.payloads(), ["scoped"]);
+    assert_eq!(inside.messages(), ["scoped"]);
     assert_eq!(
         inside.events()[0].context,
         [
@@ -308,8 +308,8 @@ fn appender_context_is_visible_only_inside_the_wrapper() {
             ("destination".to_owned(), "alerts".to_owned()),
         ]
     );
-    assert!(outside.payloads().is_empty());
-    assert_eq!(sibling.payloads(), ["scoped"]);
+    assert!(outside.messages().is_empty());
+    assert_eq!(sibling.messages(), ["scoped"]);
     assert!(sibling.events()[0].context.is_empty());
 }
 
@@ -353,13 +353,13 @@ fn level_bitmask_prunes_disabled_calls_while_promotion_filters_override_downstre
         logger.log(
             &RecordBuilder::new()
                 .level(level)
-                .payload(format_args!("{msg}"))
+                .message(format_args!("{msg}"))
                 .build(),
         );
     }
     assert_eq!(counting.calls(), 0);
-    assert!(narrowed_sink.payloads().is_empty());
-    assert!(promoted_sink.payloads().is_empty());
+    assert!(narrowed_sink.messages().is_empty());
+    assert!(promoted_sink.messages().is_empty());
 
     // Promoted Debug short-circuits Branch 2's `Error` filter via `FilterResult::Accept`.
     let sampled_kv = [(Key::new("sampled"), Value::bool(true))];
@@ -367,41 +367,41 @@ fn level_bitmask_prunes_disabled_calls_while_promotion_filters_override_downstre
         &RecordBuilder::new()
             .level(Level::Debug)
             .key_values(sampled_kv.as_slice())
-            .payload(format_args!("sampled-debug"))
+            .message(format_args!("sampled-debug"))
             .build(),
     );
     assert_eq!(counting.calls(), 0);
-    assert_eq!(promoted_sink.payloads(), ["sampled-debug"]);
+    assert_eq!(promoted_sink.messages(), ["sampled-debug"]);
 
     let debug = RecordBuilder::new()
         .level(Level::Debug)
-        .payload(format_args!("scoped-debug"))
+        .message(format_args!("scoped-debug"))
         .build();
     {
         let _scope = ThreadLocalContext::scope([("sampled", true)]);
         logger.log(&debug);
     }
-    assert_eq!(promoted_sink.payloads(), ["sampled-debug", "scoped-debug"]);
+    assert_eq!(promoted_sink.messages(), ["sampled-debug", "scoped-debug"]);
     logger.log(&debug);
 
     // Info runs Branch 1's filter chain; Error runs both branches.
     logger.log(
         &RecordBuilder::new()
             .level(Level::Info)
-            .payload(format_args!("info-msg"))
+            .message(format_args!("info-msg"))
             .build(),
     );
     logger.log(
         &RecordBuilder::new()
             .level(Level::Error)
-            .payload(format_args!("error-msg"))
+            .message(format_args!("error-msg"))
             .build(),
     );
 
     assert_eq!(counting.calls(), 2);
-    assert_eq!(narrowed_sink.payloads(), ["info-msg", "error-msg"]);
+    assert_eq!(narrowed_sink.messages(), ["info-msg", "error-msg"]);
     assert_eq!(
-        promoted_sink.payloads(),
+        promoted_sink.messages(),
         ["sampled-debug", "scoped-debug", "error-msg"]
     );
 }
@@ -423,12 +423,12 @@ fn error_routing_isolates_failing_appenders_across_branches() {
         .build();
 
     let record = RecordBuilder::new()
-        .payload(format_args!("event-1"))
+        .message(format_args!("event-1"))
         .build();
     logger.log(&record);
 
-    assert_eq!(healthy_sibling.payloads(), ["event-1"]);
-    assert_eq!(healthy_trailing.payloads(), ["event-1"]);
+    assert_eq!(healthy_sibling.messages(), ["event-1"]);
+    assert_eq!(healthy_trailing.messages(), ["event-1"]);
 
     assert!(replaced_errors.errors().is_empty());
     let reports = errors.errors();
@@ -453,8 +453,8 @@ impl Filter for SubstringRejectFilter {
 
     fn filter(&self, record: &Record, _: &dyn Context) -> FilterResult {
         if record
-            .payload()
-            .is_some_and(|p| p.to_string().contains(self.0))
+            .message()
+            .is_some_and(|message| message.to_string().contains(self.0))
         {
             FilterResult::Reject
         } else {
@@ -472,7 +472,7 @@ impl Layout for PrefixLayout {
             buf,
             "{}:{}",
             self.0,
-            record.payload().unwrap_or(format_args!(""))
+            record.message().unwrap_or(format_args!(""))
         )
         .unwrap();
         ctx.visit(&mut |k: KeyView, v: ValueView| {
@@ -513,7 +513,7 @@ fn pointer_forwarding_covers_box_arc_and_static_across_all_five_traits() {
         .append(FailingAppender::new("sink error"))
         .build();
     for msg in ["keep", "drop-box"] {
-        box_logger.log(&RecordBuilder::new().payload(format_args!("{msg}")).build());
+        box_logger.log(&RecordBuilder::new().message(format_args!("{msg}")).build());
     }
     assert_eq!(boxed_records.lines(), ["box:keep origin=box"]);
     assert_eq!(errors.errors().len(), 1);
@@ -536,7 +536,7 @@ fn pointer_forwarding_covers_box_arc_and_static_across_all_five_traits() {
         .build();
 
     for msg in ["keep", "drop-arc", "drop-static"] {
-        logger.log(&RecordBuilder::new().payload(format_args!("{msg}")).build());
+        logger.log(&RecordBuilder::new().message(format_args!("{msg}")).build());
     }
 
     assert_eq!(

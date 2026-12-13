@@ -121,7 +121,7 @@ pub use logforth_core::record;
 pub use logforth_core::trace;
 pub use logforth_core::warn;
 
-/// Sinks and combinators that deliver log records to output destinations.
+/// Appenders and combinators that deliver log records to output destinations.
 pub mod append {
     #[cfg(feature = "append-async")]
     #[doc(inline)]

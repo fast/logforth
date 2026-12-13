@@ -106,7 +106,7 @@ fn main() {
             ("tenant", "acme"),
             ("api_key", "tenant-key"),
         ]))
-        .append(Stdout::new().with_layout(RedactingJsonLayout::new()))
+        .append(Stdout::new().layout(RedactingJsonLayout::new()))
         .build();
     let attempt = WebhookAttempt {
         endpoint: "/hooks/orders",

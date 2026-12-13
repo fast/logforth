@@ -30,7 +30,7 @@ use logforth_core::record::Record;
 use logforth_syslog::Framing;
 use logforth_syslog::Sender;
 use logforth_syslog::Severity;
-use logforth_syslog::SyslogContext;
+use logforth_syslog::SyslogHeader;
 use logforth_syslog::TcpSender;
 use logforth_syslog::TcpTlsSender;
 use logforth_syslog::UdpSender;
@@ -59,7 +59,7 @@ impl SyslogFormat {
 pub struct SocketSyslogBuilder {
     sender: Sender,
     format: SyslogFormat,
-    header: Option<SyslogContext>,
+    header: Option<SyslogHeader>,
     layout: Option<Box<dyn Layout>>,
 }
 
@@ -188,7 +188,7 @@ impl SocketSyslogBuilder {
     }
 
     /// Sets the facility and header fields.
-    pub fn header(mut self, header: SyslogContext) -> Self {
+    pub fn header(mut self, header: SyslogHeader) -> Self {
         self.header = Some(header);
         self
     }
@@ -201,7 +201,7 @@ impl SocketSyslogBuilder {
 
     /// Sets the layout used to format the message body.
     ///
-    /// By default, `MSG` contains only [`Record::payload`] and is empty when unset.
+    /// By default, `MSG` contains only [`Record::message`] and is empty when unset.
     /// Key-values, context fields, and source location are omitted.
     pub fn layout(mut self, layout: impl Layout) -> Self {
         self.layout = Some(Box::new(layout));
@@ -218,9 +218,9 @@ impl SocketSyslogBuilder {
         } = self;
         let header = header.unwrap_or_else(|| {
             if is_unix_sender(&sender) && matches!(format, SyslogFormat::Rfc3164(_)) {
-                SyslogContext::from_system().without_hostname()
+                SyslogHeader::from_system().without_hostname()
             } else {
-                SyslogContext::from_system()
+                SyslogHeader::from_system()
             }
         });
         SocketSyslog {
@@ -303,7 +303,7 @@ fn make_sender_error(err: io::Error) -> Error {
 pub struct SocketSyslog {
     sender: Mutex<Sender>,
     format: SyslogFormat,
-    header: SyslogContext,
+    header: SyslogHeader,
     layout: Option<Box<dyn Layout>>,
 }
 
@@ -313,11 +313,11 @@ impl Append for SocketSyslog {
         let message = if let Some(layout) = &self.layout {
             layout.format(record, ctx, &mut msg_buf)?;
             msg_buf.as_slice()
-        } else if let Some(payload) = record.payload() {
-            if let Some(s) = payload.as_str() {
+        } else if let Some(message) = record.message() {
+            if let Some(s) = message.as_str() {
                 s.as_bytes()
             } else {
-                write!(msg_buf, "{payload}").map_err(|err| {
+                write!(msg_buf, "{message}").map_err(|err| {
                     Error::new("failed to format syslog message").with_source(err)
                 })?;
                 msg_buf.as_slice()

@@ -189,13 +189,13 @@ fn longest_prefix_wins_and_subtree_overrides_narrow_or_widen_parent_rules() {
             &RecordBuilder::new()
                 .level(level)
                 .module_path(Some(module))
-                .payload(format_args!("{module}:{level}"))
+                .message(format_args!("{module}:{level}"))
                 .build(),
         );
     }
 
     assert_eq!(
-        sink.payloads(),
+        sink.messages(),
         [
             "other:ERROR",
             "app:INFO",
@@ -218,8 +218,8 @@ impl Filter for CountingDownstreamFilter {
     fn filter(&self, record: &Record, _: &dyn Context) -> FilterResult {
         self.calls.fetch_add(1, Ordering::Relaxed);
         if record
-            .payload()
-            .is_some_and(|p| p.to_string() == "reject-downstream")
+            .message()
+            .is_some_and(|message| message.to_string() == "reject-downstream")
         {
             FilterResult::Reject
         } else {
@@ -251,7 +251,7 @@ fn prunes_disabled_levels_and_preserves_downstream_filters() {
         &RecordBuilder::new()
             .level(Level::Debug)
             .module_path_static("app::sub")
-            .payload(format_args!("pruned"))
+            .message(format_args!("pruned"))
             .build(),
     );
     assert_eq!(downstream.calls.load(Ordering::Relaxed), 0);
@@ -261,19 +261,19 @@ fn prunes_disabled_levels_and_preserves_downstream_filters() {
         &RecordBuilder::new()
             .level(Level::Error)
             .module_path_static("unmatched")
-            .payload(format_args!("reject-downstream"))
+            .message(format_args!("reject-downstream"))
             .build(),
     );
     logger.log(
         &RecordBuilder::new()
             .level(Level::Error)
             .module_path_static("unmatched")
-            .payload(format_args!("keep-downstream"))
+            .message(format_args!("keep-downstream"))
             .build(),
     );
 
     assert_eq!(downstream.calls.load(Ordering::Relaxed), 2);
-    assert_eq!(sink.payloads(), ["keep-downstream"]);
+    assert_eq!(sink.messages(), ["keep-downstream"]);
 }
 
 #[test]

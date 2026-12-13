@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! How to coordinate multiple channel `Logger`s over shared sinks with a shutdown guard?
+//! How to coordinate multiple channel `Logger`s over shared appenders with a shutdown guard?
 //!
-//! Build the sinks once, share `Clone` or `Arc` handles across channels, and return the
+//! Build the appenders once, share `Clone` or `Arc` handles across channels, and return the
 //! `AsyncGuard` to `main`. Dropping the guard when `main` exits drains pending records and joins
 //! the worker thread after all subsystems finish.
 
@@ -69,15 +69,15 @@ mod logging {
         fn channel_logger(
             channel: &'static str,
             json_filter: impl Filter,
-            json_sink: &Async,
-            alert_sink: &Arc<Stderr>,
+            json_appender: &Async,
+            alert_appender: &Arc<Stderr>,
         ) -> Logger {
             let context = ContextFields::new([("service", "warehouse"), ("channel", channel)]);
             logforth::builder()
                 .context(context)
-                .append(Filtered::new(json_sink.clone()).filter(json_filter))
+                .append(Filtered::new(json_appender.clone()).filter(json_filter))
                 .append(
-                    Filtered::new(alert_sink.clone())
+                    Filtered::new(alert_appender.clone())
                         .filter(LevelFilter::MoreSevereEqual(Level::Warn)),
                 )
                 .build()
@@ -87,26 +87,26 @@ mod logging {
             return Err(Error::new("loggers already initialized"));
         }
 
-        // Construct each physical sink once: async JSON on stdout, warn+ alerts on stderr.
-        let (json_sink, guard) = AsyncBuilder::new("example-json")
-            .append(Stdout::new().with_layout(JsonLayout::new().utc()))
+        // Construct each appender once: async JSON on stdout, warn+ alerts on stderr.
+        let (json_appender, guard) = AsyncBuilder::new("example-json")
+            .append(Stdout::new().layout(JsonLayout::new().utc()))
             .build()?;
-        let alert_sink = Arc::new(Stderr::new().with_layout(TextLayout::new().utc()));
+        let alert_appender = Arc::new(Stderr::new().layout(TextLayout::new().utc()));
         let general_filter = RustLogFilterBuilder::from_default_env_or("info")?.build();
         LOGGERS
             .set(Loggers {
-                general: channel_logger("general", general_filter, &json_sink, &alert_sink),
+                general: channel_logger("general", general_filter, &json_appender, &alert_appender),
                 query: channel_logger(
                     "query",
                     LevelFilter::MoreSevereEqual(Level::Debug),
-                    &json_sink,
-                    &alert_sink,
+                    &json_appender,
+                    &alert_appender,
                 ),
                 compaction: channel_logger(
                     "compaction",
                     LevelFilter::MoreSevereEqual(Level::Info),
-                    &json_sink,
-                    &alert_sink,
+                    &json_appender,
+                    &alert_appender,
                 ),
             })
             .map_err(|_| Error::new("loggers already initialized"))?;

@@ -47,7 +47,7 @@ Applications that depend on `logforth-core` directly compose filters, contexts, 
 
 - A filter crate exports a type implementing `logforth_core::filter::Filter`; pass it to `LoggerBuilder::filter` or `append::Filtered::filter`.
 - A context crate exports a type implementing `logforth_core::context::Context`; pass it to `LoggerBuilder::context`, `Logger::with_context`, or `append::WithContext::context`.
-- A layout crate exports a type implementing `logforth_core::layout::Layout`; pass it to byte-stream appenders such as `Stdout::with_layout` or `FileBuilder::layout`.
+- A layout crate exports a type implementing `logforth_core::layout::Layout`; pass it to byte-stream appenders such as `Stdout::layout` or `FileBuilder::layout`.
 - An appender crate exports a type implementing `logforth_core::append::Append`; pass it to `LoggerBuilder::append`.
 
 ```shell
@@ -64,7 +64,7 @@ use logforth_layout_json::JsonLayout;
 
 fn build_json_logger() -> Result<Logger, Error> {
     let filter = RustLogFilterBuilder::from_default_env_or("info")?.build();
-    let appender = Stderr::new().with_layout(JsonLayout::new());
+    let appender = Stderr::new().layout(JsonLayout::new());
 
     Ok(LoggerBuilder::new()
         .filter(filter)
@@ -77,7 +77,7 @@ fn build_json_logger() -> Result<Logger, Error> {
 
 `logforth-core` enables no features by default:
 
-- `serde`: adds `ValueOwned::from_serde`, `ValueOwned::try_from_serde`, and `kv::serde` to capture `serde::Serialize` values as eager `ValueOwned` snapshots or lazy structured fields and message arguments, and implements `serde::Serialize` across `kv` types.
+- `serde`: adds `ValueOwned::from_serde`, `ValueOwned::try_from_serde`, and `kv::serde` to capture `serde::Serialize` values as eager `ValueOwned` snapshots or lazy key-values and message arguments, and implements `serde::Serialize` across `kv` types.
 
 ## Documentation
 

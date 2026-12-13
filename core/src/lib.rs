@@ -57,7 +57,7 @@
 //! | Area        | Primary APIs                                                                                                                    | Purpose                                                                              |
 //! | :---------- | :------------------------------------------------------------------------------------------------------------------------------ | :----------------------------------------------------------------------------------- |
 //! | Pipeline    | [`Logger`], [`LoggerBuilder`], [`builder`]                                                                                      | Build a shared pipeline and derive handles with additional context.                  |
-//! | Macros      | [`log!`], [`trace!`], [`debug!`], [`info!`], [`warn!`], [`error!`], [`fatal!`]                                                  | Emit structured application fields and/or a formatted message.                       |
+//! | Macros      | [`log!`], [`trace!`], [`debug!`], [`info!`], [`warn!`], [`error!`], [`fatal!`]                                                  | Emit structured key-values and/or a formatted message.                               |
 //! | Records     | [`record::Record`], [`record::RecordBuilder`], [`record::RecordOwned`], [`record::Level`], [`record::LevelMask`]                | Represent borrowed log events, owned cross-thread snapshots, and 24 severities.      |
 //! | Key-values  | [`kv::Key`], [`kv::Value`], [`kv::LogValue`], [`kv::ValueView`], [`kv::ValueOwned`], [`kv::Visitor`]                            | Capture borrowed or owned structured scalars, byte slices, lists, and maps.          |
 //! | Filtering   | [`filter::Filter`], [`filter::FilterResult`], [`filter::LevelHint`], [`filter::LevelFilter`], [`append::Filtered`]              | Skip disabled levels before building a record and evaluate per-record filter chains. |
@@ -66,7 +66,7 @@
 //! | Appending   | [`append::Append`], [`append::Stdout`], [`append::Stderr`], [`append::Testing`]                                                 | Deliver structured records or formatted byte streams to output destinations.         |
 //! | Errors      | [`error::Error`], [`error::ErrorSink`], [`error::StderrErrorSink`], [`error::BlackHoleErrorSink`]                               | Propagate operational errors into best-effort terminal sinks without panic.          |
 //!
-//! The logging macros preserve string literal values in application fields
+//! The logging macros preserve string literal values in key-values
 //! across owned snapshots. Use [`kv::static_str`] to preserve a static string supplied by name.
 //!
 //! # Pipeline and safety contracts

@@ -68,7 +68,7 @@ Specifications consist of comma-separated directives evaluated case-insensitivel
 
 ## Acknowledgments
 
-Directive syntax and prefix matching are adapted from [`env_filter`](https://crates.io/crates/env_filter), tailored to Logforth's 24-level model and `FilterResult` pipeline without regex payload filtering.
+Directive syntax and prefix matching are adapted from [`env_filter`](https://crates.io/crates/env_filter), tailored to Logforth's 24-level model and `FilterResult` pipeline without regex message filtering.
 
 ## Documentation
 

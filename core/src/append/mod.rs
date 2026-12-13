@@ -12,15 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Sinks that deliver log records to output targets.
+//! Appenders and combinators that deliver log records to output targets.
 //!
-//! [`Append`] receives structured [`Record`] metadata, payload, and [`Context`] directly
-//! so protocol-native sinks can encode typed fields without intermediate text serialization, while
-//! byte-stream sinks compose a [`Layout`](crate::layout::Layout) internally and own record framing (such as
-//! a trailing newline).
+//! [`Append`] receives structured [`Record`] metadata, message, and [`Context`] directly
+//! so protocol-native appenders can encode typed fields without intermediate text serialization,
+//! while byte-stream appenders compose a [`Layout`](crate::layout::Layout) internally and own record framing
+//! (such as a trailing newline).
 //!
 //! `Box<T>`, `Arc<T>`, and `&'static T` forward [`Append`]. The latter two let pipelines share a
-//! stateful appender. Wrap a sink in [`Filtered`] to select records or [`WithContext`] to add
+//! stateful appender. Wrap an appender in [`Filtered`] to select records or [`WithContext`] to add
 //! context.
 
 use std::fmt;
@@ -44,7 +44,7 @@ pub use self::testing::Testing;
 mod with_context;
 pub use self::with_context::WithContext;
 
-/// A sink that processes and delivers log records.
+/// An appender that processes and delivers log records.
 ///
 /// Implementations must remain thread-safe (`Send + Sync`) and must never route log records back
 /// into their owning [`Logger`](crate::Logger).
@@ -56,7 +56,7 @@ pub trait Append: fmt::Debug + Send + Sync + 'static {
         LevelMask::ALL
     }
 
-    /// Delivers `record` and its associated context `ctx` to the target sink.
+    /// Delivers `record` and its associated context `ctx` to the target appender.
     ///
     /// # Errors
     ///

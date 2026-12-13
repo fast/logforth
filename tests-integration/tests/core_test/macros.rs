@@ -102,7 +102,7 @@ fn all_macro_levels_and_argument_forms_capture_callsite_location_and_fields() {
 
     events[0].record.with(|r| {
         assert_eq!(r.level(), Level::Trace);
-        assert_eq!(r.payload().unwrap().to_string(), "trace 1");
+        assert_eq!(r.message().unwrap().to_string(), "trace 1");
         assert_eq!(r.module_path_static(), Some(module_path!()));
         assert_eq!(r.file_static(), Some(file!()));
         assert_eq!(r.line(), Some(expected_line));
@@ -110,21 +110,21 @@ fn all_macro_levels_and_argument_forms_capture_callsite_location_and_fields() {
         assert!(r.key_values().is_empty());
     });
 
-    assert_eq!(events[2].payload_static, None);
+    assert_eq!(events[2].message_static, None);
     events[2].record.with(|r| {
         assert_eq!(r.level(), Level::Info);
-        assert!(r.payload().is_none());
+        assert!(r.message().is_none());
         let (k, v) = r.key_values().iter().next().unwrap();
         assert_eq!(k.to_static_str(), Some("id"));
         assert_eq!(v.to_i64(), Some(20));
     });
 
-    assert_eq!(events[3].payload_static, Some(""));
-    events[3].record.with(|r| assert!(r.payload().is_some()));
+    assert_eq!(events[3].message_static, Some(""));
+    events[3].record.with(|r| assert!(r.message().is_some()));
 
     events[5].record.with(|r| {
         assert_eq!(r.level(), Level::Fatal);
-        assert_eq!(r.payload().unwrap().to_string(), "fatal event");
+        assert_eq!(r.message().unwrap().to_string(), "fatal event");
         assert_eq!(r.key_values().get("fatal").unwrap().to_bool(), Some(true));
     });
 
@@ -346,7 +346,7 @@ fn macro_borrows_non_copy_locals_releases_level_guards_and_respects_hygiene() {
     let events = sink.events();
     assert_eq!(events.len(), 3);
     events[0].record.with(|r| {
-        assert_eq!(r.payload().unwrap().to_string(), "9 owned unlocked=true");
+        assert_eq!(r.message().unwrap().to_string(), "9 owned unlocked=true");
         let kvs = r.key_values();
         assert_eq!(kvs.get("owned_str").unwrap().to_str(), Some("owned"));
         assert_eq!(kvs.get("cow_bytes").unwrap().to_bytes(), Some(&b"cb"[..]));
@@ -362,7 +362,7 @@ fn macro_borrows_non_copy_locals_releases_level_guards_and_respects_hygiene() {
         assert_eq!(kvs.get("display_err").unwrap().to_string(), "boom");
     });
     events[2].record.with(|r| {
-        assert_eq!(r.payload().unwrap().to_string(), "no prelude kv");
+        assert_eq!(r.message().unwrap().to_string(), "no prelude kv");
         assert_eq!(r.key_values().get("k").unwrap().to_i64(), Some(1));
         assert_eq!(r.key_values().get("s").unwrap().to_str(), Some("ok"));
     });
@@ -388,10 +388,10 @@ fn macro_releases_logger_guard_after_cloning_and_accepts_a_direct_guard() {
             r.key_values().get("unlocked").unwrap().to_bool(),
             Some(true)
         );
-        assert_eq!(r.payload().unwrap().to_string(), "unlocked=true");
+        assert_eq!(r.message().unwrap().to_string(), "unlocked=true");
     });
     events[1].record.with(|r| {
-        assert_eq!(r.payload().unwrap().to_string(), "direct guard");
+        assert_eq!(r.message().unwrap().to_string(), "direct guard");
     });
 }
 
@@ -444,7 +444,7 @@ fn async_logging_across_await_points_remains_send_with_non_sync_temporaries() {
     assert_eq!(events.len(), 1);
     events[0].record.with(|r| {
         assert_eq!(
-            r.payload().unwrap().to_string(),
+            r.message().unwrap().to_string(),
             "completed ok unlocked=true"
         );
         assert_eq!(r.key_values().get("count").unwrap().to_u64(), Some(5));

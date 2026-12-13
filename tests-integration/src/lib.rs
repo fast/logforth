@@ -34,8 +34,8 @@ use logforth_core::record::RecordOwned;
 pub struct CapturedEvent {
     /// Owned snapshot of the emitted record.
     pub record: RecordOwned,
-    /// `Record::payload_static()` observed by the appender before taking the snapshot.
-    pub payload_static: Option<&'static str>,
+    /// `Record::message_static()` observed by the appender before taking the snapshot.
+    pub message_static: Option<&'static str>,
     /// Formatted bytes produced by the configured [`Layout`].
     pub formatted: Vec<u8>,
     /// Context entries `(key, value.to_string())` observed during `append`.
@@ -76,17 +76,19 @@ impl RecordingAppender {
         self.state.events.lock().unwrap().clone()
     }
 
-    /// Returns rendered payloads, using an empty string for absent messages.
-    pub fn payloads(&self) -> Vec<String> {
+    /// Returns rendered messages, using an empty string for absent messages.
+    pub fn messages(&self) -> Vec<String> {
         self.state
             .events
             .lock()
             .unwrap()
             .iter()
             .map(|event| {
-                event
-                    .record
-                    .with(|r| r.payload().map(|p| p.to_string()).unwrap_or_default())
+                event.record.with(|r| {
+                    r.message()
+                        .map(|message| message.to_string())
+                        .unwrap_or_default()
+                })
             })
             .collect()
     }
@@ -114,7 +116,7 @@ impl Append for RecordingAppender {
         let context = collect_context(ctx)?;
         let event = CapturedEvent {
             record: record.to_owned(),
-            payload_static: record.payload_static(),
+            message_static: record.message_static(),
             formatted,
             context,
         };

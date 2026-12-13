@@ -292,7 +292,7 @@ fn task_local_context_degrades_to_empty_during_tls_destructor_teardown() {
     .join()
     .expect("TLS destructor task polling and logging must not panic");
 
-    let mut payloads = sink.payloads();
-    payloads.sort();
-    assert_eq!(payloads, ["dtor-after", "dtor-before"]);
+    let mut messages = sink.messages();
+    messages.sort();
+    assert_eq!(messages, ["dtor-after", "dtor-before"]);
 }

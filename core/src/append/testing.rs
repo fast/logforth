@@ -66,9 +66,9 @@ impl Testing {
     /// use logforth_core::append::Testing;
     /// use logforth_core::layout::PlainTextLayout;
     ///
-    /// let test_appender = Testing::default().with_layout(PlainTextLayout::default());
+    /// let test_appender = Testing::default().layout(PlainTextLayout::default());
     /// ```
-    pub fn with_layout(mut self, layout: impl Layout) -> Self {
+    pub fn layout(mut self, layout: impl Layout) -> Self {
         self.layout = Box::new(layout);
         self
     }

@@ -32,7 +32,7 @@ use crate::socket::log_level_to_syslog_severity;
 /// through [`posix_openlog`][crate::posix_openlog]. When wrapped in `Async`, the header therefore
 /// records the time of the `syslog(3)` call.
 ///
-/// Without [`PosixSyslogBuilder::layout`], the body contains only [`Record::payload`]. It omits
+/// Without [`PosixSyslogBuilder::layout`], the body contains only [`Record::message`]. It omits
 /// [`Record::key_values`], [`Context`] entries, and source location.
 #[derive(Debug, Default)]
 pub struct PosixSyslog {
@@ -41,7 +41,7 @@ pub struct PosixSyslog {
 }
 
 impl PosixSyslog {
-    /// Uses the process-default facility and the record payload.
+    /// Uses the process-default facility and the record message.
     pub const fn new() -> Self {
         Self {
             facility: None,
@@ -52,7 +52,7 @@ impl PosixSyslog {
 
 /// A builder for POSIX syslog delivery.
 ///
-/// Defaults to the process-wide facility and a payload-only message body. Configure these
+/// Defaults to the process-wide facility and the record message as the body. Configure these
 /// independently with [`Self::facility`] and [`Self::layout`].
 #[derive(Debug, Default)]
 pub struct PosixSyslogBuilder {
@@ -60,7 +60,7 @@ pub struct PosixSyslogBuilder {
 }
 
 impl PosixSyslogBuilder {
-    /// Uses the process-default facility and the record payload.
+    /// Uses the process-default facility and the record message.
     pub const fn new() -> Self {
         Self {
             appender: PosixSyslog::new(),
@@ -82,7 +82,7 @@ impl PosixSyslogBuilder {
 
     /// Sets the layout used to format the message body.
     ///
-    /// The default body contains only [`Record::payload`] and is empty when unset.
+    /// The default body contains only [`Record::message`] and is empty when unset.
     ///
     /// Use `JsonLayout::new()` or `LogfmtLayout::new()` for structured fields and source locations.
     /// Use `TextLayout::new().no_timestamp()` to include those fields in uncolored text without
@@ -105,12 +105,12 @@ impl Append for PosixSyslog {
             let mut buf = Vec::new();
             layout.format(record, ctx, &mut buf)?;
             logforth_syslog::posix::syslog(self.facility, severity, &buf);
-        } else if let Some(payload) = record.payload() {
-            if let Some(s) = payload.as_str() {
+        } else if let Some(message) = record.message() {
+            if let Some(s) = message.as_str() {
                 logforth_syslog::posix::syslog(self.facility, severity, s);
             } else {
                 let mut buf = String::new();
-                write!(buf, "{payload}").map_err(|err| {
+                write!(buf, "{message}").map_err(|err| {
                     Error::new("failed to format syslog message").with_source(err)
                 })?;
                 logforth_syslog::posix::syslog(self.facility, severity, &buf);

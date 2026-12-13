@@ -46,7 +46,7 @@ fn gcl_layout_maps_severity_bands_omits_empty_source_location_and_preserves_pref
         let record = RecordBuilder::new()
             .time(ts)
             .level(level)
-            .payload(format_args!("event"))
+            .message(format_args!("event"))
             .build();
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&format_record(&layout, &record, &()))
@@ -56,7 +56,7 @@ fn gcl_layout_maps_severity_bands_omits_empty_source_location_and_preserves_pref
     }
 
     let bare = RecordBuilder::new().time(ts).build();
-    let empty = bare.to_builder().payload(format_args!("")).build();
+    let empty = bare.to_builder().message(format_args!("")).build();
     for (record, expected) in [(bare, None), (empty, Some(json!("")))] {
         let value: serde_json::Value =
             serde_json::from_str(&format_record(&layout, &record, &())).unwrap();
@@ -67,7 +67,7 @@ fn gcl_layout_maps_severity_bands_omits_empty_source_location_and_preserves_pref
         .time(ts)
         .level(Level::Info)
         .file_static("src/lib.rs")
-        .payload(format_args!("partial"))
+        .message(format_args!("partial"))
         .build();
     let mut prefixed = b"head|".to_vec();
     layout
@@ -121,7 +121,7 @@ fn gcl_layout_routes_traces_stringifies_labels_overrides_context_and_preserves_1
         .file_static("src/worker.rs")
         .line(Some(88))
         .key_values(kvs.as_slice())
-        .payload(format_args!("job delayed"))
+        .message(format_args!("job delayed"))
         .build();
 
     let with_trace = GoogleCloudLoggingLayout::new()
@@ -164,7 +164,7 @@ fn gcl_layout_extracts_trace_fields_only_from_context() {
     let record = RecordBuilder::new()
         .time(SystemTime::UNIX_EPOCH)
         .level(Level::Info)
-        .payload(format_args!("event"))
+        .message(format_args!("event"))
         .key_values(&kvs[..])
         .build();
     let labeled = layout.label_keys(["trace_id", "span_id", "trace_flags"]);
@@ -191,7 +191,7 @@ fn gcl_layout_routes_context_fields_after_invalid_id_overrides() {
     let record = RecordBuilder::new()
         .time(SystemTime::UNIX_EPOCH)
         .level(Level::Info)
-        .payload(format_args!("event"))
+        .message(format_args!("event"))
         .build();
     let ids = ContextFields::new([
         ("trace_id", "0123456789abcdef0123456789abcdef"),
@@ -234,7 +234,7 @@ fn gcl_layout_surfaces_errors() {
     let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);
     let bad_ts_record = RecordBuilder::new()
         .time(out_of_range)
-        .payload(format_args!("overflow"))
+        .message(format_args!("overflow"))
         .build();
 
     let mut buf = b"untouched".to_vec();
@@ -244,7 +244,7 @@ fn gcl_layout_surfaces_errors() {
 
     let valid_record = RecordBuilder::new()
         .time(SystemTime::UNIX_EPOCH)
-        .payload(format_args!("ok"))
+        .message(format_args!("ok"))
         .build();
     let ctx_err = layout
         .format(

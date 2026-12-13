@@ -1,4 +1,4 @@
 changes = [
-  { category = "breaking", text = "Omit the message payload in `TextLayout` when `Record::payload` is `None` and render ` {payload}` verbatim when `Some` without stripping empty formatted payloads." },
+  { category = "breaking", text = "Omit the message in `TextLayout` when `Record::message` is `None` and render ` {message}` verbatim when `Some` without stripping empty formatted messages." },
 ]
 crates = ["logforth-layout-text"]

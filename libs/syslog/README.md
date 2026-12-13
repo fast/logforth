@@ -1,6 +1,6 @@
 # Logforth Syslog
 
-`logforth-syslog` provides [`SyslogContext`](https://docs.rs/logforth-syslog/0.2.0/logforth_syslog/struct.SyslogContext.html), [`format_rfc3164`](https://docs.rs/logforth-syslog/0.2.0/logforth_syslog/fn.format_rfc3164.html), [`format_rfc5424`](https://docs.rs/logforth-syslog/0.2.0/logforth_syslog/fn.format_rfc5424.html), [`Sender`](https://docs.rs/logforth-syslog/0.2.0/logforth_syslog/enum.Sender.html), and a Unix `posix` module for [RFC 3164](https://datatracker.ietf.org/doc/html/rfc3164) and [RFC 5424](https://datatracker.ietf.org/doc/html/rfc5424) message formatting, socket delivery ([RFC 6587](https://datatracker.ietf.org/doc/html/rfc6587) / [RFC 5425](https://datatracker.ietf.org/doc/html/rfc5425)), and POSIX `<syslog.h>` via `libc`.
+`logforth-syslog` provides [`SyslogHeader`](https://docs.rs/logforth-syslog/0.2.0/logforth_syslog/struct.SyslogHeader.html), [`format_rfc3164`](https://docs.rs/logforth-syslog/0.2.0/logforth_syslog/fn.format_rfc3164.html), [`format_rfc5424`](https://docs.rs/logforth-syslog/0.2.0/logforth_syslog/fn.format_rfc5424.html), [`Sender`](https://docs.rs/logforth-syslog/0.2.0/logforth_syslog/enum.Sender.html), and a Unix `posix` module for [RFC 3164](https://datatracker.ietf.org/doc/html/rfc3164) and [RFC 5424](https://datatracker.ietf.org/doc/html/rfc5424) message formatting, socket delivery ([RFC 6587](https://datatracker.ietf.org/doc/html/rfc6587) / [RFC 5425](https://datatracker.ietf.org/doc/html/rfc5425)), and POSIX `<syslog.h>` via `libc`.
 
 This crate does not depend on `logforth-core` and can be used independently by any application or logging integration. Applications using Logforth pipelines should enable [`logforth-append-syslog`](https://crates.io/crates/logforth-append-syslog) (or the `append-syslog` feature on [`logforth`](https://crates.io/crates/logforth)).
 
@@ -17,12 +17,12 @@ use logforth_syslog::Facility;
 use logforth_syslog::SdElement;
 use logforth_syslog::SdParam;
 use logforth_syslog::Severity;
-use logforth_syslog::SyslogContext;
+use logforth_syslog::SyslogHeader;
 use logforth_syslog::UdpSender;
 use logforth_syslog::format_rfc5424;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let context = SyslogContext::from_system()
+    let header = SyslogHeader::from_system()
         .with_facility(Facility::Daemon)
         .with_app_name("billing");
 
@@ -32,7 +32,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut buf = Vec::new();
     format_rfc5424(
         &mut buf,
-        &context,
+        &header,
         Severity::Informational,
         SystemTime::now(),
         Some("ORDER_CREATED"),
@@ -55,7 +55,7 @@ Runnable scenarios live in [`examples/rfc5424.rs`](examples/rfc5424.rs) and [`ex
 | Layer               | Types and functions                                                                                                                 | Scope                                                                                                                  |
 | :------------------ | :---------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------- |
 | Priority model      | `Facility`, `Severity`, `ParseError`                                                                                                | 24 facilities (`0..=23`), 8 severities (`0..=7`), numeric `<PRI>` encoding, and case-insensitive `FromStr` parsing.    |
-| Message formatting  | `SyslogContext`, `UtcOffset`, `SdElement`, `SdParam`, `FormatError`, `FormatErrorKind`, `format_rfc3164`, `format_rfc5424`          | Buffer-reusing byte formatters accepting explicit `SystemTime` timestamps.                                             |
+| Message formatting  | `SyslogHeader`, `UtcOffset`, `SdElement`, `SdParam`, `FormatError`, `FormatErrorKind`, `format_rfc3164`, `format_rfc5424`           | Buffer-reusing byte formatters accepting explicit `SystemTime` timestamps.                                             |
 | Senders and framing | `Framing`, `UdpSender`, `TcpSender`, `TcpTlsSender`, `UnixDatagramSender` (`cfg(unix)`), `UnixStreamSender` (`cfg(unix)`), `Sender` | Framed and datagram delivery over UDP, TCP, TCP+TLS, and Unix domain sockets with lazy reconnect on stream transports. |
 | POSIX `<syslog.h>`  | `posix::{LogOptions, openlog, syslog, closelog}` (`cfg(unix)`)                                                                      | Direct FFI wrapper over POSIX `openlog(3)`, `syslog(3)`, and `closelog(3)` with NUL sanitization.                      |
 
