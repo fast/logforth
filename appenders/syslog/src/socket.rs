@@ -40,7 +40,10 @@ use logforth_syslog::UtcOffset;
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum SyslogFormat {
-    /// The BSD Syslog Protocol (RFC 3164), formatting header timestamps in the given time zone.
+    /// BSD syslog with timestamps in the given time zone.
+    ///
+    /// [`format_rfc3164`][logforth_syslog::format_rfc3164] preserves the message body before
+    /// stream framing and does not enforce the RFC 3164 packet limit of 1024 bytes.
     Rfc3164(TimeZone),
     /// The Syslog Protocol (RFC 5424) with UTC microsecond timestamps.
     #[default]

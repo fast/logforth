@@ -365,9 +365,17 @@ impl CivilTime {
     }
 }
 
-/// Appends an RFC 3164 message using local time at the supplied UTC offset.
+/// Appends a BSD syslog message using local time at the supplied UTC offset.
 ///
-/// An absent hostname is omitted for local socket delivery.
+/// For local socket delivery, use [`SyslogHeader::without_hostname`] to omit the hostname.
+/// The tag keeps the first 32 bytes of the header's application name after removing `:`, `[`,
+/// and `]`. Other punctuation is preserved, so a strict RFC 3164 receiver may read `order-api`
+/// as the tag `order`. The formatter removes `:` and `]` from the process ID and encloses any
+/// remaining bytes in brackets. If both fields are empty, it omits the entire `TAG[PID]: ` prefix.
+///
+/// The formatter appends `message` verbatim, including non-printable bytes. It does not enforce
+/// the 1024-byte packet limit in [RFC 3164](https://datatracker.ietf.org/doc/html/rfc3164#section-4).
+/// For receivers that enforce this limit, check the size including the header before sending.
 ///
 /// # Errors
 ///
