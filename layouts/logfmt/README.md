@@ -17,7 +17,7 @@ use logforth_layout_logfmt::LogfmtLayout;
 
 fn main() {
     let logger = LoggerBuilder::new()
-        .append(Stderr::new().with_layout(LogfmtLayout::new().utc()))
+        .append(Stderr::new().layout(LogfmtLayout::new().utc()))
         .build();
 
     logforth_core::info!(logger, ["port" = 8080], "server listening");

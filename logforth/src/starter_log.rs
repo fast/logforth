@@ -121,9 +121,9 @@ impl StarterSink {
 
     fn append_to(self, builder: LoggerBuilder, layout: impl Layout) -> LoggerBuilder {
         match self {
-            Self::Stdout => builder.append(append::Stdout::default().with_layout(layout)),
-            Self::Stderr => builder.append(append::Stderr::default().with_layout(layout)),
-            Self::Testing => builder.append(append::Testing::default().with_layout(layout)),
+            Self::Stdout => builder.append(append::Stdout::default().layout(layout)),
+            Self::Stderr => builder.append(append::Stderr::default().layout(layout)),
+            Self::Testing => builder.append(append::Testing::default().layout(layout)),
         }
     }
 }

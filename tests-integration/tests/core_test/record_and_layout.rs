@@ -336,7 +336,7 @@ fn testing_appender_handles_lossy_utf8_and_propagates_layout_errors() {
     let errors = RecordingErrorSink::default();
     let logger = builder()
         .error_sink(errors.clone())
-        .append(Testing::default().with_layout(NonUtf8AndFallibleLayout))
+        .append(Testing::default().layout(NonUtf8AndFallibleLayout))
         .build();
 
     logger.log(

@@ -43,7 +43,7 @@
 //!
 //! let layout = TextLayout::new().utc();
 //! let logger = LoggerBuilder::new()
-//!     .append(Testing::new().with_layout(layout))
+//!     .append(Testing::new().layout(layout))
 //!     .build();
 //!
 //! logforth_core::info!(logger, ["port" = 8080], "server started");

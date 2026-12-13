@@ -28,7 +28,7 @@ use logforth::layout::logfmt::LogfmtLayout;
 async fn main() {
     let logger = logforth::builder()
         .context(TaskLocalContext::new())
-        .append(Stdout::new().with_layout(LogfmtLayout::new().utc()))
+        .append(Stdout::new().layout(LogfmtLayout::new().utc()))
         .build();
 
     let tasks =

@@ -72,7 +72,7 @@ fn main() {
         .filter(DebugRequestFilter)
         .filter(LevelFilter::MoreSevereEqual(Level::Info))
         .context(ThreadLocalContext::new())
-        .append(Stdout::new().with_layout(TextLayout::new().utc()))
+        .append(Stdout::new().layout(TextLayout::new().utc()))
         .build();
 
     handle_checkout(&logger, "ord-100");

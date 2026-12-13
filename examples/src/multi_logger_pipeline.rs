@@ -89,9 +89,9 @@ mod logging {
 
         // Construct each physical sink once: async JSON on stdout, warn+ alerts on stderr.
         let (json_sink, guard) = AsyncBuilder::new("example-json")
-            .append(Stdout::new().with_layout(JsonLayout::new().utc()))
+            .append(Stdout::new().layout(JsonLayout::new().utc()))
             .build()?;
-        let alert_sink = Arc::new(Stderr::new().with_layout(TextLayout::new().utc()));
+        let alert_sink = Arc::new(Stderr::new().layout(TextLayout::new().utc()));
         let general_filter = RustLogFilterBuilder::from_default_env_or("info")?.build();
         LOGGERS
             .set(Loggers {

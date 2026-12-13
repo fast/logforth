@@ -18,7 +18,7 @@ use logforth_layout_text::color;
 
 fn main() {
     let logger = LoggerBuilder::new()
-        .append(Stderr::new().with_layout(TextLayout::new().color(color::stderr()).utc()))
+        .append(Stderr::new().layout(TextLayout::new().color(color::stderr()).utc()))
         .build();
 
     logforth_core::info!(logger, ["port" = 8080], "server listening");

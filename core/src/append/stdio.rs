@@ -61,9 +61,9 @@ impl Stdout {
     /// use logforth_core::append::Stdout;
     /// use logforth_core::layout::PlainTextLayout;
     ///
-    /// let stdout_appender = Stdout::default().with_layout(PlainTextLayout::default());
+    /// let stdout_appender = Stdout::default().layout(PlainTextLayout::default());
     /// ```
-    pub fn with_layout(mut self, layout: impl Layout) -> Self {
+    pub fn layout(mut self, layout: impl Layout) -> Self {
         self.layout = Box::new(layout);
         self
     }
@@ -123,9 +123,9 @@ impl Stderr {
     /// use logforth_core::append::Stderr;
     /// use logforth_core::layout::PlainTextLayout;
     ///
-    /// let stderr_appender = Stderr::default().with_layout(PlainTextLayout::default());
+    /// let stderr_appender = Stderr::default().layout(PlainTextLayout::default());
     /// ```
-    pub fn with_layout(mut self, layout: impl Layout) -> Self {
+    pub fn layout(mut self, layout: impl Layout) -> Self {
         self.layout = Box::new(layout);
         self
     }

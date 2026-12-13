@@ -66,7 +66,7 @@ fn main() {
 
     let base_logger = logforth::builder()
         .filter(LevelFilter::MoreSevereEqual(Level::Info))
-        .append(Stdout::new().with_layout(TextLayout::new().utc()))
+        .append(Stdout::new().layout(TextLayout::new().utc()))
         .build();
     http_client::Client::new()
         .with_logger(base_logger.with_fields([("client", "api")]))
@@ -74,7 +74,7 @@ fn main() {
 
     let debug_logger = logforth::builder()
         .filter(LevelFilter::MoreSevereEqual(Level::Debug))
-        .append(Stdout::new().with_layout(TextLayout::new().utc()))
+        .append(Stdout::new().layout(TextLayout::new().utc()))
         .build();
     http_client::Client::new()
         .with_logger(debug_logger.with_fields([("client", "debug")]))

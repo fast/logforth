@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "Rename `Stdout::with_layout`, `Stderr::with_layout`, and `Testing::with_layout` to `layout` to match consuming layout setters across builders and appenders." },
+]
+crates = ["logforth-core"]

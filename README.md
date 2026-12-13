@@ -42,7 +42,7 @@ use logforth::layout::text::TextLayout;
 
 fn main() {
     let logger = logforth::builder()
-        .append(Stderr::new().with_layout(TextLayout::new()))
+        .append(Stderr::new().layout(TextLayout::new()))
         .build();
 
     logforth::info!(logger, ["port" = 8080, "tls" = false], "server listening");
@@ -80,7 +80,7 @@ fn main() -> Result<(), Error> {
         .rollover_daily()
         .build()?;
 
-    let stderr = Stderr::new().with_layout(TextLayout::new());
+    let stderr = Stderr::new().layout(TextLayout::new());
 
     let logger = logforth::builder()
         .append(json_file)
