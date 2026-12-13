@@ -26,6 +26,7 @@ use std::sync::atomic::Ordering;
 
 use logforth_core::append::Filtered;
 use logforth_core::context::Context;
+use logforth_core::context::ContextFields;
 use logforth_core::error::Error;
 use logforth_core::filter::Filter;
 use logforth_core::filter::FilterResult;
@@ -160,6 +161,56 @@ fn debug_and_display_map_optional_references() {
     let mapped = Some(path).map(|p| kv::display(p.display()));
     assert_eq!(direct.to_string(), "/tmp/logforth.log");
     assert_eq!(mapped.log_value().view().to_string(), "/tmp/logforth.log");
+}
+
+#[test]
+fn display_preserves_redaction_during_debug_formatting() {
+    #[derive(Debug)]
+    struct Token {
+        secret: &'static str,
+    }
+
+    impl fmt::Display for Token {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(f, "[redacted {} bytes]", self.secret.len())
+        }
+    }
+
+    struct DisplayOnly;
+
+    impl fmt::Display for DisplayOnly {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("public")
+        }
+    }
+
+    let token = Some(kv::display(Token { secret: "hidden" }));
+    assert_eq!(format!("{token:?}"), "Some([redacted 6 bytes])");
+    assert_eq!(format!("{:?}", kv::display(DisplayOnly)), "public");
+}
+
+#[test]
+fn formatting_adapters_preserve_text_in_context_fields_and_json() {
+    let display = kv::display("hello");
+    let debug = kv::debug("hello");
+    assert_eq!(format!("{debug:?}"), r#""hello""#);
+    assert_eq!(serde_json::to_string(&display).unwrap(), r#""hello""#);
+    assert_eq!(serde_json::to_string(&debug).unwrap(), r#""\"hello\"""#);
+
+    let fields = ContextFields::new([
+        ("d", ValueOwned::from(display)),
+        ("b", ValueOwned::from(debug)),
+    ]);
+    let mut expected = [("d", "hello"), ("b", r#""hello""#)].into_iter();
+    fields
+        .visit(&mut |key: KeyView, value: ValueView| {
+            let (name, text) = expected.next().unwrap();
+            assert_eq!(key.as_ref(), name);
+            assert_eq!(value.to_str(), Some(text));
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(expected.next(), None);
 }
 
 #[test]

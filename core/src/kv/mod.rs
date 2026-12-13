@@ -1184,16 +1184,24 @@ impl ValueOwned {
     }
 }
 
-/// A value that uses [`fmt::Debug`] for display and structured logging.
+/// A value that uses [`fmt::Debug`] for both formatting traits and structured logging.
 ///
+/// Conversion to [`ValueOwned`] stores the formatted text as a string. With the `serde` feature,
+/// `serde::Serialize` serializes the same string.
 /// With a `Sync` input that implements [`fmt::Debug`], the adapter implements [`LogValue`].
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct ValueDebug<T>(T);
 
 impl<T> ValueDebug<T> {
     /// Wraps a value or reference for deferred [`fmt::Debug`] formatting.
     pub const fn new(value: T) -> Self {
         Self(value)
+    }
+}
+
+impl<T: fmt::Debug> fmt::Debug for ValueDebug<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&self.0, f)
     }
 }
 
@@ -1209,16 +1217,37 @@ impl<T: fmt::Debug + Sync> LogValue for ValueDebug<T> {
     }
 }
 
-/// A value that uses [`fmt::Display`] for display and structured logging.
+impl<T: fmt::Debug> From<ValueDebug<T>> for ValueOwned {
+    fn from(value: ValueDebug<T>) -> Self {
+        ValueOwned::str(format!("{value}"))
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<T: fmt::Debug> serde::Serialize for ValueDebug<T> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+/// A value that uses [`fmt::Display`] for both formatting traits and structured logging.
 ///
+/// Conversion to [`ValueOwned`] stores the formatted text as a string. With the `serde` feature,
+/// `serde::Serialize` serializes the same string.
 /// With a `Sync` input that implements [`fmt::Display`], the adapter implements [`LogValue`].
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct ValueDisplay<T>(T);
 
 impl<T> ValueDisplay<T> {
     /// Wraps a value or reference for deferred [`fmt::Display`] formatting.
     pub const fn new(value: T) -> Self {
         Self(value)
+    }
+}
+
+impl<T: fmt::Display> fmt::Debug for ValueDisplay<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.0, f)
     }
 }
 
@@ -1231,6 +1260,19 @@ impl<T: fmt::Display> fmt::Display for ValueDisplay<T> {
 impl<T: fmt::Display + Sync> LogValue for ValueDisplay<T> {
     fn log_value(&self) -> Value<'_> {
         Value::display(&self.0)
+    }
+}
+
+impl<T: fmt::Display> From<ValueDisplay<T>> for ValueOwned {
+    fn from(value: ValueDisplay<T>) -> Self {
+        ValueOwned::str(value.to_string())
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<T: fmt::Display> serde::Serialize for ValueDisplay<T> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
     }
 }
 
