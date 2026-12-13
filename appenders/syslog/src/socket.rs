@@ -126,37 +126,15 @@ impl SocketSyslogBuilder {
     /// Connects over TCP using RFC 5424 messages and RFC 5425 octet-counting framing.
     ///
     /// The `handshake` closure configures each [`TcpStream`] and authenticates the collector.
-    /// After a write or flush error, the next record reconnects to the resolved addresses
-    /// and calls the closure again.
+    /// After a write or flush error, the next record reconnects to the resolved addresses and
+    /// calls the closure again.
     ///
-    /// The appender flushes each frame and keeps the session open. The returned stream must
-    /// send TLS `close_notify` on drop. If a static logger owns the appender, the stream's
-    /// destructor will not run at process exit.
+    /// See [`TcpTlsSender::connect`][logforth_syslog::TcpTlsSender::connect] for TLS handshake
+    /// examples and RFC 5425 §4.4 `close_notify` guidance.
     ///
     /// # Errors
     ///
     /// Returns an error if address resolution, TCP connection, or the TLS handshake fails.
-    ///
-    /// # Examples
-    ///
-    /// For rustls, use the same handshake closure and stream wrapper as in
-    /// [`TcpTlsSender::connect`][logforth_syslog::TcpTlsSender::connect].
-    ///
-    /// This native-tls example shows the handshake. For explicit shutdown, wrap the returned
-    /// stream and call `TlsStream::shutdown` in `drop`.
-    ///
-    /// ```ignore
-    /// use std::io;
-    ///
-    /// use logforth_append_syslog::{SocketSyslog, SocketSyslogBuilder};
-    /// use native_tls::TlsConnector;
-    ///
-    /// fn connect(connector: TlsConnector) -> Result<SocketSyslog, Box<dyn std::error::Error>> {
-    ///     Ok(SocketSyslogBuilder::tcp_tls("logs.example.com:6514", move |tcp| {
-    ///         connector.connect("logs.example.com", tcp).map_err(io::Error::other)
-    ///     })?.build())
-    /// }
-    /// ```
     pub fn tcp_tls<S, F>(addr: impl ToSocketAddrs, handshake: F) -> Result<Self, Error>
     where
         S: io::Write + Send + 'static,
