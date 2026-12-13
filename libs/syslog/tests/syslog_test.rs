@@ -324,6 +324,8 @@ fn rfc5424_marks_only_unmarked_utf8_and_omits_absent_message() {
         (b"".as_slice(), b"".as_slice()),
         (b"ok", b" ok"),
         ("é".as_bytes(), " \u{feff}é".as_bytes()),
+        (b"\xef\xbb\xbf", b" \xef\xbb\xbf"),
+        (b"\xef\xbb\xbfok", b" \xef\xbb\xbfok"),
         ("\u{feff}é".as_bytes(), " \u{feff}é".as_bytes()),
         (b"\xff", b" \xff"),
     ] {
@@ -343,6 +345,20 @@ fn rfc5424_marks_only_unmarked_utf8_and_omits_absent_message() {
             Some(suffix)
         );
     }
+
+    let mut buf = b"previous record".to_vec();
+    let err = format_rfc5424(
+        &mut buf,
+        &SyslogHeader::empty(),
+        Severity::Notice,
+        UNIX_EPOCH,
+        None,
+        &[],
+        b"\xef\xbb\xbf\xff",
+    )
+    .unwrap_err();
+    assert_eq!(err.kind(), FormatErrorKind::InvalidMessage);
+    assert_eq!(buf, b"previous record");
 }
 
 #[test]
