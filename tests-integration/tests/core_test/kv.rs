@@ -29,6 +29,7 @@ use logforth_core::error::Error;
 use logforth_core::filter::Filter;
 use logforth_core::filter::FilterResult;
 use logforth_core::filter::LevelFilter;
+use logforth_core::filter::LevelHint;
 use logforth_core::kv;
 use logforth_core::kv::DebugValue;
 use logforth_core::kv::DisplayValue;
@@ -352,8 +353,8 @@ struct FallibleSerialize;
 struct RejectDrop;
 
 impl Filter for RejectDrop {
-    fn filter_level(&self, _: Level) -> FilterResult {
-        FilterResult::Neutral
+    fn level_hint(&self, _: Level) -> LevelHint {
+        LevelHint::MayDefer
     }
 
     fn filter(&self, record: &Record, _: &dyn Context) -> FilterResult {
@@ -389,11 +390,11 @@ fn lazy_skips_rejected_records_and_memoizes_fields_and_payloads() {
     let calls = AtomicUsize::new(0);
     let serde_calls = CountCalls(AtomicUsize::new(0));
     let count = || calls.fetch_add(1, Ordering::Relaxed);
-    assert!(!logger.enabled(Level::Debug));
+    assert!(!logger.level_mask().contains(Level::Debug));
     logforth_core::debug!(logger, ["k" = kv::lazy(count)], "{}", kv::lazy(count));
     assert_eq!(calls.load(Ordering::Relaxed), 0);
 
-    assert!(logger.enabled(Level::Info));
+    assert!(logger.level_mask().contains(Level::Info));
     logforth_core::info!(
         logger,
         ["k" = kv::lazy(count), "tree" = kv::serde(&serde_calls)],

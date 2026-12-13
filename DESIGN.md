@@ -27,7 +27,7 @@ Logforth separates three concerns into distinct primitives:
 
 - Severity levels align 1-to-1 with the 24 OpenTelemetry severity numbers (`1..=24`), fitting in a compact `u8` with niche space and enabling single-register 24-bit `LevelMask` bitsets.
 - Filter chains evaluate a tri-state outcome in registration order at both the pipeline boundary and inside `append::Filtered`: `Reject` drops the record from the current chain, `Accept` short-circuits remaining filters in the current chain to support context-driven dynamic promotion ahead of downstream thresholds, and `Neutral` passes control onward (accepting the record if all filters finish `Neutral`).
-- Each `Filter` reports its most permissive outcome per level (`Accept > Neutral > Reject`) at build time and each `Append` reports its accepted `LevelMask` (`LevelMask::ALL` by default, narrowed by `Filtered`, forwarded by pointer wrappers and `WithContext`, and unioned across inner sinks by `Async`). `Logger` precomputes the pipeline mask (`pipeline_filter_mask & union(append_masks)`) to prune disabled callsites in a single bitwise test before `Record` construction, and also skips per-appender delivery (including `Async` snapshotting and queueing) whenever an individual appender's mask excludes the record's level, while runtime-mutable narrowing filters return `Neutral` so dynamic updates take effect immediately.
+- Each `Filter` reports its `LevelHint` per level (`MayAccept` / `MayDefer` / `AlwaysReject`) at build time and each `Append` reports its accepted `LevelMask` (`LevelMask::ALL` by default, narrowed by `Filtered`, forwarded by pointer wrappers and `WithContext`, and unioned across inner sinks by `Async`). `Logger` exposes the precomputed pipeline mask (`Logger::level_mask()`, equal to `pipeline_filter_mask & union(append_masks)`) to prune disabled callsites in a single bitwise test before `Record` construction, and also skips per-appender delivery (including `Async` snapshotting and queueing) whenever an individual appender's mask excludes the record's level, while runtime-mutable narrowing filters return `MayDefer` so dynamic updates take effect immediately.
 
 ## Structured Key-Values, Contexts, and Macros
 
@@ -58,7 +58,7 @@ Logforth handles runtime operational failures such as I/O, rotation, serializati
 
 ## Ecosystem Interop
 
-- Ecosystem bridges (such as `logforth-bridge-log` for the `log` facade) adapt external logging facades onto an explicit `Logger`, using `Logger::enabled` as a conservative, false-negative-free pre-check and deferring prefix or context filtering to the pipeline and its `Filtered` appenders.
+- Ecosystem bridges (such as `logforth-bridge-log` for the `log` facade) adapt external logging facades onto an explicit `Logger`, using `Logger::level_mask` as a conservative, false-negative-free pre-check and deferring prefix or context filtering to the pipeline and its `Filtered` appenders.
 - Libraries seeking ambient global logging emit via ecosystem facades directly, whereas libraries adopting Logforth natively accept an injected `Logger` defaulting to `Logger::noop()`.
 
 ## Appendix: Key-Value Naming Conventions

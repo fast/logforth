@@ -44,8 +44,8 @@
 //! | `Debug`        | `Debug`        |
 //! | `Trace`        | `Trace`        |
 //!
-//! - **Filtering**. `Log::enabled` performs a conservative [`Logger::enabled`] level check. The
-//!   pipeline evaluates module/target prefixes and context when processing the record.
+//! - **Filtering**. `Log::enabled` checks the level against [`Logger::level_mask`]. The pipeline
+//!   evaluates module/target prefixes and context when processing the record.
 //! - **Flushing**. [`log::Log::flush`] does nothing. Use the configured sink or its guard to flush.
 //! - **Target routing**. [`LogBridge`] maps [`log::Record::target`] onto
 //!   [`Record::module_path`][logforth_core::record::Record::module_path]. An empty target maps to
@@ -111,15 +111,16 @@ impl LogBridge {
 
     /// Returns the maximum [`log::LevelFilter`] enabled by the underlying [`Logger`].
     pub fn max_level(&self) -> log::LevelFilter {
-        if self.logger.enabled(Level::Trace) {
+        let mask = self.logger.level_mask();
+        if mask.contains(Level::Trace) {
             log::LevelFilter::Trace
-        } else if self.logger.enabled(Level::Debug) {
+        } else if mask.contains(Level::Debug) {
             log::LevelFilter::Debug
-        } else if self.logger.enabled(Level::Info) {
+        } else if mask.contains(Level::Info) {
             log::LevelFilter::Info
-        } else if self.logger.enabled(Level::Warn) {
+        } else if mask.contains(Level::Warn) {
             log::LevelFilter::Warn
-        } else if self.logger.enabled(Level::Error) {
+        } else if mask.contains(Level::Error) {
             log::LevelFilter::Error
         } else {
             log::LevelFilter::Off
@@ -152,7 +153,7 @@ impl LogBridge {
 
     fn forward_log(&self, record: &log::Record) {
         let level = level_to_level(record.level());
-        if !self.logger.enabled(level) {
+        if !self.logger.level_mask().contains(level) {
             return;
         }
 
@@ -199,7 +200,9 @@ impl From<Logger> for LogBridge {
 
 impl log::Log for LogBridge {
     fn enabled(&self, metadata: &log::Metadata) -> bool {
-        self.logger.enabled(level_to_level(metadata.level()))
+        self.logger
+            .level_mask()
+            .contains(level_to_level(metadata.level()))
     }
 
     fn log(&self, record: &log::Record) {

@@ -23,7 +23,6 @@ use crate::filter::Filter;
 use crate::filter::eval_filter_chain;
 use crate::filter::filter_chain_mask;
 use crate::kv;
-use crate::record::Level;
 use crate::record::LevelMask;
 use crate::record::Record;
 
@@ -133,11 +132,11 @@ impl Logger {
         }
     }
 
-    /// Returns whether the pipeline may deliver a record at `level` to any appender.
-    pub fn enabled(&self, level: Level) -> bool {
+    /// Returns the set of levels at which the pipeline may deliver records to an appender.
+    pub fn level_mask(&self) -> LevelMask {
         self.state
             .as_deref()
-            .is_some_and(|state| state.level_mask.contains(level))
+            .map_or(LevelMask::EMPTY, |state| state.level_mask)
     }
 
     /// Delivers accepted records to eligible appenders in registration order.

@@ -1,0 +1,5 @@
+changes = [
+  { category = "breaking", text = "Replace `Filter::filter_level` with `Filter::level_hint` returning the dedicated `LevelHint` enum (`AlwaysReject`, `MayDefer`, `MayAccept`) so build-time pruning hints are distinct from per-record `FilterResult` decisions." },
+  { category = "breaking", text = "Replace `Logger::enabled(level)` with `Logger::level_mask()` returning the precomputed 24-bit `LevelMask`; check individual levels with `logger.level_mask().contains(level)`." },
+]
+crates = ["logforth-core"]

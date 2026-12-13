@@ -107,7 +107,7 @@ macro_rules! __log_impl {
     (@entry $logger:expr, $level:expr, $kv:tt, $($arg:tt)+) => {{
         let __logforth_logger: &$crate::Logger = &($logger);
         let __logforth_level: $crate::record::Level = $level;
-        if __logforth_logger.enabled(__logforth_level) {
+        if __logforth_logger.level_mask().contains(__logforth_level) {
             $crate::__private::log(
                 __logforth_logger,
                 __logforth_level,

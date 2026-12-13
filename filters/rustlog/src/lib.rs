@@ -89,6 +89,7 @@ use logforth_core::error::Error;
 use logforth_core::filter::Filter;
 use logforth_core::filter::FilterResult;
 use logforth_core::filter::LevelFilter;
+use logforth_core::filter::LevelHint;
 use logforth_core::record::Level;
 use logforth_core::record::LevelMask;
 use logforth_core::record::Record;
@@ -145,11 +146,11 @@ impl RustLogFilter {
 }
 
 impl Filter for RustLogFilter {
-    fn filter_level(&self, level: Level) -> FilterResult {
+    fn level_hint(&self, level: Level) -> LevelHint {
         if self.may_neutral.contains(level) {
-            FilterResult::Neutral
+            LevelHint::MayDefer
         } else {
-            FilterResult::Reject
+            LevelHint::AlwaysReject
         }
     }
 

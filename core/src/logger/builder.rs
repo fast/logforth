@@ -46,7 +46,7 @@ pub fn builder() -> LoggerBuilder {
 ///     .filter(LevelFilter::MoreSevereEqual(Level::Info))
 ///     .append(Stdout::new())
 ///     .build();
-/// assert!(!logger.enabled(Level::Debug));
+/// assert!(!logger.level_mask().contains(Level::Debug));
 /// ```
 #[must_use = "call `build` to construct a logger instance"]
 #[derive(Debug)]

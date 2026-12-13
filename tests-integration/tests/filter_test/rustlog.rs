@@ -23,6 +23,7 @@ use logforth::context::Context;
 use logforth::filter::Filter;
 use logforth::filter::FilterResult;
 use logforth::filter::LevelFilter;
+use logforth::filter::LevelHint;
 use logforth::filter::rustlog::DEFAULT_FILTER_ENV;
 use logforth::filter::rustlog::RustLogFilter;
 use logforth::filter::rustlog::RustLogFilterBuilder;
@@ -210,8 +211,8 @@ struct CountingDownstreamFilter {
 }
 
 impl Filter for CountingDownstreamFilter {
-    fn filter_level(&self, _: Level) -> FilterResult {
-        FilterResult::Neutral
+    fn level_hint(&self, _: Level) -> LevelHint {
+        LevelHint::MayDefer
     }
 
     fn filter(&self, record: &Record, _: &dyn Context) -> FilterResult {
@@ -239,9 +240,9 @@ fn prunes_disabled_levels_and_preserves_downstream_filters() {
         .append(sink.clone())
         .build();
 
-    assert!(!logger.enabled(Level::Debug4));
-    assert!(logger.enabled(Level::Info));
-    assert!(logger.enabled(Level::Error));
+    assert!(!logger.level_mask().contains(Level::Debug4));
+    assert!(logger.level_mask().contains(Level::Info));
+    assert!(logger.level_mask().contains(Level::Error));
 
     logger.log(
         &RecordBuilder::new()
