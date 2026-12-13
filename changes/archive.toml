@@ -1,6 +1,32 @@
 # Structured changelog archive for Logforth (after `v0.31.0`).
 # Browse with `cargo x changelog`; updated by `cargo x release prepare` (do not edit by hand).
 
+[logforth."0.33.0"]
+changes = [
+  { category = "breaking", text = "Remove the `DispatchBuilder` re-export from the crate root; configure pipelines directly on `LoggerBuilder` and compose per-appender filters or contexts with `append::Filtered` and `append::WithContext`." },
+  { category = "breaking", text = "Rename the `diagnostic` module to `context` and replace the `diagnostic-fastrace` and `diagnostic-task-local` features (backed by `logforth-diagnostic-*`) with `context-fastrace` and `context-task-local` (backed by `logforth-context-fastrace` and `logforth-context-task-local`)." },
+  { category = "breaking", text = "Repeated `LogStarter::filter` calls now append filters to the chain in registration order (matching `LoggerBuilder::filter` and `Filtered::filter`) after the first call replaces the default `RUST_LOG` filter, instead of overwriting prior filters." },
+]
+
+[logforth."0.33.0".deps]
+logforth-append-async = "0.7.0"
+logforth-append-fastrace = "0.7.0"
+logforth-append-file = "0.7.0"
+logforth-append-journald = "0.7.0"
+logforth-append-opentelemetry = "0.7.0"
+logforth-append-syslog = "0.7.0"
+logforth-bridge-log = "0.7.0"
+logforth-context-fastrace = "0.7.0"
+logforth-context-task-local = "0.7.0"
+logforth-core = "0.7.0"
+logforth-filter-rustlog = "0.7.0"
+logforth-layout-google-cloud-logging = "0.7.0"
+logforth-layout-json = "0.7.0"
+logforth-layout-logfmt = "0.7.0"
+logforth-layout-text = "0.7.0"
+logforth-logfmt = "0.2.0"
+logforth-syslog = "0.3.0"
+
 [logforth."0.32.0"]
 changes = [
   { category = "breaking", text = "Change builder methods accepting `Append`, `ErrorSink`, `Filter`, or `Layout` (`AsyncBuilder::{append, error_sink}`, `FileBuilder::layout`, `{PosixSyslogBuilder, SocketSyslogBuilder}::layout`, and `LogStarter::{layout, filter, error_sink}`) from `impl Into<Box<dyn Trait>>` to `impl Trait`." },
@@ -28,6 +54,12 @@ logforth-layout-text = "0.6.0"
 logforth-logfmt = "0.1.0"
 logforth-syslog = "0.1.1"
 
+[logforth-append-async."0.7.0"]
+changes = [
+  { category = "performance", text = "Implement `Append::level_mask` on `Async` by unioning inner appender masks, skipping record snapshotting and queueing at disabled levels and pruning excluded inner appenders on the worker thread." },
+]
+deps = { logforth-core = "0.7.0" }
+
 [logforth-append-async."0.6.0"]
 changes = [
   { category = "breaking", text = "`AsyncBuilder::build` now returns `Result<(Async, AsyncGuard), Error>` (failing if no inner appender is registered), `Async` now implements `Clone`, and `Async::flush` is replaced by `AsyncGuard::flush` and `Drop`; bind the returned `AsyncGuard` in `main` so accepted records drain and the worker thread joins on exit, and when wrapping a buffered inner sink such as `OpentelemetryLog`, drain or drop `AsyncGuard` before flushing or shutting down the inner sink." },
@@ -36,12 +68,24 @@ changes = [
 date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
+[logforth-append-fastrace."0.7.0"]
+changes = [
+  { category = "breaking", text = "`FastraceEvent` now emits active `Context` entries before `Record::key_values()` on span event properties, matching the context-then-record ordering of other flat outputs." },
+]
+deps = { logforth-core = "0.7.0" }
+
 [logforth-append-fastrace."0.6.0"]
 changes = [
   { category = "breaking", text = "Remove `FastraceEvent`'s `Append::flush` implementation so log sinks no longer trigger global `fastrace::flush()`; call `fastrace::flush()` directly before process exit." },
 ]
 date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
+
+[logforth-append-file."0.7.0"]
+changes = [
+  { category = "fix", text = "Propagate non-`NotFound` `file_type()` I/O errors when scanning matching segment files in `File` instead of silently skipping unreadable candidates." },
+]
+deps = { logforth-core = "0.7.0" }
 
 [logforth-append-file."0.6.0"]
 changes = [
@@ -51,12 +95,27 @@ changes = [
 date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
+[logforth-append-journald."0.7.0"]
+changes = [
+  { category = "breaking", text = 'Omit the `message` / `MESSAGE` field when `Record::message` is `None` while preserving explicit empty messages (`Some("")`).' },
+]
+deps = { logforth-core = "0.7.0" }
+
 [logforth-append-journald."0.6.0"]
 changes = [
   { category = "breaking", text = "Remove `Append::flush` implementations following the removal of `Append::flush` from `logforth-core`." },
 ]
 date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
+
+[logforth-append-opentelemetry."0.7.0"]
+changes = [
+  { category = "breaking", text = "Rename `OpentelemetryLog` to `OpenTelemetryLog`." },
+  { category = "breaking", text = 'Replace the well-known `"sampled"` boolean context key with W3C 2-digit hexadecimal `"trace_flags"` (`"01"` / `"00"`) across `FastraceContext`, `GoogleCloudLoggingLayout`, and `OpenTelemetryLog`.' },
+  { category = "breaking", text = "Change `MakeBody::create` to return `Result<Option<AnyValue>, Error>` so custom body builders can omit `SdkLogRecord` body per record by returning `Ok(None)`." },
+  { category = "breaking", text = 'Omit `SdkLogRecord` body only when `Record::message` is `None`, emitting `AnyValue::String("")` for explicit empty messages (`Some("")`).' },
+]
+deps = { logforth-core = "0.7.0" }
 
 [logforth-append-opentelemetry."0.6.0"]
 changes = [
@@ -66,6 +125,18 @@ changes = [
 date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
+[logforth-append-syslog."0.7.0"]
+changes = [
+  { category = "breaking", text = "`SocketSyslogBuilder` network constructors (`udp`, `udp_bind`, `udp_socket`, `broadcast`, `tcp`) now default to `SyslogFormat::Rfc5424` (matching `tcp_tls`), while Unix socket constructors (`unix`, `unix_datagram`, `unix_stream`) continue defaulting to RFC 3164 in the system local time zone; pass `.format(SyslogFormat::rfc3164())` on network transports to keep RFC 3164." },
+  { category = "breaking", text = "Move the RFC 3164 `jiff::tz::TimeZone` into `SyslogFormat::Rfc3164(TimeZone)` (adding `SyslogFormat::rfc3164()` for `TimeZone::system()`, setting `SyslogFormat::default()` to `Rfc5424`, and removing `Copy` and `Hash` derives) and remove `SocketSyslogBuilder::timezone`; pass `SyslogFormat::Rfc3164(tz)` for RFC 3164 callers and remove any unused `.timezone(tz)` call on RFC 5424 builders." },
+  { category = "breaking", text = "Rename `SocketSyslogBuilder::context` to `SocketSyslogBuilder::header`." },
+  { category = "breaking", text = "Rename `SyslogContext` to `SyslogHeader`." },
+  { category = "breaking", text = "Remove `Copy`, `PartialEq`, and `Eq` from `ParseError`; borrow or clone the error instead of copying or comparing error values directly." },
+  { category = "improvement", text = "`PosixSyslog` now passes custom `Layout` output bytes directly to `posix::syslog` without lossy UTF-8 conversion." },
+  { category = "improvement", text = "`SocketSyslog` with `SyslogFormat::Rfc3164` now passes custom `Layout` output bytes directly without lossy UTF-8 conversion, matching `SyslogFormat::Rfc5424` and `PosixSyslog`." },
+]
+deps = { logforth-core = "0.7.0", logforth-syslog = "0.3.0" }
+
 [logforth-append-syslog."0.6.0"]
 changes = [
   { category = "breaking", text = "Remove `Append::flush` implementations following the removal of `Append::flush` from `logforth-core`." },
@@ -74,12 +145,46 @@ changes = [
 date = "2026-12-08"
 deps = { logforth-core = "0.6.0", logforth-syslog = "0.1.1" }
 
+[logforth-bridge-log."0.7.0"]
+changes = [
+  { category = "breaking", text = """Map `log::Record::target()` directly onto `Record::module_path()` (preserving `'static` provenance when equal to `module_path_static()` and mapping empty targets to `None`) instead of emitting a synthetic `"logforth.log_target"` key-value field.""" },
+]
+deps = { logforth-core = "0.7.0" }
+
 [logforth-bridge-log."0.6.0"]
 changes = [
   { category = "breaking", text = "`LogBridge`'s `log::Log::flush` implementation is now a no-op; use sink-specific lifecycle handles such as `AsyncGuard` or `SdkLoggerProvider` to flush buffered pipelines." },
 ]
 date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
+
+[logforth-context-fastrace."0.7.0"]
+changes = [
+  { category = "feature", text = "Initial release of `logforth-context-fastrace` (`FastraceContext`) and `logforth-context-task-local` (`TaskLocalContext`), replacing `logforth-diagnostic-fastrace` and `logforth-diagnostic-task-local`." },
+]
+deps = { logforth-core = "0.7.0" }
+
+[logforth-context-task-local."0.7.0"]
+changes = [
+  { category = "feature", text = "Initial release of `logforth-context-fastrace` (`FastraceContext`) and `logforth-context-task-local` (`TaskLocalContext`), replacing `logforth-diagnostic-fastrace` and `logforth-diagnostic-task-local`." },
+]
+deps = { logforth-core = "0.7.0" }
+
+[logforth-core."0.7.0"]
+changes = [
+  { category = "breaking", text = "Remove `Dispatch`, `DispatchBuilder`, and `LoggerBuilder::dispatch`; register pipeline-wide filters, contexts, and appenders directly on `LoggerBuilder` and compose per-appender filters or contexts with `append::Filtered` and `append::WithContext`." },
+  { category = "breaking", text = "Rename the `diagnostic` module and `Diagnostic` trait to `context` and `Context`, and `ThreadLocalDiagnostic` and `ThreadLocalDiagnosticGuard` to `ThreadLocalContext` and `ThreadLocalGuard`." },
+  { category = "breaking", text = "Rename `StaticDiagnostic` to `ContextFields`, remove `insert` and `remove`, and store entries in insertion order without deduplication instead of ascending lexicographic key order; construct `ContextFields` with `ContextFields::new`." },
+  { category = "breaking", text = "Rename `Stdout::with_layout`, `Stderr::with_layout`, and `Testing::with_layout` to `layout` to match consuming layout setters across builders and appenders." },
+  { category = "breaking", text = "Replace `Filter::filter_level` with `Filter::level_hint` returning the dedicated `LevelHint` enum (`AlwaysReject`, `MayDefer`, `MayAccept`) so build-time pruning hints are distinct from per-record `FilterResult` decisions." },
+  { category = "breaking", text = "Replace `Logger::enabled(level)` with `Logger::level_mask()` returning the precomputed 24-bit `LevelMask`; check individual levels with `logger.level_mask().contains(level)`." },
+  { category = "breaking", text = "Rename `Record::payload`, `Record::payload_static`, and `RecordBuilder::payload` to `Record::message`, `Record::message_static`, and `RecordBuilder::message`, returning `Option<fmt::Arguments<'a>>` (defaulting to `None` on `RecordBuilder::new()` and message-less logging macros, and accepting `impl Into<Option<fmt::Arguments<'a>>>`); `PlainTextLayout` omits the message when `None` and renders ` {message}` verbatim when `Some`." },
+  { category = "feature", text = "Add `kv::static_str` and preserve `'static` provenance for string literal values in native logging macros across `RecordOwned` snapshots." },
+  { category = "feature", text = "Add `append::Filtered` and `append::WithContext` (including `WithContext::fields`) combinators for per-appender filter chains and contexts, along with `LoggerBuilder::fields`." },
+  { category = "feature", text = "Add `Logger::with_fields` and `Logger::with_context` to derive lightweight context-bound handles sharing an immutable pipeline." },
+  { category = "feature", text = "Add `record::LevelMask` and `Append::level_mask` (forwarded through `Box`, `Arc`, and `&'static T`) for build-time per-appender level pruning." },
+  { category = "feature", text = "Add `LevelFilter::level_mask` to compute the matching 24-bit `LevelMask` in constant time." },
+]
 
 [logforth-core."0.6.0"]
 changes = [
@@ -109,9 +214,22 @@ deps = { logforth-core = "0.6.0" }
 date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
+[logforth-filter-rustlog."0.7.0"]
+changes = [
+  { category = "breaking", text = 'Match prefix directives solely against `Record::module_path()` and stop reading `"logforth.log_target"` from `Record::key_values()`.' },
+]
+deps = { logforth-core = "0.7.0" }
+
 [logforth-filter-rustlog."0.6.0"]
 date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
+
+[logforth-layout-google-cloud-logging."0.7.0"]
+changes = [
+  { category = "breaking", text = 'Replace the well-known `"sampled"` boolean context key with W3C 2-digit hexadecimal `"trace_flags"` (`"01"` / `"00"`) across `FastraceContext`, `GoogleCloudLoggingLayout`, and `OpenTelemetryLog`.' },
+  { category = "breaking", text = 'Omit the `message` / `MESSAGE` field when `Record::message` is `None` while preserving explicit empty messages (`Some("")`).' },
+]
+deps = { logforth-core = "0.7.0" }
 
 [logforth-layout-google-cloud-logging."0.6.0"]
 changes = [
@@ -120,6 +238,12 @@ changes = [
 date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
+[logforth-layout-json."0.7.0"]
+changes = [
+  { category = "breaking", text = 'Omit the `message` / `MESSAGE` field when `Record::message` is `None` while preserving explicit empty messages (`Some("")`).' },
+]
+deps = { logforth-core = "0.7.0" }
+
 [logforth-layout-json."0.6.0"]
 changes = [
   { category = "breaking", text = "Built-in layouts (`PlainTextLayout`, `TextLayout`, `JsonLayout`, `LogfmtLayout`, and `GoogleCloudLoggingLayout`) no longer roll back partial bytes written to `buf` on `Layout::format` errors; callers reusing `buf` should truncate to its starting length on `Err` per the `Layout` trait contract." },
@@ -127,12 +251,25 @@ changes = [
 date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
+[logforth-layout-logfmt."0.7.0"]
+changes = [
+  { category = "breaking", text = "`LogfmtLayout` now emits active `Context` entries before `Record::key_values()`, matching last-entry-wins logfmt parsers so explicit record fields override colliding context entries." },
+  { category = "breaking", text = 'Omit the `message` / `MESSAGE` field when `Record::message` is `None` while preserving explicit empty messages (`Some("")`).' },
+]
+deps = { logforth-core = "0.7.0", logforth-logfmt = "0.2.0" }
+
 [logforth-layout-logfmt."0.6.0"]
 changes = [
   { category = "breaking", text = "Built-in layouts (`PlainTextLayout`, `TextLayout`, `JsonLayout`, `LogfmtLayout`, and `GoogleCloudLoggingLayout`) no longer roll back partial bytes written to `buf` on `Layout::format` errors; callers reusing `buf` should truncate to its starting length on `Err` per the `Layout` trait contract." },
 ]
 date = "2026-12-08"
 deps = { logforth-core = "0.6.0", logforth-logfmt = "0.1.0" }
+
+[logforth-layout-text."0.7.0"]
+changes = [
+  { category = "breaking", text = "Omit the message in `TextLayout` when `Record::message` is `None` and render ` {message}` verbatim when `Some` without stripping empty formatted messages." },
+]
+deps = { logforth-core = "0.7.0" }
 
 [logforth-layout-text."0.6.0"]
 changes = [
@@ -142,6 +279,21 @@ changes = [
 ]
 date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
+
+[logforth-logfmt."0.2.0"]
+changes = [
+  { category = "breaking", text = "Remove `Copy`, `PartialEq`, and `Eq` from `EncodeError` and `DecodeError`; borrow or clone errors and compare `kind()` (and `offset()` for `DecodeError`) instead." },
+]
+
+[logforth-syslog."0.3.0"]
+changes = [
+  { category = "breaking", text = "Remove `PartialEq` and `Eq` from `FormatError`; compare `FormatError::kind()` instead." },
+  { category = "breaking", text = "Rename `SyslogContext` to `SyslogHeader`." },
+  { category = "breaking", text = "Remove `Copy`, `PartialEq`, and `Eq` from `ParseError`; borrow or clone the error instead of copying or comparing error values directly." },
+  { category = "breaking", text = "`posix::{openlog, syslog, closelog}` now rely on the target C library's POSIX thread-safety contract instead of synchronizing calls internally; callers on platforms whose C library does not synchronize process-global `syslog(3)` state must serialize concurrent calls externally." },
+  { category = "fix", text = "`format_rfc5424` now returns `FormatErrorKind::InvalidMessage` without modifying the output buffer when a message starts with a UTF-8 BOM followed by invalid UTF-8." },
+  { category = "fix", text = "`SdElement::new` now rejects reserved (`0`, `u32::MAX`) Private Enterprise Numbers and sub-identifiers outside `u32`." },
+]
 
 [logforth-syslog."0.2.0"]
 changes = [

@@ -1,6 +1,6 @@
 # Logforth Fastrace Appender
 
-`logforth-append-fastrace` provides [`FastraceEvent`](https://docs.rs/logforth-append-fastrace/0.6.0/logforth_append_fastrace/struct.FastraceEvent.html), implementing `Append` by attaching log records as timeline events on the active thread-local [`fastrace`](https://crates.io/crates/fastrace) span.
+`logforth-append-fastrace` provides [`FastraceEvent`](https://docs.rs/logforth-append-fastrace/0.7.0/logforth_append_fastrace/struct.FastraceEvent.html), implementing `Append` by attaching log records as timeline events on the active thread-local [`fastrace`](https://crates.io/crates/fastrace) span.
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-fastrace` feature (exposed under `logforth::append::fastrace`). Depend on `logforth-append-fastrace` directly when composing split `logforth-*` crates onto `logforth-core`.
 
@@ -58,8 +58,8 @@ Operational notes:
 
 ## Documentation
 
-- [Rust API documentation](https://docs.rs/logforth-append-fastrace/0.6.0/logforth_append_fastrace/)
-- [Logforth facade crate](https://docs.rs/logforth/0.32.0/logforth/)
+- [Rust API documentation](https://docs.rs/logforth-append-fastrace/0.7.0/logforth_append_fastrace/)
+- [Logforth facade crate](https://docs.rs/logforth/0.33.0/logforth/)
 
 ## License
 

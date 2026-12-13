@@ -1,7 +1,0 @@
-changes = [
-  { category = "breaking", text = "Replace the well-known `\"sampled\"` boolean context key with W3C 2-digit hexadecimal `\"trace_flags\"` (`\"01\"` / `\"00\"`) across `FastraceContext`, `GoogleCloudLoggingLayout`, and `OpenTelemetryLog`." },
-]
-crates = [
-  "logforth-append-opentelemetry",
-  "logforth-layout-google-cloud-logging",
-]

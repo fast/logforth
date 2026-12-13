@@ -1,6 +1,6 @@
 # Logforth Logfmt
 
-`logforth-logfmt` provides [`Encoder`](https://docs.rs/logforth-logfmt/0.1.0/logforth_logfmt/struct.Encoder.html) and [`Decoder`](https://docs.rs/logforth-logfmt/0.1.0/logforth_logfmt/struct.Decoder.html), a standalone, `#![no_std]` with `alloc`, dependency-free [`logfmt`](https://brandur.org/logfmt) `key=value` encoder and decoder for Rust.
+`logforth-logfmt` provides [`Encoder`](https://docs.rs/logforth-logfmt/0.2.0/logforth_logfmt/struct.Encoder.html) and [`Decoder`](https://docs.rs/logforth-logfmt/0.2.0/logforth_logfmt/struct.Decoder.html), a standalone, `#![no_std]` with `alloc`, dependency-free [`logfmt`](https://brandur.org/logfmt) `key=value` encoder and decoder for Rust.
 
 This crate does not depend on `logforth-core` and can be used independently by any application, library, or log parser. Applications using Logforth pipelines should enable [`logforth-layout-logfmt`](https://crates.io/crates/logforth-layout-logfmt) (or the `layout-logfmt` feature on [`logforth`](https://crates.io/crates/logforth)).
 
@@ -97,8 +97,8 @@ Matching `go-logfmt`'s `Decoder` and Grafana Loki's `| logfmt --keep-empty` stag
 
 ## Documentation
 
-- [Rust API documentation](https://docs.rs/logforth-logfmt/0.1.0/logforth_logfmt/)
-- [`logforth-layout-logfmt`](https://docs.rs/logforth-layout-logfmt/0.6.0/logforth_layout_logfmt/) (`LogfmtLayout` integration for `logforth-core`)
+- [Rust API documentation](https://docs.rs/logforth-logfmt/0.2.0/logforth_logfmt/)
+- [`logforth-layout-logfmt`](https://docs.rs/logforth-layout-logfmt/0.7.0/logforth_layout_logfmt/) (`LogfmtLayout` integration for `logforth-core`)
 
 ## License
 

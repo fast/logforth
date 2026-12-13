@@ -1,4 +1,0 @@
-changes = [
-  { category = "feature", text = "Add `kv::static_str` and preserve `'static` provenance for string literal values in native logging macros across `RecordOwned` snapshots." },
-]
-crates = ["logforth-core"]

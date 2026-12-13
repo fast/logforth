@@ -1,4 +1,0 @@
-changes = [
-  { category = "feature", text = "Add `LevelFilter::level_mask` to compute the matching 24-bit `LevelMask` in constant time." },
-]
-crates = ["logforth-core"]
