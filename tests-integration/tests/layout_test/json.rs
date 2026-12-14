@@ -35,8 +35,7 @@ use tests_integration::format_record;
 #[test]
 fn json_layout_formats_timestamps_precisions_and_location_omission() {
     let ts = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_700);
-    let record = RecordBuilder::new()
-        .time(ts)
+    let record = RecordBuilder::with_time(ts)
         .level(Level::Info)
         .module_path_static("app::http")
         .file_static("src/server/http.rs")
@@ -83,7 +82,7 @@ fn json_layout_formats_timestamps_precisions_and_location_omission() {
         );
     }
 
-    let bare = RecordBuilder::new().time(ts).build();
+    let bare = RecordBuilder::with_time(ts).build();
     assert_eq!(
         format_record(&zulu, &bare, &()),
         r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO"}"#,
@@ -120,8 +119,7 @@ fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
     let req_id = 42u64;
     let out = format_record(
         &layout,
-        &RecordBuilder::new()
-            .time(ts)
+        &RecordBuilder::with_time(ts)
             .level(Level::Warn2)
             .module_path_static("app::worker")
             .file_static("src/worker.rs")
@@ -160,8 +158,7 @@ fn json_layout_surfaces_errors() {
     let ts = SystemTime::UNIX_EPOCH;
 
     let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);
-    let bad_ts_record = RecordBuilder::new()
-        .time(out_of_range)
+    let bad_ts_record = RecordBuilder::with_time(out_of_range)
         .message(format_args!("overflow"))
         .build();
     let mut buf = b"untouched".to_vec();
@@ -169,8 +166,7 @@ fn json_layout_surfaces_errors() {
     assert!(buf.starts_with(b"untouched"));
     buf.truncate(b"untouched".len());
 
-    let valid_record = RecordBuilder::new()
-        .time(ts)
+    let valid_record = RecordBuilder::with_time(ts)
         .message(format_args!("ok"))
         .build();
     let ctx_err = layout

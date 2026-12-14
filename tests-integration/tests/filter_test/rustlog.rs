@@ -37,7 +37,7 @@ use tests_integration::RecordingAppender;
 const EMPTY_BUILDER: RustLogFilterBuilder = RustLogFilterBuilder::new();
 
 fn accepts(filter: &RustLogFilter, level: Level, module: Option<&str>) -> bool {
-    let record = RecordBuilder::new()
+    let record = RecordBuilder::now()
         .level(level)
         .module_path(module)
         .build();
@@ -186,7 +186,7 @@ fn longest_prefix_wins_and_subtree_overrides_narrow_or_widen_parent_rules() {
 
     for (module, level) in cases {
         logger.log(
-            &RecordBuilder::new()
+            &RecordBuilder::now()
                 .level(level)
                 .module_path(Some(module))
                 .message(format_args!("{module}:{level}"))
@@ -248,7 +248,7 @@ fn prunes_disabled_levels_and_preserves_downstream_filters() {
     assert!(logger.level_mask().contains(Level::Error));
 
     logger.log(
-        &RecordBuilder::new()
+        &RecordBuilder::now()
             .level(Level::Debug)
             .module_path_static("app::sub")
             .message(format_args!("pruned"))
@@ -258,14 +258,14 @@ fn prunes_disabled_levels_and_preserves_downstream_filters() {
 
     // All prefixes allow Error, so the downstream filter decides which records pass.
     logger.log(
-        &RecordBuilder::new()
+        &RecordBuilder::now()
             .level(Level::Error)
             .module_path_static("unmatched")
             .message(format_args!("reject-downstream"))
             .build(),
     );
     logger.log(
-        &RecordBuilder::new()
+        &RecordBuilder::now()
             .level(Level::Error)
             .module_path_static("unmatched")
             .message(format_args!("keep-downstream"))
@@ -295,7 +295,7 @@ fn prefixes_use_module_path_and_ignore_application_target_fields() {
             (Some(""), Level::Info, FilterResult::Neutral),
             (Some(""), Level::Debug, FilterResult::Reject),
         ] {
-            let record = RecordBuilder::new()
+            let record = RecordBuilder::now()
                 .level(level)
                 .module_path(module)
                 .key_values(&fields)

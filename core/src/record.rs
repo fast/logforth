@@ -14,10 +14,10 @@
 
 //! Structured log records and severity levels.
 //!
-//! Synchronous logging paths construct a borrowed [`Record`] via [`RecordBuilder::new`] or
-//! the native logging macros. Asynchronous boundaries promote a [`Record`] into a
-//! `'static + Send + Sync` [`RecordOwned`] via [`Record::to_owned`] and borrow it back
-//! through [`RecordOwned::with`].
+//! Synchronous logging paths construct a borrowed [`Record`] via [`RecordBuilder::now`],
+//! [`RecordBuilder::with_time`], or the native logging macros. Asynchronous boundaries promote a
+//! [`Record`] into a `'static + Send + Sync` [`RecordOwned`] via [`Record::to_owned`] and borrow it
+//! back through [`RecordOwned::with`].
 
 use std::borrow::Cow;
 use std::fmt;
@@ -52,7 +52,8 @@ pub struct Record<'a> {
 }
 
 impl<'a> Record<'a> {
-    /// Returns the timestamp when the record was created (or set via [`RecordBuilder::time`]).
+    /// Returns the timestamp captured by [`RecordBuilder::now`] or supplied through
+    /// [`RecordBuilder::with_time`] or [`RecordBuilder::time`].
     pub const fn time(&self) -> SystemTime {
         self.now
     }
@@ -173,24 +174,26 @@ impl<'a> Record<'a> {
 }
 
 /// A builder for constructing a [`Record`].
+///
+/// Start with [`RecordBuilder::now`] for the current time or [`RecordBuilder::with_time`] for
+/// a supplied timestamp. Both default to [`Level::Info`] with no source location, message,
+/// or application key-values.
 #[derive(Debug)]
 pub struct RecordBuilder<'a> {
     record: Record<'a>,
 }
 
-impl Default for RecordBuilder<'_> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl<'a> RecordBuilder<'a> {
-    /// Creates a builder with the current time, [`Level::Info`], and no message, source location,
-    /// or application key-values.
-    pub fn new() -> Self {
+    /// Creates a builder with the current system time.
+    pub fn now() -> Self {
+        Self::with_time(SystemTime::now())
+    }
+
+    /// Creates a builder with the supplied timestamp without reading the system clock.
+    pub const fn with_time(time: SystemTime) -> Self {
         RecordBuilder {
             record: Record {
-                now: SystemTime::now(),
+                now: time,
                 level: Level::Info,
                 module_path: None,
                 file: None,
@@ -201,8 +204,9 @@ impl<'a> RecordBuilder<'a> {
             },
         }
     }
+
     /// Sets [`Record::time`].
-    pub fn time(mut self, time: SystemTime) -> Self {
+    pub const fn time(mut self, time: SystemTime) -> Self {
         self.record.now = time;
         self
     }
@@ -214,43 +218,49 @@ impl<'a> RecordBuilder<'a> {
     }
 
     /// Sets [`Record::level`].
-    pub fn level(mut self, level: Level) -> Self {
+    pub const fn level(mut self, level: Level) -> Self {
         self.record.level = level;
         self
     }
 
     /// Sets [`Record::module_path`] from an optional borrowed string.
-    pub fn module_path(mut self, path: Option<&'a str>) -> Self {
-        self.record.module_path = path.map(RefStr::Borrowed);
+    pub const fn module_path(mut self, path: Option<&'a str>) -> Self {
+        self.record.module_path = match path {
+            Some(path) => Some(RefStr::Borrowed(path)),
+            None => None,
+        };
         self
     }
 
     /// Sets [`Record::module_path`] from a `'static` string literal, preserving static provenance.
-    pub fn module_path_static(mut self, path: &'static str) -> Self {
+    pub const fn module_path_static(mut self, path: &'static str) -> Self {
         self.record.module_path = Some(RefStr::Static(path));
         self
     }
 
     /// Sets [`Record::file`] from an optional borrowed string.
-    pub fn file(mut self, file: Option<&'a str>) -> Self {
-        self.record.file = file.map(RefStr::Borrowed);
+    pub const fn file(mut self, file: Option<&'a str>) -> Self {
+        self.record.file = match file {
+            Some(file) => Some(RefStr::Borrowed(file)),
+            None => None,
+        };
         self
     }
 
     /// Sets [`Record::file`] from a `'static` string literal, preserving static provenance.
-    pub fn file_static(mut self, file: &'static str) -> Self {
+    pub const fn file_static(mut self, file: &'static str) -> Self {
         self.record.file = Some(RefStr::Static(file));
         self
     }
 
     /// Sets [`Record::line`].
-    pub fn line(mut self, line: Option<u32>) -> Self {
+    pub const fn line(mut self, line: Option<u32>) -> Self {
         self.record.line = line;
         self
     }
 
     /// Sets [`Record::column`].
-    pub fn column(mut self, column: Option<u32>) -> Self {
+    pub const fn column(mut self, column: Option<u32>) -> Self {
         self.record.column = column;
         self
     }
@@ -262,7 +272,7 @@ impl<'a> RecordBuilder<'a> {
     }
 
     /// Consumes the builder and returns the constructed [`Record`].
-    pub fn build(self) -> Record<'a> {
+    pub const fn build(self) -> Record<'a> {
         self.record
     }
 }

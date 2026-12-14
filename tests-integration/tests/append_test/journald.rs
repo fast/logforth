@@ -157,14 +157,14 @@ fn journald_maps_severity_bands_and_encodes_envelope_and_multiline_messages() {
         .with_syslog_identifier("");
 
     for (message, expected) in [(None, None), (Some(format_args!("")), Some(b"".as_slice()))] {
-        let record = RecordBuilder::new().message(message).build();
+        let record = RecordBuilder::now().message(message).build();
         appender.append(&record, &()).unwrap();
         let fields = parse_journal_entry(&recv_record_datagram(&listener));
         assert_eq!(find_field(&fields, "MESSAGE"), expected);
     }
 
     // Bare record without source location or syslog identifier omits optional fields.
-    let bare = RecordBuilder::new()
+    let bare = RecordBuilder::now()
         .level(Level::Info)
         .message(format_args!("line one\nline two"))
         .build();
@@ -188,7 +188,7 @@ fn journald_maps_severity_bands_and_encodes_envelope_and_multiline_messages() {
     let code = 42;
     appender
         .append(
-            &RecordBuilder::new()
+            &RecordBuilder::now()
                 .level(Level::Error)
                 .file_static("src/engine.rs")
                 .module_path_static("app::engine")
@@ -225,7 +225,7 @@ fn journald_maps_severity_bands_and_encodes_envelope_and_multiline_messages() {
         (Level::Error3, b"1"),
         (Level::Fatal2, b"0"),
     ] {
-        let rec = RecordBuilder::new()
+        let rec = RecordBuilder::now()
             .level(level)
             .message(format_args!("lvl"))
             .build();
@@ -276,7 +276,7 @@ fn journald_sanitizes_field_names_preserves_binary_bytes_and_emits_multi_value_f
         ),
         (Key::new("raw_blob"), Value::bytes(binary_payload)),
     ];
-    let record = RecordBuilder::new()
+    let record = RecordBuilder::now()
         .level(Level::Info)
         .key_values(&kvs[..])
         .message(format_args!("structured"))

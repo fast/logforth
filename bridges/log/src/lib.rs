@@ -157,7 +157,7 @@ impl LogBridge {
             return;
         }
 
-        let mut builder = RecordBuilder::new().level(level).line(record.line());
+        let mut builder = RecordBuilder::now().level(level).line(record.line());
 
         let target = record.target();
         builder = if target.is_empty() {

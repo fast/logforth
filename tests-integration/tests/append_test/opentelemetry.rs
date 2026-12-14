@@ -78,8 +78,7 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
     let historical_time = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let before = SystemTime::now();
 
-    let custom_record = RecordBuilder::new()
-        .time(historical_time)
+    let custom_record = RecordBuilder::with_time(historical_time)
         .level(Level::Info3)
         .module_path_static("app::billing")
         .file_static("src/billing.rs")
@@ -90,18 +89,18 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
     appender.append(&custom_record, &()).unwrap();
 
     for level in Level::ALL {
-        let bare = RecordBuilder::new()
+        let bare = RecordBuilder::now()
             .level(level)
             .message(format_args!("lvl"))
             .build();
         appender.append(&bare, &()).unwrap();
     }
 
-    appender.append(&RecordBuilder::new().build(), &()).unwrap();
+    appender.append(&RecordBuilder::now().build(), &()).unwrap();
     let empty = "";
     appender
         .append(
-            &RecordBuilder::new()
+            &RecordBuilder::now()
                 .message(format_args!("{empty}"))
                 .build(),
             &(),
@@ -286,7 +285,7 @@ fn opentelemetry_attribute_collisions_across_sources() {
         (kv::Key::new("code.line.number"), Value::i64(30)),
         (kv::Key::new("code.line.number"), Value::i64(31)),
     ];
-    let record = RecordBuilder::new()
+    let record = RecordBuilder::now()
         .line(Some(1))
         .column(Some(2))
         .key_values(&fields[..])
@@ -363,7 +362,7 @@ fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_inv
         ("trace_flags".to_owned(), AnyValue::from("00")),
         ("trace_sampled".to_owned(), AnyValue::Boolean(true)),
     ];
-    let bare = RecordBuilder::new().build();
+    let bare = RecordBuilder::now().build();
     let fastrace = FastraceContext::new();
     let raw_trace_id = 0x0af7_6519_16cd_43dd_8448_eb21_1c80_319cu128;
     for (sampled, flags) in [
@@ -482,7 +481,7 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
         provider.clone(),
     )
     .with_make_body(OmitBody);
-    let record = RecordBuilder::new()
+    let record = RecordBuilder::now()
         .message(format_args!("omitted"))
         .build();
     appender.append(&record, &()).unwrap();
@@ -509,7 +508,7 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
     )
     .with_make_body(FailingBody);
     let err = fail_appender
-        .append(&RecordBuilder::new().build(), &())
+        .append(&RecordBuilder::now().build(), &())
         .unwrap_err();
     assert_eq!(err.message(), "body encoding failure");
     provider.force_flush().unwrap();
