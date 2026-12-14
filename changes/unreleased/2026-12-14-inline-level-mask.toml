@@ -1,0 +1,4 @@
+changes = [
+  { category = "performance", text = "Mark `Logger::level_mask` `#[inline]` so disabled-level checks and `Logger::noop()` callsites inline and fold away across crate boundaries without LTO." },
+]
+crates = ["logforth-core"]
