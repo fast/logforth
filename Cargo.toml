@@ -47,7 +47,6 @@ logforth-append-opentelemetry = { version = "0.7.0", path = "appenders/opentelem
 logforth-append-syslog = { version = "0.7.0", path = "appenders/syslog" }
 logforth-bridge-log = { version = "0.7.0", path = "bridges/log" }
 logforth-context-fastrace = { version = "0.7.0", path = "contexts/fastrace" }
-logforth-context-task-local = { version = "0.7.0", path = "contexts/task-local" }
 logforth-core = { version = "0.7.0", path = "core" }
 logforth-filter-rustlog = { version = "0.7.0", path = "filters/rustlog" }
 logforth-layout-google-cloud-logging = { version = "0.7.0", path = "layouts/google-cloud-logging" }

@@ -4,7 +4,7 @@
 [logforth."0.33.0"]
 changes = [
   { category = "breaking", text = "Remove the `DispatchBuilder` re-export from the crate root; configure pipelines directly on `LoggerBuilder` and compose per-appender filters or contexts with `append::Filtered` and `append::WithContext`." },
-  { category = "breaking", text = "Rename the `diagnostic` module to `context` and replace the `diagnostic-fastrace` and `diagnostic-task-local` features (backed by `logforth-diagnostic-*`) with `context-fastrace` and `context-task-local` (backed by `logforth-context-fastrace` and `logforth-context-task-local`)." },
+  { category = "breaking", text = "Rename the `diagnostic` module to `context`, replace `diagnostic-fastrace` with `context-fastrace` (backed by `logforth-context-fastrace`), and remove `diagnostic-task-local` now that `TaskLocalContext`, `TaskLocalFuture`, and `TaskLocalFutureExt` are built into `context`." },
   { category = "breaking", text = "Repeated `LogStarter::filter` calls now append filters to the chain in registration order (matching `LoggerBuilder::filter` and `Filtered::filter`) after the first call replaces the default `RUST_LOG` filter, instead of overwriting prior filters." },
 ]
 
@@ -17,7 +17,6 @@ logforth-append-opentelemetry = "0.7.0"
 logforth-append-syslog = "0.7.0"
 logforth-bridge-log = "0.7.0"
 logforth-context-fastrace = "0.7.0"
-logforth-context-task-local = "0.7.0"
 logforth-core = "0.7.0"
 logforth-filter-rustlog = "0.7.0"
 logforth-layout-google-cloud-logging = "0.7.0"
@@ -160,13 +159,7 @@ deps = { logforth-core = "0.6.0" }
 
 [logforth-context-fastrace."0.7.0"]
 changes = [
-  { category = "feature", text = "Initial release of `logforth-context-fastrace` (`FastraceContext`) and `logforth-context-task-local` (`TaskLocalContext`), replacing `logforth-diagnostic-fastrace` and `logforth-diagnostic-task-local`." },
-]
-deps = { logforth-core = "0.7.0" }
-
-[logforth-context-task-local."0.7.0"]
-changes = [
-  { category = "feature", text = "Initial release of `logforth-context-fastrace` (`FastraceContext`) and `logforth-context-task-local` (`TaskLocalContext`), replacing `logforth-diagnostic-fastrace` and `logforth-diagnostic-task-local`." },
+  { category = "feature", text = "Initial release of `logforth-context-fastrace` (`FastraceContext`), replacing `logforth-diagnostic-fastrace`." },
 ]
 deps = { logforth-core = "0.7.0" }
 
@@ -184,6 +177,7 @@ changes = [
   { category = "feature", text = "Add `append::Filtered` and `append::WithContext` (including `WithContext::fields`) combinators for per-appender filter chains and contexts, along with `LoggerBuilder::fields`." },
   { category = "feature", text = "Add `Logger::with_fields` and `Logger::with_context` to derive lightweight context-bound handles sharing an immutable pipeline." },
   { category = "feature", text = "Add `record::LevelMask` and `Append::level_mask` (forwarded through `Box`, `Arc`, and `&'static T`) for build-time per-appender level pruning." },
+  { category = "feature", text = "Add built-in `TaskLocalContext`, `TaskLocalFuture`, and `TaskLocalFutureExt` to `context` (superseding the standalone `logforth-diagnostic-task-local` crate)." },
   { category = "feature", text = "Add `LevelFilter::level_mask` to compute the matching 24-bit `LevelMask` in constant time." },
 ]
 

@@ -12,58 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#![cfg_attr(docsrs, feature(doc_cfg))]
-#![deny(missing_docs)]
-
-//! Runtime-agnostic task-local context for [`Future`]s.
-//!
-//! [`FutureExt::with_task_local_context`] wraps a [`Future`] in a [`TaskLocalFuture`]. Its
-//! structured key-value entries are visible during each poll of the wrapped future. Register
-//! [`TaskLocalContext`] on the logger to expose those entries to filters, layouts, and
-//! appenders across `.await` points.
-//!
-//! Context follows the dynamic [`Future::poll`] stack on the current thread. Independent tasks
-//! polled sequentially on that thread have isolated contexts. If a reentrant executor synchronously
-//! polls an unrelated task inside an active poll, that task inherits the enclosing poll's context.
-//!
-//! # Examples
-//!
-//! ```
-//! use std::pin::pin;
-//! use std::task;
-//! use std::task::Poll;
-//! use std::task::Waker;
-//!
-//! use logforth_context_task_local::FutureExt;
-//! use logforth_context_task_local::TaskLocalContext;
-//! use logforth_core::LoggerBuilder;
-//! use logforth_core::append::Testing;
-//!
-//! let logger = LoggerBuilder::new()
-//!     .context(TaskLocalContext::new())
-//!     .append(Testing::new())
-//!     .build();
-//!
-//! let fut = async {
-//!     logforth_core::info!(logger, "processing job");
-//! }
-//! .with_task_local_context([("job_id", "job-7")]);
-//!
-//! let mut cx = task::Context::from_waker(Waker::noop());
-//! assert_eq!(pin!(fut).poll(&mut cx), Poll::Ready(()));
-//! ```
-
 use std::cell::RefCell;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task;
 use std::task::Poll;
 
-use logforth_core::context::Context;
-use logforth_core::error::Error;
-use logforth_core::kv::KeyOwned;
-use logforth_core::kv::ValueOwned;
-use logforth_core::kv::Visitor;
+use crate::context::Context;
+use crate::error::Error;
+use crate::kv::KeyOwned;
+use crate::kv::ValueOwned;
+use crate::kv::Visitor;
 
 type TaskLocalEntries = Arc<[(KeyOwned, ValueOwned)]>;
 
@@ -74,13 +33,13 @@ thread_local! {
 /// A [`Context`] that visits key-value pairs attached to the currently polled
 /// [`TaskLocalFuture`].
 ///
-/// Active entries are scoped through [`FutureExt::with_task_local_context`]. Nested scopes shadow
-/// outer values for the same key and restore them when the inner future completes.
+/// Active entries are scoped through [`TaskLocalFutureExt::with_task_local_context`]. Nested scopes
+/// shadow outer values for the same key and restore them when the inner future completes.
 ///
 /// # Examples
 ///
 /// ```
-/// use logforth_context_task_local::TaskLocalContext;
+/// use logforth_core::context::TaskLocalContext;
 ///
 /// const CTX: TaskLocalContext = TaskLocalContext::new();
 /// # let _ = CTX;
@@ -128,7 +87,7 @@ fn is_shadowed(
 }
 
 /// Extension trait attaching scoped task-local context key-values to a [`Future`].
-pub trait FutureExt: Future {
+pub trait TaskLocalFutureExt: Future {
     /// Wraps `self` so `kvs` are visible to [`TaskLocalContext`] whenever the returned
     /// [`TaskLocalFuture`] is polled.
     ///
@@ -149,10 +108,10 @@ pub trait FutureExt: Future {
     }
 }
 
-impl<F: Future> FutureExt for F {}
+impl<F: Future + ?Sized> TaskLocalFutureExt for F {}
 
-/// A [`Future`] adapter created by [`FutureExt::with_task_local_context`] that installs task-local
-/// context entries while polling the inner future.
+/// A [`Future`] adapter created by [`TaskLocalFutureExt::with_task_local_context`] that installs
+/// task-local context entries while polling the inner future.
 // Pinning is structural for `future` and non-structural for `context`: do not implement `Drop` or
 // a custom `Unpin` on `TaskLocalFuture`, and never expose `&mut F` from a pinned instance.
 #[must_use = "futures do nothing unless you `.await` or poll them"]

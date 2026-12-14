@@ -760,7 +760,6 @@ dependencies = [
  "logforth-append-syslog",
  "logforth-bridge-log",
  "logforth-context-fastrace",
- "logforth-context-task-local",
  "logforth-core",
  "logforth-filter-rustlog",
  "logforth-layout-google-cloud-logging",
@@ -835,13 +834,6 @@ name = "logforth-context-fastrace"
 version = "0.7.0"
 dependencies = [
  "fastrace",
- "logforth-core",
-]
-
-[[package]]
-name = "logforth-context-task-local"
-version = "0.7.0"
-dependencies = [
  "logforth-core",
 ]
 
