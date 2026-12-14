@@ -86,14 +86,8 @@ fn is_shadowed(
             .any(|frame| frame.iter().any(|(k, _)| k == key))
 }
 
-mod sealed {
-    pub trait Sealed {}
-
-    impl<F: Future> Sealed for F {}
-}
-
 /// Extension trait attaching scoped task-local context key-values to a [`Future`].
-pub trait TaskLocalFutureExt: Future + sealed::Sealed {
+pub trait TaskLocalFutureExt: Future {
     /// Wraps `self` so `kvs` are visible to [`TaskLocalContext`] whenever the returned
     /// [`TaskLocalFuture`] is polled.
     ///
@@ -114,7 +108,7 @@ pub trait TaskLocalFutureExt: Future + sealed::Sealed {
     }
 }
 
-impl<F: Future> TaskLocalFutureExt for F {}
+impl<F: Future + ?Sized> TaskLocalFutureExt for F {}
 
 /// A [`Future`] adapter created by [`TaskLocalFutureExt::with_task_local_context`] that installs
 /// task-local context entries while polling the inner future.
