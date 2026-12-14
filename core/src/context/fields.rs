@@ -30,7 +30,6 @@ use crate::kv::Visitor;
 /// let fields = ContextFields::new([("app_name", "acme"), ("env", "prod")]);
 /// ```
 #[derive(Default, Debug, Clone)]
-#[non_exhaustive]
 pub struct ContextFields {
     kvs: Vec<(KeyOwned, ValueOwned)>,
 }

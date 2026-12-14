@@ -19,7 +19,8 @@ use crate::layout::Layout;
 use crate::layout::PlainTextLayout;
 use crate::record::Record;
 
-/// An appender that emits log records via `eprintln!` so Rust's test harness can capture them.
+/// An appender that writes formatted log records through Rust's standard printing macros
+/// (defaulting to `eprintln!`) so Rust's test harness can capture them.
 ///
 /// Under `cargo test`, output is buffered per test and suppressed unless a test fails or
 /// `--nocapture` / `--show-output` is passed. Non-UTF-8 bytes produced by the configured [`Layout`]
@@ -27,8 +28,8 @@ use crate::record::Record;
 ///
 /// # Panics
 ///
-/// Outside test capture, `eprintln!` panics if writing to stderr fails. The failure bypasses the
-/// configured [`ErrorSink`][crate::error::ErrorSink].
+/// Outside test capture, writing panics if the underlying print macro fails. The failure
+/// bypasses the configured [`ErrorSink`][crate::error::ErrorSink].
 ///
 /// # Examples
 ///

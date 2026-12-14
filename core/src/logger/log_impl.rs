@@ -133,6 +133,7 @@ impl Logger {
     }
 
     /// Returns the set of levels at which the pipeline may deliver records to an appender.
+    #[inline]
     pub fn level_mask(&self) -> LevelMask {
         self.state
             .as_deref()
