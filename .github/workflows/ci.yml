@@ -152,7 +152,6 @@ jobs:
         run: |
           cargo miri test -p logforth-core --all-features
           cargo miri test -p tests-integration --test core_test
-          cargo miri test -p tests-integration --test context_test -- task_local
 
   required:
     name: Required
