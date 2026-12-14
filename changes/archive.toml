@@ -7,6 +7,7 @@ changes = [
   { category = "breaking", text = "Rename the `diagnostic` module to `context`, replace `diagnostic-fastrace` with `context-fastrace` (backed by `logforth-context-fastrace`), and remove `diagnostic-task-local` now that `TaskLocalContext`, `TaskLocalFuture`, and `TaskLocalFutureExt` are built into `context`." },
   { category = "breaking", text = "Repeated `LogStarter::filter` calls now append filters to the chain in registration order (matching `LoggerBuilder::filter` and `Filtered::filter`) after the first call replaces the default `RUST_LOG` filter, instead of overwriting prior filters." },
 ]
+date = "2026-12-14"
 
 [logforth."0.33.0".deps]
 logforth-append-async = "0.7.0"
@@ -57,6 +58,7 @@ logforth-syslog = "0.1.1"
 changes = [
   { category = "performance", text = "Implement `Append::level_mask` on `Async` by unioning inner appender masks, skipping record snapshotting and queueing at disabled levels and pruning excluded inner appenders on the worker thread." },
 ]
+date = "2026-12-14"
 deps = { logforth-core = "0.7.0" }
 
 [logforth-append-async."0.6.0"]
@@ -71,6 +73,7 @@ deps = { logforth-core = "0.6.0" }
 changes = [
   { category = "breaking", text = "`FastraceEvent` now emits active `Context` entries before `Record::key_values()` on span event properties, matching the context-then-record ordering of other flat outputs." },
 ]
+date = "2026-12-14"
 deps = { logforth-core = "0.7.0" }
 
 [logforth-append-fastrace."0.6.0"]
@@ -84,6 +87,7 @@ deps = { logforth-core = "0.6.0" }
 changes = [
   { category = "fix", text = "Propagate non-`NotFound` `file_type()` I/O errors when scanning matching segment files in `File` instead of silently skipping unreadable candidates." },
 ]
+date = "2026-12-14"
 deps = { logforth-core = "0.7.0" }
 
 [logforth-append-file."0.6.0"]
@@ -98,6 +102,7 @@ deps = { logforth-core = "0.6.0" }
 changes = [
   { category = "breaking", text = 'Omit the `message` / `MESSAGE` field when `Record::message` is `None` while preserving explicit empty messages (`Some("")`).' },
 ]
+date = "2026-12-14"
 deps = { logforth-core = "0.7.0" }
 
 [logforth-append-journald."0.6.0"]
@@ -114,6 +119,7 @@ changes = [
   { category = "breaking", text = "Change `MakeBody::create` to return `Result<Option<AnyValue>, Error>` so custom body builders can omit `SdkLogRecord` body per record by returning `Ok(None)`." },
   { category = "breaking", text = 'Omit `SdkLogRecord` body only when `Record::message` is `None`, emitting `AnyValue::String("")` for explicit empty messages (`Some("")`).' },
 ]
+date = "2026-12-14"
 deps = { logforth-core = "0.7.0" }
 
 [logforth-append-opentelemetry."0.6.0"]
@@ -134,6 +140,7 @@ changes = [
   { category = "improvement", text = "`PosixSyslog` now passes custom `Layout` output bytes directly to `posix::syslog` without lossy UTF-8 conversion." },
   { category = "improvement", text = "`SocketSyslog` with `SyslogFormat::Rfc3164` now passes custom `Layout` output bytes directly without lossy UTF-8 conversion, matching `SyslogFormat::Rfc5424` and `PosixSyslog`." },
 ]
+date = "2026-12-14"
 deps = { logforth-core = "0.7.0", logforth-syslog = "0.3.0" }
 
 [logforth-append-syslog."0.6.0"]
@@ -148,6 +155,7 @@ deps = { logforth-core = "0.6.0", logforth-syslog = "0.1.1" }
 changes = [
   { category = "breaking", text = """Map `log::Record::target()` directly onto `Record::module_path()` (preserving `'static` provenance when equal to `module_path_static()` and mapping empty targets to `None`) instead of emitting a synthetic `"logforth.log_target"` key-value field.""" },
 ]
+date = "2026-12-14"
 deps = { logforth-core = "0.7.0" }
 
 [logforth-bridge-log."0.6.0"]
@@ -161,6 +169,7 @@ deps = { logforth-core = "0.6.0" }
 changes = [
   { category = "feature", text = "Initial release of `logforth-context-fastrace` (`FastraceContext`), replacing `logforth-diagnostic-fastrace`." },
 ]
+date = "2026-12-14"
 deps = { logforth-core = "0.7.0" }
 
 [logforth-core."0.7.0"]
@@ -180,6 +189,7 @@ changes = [
   { category = "feature", text = "Add built-in `TaskLocalContext`, `TaskLocalFuture`, and `TaskLocalFutureExt` to `context` (superseding the standalone `logforth-diagnostic-task-local` crate)." },
   { category = "feature", text = "Add `LevelFilter::level_mask` to compute the matching 24-bit `LevelMask` in constant time." },
 ]
+date = "2026-12-14"
 
 [logforth-core."0.6.0"]
 changes = [
@@ -213,6 +223,7 @@ deps = { logforth-core = "0.6.0" }
 changes = [
   { category = "breaking", text = 'Match prefix directives solely against `Record::module_path()` and stop reading `"logforth.log_target"` from `Record::key_values()`.' },
 ]
+date = "2026-12-14"
 deps = { logforth-core = "0.7.0" }
 
 [logforth-filter-rustlog."0.6.0"]
@@ -224,6 +235,7 @@ changes = [
   { category = "breaking", text = 'Replace the well-known `"sampled"` boolean context key with W3C 2-digit hexadecimal `"trace_flags"` (`"01"` / `"00"`) across `FastraceContext`, `GoogleCloudLoggingLayout`, and `OpenTelemetryLog`.' },
   { category = "breaking", text = 'Omit the `message` / `MESSAGE` field when `Record::message` is `None` while preserving explicit empty messages (`Some("")`).' },
 ]
+date = "2026-12-14"
 deps = { logforth-core = "0.7.0" }
 
 [logforth-layout-google-cloud-logging."0.6.0"]
@@ -237,6 +249,7 @@ deps = { logforth-core = "0.6.0" }
 changes = [
   { category = "breaking", text = 'Omit the `message` / `MESSAGE` field when `Record::message` is `None` while preserving explicit empty messages (`Some("")`).' },
 ]
+date = "2026-12-14"
 deps = { logforth-core = "0.7.0" }
 
 [logforth-layout-json."0.6.0"]
@@ -251,6 +264,7 @@ changes = [
   { category = "breaking", text = "`LogfmtLayout` now emits active `Context` entries before `Record::key_values()`, matching last-entry-wins logfmt parsers so explicit record fields override colliding context entries." },
   { category = "breaking", text = 'Omit the `message` / `MESSAGE` field when `Record::message` is `None` while preserving explicit empty messages (`Some("")`).' },
 ]
+date = "2026-12-14"
 deps = { logforth-core = "0.7.0", logforth-logfmt = "0.2.0" }
 
 [logforth-layout-logfmt."0.6.0"]
@@ -264,6 +278,7 @@ deps = { logforth-core = "0.6.0", logforth-logfmt = "0.1.0" }
 changes = [
   { category = "breaking", text = "Omit the message in `TextLayout` when `Record::message` is `None` and render ` {message}` verbatim when `Some` without stripping empty formatted messages." },
 ]
+date = "2026-12-14"
 deps = { logforth-core = "0.7.0" }
 
 [logforth-layout-text."0.6.0"]
@@ -279,6 +294,7 @@ deps = { logforth-core = "0.6.0" }
 changes = [
   { category = "breaking", text = "Remove `Copy`, `PartialEq`, and `Eq` from `EncodeError` and `DecodeError`; borrow or clone errors and compare `kind()` (and `offset()` for `DecodeError`) instead." },
 ]
+date = "2026-12-14"
 
 [logforth-syslog."0.3.0"]
 changes = [
@@ -289,6 +305,7 @@ changes = [
   { category = "fix", text = "`format_rfc5424` now returns `FormatErrorKind::InvalidMessage` without modifying the output buffer when a message starts with a UTF-8 BOM followed by invalid UTF-8." },
   { category = "fix", text = "`SdElement::new` now rejects reserved (`0`, `u32::MAX`) Private Enterprise Numbers and sub-identifiers outside `u32`." },
 ]
+date = "2026-12-14"
 
 [logforth-syslog."0.2.0"]
 changes = [
