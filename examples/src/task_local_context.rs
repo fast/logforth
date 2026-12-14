@@ -15,13 +15,13 @@
 //! How to propagate request context across concurrent async tasks?
 //!
 //! Attach `TaskLocalContext` to the logger and wrap each task's future with
-//! `FutureExt::with_task_local_context`. Context entries follow the future across `.await` yield
-//! points without leaking into interleaved tasks on the same worker thread, and nested scopes
+//! `TaskLocalFutureExt::with_task_local_context`. Context entries follow the future across `.await`
+//! yield points without leaking into interleaved tasks on the same worker thread, and nested scopes
 //! temporarily shadow colliding keys until the inner future completes.
 
 use logforth::append::Stdout;
-use logforth::context::task_local::FutureExt;
-use logforth::context::task_local::TaskLocalContext;
+use logforth::context::TaskLocalContext;
+use logforth::context::TaskLocalFutureExt;
 use logforth::layout::logfmt::LogfmtLayout;
 
 #[tokio::main(flavor = "current_thread")]

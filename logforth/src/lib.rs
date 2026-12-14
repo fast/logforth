@@ -99,7 +99,6 @@
 //! | `layout-logfmt`               | `layout::logfmt` (`LogfmtLayout`)                                                                      |
 //! | `layout-text`                 | `layout::text` (`TextLayout`, `color`)                                                                 |
 //! | `layout-google-cloud-logging` | `layout::google_cloud_logging` (`GoogleCloudLoggingLayout`)                                            |
-//! | `context-task-local`          | `context::task_local` (`TaskLocalContext`, `FutureExt`)                                                |
 //! | `context-fastrace`            | `context::fastrace` (`FastraceContext`)                                                                |
 //! | `filter-rustlog`              | `filter::rustlog` (`RustLogFilter`, `RustLogFilterBuilder`)                                            |
 //! | `bridge-log`                  | `bridge::log` (`LogBridge`)                                                                            |
@@ -158,9 +157,6 @@ pub mod context {
     #[cfg(feature = "context-fastrace")]
     #[doc(inline)]
     pub use logforth_context_fastrace as fastrace;
-    #[cfg(feature = "context-task-local")]
-    #[doc(inline)]
-    pub use logforth_context_task_local as task_local;
     pub use logforth_core::context::*;
 }
 
