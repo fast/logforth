@@ -17,12 +17,15 @@ use std::sync::Arc;
 use std::sync::LazyLock;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
+use std::time::SystemTime;
 
 use logforth_core::Logger;
 use logforth_core::append::Append;
 use logforth_core::append::Filtered;
 use logforth_core::append::WithContext;
 use logforth_core::builder;
+use logforth_core::clock::Clock;
 use logforth_core::context::Context;
 use logforth_core::context::ContextFields;
 use logforth_core::context::ThreadLocalContext;
@@ -46,6 +49,66 @@ use tests_integration::RecordingAppender;
 use tests_integration::RecordingErrorSink;
 
 const NOOP_LOGGER: Logger = Logger::noop();
+
+#[test]
+fn default_and_noop_loggers_use_the_system_clock() {
+    let logger = builder().append(RecordingAppender::default()).build();
+    for logger in [Logger::noop(), logger] {
+        let time = logger.clock().now();
+        #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+        assert_eq!(time, SystemTime::UNIX_EPOCH);
+        #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+        assert_ne!(time, SystemTime::UNIX_EPOCH);
+    }
+}
+
+#[test]
+fn macros_sample_the_shared_clock_once_per_enabled_record() {
+    #[derive(Debug, Default)]
+    struct Ticks(AtomicUsize);
+
+    impl Clock for Ticks {
+        fn now(&self) -> SystemTime {
+            let tick = self.0.fetch_add(1, Ordering::Relaxed);
+            SystemTime::UNIX_EPOCH + Duration::from_secs(tick as u64)
+        }
+    }
+
+    fn check(clock: impl Clock) {
+        let sink = RecordingAppender::default();
+        let logger = builder()
+            .clock(clock)
+            .filter(LevelFilter::Equal(Level::Info))
+            .append(sink.clone())
+            .build();
+        logforth_core::debug!(logger, "disabled");
+        logforth_core::info!(logger, "base");
+        logforth_core::info!(logger.with_fields([("id", 1)]), "fields");
+        logforth_core::info!(logger.with_context(ThreadLocalContext::new()), "context");
+
+        let times = sink
+            .events()
+            .iter()
+            .map(|event| event.record.with(|r| r.time()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            times,
+            [0, 1, 2].map(|i| SystemTime::UNIX_EPOCH + Duration::from_secs(i))
+        );
+        assert_eq!(
+            logger.clock().now(),
+            SystemTime::UNIX_EPOCH + Duration::from_secs(3)
+        );
+    }
+
+    static CLOCK: Ticks = Ticks(AtomicUsize::new(0));
+    let noop = builder().clock(&CLOCK).build();
+    logforth_core::info!(noop, "ignored");
+    check(&CLOCK);
+    check(Ticks::default());
+    check(Box::<Ticks>::default());
+    check(Arc::<Ticks>::default());
+}
 
 #[test]
 fn noop_and_empty_loggers_do_not_dispatch_records() {

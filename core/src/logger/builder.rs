@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use crate::Logger;
 use crate::append::Append;
+use crate::clock::Clock;
 use crate::context::Context;
 use crate::context::ContextFields;
 use crate::error::ErrorSink;
@@ -51,6 +52,7 @@ pub fn builder() -> LoggerBuilder {
 #[must_use = "call `build` to construct a logger instance"]
 #[derive(Debug)]
 pub struct LoggerBuilder {
+    clock: Option<Box<dyn Clock>>,
     filters: Vec<Box<dyn Filter>>,
     contexts: Vec<Arc<dyn Context>>,
     appends: Vec<Box<dyn Append>>,
@@ -67,11 +69,18 @@ impl LoggerBuilder {
     /// Creates an empty pipeline builder with [`StderrErrorSink`] as the error sink.
     pub fn new() -> Self {
         Self {
+            clock: None,
             filters: vec![],
             contexts: vec![],
             appends: vec![],
             error_sink: Box::new(StderrErrorSink::new()),
         }
+    }
+
+    /// Sets the clock used by logging macros and bridges to timestamp records.
+    pub fn clock(mut self, clock: impl Clock) -> Self {
+        self.clock = Some(Box::new(clock));
+        self
     }
 
     /// Adds a filter at the end of the pipeline's filter chain.
@@ -117,6 +126,12 @@ impl LoggerBuilder {
     /// Builds the logger, returning [`Logger::noop`] when no appenders are registered or no levels
     /// are enabled.
     pub fn build(self) -> Logger {
-        Logger::new(self.filters, self.contexts, self.appends, self.error_sink)
+        Logger::new(
+            self.clock,
+            self.filters,
+            self.contexts,
+            self.appends,
+            self.error_sink,
+        )
     }
 }

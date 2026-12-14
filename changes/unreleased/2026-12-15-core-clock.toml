@@ -1,0 +1,4 @@
+changes = [
+  { category = "feature", text = "Add `clock::Clock`, `clock::SystemClock`, `LoggerBuilder::clock`, and `Logger::clock` so native logging macros can sample timestamps from a configurable clock while keeping `SystemClock` zero-allocation by default." },
+]
+crates = ["logforth-core"]

@@ -16,6 +16,7 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::error::Error as _;
 use std::process::Command;
+use std::time::SystemTime;
 
 use log::Log as _;
 use log::kv::Key;
@@ -25,6 +26,7 @@ use log::kv::VisitSource;
 use logforth::append::Filtered;
 use logforth::bridge::log::LogBridge;
 use logforth::bridge::log::log;
+use logforth::clock::Clock;
 use logforth::filter::Filter;
 use logforth::filter::LevelFilter;
 use logforth::filter::rustlog::RustLogFilterBuilder;
@@ -41,6 +43,28 @@ fn recording_bridge(filter: impl Filter) -> (LogBridge, RecordingAppender) {
         .append(appender.clone())
         .build();
     (LogBridge::from(logger), appender)
+}
+
+#[test]
+fn bridge_uses_the_logger_clock() {
+    #[derive(Debug)]
+    struct FixedClock;
+
+    impl Clock for FixedClock {
+        fn now(&self) -> SystemTime {
+            SystemTime::UNIX_EPOCH
+        }
+    }
+
+    let sink = RecordingAppender::default();
+    let logger = logforth::builder()
+        .clock(FixedClock)
+        .append(sink.clone())
+        .build();
+    LogBridge::from(logger).log(&log::Record::builder().build());
+    sink.events()[0]
+        .record
+        .with(|r| assert_eq!(r.time(), SystemTime::UNIX_EPOCH));
 }
 
 #[test]

@@ -61,7 +61,7 @@ pub mod __private {
         kvs: &[(Key<'_>, Value<'_>)],
         message: Option<fmt::Arguments<'_>>,
     ) {
-        let record = RecordBuilder::now()
+        let record = RecordBuilder::new(logger.now())
             .level(level)
             .module_path_static(loc.source.module_path)
             .file_static(loc.source.file)

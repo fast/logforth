@@ -1,0 +1,4 @@
+changes = [
+  { category = "improvement", text = "Stamp bridged `log` records using the target `Logger::clock` instead of calling `SystemTime::now()` directly." },
+]
+crates = ["logforth-bridge-log"]

@@ -13,8 +13,11 @@
 // limitations under the License.
 
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use crate::append::Append;
+use crate::clock::Clock;
+use crate::clock::SystemClock;
 use crate::context::Context;
 use crate::context::ContextFields;
 use crate::error::Error;
@@ -25,6 +28,8 @@ use crate::filter::filter_chain_mask;
 use crate::kv;
 use crate::record::LevelMask;
 use crate::record::Record;
+
+static DEFAULT_CLOCK: SystemClock = SystemClock::new();
 
 /// A lightweight handle to a shared logging pipeline.
 ///
@@ -50,6 +55,7 @@ struct AppendEntry {
 
 #[derive(Debug)]
 struct Pipeline {
+    clock: Option<Box<dyn Clock>>,
     filters: Vec<Box<dyn Filter>>,
     appends: Vec<AppendEntry>,
     error_sink: Box<dyn ErrorSink>,
@@ -93,6 +99,7 @@ impl Logger {
     }
 
     pub(crate) fn new(
+        clock: Option<Box<dyn Clock>>,
         filters: Vec<Box<dyn Filter>>,
         contexts: Vec<Arc<dyn Context>>,
         appends: Vec<Box<dyn Append>>,
@@ -119,6 +126,7 @@ impl Logger {
         }
 
         let pipeline = Pipeline {
+            clock,
             filters,
             appends: entries,
             error_sink,
@@ -129,6 +137,25 @@ impl Logger {
                 pipeline: Arc::new(pipeline),
                 contexts,
             })),
+        }
+    }
+
+    /// Returns the pipeline's clock, or [`SystemClock`] for default and no-op loggers.
+    pub fn clock(&self) -> &dyn Clock {
+        self.state
+            .as_deref()
+            .and_then(|state| state.pipeline.clock.as_deref())
+            .unwrap_or(&DEFAULT_CLOCK)
+    }
+
+    pub(crate) fn now(&self) -> SystemTime {
+        match self
+            .state
+            .as_deref()
+            .and_then(|state| state.pipeline.clock.as_deref())
+        {
+            Some(clock) => clock.now(),
+            None => SystemClock::new().now(),
         }
     }
 
