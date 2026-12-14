@@ -123,7 +123,7 @@ fn composite_contexts_visit_in_order_chain_non_static_borrows_and_short_circuit(
             inner: sink.clone(),
         })
         .build();
-    logger.log(&RecordBuilder::new().message(format_args!("42")).build());
+    logger.log(&RecordBuilder::now().message(format_args!("42")).build());
     assert_eq!(
         sink.events()[0].context,
         [
@@ -242,7 +242,7 @@ fn thread_local_context_degrades_to_empty_during_tls_destructor_teardown() {
             drop(self.held_guard.take());
             let _ephemeral = ThreadLocalContext::scope([("teardown", self.tag)]);
             self.logger.log(
-                &RecordBuilder::new()
+                &RecordBuilder::now()
                     .message(format_args!("dtor-{}", self.tag))
                     .build(),
             );

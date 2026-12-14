@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "Change `RecordBuilder::new` to require an explicit `time: SystemTime` (`const fn`, zero syscall), add `RecordBuilder::now` for sampling `SystemTime::now()`, remove `Default for RecordBuilder`, and make scalar/metadata `RecordBuilder` setters and `build` `const fn`." },
+]
+crates = ["logforth-core"]

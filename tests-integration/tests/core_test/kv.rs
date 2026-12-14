@@ -319,7 +319,7 @@ fn container_display_formats_values_consistently_across_sync_and_owned_paths() {
         r#"[-1, "borrowed", "static", 'x', <none>, b"\0\nA", {expected_display}, {expected_debug}, {expected_map}]"#
     );
 
-    let record = RecordBuilder::new().key_values(top_kvs.as_slice()).build();
+    let record = RecordBuilder::now().key_values(top_kvs.as_slice()).build();
     let verify = |r: &Record<'_>| {
         let mut iter = r.key_values().iter();
         let (_, first_val) = iter.next().unwrap();
@@ -348,7 +348,7 @@ fn duplicate_keys_preserve_insertion_order_and_resolve_get_with_last_entry_wins(
         (k, Value::map(&inner_entries)),
     ];
 
-    let record = RecordBuilder::new()
+    let record = RecordBuilder::now()
         .key_values(outer_entries.as_slice())
         .build();
 

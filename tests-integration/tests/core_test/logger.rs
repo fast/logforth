@@ -56,7 +56,7 @@ fn noop_and_empty_loggers_do_not_dispatch_records() {
         .filter(LevelFilter::All)
         .build();
 
-    let record = RecordBuilder::new()
+    let record = RecordBuilder::now()
         .level(Level::Fatal4)
         .message(format_args!("ignored"))
         .build();
@@ -157,19 +157,19 @@ fn builder_method_order_is_commutative_while_preserving_chain_order() {
     assert!(!logger.level_mask().contains(Level::Warn));
 
     logger.log(
-        &RecordBuilder::new()
+        &RecordBuilder::now()
             .level(Level::Debug)
             .message(format_args!("dropped-debug"))
             .build(),
     );
     logger.log(
-        &RecordBuilder::new()
+        &RecordBuilder::now()
             .level(Level::Warn)
             .message(format_args!("dropped-warn"))
             .build(),
     );
     logger.log(
-        &RecordBuilder::new()
+        &RecordBuilder::now()
             .level(Level::Info)
             .message(format_args!("accepted-info"))
             .build(),
@@ -351,7 +351,7 @@ fn level_bitmask_prunes_disabled_calls_while_promotion_filters_override_downstre
         (Level::Debug, "unsampled-debug"),
     ] {
         logger.log(
-            &RecordBuilder::new()
+            &RecordBuilder::now()
                 .level(level)
                 .message(format_args!("{msg}"))
                 .build(),
@@ -364,7 +364,7 @@ fn level_bitmask_prunes_disabled_calls_while_promotion_filters_override_downstre
     // Promoted Debug short-circuits Branch 2's `Error` filter via `FilterResult::Accept`.
     let sampled_kv = [(Key::new("sampled"), Value::bool(true))];
     logger.log(
-        &RecordBuilder::new()
+        &RecordBuilder::now()
             .level(Level::Debug)
             .key_values(sampled_kv.as_slice())
             .message(format_args!("sampled-debug"))
@@ -373,7 +373,7 @@ fn level_bitmask_prunes_disabled_calls_while_promotion_filters_override_downstre
     assert_eq!(counting.calls(), 0);
     assert_eq!(promoted_sink.messages(), ["sampled-debug"]);
 
-    let debug = RecordBuilder::new()
+    let debug = RecordBuilder::now()
         .level(Level::Debug)
         .message(format_args!("scoped-debug"))
         .build();
@@ -386,13 +386,13 @@ fn level_bitmask_prunes_disabled_calls_while_promotion_filters_override_downstre
 
     // Info runs Branch 1's filter chain; Error runs both branches.
     logger.log(
-        &RecordBuilder::new()
+        &RecordBuilder::now()
             .level(Level::Info)
             .message(format_args!("info-msg"))
             .build(),
     );
     logger.log(
-        &RecordBuilder::new()
+        &RecordBuilder::now()
             .level(Level::Error)
             .message(format_args!("error-msg"))
             .build(),
@@ -422,7 +422,7 @@ fn error_routing_isolates_failing_appenders_across_branches() {
         .error_sink(errors.clone())
         .build();
 
-    let record = RecordBuilder::new()
+    let record = RecordBuilder::now()
         .message(format_args!("event-1"))
         .build();
     logger.log(&record);
@@ -513,7 +513,7 @@ fn pointer_forwarding_covers_box_arc_and_static_across_all_five_traits() {
         .append(FailingAppender::new("sink error"))
         .build();
     for msg in ["keep", "drop-box"] {
-        box_logger.log(&RecordBuilder::new().message(format_args!("{msg}")).build());
+        box_logger.log(&RecordBuilder::now().message(format_args!("{msg}")).build());
     }
     assert_eq!(boxed_records.lines(), ["box:keep origin=box"]);
     assert_eq!(errors.errors().len(), 1);
@@ -536,7 +536,7 @@ fn pointer_forwarding_covers_box_arc_and_static_across_all_five_traits() {
         .build();
 
     for msg in ["keep", "drop-arc", "drop-static"] {
-        logger.log(&RecordBuilder::new().message(format_args!("{msg}")).build());
+        logger.log(&RecordBuilder::now().message(format_args!("{msg}")).build());
     }
 
     assert_eq!(

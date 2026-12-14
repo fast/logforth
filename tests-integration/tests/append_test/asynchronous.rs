@@ -149,7 +149,7 @@ fn async_mask_prunes_before_enqueue_and_before_each_worker_append() {
     }
     async_append
         .append(
-            &RecordBuilder::new().level(Level::Debug).build(),
+            &RecordBuilder::now().level(Level::Debug).build(),
             &FailingContext::new("unexpected snapshot"),
         )
         .unwrap();
@@ -236,7 +236,7 @@ fn async_appender_drains_all_accepted_records_during_concurrent_shutdown() {
 
 fn append_message(appender: &Async, message: &str) -> Result<(), Error> {
     appender.append(
-        &RecordBuilder::new()
+        &RecordBuilder::now()
             .message(format_args!("{message}"))
             .build(),
         &(),
@@ -272,7 +272,7 @@ fn async_appender_blocks_flush_and_sheds_load_under_drop_incoming() {
     let emit = |msg: &'static str| {
         async_append
             .append(
-                &RecordBuilder::new().message(format_args!("{msg}")).build(),
+                &RecordBuilder::now().message(format_args!("{msg}")).build(),
                 &(),
             )
             .unwrap();
@@ -378,7 +378,7 @@ fn async_appender_isolates_worker_errors_and_panics_and_surfaces_callsite_contex
     assert!(
         async_append
             .append(
-                &RecordBuilder::new().message(format_args!("skip")).build(),
+                &RecordBuilder::now().message(format_args!("skip")).build(),
                 &FailingContext::new("callsite context failure"),
             )
             .is_err()
