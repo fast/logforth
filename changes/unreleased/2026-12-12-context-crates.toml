@@ -1,4 +1,4 @@
 changes = [
-  { category = "feature", text = "Initial release of `logforth-context-fastrace` (`FastraceContext`) and `logforth-context-task-local` (`TaskLocalContext`), replacing `logforth-diagnostic-fastrace` and `logforth-diagnostic-task-local`." },
+  { category = "feature", text = "Initial release of `logforth-context-fastrace` (`FastraceContext`), replacing `logforth-diagnostic-fastrace`." },
 ]
-crates = ["logforth-context-fastrace", "logforth-context-task-local"]
+crates = ["logforth-context-fastrace"]
