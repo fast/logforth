@@ -14,7 +14,7 @@
 
 [package]
 name = "logforth"
-version = "0.32.0"
+version = "0.33.0"
 
 description = "Logforth: Composable structured logging for Rust."
 documentation = "https://docs.rs/logforth"

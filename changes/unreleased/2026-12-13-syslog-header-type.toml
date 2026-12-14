@@ -1,4 +1,0 @@
-changes = [
-  { category = "breaking", text = "Rename `SyslogContext` to `SyslogHeader`." },
-]
-crates = ["logforth-syslog", "logforth-append-syslog"]

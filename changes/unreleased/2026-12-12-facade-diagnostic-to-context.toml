@@ -1,4 +1,0 @@
-changes = [
-  { category = "breaking", text = "Rename the `diagnostic` module to `context`, replace `diagnostic-fastrace` with `context-fastrace` (backed by `logforth-context-fastrace`), and remove `diagnostic-task-local` now that `TaskLocalContext`, `TaskLocalFuture`, and `TaskLocalFutureExt` are built into `context`." },
-]
-crates = ["logforth"]

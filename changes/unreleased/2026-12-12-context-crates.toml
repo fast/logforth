@@ -1,4 +1,0 @@
-changes = [
-  { category = "feature", text = "Initial release of `logforth-context-fastrace` (`FastraceContext`), replacing `logforth-diagnostic-fastrace`." },
-]
-crates = ["logforth-context-fastrace"]

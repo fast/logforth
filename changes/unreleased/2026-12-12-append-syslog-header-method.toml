@@ -1,4 +1,0 @@
-changes = [
-  { category = "breaking", text = "Rename `SocketSyslogBuilder::context` to `SocketSyslogBuilder::header`." },
-]
-crates = ["logforth-append-syslog"]

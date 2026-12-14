@@ -1,4 +1,0 @@
-changes = [
-  { category = "breaking", text = "Remove `PartialEq` and `Eq` from `FormatError`; compare `FormatError::kind()` instead." },
-]
-crates = ["logforth-syslog"]

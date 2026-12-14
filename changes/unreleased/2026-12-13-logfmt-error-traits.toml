@@ -1,4 +1,0 @@
-changes = [
-  { category = "breaking", text = "Remove `Copy`, `PartialEq`, and `Eq` from `EncodeError` and `DecodeError`; borrow or clone errors and compare `kind()` (and `offset()` for `DecodeError`) instead." },
-]
-crates = ["logforth-logfmt"]

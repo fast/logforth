@@ -1,4 +1,0 @@
-changes = [
-  { category = "breaking", text = "Rename `Record::payload`, `Record::payload_static`, and `RecordBuilder::payload` to `Record::message`, `Record::message_static`, and `RecordBuilder::message`, returning `Option<fmt::Arguments<'a>>` (defaulting to `None` on `RecordBuilder::new()` and message-less logging macros, and accepting `impl Into<Option<fmt::Arguments<'a>>>`); `PlainTextLayout` omits the message when `None` and renders ` {message}` verbatim when `Some`." },
-]
-crates = ["logforth-core"]

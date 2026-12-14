@@ -1,4 +1,0 @@
-changes = [
-  { category = "feature", text = "Preserve `'static` provenance for string literal values in native logging macros across `RecordOwned` snapshots." },
-]
-crates = ["logforth-core"]
