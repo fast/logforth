@@ -11,8 +11,9 @@ cargo run -p examples --example <name>
 ## How to ...
 
 - **How to accept a `Logger` in a library without requiring a global logger?** See [`library_logger.rs`](src/library_logger.rs).
-- **How to coordinate multiple channel `Logger`s over shared appenders with a shutdown guard?** See [`multi_logger_pipeline.rs`](src/multi_logger_pipeline.rs).
-- **How to give each module its own default log level while still honoring `RUST_LOG`?** See [`per_module_logger.rs`](src/per_module_logger.rs).
+- **How to set default module log levels and override them with `RUST_LOG`?** See [`rustlog_filter.rs`](src/rustlog_filter.rs).
+- **How to give each subsystem its own `Logger` channel and level over a shared appender?** See [`channel_loggers.rs`](src/channel_loggers.rs).
+- **How to share an async pipeline across process-global channels with graceful shutdown?** See [`async_shutdown_pipeline.rs`](src/async_shutdown_pipeline.rs).
 - **How to route `log` crate records and native `logforth` events into one pipeline?** See [`log_bridge.rs`](src/log_bridge.rs).
 - **How to propagate request context across concurrent async tasks?** See [`task_local_context.rs`](src/task_local_context.rs).
 - **How to correlate logs with `fastrace` spans and record warnings as span events?** See [`trace_correlation.rs`](src/trace_correlation.rs).
