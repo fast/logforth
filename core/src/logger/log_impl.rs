@@ -12,9 +12,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::sync::Arc;
+use alloc::boxed::Box;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 
 use crate::append::Append;
+use crate::clock::Clock;
+#[cfg(feature = "std")]
+use crate::clock::SystemClock;
+#[cfg(not(feature = "std"))]
+use crate::clock::ZeroClock;
 use crate::context::Context;
 use crate::context::ContextFields;
 use crate::error::Error;
@@ -53,6 +60,7 @@ struct Pipeline {
     filters: Vec<Box<dyn Filter>>,
     appends: Vec<AppendEntry>,
     error_sink: Box<dyn ErrorSink>,
+    clock: Option<Box<dyn Clock>>,
 }
 
 impl Pipeline {
@@ -83,7 +91,7 @@ impl Logger {
     ///
     /// const NOOP: Logger = Logger::noop();
     /// NOOP.log(
-    ///     &RecordBuilder::now()
+    ///     &RecordBuilder::new(NOOP.clock().now())
     ///         .message(format_args!("ignored"))
     ///         .build(),
     /// );
@@ -97,6 +105,7 @@ impl Logger {
         contexts: Vec<Arc<dyn Context>>,
         appends: Vec<Box<dyn Append>>,
         error_sink: Box<dyn ErrorSink>,
+        clock: Option<Box<dyn Clock>>,
     ) -> Self {
         if appends.is_empty() {
             return Self::noop();
@@ -122,6 +131,7 @@ impl Logger {
             filters,
             appends: entries,
             error_sink,
+            clock,
         };
         Self {
             state: Some(Arc::new(LoggerState {
@@ -129,6 +139,31 @@ impl Logger {
                 pipeline: Arc::new(pipeline),
                 contexts,
             })),
+        }
+    }
+
+    /// Returns the clock used by native logging macros.
+    ///
+    /// No-op loggers use the default clock, which reads system time with `std` and
+    /// returns the Unix epoch otherwise.
+    pub fn clock(&self) -> &dyn Clock {
+        if let Some(clock) = self
+            .state
+            .as_ref()
+            .and_then(|state| state.pipeline.clock.as_deref())
+        {
+            return clock;
+        }
+
+        #[cfg(feature = "std")]
+        {
+            static SYSTEM_CLOCK: SystemClock = SystemClock::new();
+            &SYSTEM_CLOCK
+        }
+        #[cfg(not(feature = "std"))]
+        {
+            static ZERO_CLOCK: ZeroClock = ZeroClock::new();
+            &ZERO_CLOCK
         }
     }
 
@@ -162,6 +197,8 @@ impl Logger {
     /// # Examples
     ///
     /// ```
+    /// # #[cfg(feature = "std")]
+    /// # {
     /// use logforth_core::LoggerBuilder;
     /// use logforth_core::append::Stdout;
     /// use logforth_core::context::ThreadLocalContext;
@@ -170,6 +207,7 @@ impl Logger {
     /// let scoped = logger.with_context(ThreadLocalContext::new());
     /// let _scope = ThreadLocalContext::scope([("request_id", "req-42")]);
     /// logforth_core::info!(scoped, "request started");
+    /// # }
     /// ```
     #[must_use = "use the returned logger to emit records with the additional context"]
     pub fn with_context(&self, context: impl Context + 'static) -> Self {
@@ -195,12 +233,15 @@ impl Logger {
     /// # Examples
     ///
     /// ```
+    /// # #[cfg(feature = "std")]
+    /// # {
     /// use logforth_core::LoggerBuilder;
     /// use logforth_core::append::Stdout;
     ///
     /// let logger = LoggerBuilder::new().append(Stdout::new()).build();
     /// let request = logger.with_fields([("request_id", "req-42")]);
     /// logforth_core::info!(request, "request started");
+    /// # }
     /// ```
     #[must_use = "use the returned logger to emit records with the additional fields"]
     pub fn with_fields<K, V, I>(&self, kvs: I) -> Self

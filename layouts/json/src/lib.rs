@@ -217,7 +217,7 @@ struct RecordLine<'a> {
 
 impl Layout for JsonLayout {
     fn format(&self, record: &Record, ctx: &dyn Context, buf: &mut Vec<u8>) -> Result<(), Error> {
-        let ts = Timestamp::try_from(record.time())
+        let ts = jiff::Timestamp::from_nanosecond(record.time().as_nanos())
             .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
 
         let record_line = RecordLine {

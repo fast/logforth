@@ -23,8 +23,9 @@
 //! stateful appender. Wrap an appender in [`Filtered`] to select records or [`WithContext`] to add
 //! context.
 
-use std::fmt;
-use std::sync::Arc;
+use alloc::boxed::Box;
+use alloc::sync::Arc;
+use core::fmt;
 
 use crate::context::Context;
 use crate::error::Error;
@@ -34,11 +35,21 @@ use crate::record::Record;
 mod filtered;
 pub use self::filtered::Filtered;
 
+#[cfg(feature = "std")]
+#[cfg_attr(docsrs, doc(cfg(feature = "std")))]
 mod stdio;
+#[cfg(feature = "std")]
+#[cfg_attr(docsrs, doc(cfg(feature = "std")))]
 pub use self::stdio::Stderr;
+#[cfg(feature = "std")]
+#[cfg_attr(docsrs, doc(cfg(feature = "std")))]
 pub use self::stdio::Stdout;
 
+#[cfg(feature = "std")]
+#[cfg_attr(docsrs, doc(cfg(feature = "std")))]
 mod testing;
+#[cfg(feature = "std")]
+#[cfg_attr(docsrs, doc(cfg(feature = "std")))]
 pub use self::testing::Testing;
 
 mod with_context;

@@ -12,9 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::time::Duration;
-use std::time::SystemTime;
-
 use logforth::context::ContextFields;
 use logforth::kv::Key;
 use logforth::kv::Value;
@@ -25,6 +22,7 @@ use logforth::layout::text::jiff::tz;
 use logforth::layout::text::jiff::tz::TimeZone;
 use logforth::record::Level;
 use logforth::record::RecordBuilder;
+use logforth::record::Timestamp;
 use tests_integration::FailingContext;
 use tests_integration::format_record;
 
@@ -62,7 +60,7 @@ fn text_layout_omits_separator_only_for_unset_messages() {
 
 #[test]
 fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
-    let ts = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_700);
+    let ts = Timestamp::from_nanos(1_700_000_000_123_456_700);
     let kvs = [(Key::new("port"), Value::u64(8080))];
     let ctx = ContextFields::new([("env", "prod")]);
     let full = RecordBuilder::new(ts)
@@ -197,7 +195,7 @@ fn text_layout_colors_levels_by_severity_band() {
 
 #[test]
 fn text_layout_surfaces_out_of_range_timestamp_and_context_errors_without_panicking() {
-    let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);
+    let out_of_range = Timestamp::from_nanos(i128::MAX);
     let bad_ts_record = RecordBuilder::new(out_of_range)
         .message(format_args!("overflow"))
         .build();
@@ -217,7 +215,7 @@ fn text_layout_surfaces_out_of_range_timestamp_and_context_errors_without_panick
         "  INFO overflow",
     );
 
-    let valid_record = RecordBuilder::new(SystemTime::UNIX_EPOCH)
+    let valid_record = RecordBuilder::new(Timestamp::UNIX_EPOCH)
         .message(format_args!("ok"))
         .build();
     let ctx_err = layout

@@ -12,11 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::borrow::Cow;
-use std::cmp::Ordering;
-use std::fmt;
-use std::hash::Hash;
-use std::ops::Deref;
+use alloc::borrow::Cow;
+use alloc::borrow::ToOwned;
+use core::cmp::Ordering;
+use core::fmt;
+use core::hash::Hash;
+use core::ops::Deref;
 
 #[derive(Clone, Copy)]
 pub enum RefStr<'a> {
@@ -97,7 +98,7 @@ impl Ord for RefStr<'_> {
 }
 
 impl Hash for RefStr<'_> {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
         Hash::hash(self.get(), state)
     }
 }

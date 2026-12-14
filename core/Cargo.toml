@@ -32,8 +32,9 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [features]
-default = []
-serde = ["dep:serde"]
+default = ["std"]
+serde = ["dep:serde", "serde/alloc"]
+std = ["serde?/std"]
 
 [dependencies]
 # Optional dependencies

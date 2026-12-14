@@ -50,7 +50,6 @@
 
 pub extern crate jiff;
 
-use jiff::Timestamp;
 use jiff::fmt::temporal::DateTimePrinter;
 use jiff::tz::TimeZone;
 use logforth_core::context::Context;
@@ -184,7 +183,7 @@ impl LogfmtLayout {
 
 impl Layout for LogfmtLayout {
     fn format(&self, record: &Record, ctx: &dyn Context, buf: &mut Vec<u8>) -> Result<(), Error> {
-        let ts = Timestamp::try_from(record.time())
+        let ts = jiff::Timestamp::from_nanosecond(record.time().as_nanos())
             .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
         buf.extend_from_slice(b"timestamp=");
         let printer = DateTimePrinter::new().precision(Some(self.precision));

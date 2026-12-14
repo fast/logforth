@@ -12,11 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::cell::RefCell;
-use std::pin::Pin;
-use std::sync::Arc;
-use std::task;
-use std::task::Poll;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::cell::RefCell;
+use core::pin::Pin;
+use core::task;
+use core::task::Poll;
 
 use crate::context::Context;
 use crate::error::Error;
@@ -26,7 +27,7 @@ use crate::kv::Visitor;
 
 type TaskLocalEntries = Arc<[(KeyOwned, ValueOwned)]>;
 
-thread_local! {
+std::thread_local! {
     static TASK_LOCAL_MAP: RefCell<Vec<TaskLocalEntries>> = const { RefCell::new(Vec::new()) };
 }
 

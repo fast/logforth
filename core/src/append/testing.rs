@@ -12,6 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use alloc::boxed::Box;
+use alloc::string::String;
+use alloc::vec::Vec;
+
 use crate::append::Append;
 use crate::context::Context;
 use crate::error::Error;
@@ -79,7 +83,7 @@ impl Append for Testing {
     fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
         let mut bytes = Vec::new();
         self.layout.format(record, ctx, &mut bytes)?;
-        eprintln!("{}", String::from_utf8_lossy(&bytes));
+        std::eprintln!("{}", String::from_utf8_lossy(&bytes));
         Ok(())
     }
 }

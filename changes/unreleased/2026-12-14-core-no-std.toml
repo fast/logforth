@@ -1,0 +1,6 @@
+changes = [
+  { category = "feature", text = "Support `#![no_std]` (with `alloc`) in `logforth-core` behind an opt-out default `std` feature, gating `Stdout`, `Stderr`, `Testing`, `StderrErrorSink`, `ThreadLocalContext`, `TaskLocalContext`, `ValueLazy`, `kv::lazy`, `kv::serde`, and `SystemClock` on `std`." },
+  { category = "feature", text = "Add `clock::Clock`, `clock::ZeroClock`, `clock::SystemClock`, `LoggerBuilder::clock`, and `Logger::clock`, stamping native logging macros and `LogBridge` through the configured clock." },
+  { category = "breaking", text = "`LoggerBuilder::new` now defaults its error sink to `BlackHoleErrorSink` across all feature configurations instead of `StderrErrorSink` (`LogStarter` continues to default to `StderrErrorSink`)." },
+]
+crates = ["logforth-core"]

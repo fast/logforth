@@ -14,8 +14,10 @@
 
 //! Layouts for formatting log records.
 
-use std::fmt;
-use std::sync::Arc;
+use alloc::boxed::Box;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::fmt;
 
 use crate::context::Context;
 use crate::error::Error;

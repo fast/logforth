@@ -29,12 +29,13 @@ use logforth_core::layout::PlainTextLayout;
 use logforth_core::record::Level;
 use logforth_core::record::Record;
 use logforth_core::record::RecordBuilder;
+use logforth_core::record::Timestamp;
 use tests_integration::FailingContext;
 use tests_integration::RecordingErrorSink;
 
 #[derive(Debug, PartialEq, Eq)]
 struct RecordSnapshot {
-    time: SystemTime,
+    time: Timestamp,
     level: Level,
     module_path: Option<String>,
     file: Option<String>,
@@ -123,21 +124,35 @@ fn level_filter_predicates_partition_severity_space_consistently() {
 }
 
 #[test]
+fn timestamp_round_trips_system_time_on_both_sides_of_the_epoch() {
+    let delta = Duration::new(1, 123_456_700);
+    for (time, nanos) in [
+        (SystemTime::UNIX_EPOCH + delta, 1_123_456_700),
+        (SystemTime::UNIX_EPOCH - delta, -1_123_456_700),
+    ] {
+        let timestamp = Timestamp::try_from(time).unwrap();
+        assert_eq!(timestamp.as_nanos(), nanos);
+        assert_eq!(SystemTime::try_from(timestamp).unwrap(), time);
+    }
+    assert!(SystemTime::try_from(Timestamp::from_nanos(i128::MAX)).is_err());
+}
+
+#[test]
 fn const_record_can_be_rebuilt_with_a_different_timestamp() {
-    const RECORD: Record<'static> = RecordBuilder::new(SystemTime::UNIX_EPOCH)
+    const RECORD: Record<'static> = RecordBuilder::new(Timestamp::UNIX_EPOCH)
         .level(Level::Warn)
         .build();
 
-    let later = SystemTime::UNIX_EPOCH + Duration::from_secs(1);
+    let later = Timestamp::from_secs(1);
     let rebuilt = RECORD.to_builder().time(later).build();
-    assert_eq!(RECORD.time(), SystemTime::UNIX_EPOCH);
+    assert_eq!(RECORD.time(), Timestamp::UNIX_EPOCH);
     assert_eq!(rebuilt.time(), later);
     assert_eq!(rebuilt.level(), Level::Warn);
 }
 
 #[test]
 fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields() {
-    let ts = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 987_654_321);
+    let ts = Timestamp::from_nanos(1_700_000_000_987_654_321);
     let dynamic_host = String::from("127.0.0.1");
     let kvs = [
         (Key::new("host"), Value::str(&dynamic_host)),
@@ -237,7 +252,7 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
 
 #[test]
 fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors() {
-    let ts = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_700);
+    let ts = Timestamp::from_nanos(1_700_000_000_123_456_700);
     let kvs = [
         (Key::new("port"), Value::u64(8080)),
         (Key::new("raw"), Value::bytes(b"\x00\nA")),
@@ -271,7 +286,7 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
     assert_eq!(std::str::from_utf8(&direct_buf).unwrap(), expected);
     assert_eq!(direct_buf, owned_buf);
 
-    let base = RecordBuilder::new(SystemTime::UNIX_EPOCH).build();
+    let base = RecordBuilder::new(Timestamp::UNIX_EPOCH).build();
     let empty = "";
     let message = format_args!("{empty}");
     let present = base.to_builder().message(message).build();
@@ -289,7 +304,7 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
         assert_eq!(buf, format!("{expected} port=8080 env=prod").as_bytes());
     }
 
-    let file_only = RecordBuilder::new(SystemTime::UNIX_EPOCH)
+    let file_only = RecordBuilder::new(Timestamp::UNIX_EPOCH)
         .file_static("src/server/http.rs")
         .build();
     let mut buf = Vec::new();
@@ -298,7 +313,7 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
 
     // Pre-UNIX_EPOCH timestamps render as negative nanoseconds without panicking, and unset
     // location metadata is omitted cleanly without `: :0` placeholders.
-    let pre_epoch = RecordBuilder::new(SystemTime::UNIX_EPOCH - Duration::from_micros(42))
+    let pre_epoch = RecordBuilder::new(Timestamp::from_nanos(-42_000))
         .level(Level::Error)
         .message(format_args!("clock skew"))
         .build();

@@ -12,6 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use alloc::boxed::Box;
+use alloc::vec;
+use alloc::vec::Vec;
+
 use crate::append::Append;
 use crate::context::Context;
 use crate::context::ContextFields;
@@ -29,6 +33,8 @@ use crate::record::Record;
 /// # Examples
 ///
 /// ```
+/// # #[cfg(feature = "std")]
+/// # {
 /// use logforth_core::LoggerBuilder;
 /// use logforth_core::append::Filtered;
 /// use logforth_core::append::Stderr;
@@ -40,6 +46,7 @@ use crate::record::Record;
 /// let appender = WithContext::new(warnings).fields([("destination", "alerts")]);
 /// let logger = LoggerBuilder::new().append(appender).build();
 /// logforth_core::warn!(logger, "disk space low");
+/// # }
 /// ```
 #[derive(Debug)]
 pub struct WithContext {

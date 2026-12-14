@@ -12,9 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::time::Duration;
-use std::time::SystemTime;
-
 use logforth::context::Context;
 use logforth::context::ContextFields;
 use logforth::error::Error;
@@ -29,12 +26,13 @@ use logforth::layout::json::jiff::tz;
 use logforth::layout::json::jiff::tz::TimeZone;
 use logforth::record::Level;
 use logforth::record::RecordBuilder;
+use logforth::record::Timestamp;
 use tests_integration::FailingContext;
 use tests_integration::format_record;
 
 #[test]
 fn json_layout_formats_timestamps_precisions_and_location_omission() {
-    let ts = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_700);
+    let ts = Timestamp::from_nanos(1_700_000_000_123_456_700);
     let record = RecordBuilder::new(ts)
         .level(Level::Info)
         .module_path_static("app::http")
@@ -96,7 +94,7 @@ fn json_layout_formats_timestamps_precisions_and_location_omission() {
 
 #[test]
 fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
-    let ts = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let ts = Timestamp::from_secs(1_700_000_000);
     let layout = JsonLayout::new().utc().precision(0);
     let ctx = ContextFields::new([("env", "prod"), ("region", "us-east-1")]);
 
@@ -155,9 +153,9 @@ impl Context for PartialFailingContext {
 #[test]
 fn json_layout_surfaces_errors() {
     let layout = JsonLayout::new().utc();
-    let ts = SystemTime::UNIX_EPOCH;
+    let ts = Timestamp::UNIX_EPOCH;
 
-    let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);
+    let out_of_range = Timestamp::from_nanos(i128::MAX);
     let bad_ts_record = RecordBuilder::new(out_of_range)
         .message(format_args!("overflow"))
         .build();

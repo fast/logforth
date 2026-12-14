@@ -28,6 +28,7 @@ use crate::append;
 use crate::builder;
 use crate::error::Error;
 use crate::error::ErrorSink;
+use crate::error::StderrErrorSink;
 use crate::filter::Filter;
 use crate::filter::rustlog::RustLogFilterBuilder;
 use crate::layout::Layout;
@@ -167,7 +168,7 @@ pub fn testing() -> LogStarter {
 /// A single-appender preset builder for installing Logforth into the [`log`] facade.
 ///
 /// Uses [`RustLogFilterBuilder::from_default_env`] to read `RUST_LOG`, defaulting to `Error` when
-/// unset, and reports logging errors through [`StderrErrorSink`][crate::error::StderrErrorSink].
+/// unset, and reports logging errors through [`StderrErrorSink`].
 ///
 /// The default [`TextLayout`] uses [`color::stdout`] for [`stdout`] and [`color::stderr`] for
 /// [`stderr`]. When neither `NO_COLOR` nor `CLICOLOR_FORCE` decides the outcome, [`testing`]
@@ -188,7 +189,7 @@ impl LogStarter {
             append,
             use_default_filter: true,
             layout: None,
-            builder: builder(),
+            builder: builder().error_sink(StderrErrorSink::new()),
         }
     }
 
@@ -234,7 +235,7 @@ impl LogStarter {
 
     /// Configures the [`ErrorSink`] used when the preset appender fails to format or write.
     ///
-    /// Defaults to [`StderrErrorSink`][crate::error::StderrErrorSink].
+    /// Defaults to [`StderrErrorSink`].
     pub fn error_sink(mut self, error_sink: impl ErrorSink) -> Self {
         self.builder = self.builder.error_sink(error_sink);
         self

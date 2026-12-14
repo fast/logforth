@@ -14,15 +14,20 @@
 
 //! Structured log records and severity levels.
 //!
-//! Synchronous logging paths construct a borrowed [`Record`] via [`RecordBuilder::now`],
+//! Synchronous logging paths construct a borrowed [`Record`] via `RecordBuilder::now`,
 //! [`RecordBuilder::new`], or the native logging macros. Asynchronous boundaries promote a
 //! [`Record`] into a `'static + Send + Sync` [`RecordOwned`] via [`Record::to_owned`] and borrow it
 //! back through [`RecordOwned::with`].
 
-use std::borrow::Cow;
-use std::fmt;
-use std::ops;
-use std::str::FromStr;
+use alloc::borrow::Cow;
+use alloc::format;
+use alloc::string::ToString;
+use alloc::vec::Vec;
+use core::fmt;
+use core::ops;
+use core::str::FromStr;
+use core::time::Duration;
+#[cfg(feature = "std")]
 use std::time::SystemTime;
 
 use crate::error::Error;
@@ -30,12 +35,128 @@ use crate::kv;
 use crate::kv::KeyValues;
 use crate::str::RefStr;
 
+/// Signed nanoseconds relative to the Unix epoch (1970-01-01T00:00:00Z).
+///
+/// # Examples
+///
+/// ```
+/// use core::time::Duration;
+///
+/// use logforth_core::record::Timestamp;
+///
+/// let time = Timestamp::UNIX_EPOCH
+///     .checked_sub(Duration::from_nanos(1))
+///     .unwrap();
+/// assert_eq!(time.as_secs(), -1);
+/// assert_eq!(time.subsec_nanos(), 999_999_999);
+/// ```
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct Timestamp {
+    nanos: i128,
+}
+
+impl Timestamp {
+    /// The Unix epoch (1970-01-01T00:00:00Z).
+    pub const UNIX_EPOCH: Self = Self { nanos: 0 };
+
+    /// Creates a timestamp from signed nanoseconds since the Unix epoch.
+    pub const fn from_nanos(nanos: i128) -> Self {
+        Self { nanos }
+    }
+
+    /// Creates a timestamp from signed seconds since the Unix epoch.
+    pub const fn from_secs(secs: i64) -> Self {
+        Self {
+            nanos: (secs as i128) * 1_000_000_000,
+        }
+    }
+
+    /// Returns signed nanoseconds since the Unix epoch.
+    pub const fn as_nanos(self) -> i128 {
+        self.nanos
+    }
+
+    /// Returns seconds since the Unix epoch, rounded toward negative infinity.
+    pub const fn as_secs(self) -> i128 {
+        self.nanos.div_euclid(1_000_000_000)
+    }
+
+    /// Returns the nonnegative nanosecond offset within the second.
+    pub const fn subsec_nanos(self) -> u32 {
+        self.nanos.rem_euclid(1_000_000_000) as u32
+    }
+
+    /// Adds a duration, returning `None` on overflow.
+    pub const fn checked_add(self, duration: Duration) -> Option<Self> {
+        match self.nanos.checked_add(duration.as_nanos() as i128) {
+            Some(nanos) => Some(Self { nanos }),
+            None => None,
+        }
+    }
+
+    /// Subtracts a duration, returning `None` on overflow.
+    pub const fn checked_sub(self, duration: Duration) -> Option<Self> {
+        match self.nanos.checked_sub(duration.as_nanos() as i128) {
+            Some(nanos) => Some(Self { nanos }),
+            None => None,
+        }
+    }
+
+    /// Reads the system time, falling back to the Unix epoch on overflow or on
+    /// `wasm32-unknown-unknown`.
+    #[cfg(feature = "std")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "std")))]
+    pub fn now() -> Self {
+        #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+        {
+            Self::UNIX_EPOCH
+        }
+        #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+        {
+            Self::try_from(SystemTime::now()).unwrap_or(Self::UNIX_EPOCH)
+        }
+    }
+}
+
+#[cfg(feature = "std")]
+#[cfg_attr(docsrs, doc(cfg(feature = "std")))]
+impl TryFrom<SystemTime> for Timestamp {
+    type Error = Error;
+
+    fn try_from(time: SystemTime) -> Result<Self, Error> {
+        match time.duration_since(SystemTime::UNIX_EPOCH) {
+            Ok(duration) => Self::UNIX_EPOCH.checked_add(duration),
+            Err(err) => Self::UNIX_EPOCH.checked_sub(err.duration()),
+        }
+        .ok_or_else(|| Error::new("system time out of timestamp range"))
+    }
+}
+
+#[cfg(feature = "std")]
+#[cfg_attr(docsrs, doc(cfg(feature = "std")))]
+impl TryFrom<Timestamp> for SystemTime {
+    type Error = Error;
+
+    fn try_from(time: Timestamp) -> Result<Self, Error> {
+        let out_of_range = || Error::new("timestamp out of system time range");
+        let nanos = time.nanos.unsigned_abs();
+        let secs = u64::try_from(nanos / 1_000_000_000).map_err(|_| out_of_range())?;
+        let duration = Duration::new(secs, (nanos % 1_000_000_000) as u32);
+        if time.nanos < 0 {
+            Self::UNIX_EPOCH.checked_sub(duration)
+        } else {
+            Self::UNIX_EPOCH.checked_add(duration)
+        }
+        .ok_or_else(out_of_range)
+    }
+}
+
 /// A borrowed log event carrying timestamp, severity, source location, an optional formatted
 /// message, and structured key-values.
 #[derive(Clone, Debug)]
 pub struct Record<'a> {
     // the event timestamp
-    time: SystemTime,
+    time: Timestamp,
 
     // the metadata
     level: Level,
@@ -52,9 +173,9 @@ pub struct Record<'a> {
 }
 
 impl<'a> Record<'a> {
-    /// Returns the timestamp captured by [`RecordBuilder::now`] or supplied through
+    /// Returns the timestamp captured by `RecordBuilder::now` or supplied through
     /// [`RecordBuilder::new`] or [`RecordBuilder::time`].
-    pub const fn time(&self) -> SystemTime {
+    pub const fn time(&self) -> Timestamp {
         self.time
     }
 
@@ -98,10 +219,12 @@ impl<'a> Record<'a> {
 
     /// Returns the terminal filename component of [`Record::file`], if present.
     pub fn filename(&self) -> Option<&'a str> {
-        self.file()
-            .map(std::path::Path::new)
-            .and_then(std::path::Path::file_name)
-            .and_then(std::ffi::OsStr::to_str)
+        let mut parts = self
+            .file()?
+            .rsplit(['/', '\\'])
+            .skip_while(|s| s.is_empty() || *s == ".");
+        let last = parts.next()?;
+        if last == ".." { None } else { Some(last) }
     }
 
     /// Returns the 1-based source line number where the record was emitted, if set.
@@ -175,9 +298,9 @@ impl<'a> Record<'a> {
 
 /// A builder for constructing a [`Record`].
 ///
-/// Start with [`RecordBuilder::now`] for the current time or [`RecordBuilder::new`] for
-/// a supplied timestamp. Both default to [`Level::Info`] with no source location, message,
-/// or application key-values.
+/// Start with [`RecordBuilder::new`] for a supplied timestamp or, with `std`,
+/// `RecordBuilder::now` for the current time. Both default to [`Level::Info`] with no source
+/// location, message, or application key-values.
 #[derive(Debug)]
 pub struct RecordBuilder<'a> {
     record: Record<'a>,
@@ -185,7 +308,7 @@ pub struct RecordBuilder<'a> {
 
 impl<'a> RecordBuilder<'a> {
     /// Creates a builder with the supplied timestamp without reading the system clock.
-    pub const fn new(time: SystemTime) -> Self {
+    pub const fn new(time: Timestamp) -> Self {
         RecordBuilder {
             record: Record {
                 time,
@@ -201,12 +324,14 @@ impl<'a> RecordBuilder<'a> {
     }
 
     /// Creates a builder with the current system time.
+    #[cfg(feature = "std")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "std")))]
     pub fn now() -> Self {
-        Self::new(SystemTime::now())
+        Self::new(Timestamp::now())
     }
 
     /// Sets [`Record::time`].
-    pub const fn time(mut self, time: SystemTime) -> Self {
+    pub const fn time(mut self, time: Timestamp) -> Self {
         self.record.time = time;
         self
     }
@@ -281,7 +406,7 @@ impl<'a> RecordBuilder<'a> {
 #[derive(Clone, Debug)]
 pub struct RecordOwned {
     // the event timestamp
-    time: SystemTime,
+    time: Timestamp,
 
     // the metadata
     level: Level,

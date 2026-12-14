@@ -23,8 +23,9 @@
 //! Built-in implementations forward `&T`, `&mut T`, `Box<T>`, and `Arc<T>`, and compose `()` for
 //! empty context, `Option<T>`, `[T]`, `[T; N]`, and `Vec<T>` sequentially.
 
-use std::fmt;
-use std::sync::Arc;
+use alloc::boxed::Box;
+use alloc::sync::Arc;
+use core::fmt;
 
 use crate::error::Error;
 use crate::kv;
@@ -32,13 +33,27 @@ use crate::kv;
 mod fields;
 pub use self::fields::ContextFields;
 
+#[cfg(feature = "std")]
+#[cfg_attr(docsrs, doc(cfg(feature = "std")))]
 mod task_local;
+#[cfg(feature = "std")]
+#[cfg_attr(docsrs, doc(cfg(feature = "std")))]
 pub use self::task_local::TaskLocalContext;
+#[cfg(feature = "std")]
+#[cfg_attr(docsrs, doc(cfg(feature = "std")))]
 pub use self::task_local::TaskLocalFuture;
+#[cfg(feature = "std")]
+#[cfg_attr(docsrs, doc(cfg(feature = "std")))]
 pub use self::task_local::TaskLocalFutureExt;
 
+#[cfg(feature = "std")]
+#[cfg_attr(docsrs, doc(cfg(feature = "std")))]
 mod thread_local;
+#[cfg(feature = "std")]
+#[cfg_attr(docsrs, doc(cfg(feature = "std")))]
 pub use self::thread_local::ThreadLocalContext;
+#[cfg(feature = "std")]
+#[cfg_attr(docsrs, doc(cfg(feature = "std")))]
 pub use self::thread_local::ThreadLocalGuard;
 
 mod impls;

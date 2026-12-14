@@ -23,6 +23,8 @@ use logforth_core::append::Append;
 use logforth_core::append::Filtered;
 use logforth_core::append::WithContext;
 use logforth_core::builder;
+use logforth_core::clock::Clock;
+use logforth_core::clock::ZeroClock;
 use logforth_core::context::Context;
 use logforth_core::context::ContextFields;
 use logforth_core::context::ThreadLocalContext;
@@ -41,11 +43,39 @@ use logforth_core::layout::Layout;
 use logforth_core::record::Level;
 use logforth_core::record::Record;
 use logforth_core::record::RecordBuilder;
+use logforth_core::record::Timestamp;
 use tests_integration::FailingAppender;
 use tests_integration::RecordingAppender;
 use tests_integration::RecordingErrorSink;
 
 const NOOP_LOGGER: Logger = Logger::noop();
+
+#[test]
+fn native_macros_use_the_configured_logger_clock() {
+    #[derive(Debug)]
+    struct FixedClock(Timestamp);
+
+    impl Clock for FixedClock {
+        fn now(&self) -> Timestamp {
+            self.0
+        }
+    }
+
+    fn check(clock: impl Clock, expected: Timestamp) {
+        let appender = RecordingAppender::default();
+        let logger = builder().clock(clock).append(appender.clone()).build();
+        assert_eq!(logger.clock().now(), expected);
+        logforth_core::info!(logger, "event");
+        assert_eq!(
+            appender.events()[0].record.with(|record| record.time()),
+            expected
+        );
+    }
+
+    check(ZeroClock::new(), Timestamp::UNIX_EPOCH);
+    let time = Timestamp::from_nanos(-42);
+    check(FixedClock(time), time);
+}
 
 #[test]
 fn noop_and_empty_loggers_do_not_dispatch_records() {

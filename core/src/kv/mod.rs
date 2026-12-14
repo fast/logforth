@@ -24,25 +24,33 @@
 //!
 //! [`debug`] and [`display`] wrap owned values or references in [`ValueDebug`] and [`ValueDisplay`]
 //! to defer formatting until a field or message argument is rendered.
-//! [`lazy`] wraps a closure in a [`ValueLazy`] for fields or message arguments that are expensive
-//! to compute.
+//! With `std`, `lazy` wraps a closure in a `ValueLazy` for fields or message arguments that are
+//! expensive to compute.
 //!
-//! With the `serde` feature enabled, `kv::serde` wraps an owned value or reference in a
-//! [`ValueLazy`] that serializes on first access and implements [`LogValue`] when the input is
-//! `Send`. `ValueOwned::from_serde` and `ValueOwned::try_from_serde` capture snapshots immediately.
-//! Key-value carriers and views also implement `serde::Serialize` with this feature.
+//! With `std` and `serde`, `kv::serde` wraps an owned value or reference in a
+//! `ValueLazy` that serializes on first access and implements [`LogValue`] when the input is
+//! `Send`. With `serde` alone or alongside `std`, `ValueOwned::from_serde` and
+//! `ValueOwned::try_from_serde` capture snapshots immediately. Key-value carriers and views also
+//! implement `serde::Serialize` with this feature.
 //!
 //! Iteration over [`KeyValues`] and [`MapValue`] preserves insertion order, while point lookups via
 //! [`KeyValues::get`] and [`MapValue::get`] resolve duplicate keys using last-entry-wins order.
 
-use std::borrow::Borrow;
-use std::borrow::Cow;
-use std::fmt;
-use std::fmt::Write as _;
-use std::ops::Deref;
-use std::rc::Rc;
-use std::slice;
-use std::sync::Arc;
+use alloc::borrow::Borrow;
+use alloc::borrow::Cow;
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::fmt;
+use core::fmt::Write as _;
+use core::ops::Deref;
+use core::slice;
+#[cfg(feature = "std")]
 use std::sync::LazyLock;
 
 use crate::error::Error;
@@ -50,7 +58,8 @@ use crate::str::RefStr;
 
 #[cfg(feature = "serde")]
 mod value_serde;
-#[cfg(feature = "serde")]
+#[cfg(all(feature = "serde", feature = "std"))]
+#[cfg_attr(docsrs, doc(cfg(all(feature = "serde", feature = "std"))))]
 pub use self::value_serde::serde;
 
 /// Defers formatting a value or reference through [`fmt::Debug`].
@@ -99,6 +108,8 @@ pub const fn display<T: fmt::Display>(value: T) -> ValueDisplay<T> {
 /// let elapsed = kv::lazy(|| 42_u64);
 /// assert_eq!(format!("{elapsed} ms"), "42 ms");
 /// ```
+#[cfg(feature = "std")]
+#[cfg_attr(docsrs, doc(cfg(feature = "std")))]
 pub const fn lazy<T, F>(init: F) -> ValueLazy<impl FnOnce() -> ValueOwned>
 where
     F: FnOnce() -> T,
@@ -792,19 +803,17 @@ impl<'a> Value<'a> {
     /// Creates a value borrowing a lazily initialized [`ValueOwned`].
     ///
     /// Inspection dereferences the source, which can be any `Deref<Target = ValueOwned> + Sync`
-    /// type, including the [`ValueLazy`] returned by [`lazy`] with a `Send` initializer.
-    /// With the `serde` feature enabled, `kv::serde` provides a [`ValueLazy`] source for
+    /// type. With `std`, this includes `ValueLazy` from `lazy` with a `Send` initializer.
+    /// With both `std` and `serde`, `kv::serde` provides a `ValueLazy` source for
     /// `serde::Serialize + Send` inputs.
     ///
     /// # Examples
     ///
     /// ```
-    /// use std::sync::LazyLock;
-    ///
     /// use logforth_core::kv::Value;
     /// use logforth_core::kv::ValueOwned;
     ///
-    /// let lazy = LazyLock::new(|| ValueOwned::from("computed"));
+    /// let lazy = Box::new(ValueOwned::from("computed"));
     /// let value = Value::lazy_owned(&lazy);
     /// assert_eq!(value.view().to_str(), Some("computed"));
     /// ```
@@ -818,8 +827,8 @@ impl<'a> Value<'a> {
 /// Native logging macros use this trait to borrow the value in a field such as `["key" = value]`.
 /// [`debug`] and [`display`] defer formatting through [`ValueDebug`] and [`ValueDisplay`]. Both
 /// accept owned values or references and implement [`LogValue`] when the input is `Sync`.
-/// [`lazy`] creates a [`ValueLazy`] field from a `Send` initializer. With the `serde` feature
-/// enabled, `kv::serde` creates a [`ValueLazy`] field from a `serde::Serialize + Send` input,
+/// With `std`, `lazy` creates a `ValueLazy` field from a `Send` initializer. With the `serde`
+/// feature enabled, `kv::serde` creates a `ValueLazy` field from a `serde::Serialize + Send` input,
 /// including a shared reference to a serializable `Sync` value.
 ///
 /// Custom implementations can expose a scalar with [`Value::str`] or [`Value::u64`], borrow a
@@ -907,18 +916,18 @@ impl_scalar_log_value!(usize, |v| Value::u64(v as u64));
 impl_scalar_log_value!(f32, |v| Value::f64(f64::from(v)));
 impl_scalar_log_value!(f64, |v| Value::f64(v));
 
-impl_scalar_log_value!(std::num::NonZeroI8, |v| Value::i64(i64::from(v.get())));
-impl_scalar_log_value!(std::num::NonZeroI16, |v| Value::i64(i64::from(v.get())));
-impl_scalar_log_value!(std::num::NonZeroI32, |v| Value::i64(i64::from(v.get())));
-impl_scalar_log_value!(std::num::NonZeroI64, |v| Value::i64(v.get()));
-impl_scalar_log_value!(std::num::NonZeroI128, |v| Value::i128(v.get()));
-impl_scalar_log_value!(std::num::NonZeroIsize, |v| Value::i64(v.get() as i64));
-impl_scalar_log_value!(std::num::NonZeroU8, |v| Value::u64(u64::from(v.get())));
-impl_scalar_log_value!(std::num::NonZeroU16, |v| Value::u64(u64::from(v.get())));
-impl_scalar_log_value!(std::num::NonZeroU32, |v| Value::u64(u64::from(v.get())));
-impl_scalar_log_value!(std::num::NonZeroU64, |v| Value::u64(v.get()));
-impl_scalar_log_value!(std::num::NonZeroU128, |v| Value::u128(v.get()));
-impl_scalar_log_value!(std::num::NonZeroUsize, |v| Value::u64(v.get() as u64));
+impl_scalar_log_value!(core::num::NonZeroI8, |v| Value::i64(i64::from(v.get())));
+impl_scalar_log_value!(core::num::NonZeroI16, |v| Value::i64(i64::from(v.get())));
+impl_scalar_log_value!(core::num::NonZeroI32, |v| Value::i64(i64::from(v.get())));
+impl_scalar_log_value!(core::num::NonZeroI64, |v| Value::i64(v.get()));
+impl_scalar_log_value!(core::num::NonZeroI128, |v| Value::i128(v.get()));
+impl_scalar_log_value!(core::num::NonZeroIsize, |v| Value::i64(v.get() as i64));
+impl_scalar_log_value!(core::num::NonZeroU8, |v| Value::u64(u64::from(v.get())));
+impl_scalar_log_value!(core::num::NonZeroU16, |v| Value::u64(u64::from(v.get())));
+impl_scalar_log_value!(core::num::NonZeroU32, |v| Value::u64(u64::from(v.get())));
+impl_scalar_log_value!(core::num::NonZeroU64, |v| Value::u64(v.get()));
+impl_scalar_log_value!(core::num::NonZeroU128, |v| Value::u128(v.get()));
+impl_scalar_log_value!(core::num::NonZeroUsize, |v| Value::u64(v.get() as u64));
 
 impl LogValue for str {
     fn log_value(&self) -> Value<'_> {
@@ -1056,18 +1065,18 @@ impl_value_owned_from!(u128, |v| Self::u128(v));
 impl_value_owned_from!(usize, |v| Self::u64(v as u64));
 impl_value_owned_from!(f32, |v| Self::f64(f64::from(v)));
 impl_value_owned_from!(f64, |v| Self::f64(v));
-impl_value_owned_from!(std::num::NonZeroI8, |v| Self::i64(i64::from(v.get())));
-impl_value_owned_from!(std::num::NonZeroI16, |v| Self::i64(i64::from(v.get())));
-impl_value_owned_from!(std::num::NonZeroI32, |v| Self::i64(i64::from(v.get())));
-impl_value_owned_from!(std::num::NonZeroI64, |v| Self::i64(v.get()));
-impl_value_owned_from!(std::num::NonZeroI128, |v| Self::i128(v.get()));
-impl_value_owned_from!(std::num::NonZeroIsize, |v| Self::i64(v.get() as i64));
-impl_value_owned_from!(std::num::NonZeroU8, |v| Self::u64(u64::from(v.get())));
-impl_value_owned_from!(std::num::NonZeroU16, |v| Self::u64(u64::from(v.get())));
-impl_value_owned_from!(std::num::NonZeroU32, |v| Self::u64(u64::from(v.get())));
-impl_value_owned_from!(std::num::NonZeroU64, |v| Self::u64(v.get()));
-impl_value_owned_from!(std::num::NonZeroU128, |v| Self::u128(v.get()));
-impl_value_owned_from!(std::num::NonZeroUsize, |v| Self::u64(v.get() as u64));
+impl_value_owned_from!(core::num::NonZeroI8, |v| Self::i64(i64::from(v.get())));
+impl_value_owned_from!(core::num::NonZeroI16, |v| Self::i64(i64::from(v.get())));
+impl_value_owned_from!(core::num::NonZeroI32, |v| Self::i64(i64::from(v.get())));
+impl_value_owned_from!(core::num::NonZeroI64, |v| Self::i64(v.get()));
+impl_value_owned_from!(core::num::NonZeroI128, |v| Self::i128(v.get()));
+impl_value_owned_from!(core::num::NonZeroIsize, |v| Self::i64(v.get() as i64));
+impl_value_owned_from!(core::num::NonZeroU8, |v| Self::u64(u64::from(v.get())));
+impl_value_owned_from!(core::num::NonZeroU16, |v| Self::u64(u64::from(v.get())));
+impl_value_owned_from!(core::num::NonZeroU32, |v| Self::u64(u64::from(v.get())));
+impl_value_owned_from!(core::num::NonZeroU64, |v| Self::u64(v.get()));
+impl_value_owned_from!(core::num::NonZeroU128, |v| Self::u128(v.get()));
+impl_value_owned_from!(core::num::NonZeroUsize, |v| Self::u64(v.get() as u64));
 impl_value_owned_from!(String, |v| Self::str(v));
 impl_value_owned_from!(&'static str, |v| Self::str(v));
 impl_value_owned_from!(Cow<'static, str>, |v| Self::str(v));
@@ -1292,8 +1301,12 @@ impl<T: fmt::Display> serde::Serialize for ValueDisplay<T> {
 ///
 /// If the initializer panics, the instance is poisoned and subsequent accesses to its snapshot
 /// panic.
+#[cfg(feature = "std")]
+#[cfg_attr(docsrs, doc(cfg(feature = "std")))]
 pub struct ValueLazy<F = fn() -> ValueOwned>(LazyLock<ValueOwned, F>);
 
+#[cfg(feature = "std")]
+#[cfg_attr(docsrs, doc(cfg(feature = "std")))]
 impl<F: FnOnce() -> ValueOwned> ValueLazy<F> {
     /// Creates a value that runs `init` when its snapshot is first accessed.
     ///
@@ -1311,6 +1324,8 @@ impl<F: FnOnce() -> ValueOwned> ValueLazy<F> {
     }
 }
 
+#[cfg(feature = "std")]
+#[cfg_attr(docsrs, doc(cfg(feature = "std")))]
 impl<F: FnOnce() -> ValueOwned> Deref for ValueLazy<F> {
     type Target = ValueOwned;
 
@@ -1319,18 +1334,24 @@ impl<F: FnOnce() -> ValueOwned> Deref for ValueLazy<F> {
     }
 }
 
+#[cfg(feature = "std")]
+#[cfg_attr(docsrs, doc(cfg(feature = "std")))]
 impl<F> fmt::Debug for ValueLazy<F> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_tuple("ValueLazy").field(&self.0).finish()
     }
 }
 
+#[cfg(feature = "std")]
+#[cfg_attr(docsrs, doc(cfg(feature = "std")))]
 impl<F: FnOnce() -> ValueOwned> fmt::Display for ValueLazy<F> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Display::fmt(&self.view(), f)
     }
 }
 
+#[cfg(feature = "std")]
+#[cfg_attr(docsrs, doc(cfg(feature = "std")))]
 impl<F: FnOnce() -> ValueOwned + Send> LogValue for ValueLazy<F> {
     fn log_value(&self) -> Value<'_> {
         Value::lazy_owned(self)
@@ -1338,6 +1359,8 @@ impl<F: FnOnce() -> ValueOwned + Send> LogValue for ValueLazy<F> {
 }
 
 #[cfg(feature = "serde")]
+#[cfg(feature = "std")]
+#[cfg_attr(docsrs, doc(cfg(feature = "std")))]
 impl<F: FnOnce() -> ValueOwned> serde::Serialize for ValueLazy<F> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         self.view().serialize(serializer)

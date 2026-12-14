@@ -17,9 +17,10 @@
 //! Operational failures inside a [`Logger`](crate::Logger) are wrapped with stage context and
 //! delivered to the configured [`ErrorSink`].
 
-use std::borrow::Cow;
-use std::error::Error as _;
-use std::fmt;
+use alloc::borrow::Cow;
+use alloc::boxed::Box;
+use core::error::Error as _;
+use core::fmt;
 
 mod black_hole;
 pub use self::black_hole::BlackHoleErrorSink;
@@ -27,7 +28,11 @@ pub use self::black_hole::BlackHoleErrorSink;
 mod sink;
 pub use self::sink::ErrorSink;
 
+#[cfg(feature = "std")]
+#[cfg_attr(docsrs, doc(cfg(feature = "std")))]
 mod stderr;
+#[cfg(feature = "std")]
+#[cfg_attr(docsrs, doc(cfg(feature = "std")))]
 pub use self::stderr::StderrErrorSink;
 
 /// An error returned or reported by Logforth components.
@@ -40,7 +45,7 @@ pub struct Error {
 
 struct ErrorState {
     message: Cow<'static, str>,
-    source: Option<Box<dyn std::error::Error + Send + Sync + 'static>>,
+    source: Option<Box<dyn core::error::Error + Send + Sync + 'static>>,
 }
 
 impl Error {
@@ -62,7 +67,7 @@ impl Error {
     /// Attaches `src` as the underlying causal error, replacing any previously attached source.
     pub fn with_source(
         mut self,
-        src: impl Into<Box<dyn std::error::Error + Send + Sync + 'static>>,
+        src: impl Into<Box<dyn core::error::Error + Send + Sync + 'static>>,
     ) -> Self {
         self.state.source = Some(src.into());
         self
@@ -112,11 +117,11 @@ impl fmt::Debug for Error {
     }
 }
 
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+impl core::error::Error for Error {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         self.state
             .source
             .as_deref()
-            .map(|err| err as &(dyn std::error::Error + 'static))
+            .map(|err| err as &(dyn core::error::Error + 'static))
     }
 }

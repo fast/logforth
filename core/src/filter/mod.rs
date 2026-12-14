@@ -20,8 +20,9 @@
 //! appenders also evaluate [`Filter::level_hint`] across [`Level::ALL`] during configuration
 //! to skip disabled levels before a record is built.
 
-use std::fmt;
-use std::sync::Arc;
+use alloc::boxed::Box;
+use alloc::sync::Arc;
+use core::fmt;
 
 use crate::context::Context;
 use crate::record::Level;

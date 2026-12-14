@@ -228,7 +228,9 @@ impl OpenTelemetryLog {
 impl Append for OpenTelemetryLog {
     fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
         let mut log_record = self.logger.create_log_record();
-        log_record.set_timestamp(record.time());
+        let timestamp = SystemTime::try_from(record.time())
+            .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
+        log_record.set_timestamp(timestamp);
         log_record.set_observed_timestamp(SystemTime::now());
         log_record.set_severity_number(log_level_to_otel_severity(record.level()));
         log_record.set_severity_text(record.level().name());

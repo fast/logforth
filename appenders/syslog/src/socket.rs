@@ -291,11 +291,12 @@ impl Append for SocketSyslog {
         };
 
         let severity = log_level_to_syslog_severity(record.level());
+        let time = std::time::SystemTime::try_from(record.time())
+            .map_err(|err| Error::new("failed to format syslog message").with_source(err))?;
         let mut wire_buf = Vec::with_capacity(256);
         match &self.format {
             SyslogFormat::Rfc3164(timezone) => {
-                let time = record.time();
-                let ts = Timestamp::try_from(time).map_err(|err| {
+                let ts = Timestamp::from_nanosecond(record.time().as_nanos()).map_err(|err| {
                     Error::new("failed to format syslog message").with_source(err)
                 })?;
                 let offset = UtcOffset::from_seconds(timezone.to_offset(ts).seconds())
@@ -313,7 +314,7 @@ impl Append for SocketSyslog {
                 &mut wire_buf,
                 &self.header,
                 severity,
-                record.time(),
+                time,
                 None,
                 &[],
                 message,

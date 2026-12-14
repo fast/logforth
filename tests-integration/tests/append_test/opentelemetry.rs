@@ -48,6 +48,7 @@ use logforth::layout::json::JsonLayout;
 use logforth::record::Level;
 use logforth::record::Record;
 use logforth::record::RecordBuilder;
+use logforth::record::Timestamp;
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::logs::SdkLoggerProvider;
 
@@ -78,7 +79,7 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
     let historical_time = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let before = SystemTime::now();
 
-    let custom_record = RecordBuilder::new(historical_time)
+    let custom_record = RecordBuilder::new(Timestamp::try_from(historical_time).unwrap())
         .level(Level::Info3)
         .module_path_static("app::billing")
         .file_static("src/billing.rs")

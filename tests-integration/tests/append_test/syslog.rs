@@ -20,7 +20,6 @@ use std::net::TcpListener;
 use std::net::UdpSocket;
 use std::sync::mpsc;
 use std::time::Duration;
-use std::time::UNIX_EPOCH;
 
 use logforth::Logger;
 use logforth::LoggerBuilder;
@@ -40,6 +39,7 @@ use logforth::layout::json::JsonLayout;
 use logforth::record::Level;
 use logforth::record::Record;
 use logforth::record::RecordBuilder;
+use logforth::record::Timestamp;
 
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
 
@@ -83,7 +83,7 @@ fn syslog_udp_formats_rfc3164_and_rfc5424_across_severity_bands() {
         let pri = (16 << 3) | code;
         appender
             .append(
-                &RecordBuilder::new(UNIX_EPOCH)
+                &RecordBuilder::new(Timestamp::UNIX_EPOCH)
                     .level(level)
                     .message(format_args!("lvl-msg"))
                     .build(),
@@ -113,7 +113,7 @@ fn syslog_udp_formats_rfc3164_and_rfc5424_across_severity_bands() {
             .build();
         appender
             .append(
-                &RecordBuilder::new(UNIX_EPOCH + Duration::from_micros(123456))
+                &RecordBuilder::new(Timestamp::from_nanos(123_456_000))
                     .level(Level::Info)
                     .message(format_args!("rfc5424-body"))
                     .build(),
@@ -266,7 +266,7 @@ fn tls_delivers_octet_counted_rfc5424_records_and_wraps_handshake_errors() {
         .unwrap()
         .header(billing_header())
         .build();
-    let record = RecordBuilder::new(UNIX_EPOCH)
+    let record = RecordBuilder::new(Timestamp::UNIX_EPOCH)
         .level(Level::Info)
         .message(format_args!("audit\ncomplete"))
         .build();

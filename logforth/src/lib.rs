@@ -72,6 +72,7 @@
 //! | Module               | Purpose                                                                       |
 //! | :------------------- | :---------------------------------------------------------------------------- |
 //! | [`record`]           | Log records, metadata, and severity levels.                                   |
+//! | [`clock`]            | Timestamp sources for log records.                                            |
 //! | [`kv`]               | Structured key-value fields.                                                  |
 //! | [`filter`]           | Filters that select records for a pipeline or an appender.                    |
 //! | [`context`]          | Context attached to records.                                                  |
@@ -110,6 +111,7 @@
 pub use logforth_core::Logger;
 pub use logforth_core::LoggerBuilder;
 pub use logforth_core::builder;
+pub use logforth_core::clock;
 pub use logforth_core::debug;
 pub use logforth_core::error;
 pub use logforth_core::fatal;

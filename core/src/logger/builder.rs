@@ -12,14 +12,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::sync::Arc;
+use alloc::boxed::Box;
+use alloc::sync::Arc;
+use alloc::vec;
+use alloc::vec::Vec;
 
 use crate::Logger;
 use crate::append::Append;
+use crate::clock::Clock;
 use crate::context::Context;
 use crate::context::ContextFields;
+use crate::error::BlackHoleErrorSink;
 use crate::error::ErrorSink;
-use crate::error::StderrErrorSink;
 use crate::filter::Filter;
 use crate::kv::KeyOwned;
 use crate::kv::ValueOwned;
@@ -37,6 +41,8 @@ pub fn builder() -> LoggerBuilder {
 /// # Examples
 ///
 /// ```
+/// # #[cfg(feature = "std")]
+/// # {
 /// use logforth_core::LoggerBuilder;
 /// use logforth_core::append::Stdout;
 /// use logforth_core::filter::LevelFilter;
@@ -47,6 +53,7 @@ pub fn builder() -> LoggerBuilder {
 ///     .append(Stdout::new())
 ///     .build();
 /// assert!(!logger.level_mask().contains(Level::Debug));
+/// # }
 /// ```
 #[must_use = "call `build` to construct a logger instance"]
 #[derive(Debug)]
@@ -55,6 +62,7 @@ pub struct LoggerBuilder {
     contexts: Vec<Arc<dyn Context>>,
     appends: Vec<Box<dyn Append>>,
     error_sink: Box<dyn ErrorSink>,
+    clock: Option<Box<dyn Clock>>,
 }
 
 impl Default for LoggerBuilder {
@@ -64,13 +72,14 @@ impl Default for LoggerBuilder {
 }
 
 impl LoggerBuilder {
-    /// Creates an empty pipeline builder with [`StderrErrorSink`] as the error sink.
+    /// Creates an empty pipeline builder with [`BlackHoleErrorSink`] as the error sink.
     pub fn new() -> Self {
         Self {
             filters: vec![],
             contexts: vec![],
             appends: vec![],
-            error_sink: Box::new(StderrErrorSink::new()),
+            error_sink: Box::new(BlackHoleErrorSink::new()),
+            clock: None,
         }
     }
 
@@ -108,6 +117,14 @@ impl LoggerBuilder {
         self
     }
 
+    /// Sets the clock used by native logging macros.
+    ///
+    /// Defaults to the system clock with `std` and the Unix epoch otherwise.
+    pub fn clock(mut self, clock: impl Clock) -> Self {
+        self.clock = Some(Box::new(clock));
+        self
+    }
+
     /// Sets the [`ErrorSink`] for append failures.
     pub fn error_sink(mut self, error_sink: impl ErrorSink) -> Self {
         self.error_sink = Box::new(error_sink);
@@ -117,6 +134,12 @@ impl LoggerBuilder {
     /// Builds the logger, returning [`Logger::noop`] when no appenders are registered or no levels
     /// are enabled.
     pub fn build(self) -> Logger {
-        Logger::new(self.filters, self.contexts, self.appends, self.error_sink)
+        Logger::new(
+            self.filters,
+            self.contexts,
+            self.appends,
+            self.error_sink,
+            self.clock,
+        )
     }
 }

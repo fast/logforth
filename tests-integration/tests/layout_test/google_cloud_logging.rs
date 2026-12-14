@@ -12,9 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::time::Duration;
-use std::time::SystemTime;
-
 use logforth::context::Context;
 use logforth::context::ContextFields;
 use logforth::kv::Key;
@@ -23,6 +20,7 @@ use logforth::layout::Layout;
 use logforth::layout::google_cloud_logging::GoogleCloudLoggingLayout;
 use logforth::record::Level;
 use logforth::record::RecordBuilder;
+use logforth::record::Timestamp;
 use serde_json::json;
 use tests_integration::FailingContext;
 use tests_integration::format_record;
@@ -30,7 +28,7 @@ use tests_integration::format_record;
 #[test]
 fn gcl_layout_maps_severity_bands_omits_empty_source_location_and_preserves_prefix() {
     let layout = GoogleCloudLoggingLayout::new();
-    let ts = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_700);
+    let ts = Timestamp::from_nanos(1_700_000_000_123_456_700);
 
     for (level, expected_severity) in [
         (Level::Trace, "DEBUG"),
@@ -83,7 +81,7 @@ fn gcl_layout_maps_severity_bands_omits_empty_source_location_and_preserves_pref
 
 #[test]
 fn gcl_layout_routes_traces_stringifies_labels_overrides_context_and_preserves_128bit_numbers() {
-    let ts = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let ts = Timestamp::from_secs(1_700_000_000);
     let base_ctx = ContextFields::new([
         ("trace_id", "0123456789abcdef0123456789abcdef"),
         ("span_id", "0011223344556677"),
@@ -158,7 +156,7 @@ fn gcl_layout_extracts_trace_fields_only_from_context() {
         ),
         (Key::new("trace_flags"), Value::static_str("00")),
     ];
-    let record = RecordBuilder::new(SystemTime::UNIX_EPOCH)
+    let record = RecordBuilder::new(Timestamp::UNIX_EPOCH)
         .level(Level::Info)
         .message(format_args!("event"))
         .key_values(&kvs[..])
@@ -184,7 +182,7 @@ fn gcl_layout_extracts_trace_fields_only_from_context() {
 #[test]
 fn gcl_layout_routes_context_fields_after_invalid_id_overrides() {
     let layout = GoogleCloudLoggingLayout::new().trace_project_id("demo");
-    let record = RecordBuilder::new(SystemTime::UNIX_EPOCH)
+    let record = RecordBuilder::new(Timestamp::UNIX_EPOCH)
         .level(Level::Info)
         .message(format_args!("event"))
         .build();
@@ -226,7 +224,7 @@ fn gcl_layout_routes_context_fields_after_invalid_id_overrides() {
 #[test]
 fn gcl_layout_surfaces_errors() {
     let layout = GoogleCloudLoggingLayout::new();
-    let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);
+    let out_of_range = Timestamp::from_nanos(i128::MAX);
     let bad_ts_record = RecordBuilder::new(out_of_range)
         .message(format_args!("overflow"))
         .build();
@@ -236,7 +234,7 @@ fn gcl_layout_surfaces_errors() {
     assert!(buf.starts_with(b"untouched"));
     buf.truncate(b"untouched".len());
 
-    let valid_record = RecordBuilder::new(SystemTime::UNIX_EPOCH)
+    let valid_record = RecordBuilder::new(Timestamp::UNIX_EPOCH)
         .message(format_args!("ok"))
         .build();
     let ctx_err = layout

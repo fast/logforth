@@ -12,11 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::fmt;
-use std::fmt::Write as _;
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec::Vec;
+use core::fmt;
+use core::fmt::Write as _;
 
 use crate::error::Error;
 use crate::kv::KeyOwned;
+#[cfg(feature = "std")]
 use crate::kv::ValueLazy;
 use crate::kv::ValueOwned;
 use crate::kv::ValueOwnedState;
@@ -82,6 +88,8 @@ impl ValueOwned {
 /// let field = kv::serde([2, 3]);
 /// assert_eq!(field.to_string(), "[2, 3]");
 /// ```
+#[cfg(all(feature = "serde", feature = "std"))]
+#[cfg_attr(docsrs, doc(cfg(all(feature = "serde", feature = "std"))))]
 pub const fn serde<T: serde::Serialize>(value: T) -> ValueLazy<impl FnOnce() -> ValueOwned> {
     ValueLazy::new(move || ValueOwned::from_serde(&value))
 }
@@ -95,7 +103,7 @@ impl fmt::Display for ValueError {
     }
 }
 
-impl std::error::Error for ValueError {}
+impl core::error::Error for ValueError {}
 
 impl serde::ser::Error for ValueError {
     fn custom<T: fmt::Display>(msg: T) -> Self {

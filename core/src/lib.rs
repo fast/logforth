@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#![no_std]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(missing_docs)]
 
@@ -20,7 +21,7 @@
 //! `logforth-core` defines the foundational contracts shared across the Logforth ecosystem with
 //! zero mandatory third-party dependencies: explicit [`Logger`] channels,
 //! [`Record`](record::Record) metadata and messages, [`kv`] structured fields, native logging
-//! macros, and the five extension traits ([`filter::Filter`], [`context::Context`],
+//! macros, and extension traits ([`clock::Clock`], [`filter::Filter`], [`context::Context`],
 //! [`layout::Layout`], [`append::Append`], and [`error::ErrorSink`]).
 //!
 //! Most applications can use the `logforth` facade crate, which re-exports this crate alongside
@@ -28,12 +29,18 @@
 //! directly when implementing an extension trait, accepting an injected [`Logger`] in a library, or
 //! assembling split `logforth-*` crates explicitly.
 //!
+//! Disable the default `std` feature to use this crate with `alloc` alone. Logging macros use
+//! the system clock with `std` and the Unix epoch otherwise, unless [`LoggerBuilder::clock`] is
+//! set.
+//!
 //! # Getting started
 //!
 //! Configure pipeline-wide filters and contexts on [`LoggerBuilder`], then derive a handle
 //! to attach request fields to every event it emits:
 //!
 //! ```
+//! # #[cfg(feature = "std")]
+//! # {
 //! use logforth_core::Logger;
 //! use logforth_core::LoggerBuilder;
 //! use logforth_core::append;
@@ -53,6 +60,7 @@
 //! // Libraries can default to a zero-allocation no-op logger when none is supplied:
 //! const NOOP: Logger = Logger::noop();
 //! logforth_core::debug!(NOOP, "discarded without allocation");
+//! # }
 //! ```
 //!
 //! # API map
@@ -64,10 +72,10 @@
 //! | Records     | [`record::Record`], [`record::RecordBuilder`], [`record::RecordOwned`], [`record::Level`], [`record::LevelMask`]                | Represent borrowed log events, owned cross-thread snapshots, and 24 severities.      |
 //! | Key-values  | [`kv::Key`], [`kv::Value`], [`kv::LogValue`], [`kv::ValueView`], [`kv::ValueOwned`], [`kv::Visitor`]                            | Capture borrowed or owned structured scalars, byte slices, lists, and maps.          |
 //! | Filtering   | [`filter::Filter`], [`filter::FilterResult`], [`filter::LevelHint`], [`filter::LevelFilter`], [`append::Filtered`]              | Skip disabled levels before building a record and evaluate per-record filter chains. |
-//! | Context     | [`context::Context`], [`context::ContextFields`], [`context::ThreadLocalContext`], [`context::TaskLocalContext`], [`append::WithContext`] | Enrich records with owned, thread-local, task-local, or composite key-values.        |
+//! | Context     | [`context::Context`], [`context::ContextFields`], `context::ThreadLocalContext`, `context::TaskLocalContext`, [`append::WithContext`] | Enrich records with owned, thread-local, task-local, or composite key-values.        |
 //! | Formatting  | [`layout::Layout`], [`layout::PlainTextLayout`]                                                                                 | Append formatted record bytes into reusable caller buffers without framing newlines. |
-//! | Appending   | [`append::Append`], [`append::Stdout`], [`append::Stderr`], [`append::Testing`]                                                 | Deliver structured records or formatted byte streams to output destinations.         |
-//! | Errors      | [`error::Error`], [`error::ErrorSink`], [`error::StderrErrorSink`], [`error::BlackHoleErrorSink`]                               | Propagate operational errors into best-effort terminal sinks without panic.          |
+//! | Appending   | [`append::Append`], `append::Stdout`, `append::Stderr`, `append::Testing`                                                 | Deliver structured records or formatted byte streams to output destinations.         |
+//! | Errors      | [`error::Error`], [`error::ErrorSink`], `error::StderrErrorSink`, [`error::BlackHoleErrorSink`]                               | Propagate operational errors into best-effort terminal sinks without panic.          |
 //!
 //! The logging macros preserve string literal values in key-values across owned snapshots. Use
 //! [`kv::Value::static_str`] to preserve a static string supplied by name.
@@ -85,7 +93,12 @@
 //!   [`error::Error`] and route to the active [`error::ErrorSink`] rather than crashing the host
 //!   application.
 
+extern crate alloc;
+#[cfg(feature = "std")]
+extern crate std;
+
 pub mod append;
+pub mod clock;
 pub mod context;
 pub mod error;
 pub mod filter;

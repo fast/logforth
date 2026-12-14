@@ -60,7 +60,6 @@ use std::fmt::Write;
 use anstyle::AnsiColor;
 use anstyle::Color;
 use anstyle::Style;
-use jiff::Timestamp;
 use jiff::fmt::temporal::DateTimePrinter;
 use jiff::tz::TimeZone;
 use logforth_core::context::Context;
@@ -109,7 +108,7 @@ pub mod color;
 /// # Errors
 ///
 /// [`Layout::format`] returns an [`Error`] if timestamps are enabled and [`Record::time`] is
-/// outside the range of [`Timestamp`], if formatting fails, or if visiting key-values or
+/// outside the range of [`jiff::Timestamp`], if formatting fails, or if visiting key-values or
 /// context fields fails.
 ///
 /// # Examples
@@ -291,7 +290,7 @@ impl TextLayout {
 impl Layout for TextLayout {
     fn format(&self, record: &Record, ctx: &dyn Context, buf: &mut Vec<u8>) -> Result<(), Error> {
         if !self.no_timestamp {
-            let ts = Timestamp::try_from(record.time())
+            let ts = jiff::Timestamp::from_nanosecond(record.time().as_nanos())
                 .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
             let printer = DateTimePrinter::new().precision(Some(self.precision));
             match &self.timezone {

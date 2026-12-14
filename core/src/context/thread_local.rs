@@ -12,8 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::cell::RefCell;
-use std::marker::PhantomData;
+use alloc::boxed::Box;
+use alloc::vec::Vec;
+use core::cell::RefCell;
+use core::marker::PhantomData;
 
 use crate::context::Context;
 use crate::error::Error;
@@ -40,7 +42,7 @@ impl ThreadLocalState {
     }
 }
 
-thread_local! {
+std::thread_local! {
     static THREAD_LOCAL_STATE: RefCell<ThreadLocalState> = const { RefCell::new(ThreadLocalState::new()) };
 }
 

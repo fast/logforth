@@ -271,7 +271,7 @@ struct RecordLine<'a> {
 
 impl Layout for GoogleCloudLoggingLayout {
     fn format(&self, record: &Record, ctx: &dyn Context, buf: &mut Vec<u8>) -> Result<(), Error> {
-        let timestamp = jiff::Timestamp::try_from(record.time())
+        let timestamp = jiff::Timestamp::from_nanosecond(record.time().as_nanos())
             .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
 
         let mut labels = BTreeMap::new();

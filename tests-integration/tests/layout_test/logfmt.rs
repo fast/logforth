@@ -12,9 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::time::Duration;
-use std::time::SystemTime;
-
 use logforth::context::ContextFields;
 use logforth::kv::Key;
 use logforth::kv::Value;
@@ -24,12 +21,13 @@ use logforth::layout::logfmt::jiff::tz;
 use logforth::layout::logfmt::jiff::tz::TimeZone;
 use logforth::record::Level;
 use logforth::record::RecordBuilder;
+use logforth::record::Timestamp;
 use tests_integration::FailingContext;
 use tests_integration::format_record;
 
 #[test]
 fn logfmt_layout_formats_timestamps_precisions_and_location_omission() {
-    let ts = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_700);
+    let ts = Timestamp::from_nanos(1_700_000_000_123_456_700);
     let record = RecordBuilder::new(ts)
         .level(Level::Info)
         .module_path_static("app::http")
@@ -102,7 +100,7 @@ fn logfmt_layout_formats_timestamps_precisions_and_location_omission() {
 
 #[test]
 fn logfmt_layout_maps_record_values_and_context() {
-    let ts = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let ts = Timestamp::from_secs(1_700_000_000);
     let layout = LogfmtLayout::new().utc().precision(0);
     let ctx = ContextFields::new([("env", "prod")]);
 
@@ -138,7 +136,7 @@ fn logfmt_layout_maps_record_values_and_context() {
 #[test]
 fn logfmt_layout_rejects_empty_keys_and_surfaces_timestamp_and_context_errors() {
     let layout = LogfmtLayout::new().utc();
-    let ts = SystemTime::UNIX_EPOCH;
+    let ts = Timestamp::UNIX_EPOCH;
 
     let mut buf = b"untouched".to_vec();
     let kvs = [(Key::new(" = "), Value::u64(1))];
@@ -150,7 +148,7 @@ fn logfmt_layout_rejects_empty_keys_and_surfaces_timestamp_and_context_errors() 
     assert!(buf.starts_with(b"untouched"));
     buf.truncate(b"untouched".len());
 
-    let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);
+    let out_of_range = Timestamp::from_nanos(i128::MAX);
     let bad_ts_record = RecordBuilder::new(out_of_range)
         .message(format_args!("overflow"))
         .build();

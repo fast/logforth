@@ -12,6 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use alloc::boxed::Box;
+use alloc::vec;
+use alloc::vec::Vec;
+
 use crate::append::Append;
 use crate::context::Context;
 use crate::error::Error;
@@ -31,6 +35,8 @@ use crate::record::Record;
 /// Select warnings and more severe records for one appender:
 ///
 /// ```
+/// # #[cfg(feature = "std")]
+/// # {
 /// use logforth_core::LoggerBuilder;
 /// use logforth_core::append::Filtered;
 /// use logforth_core::append::Stderr;
@@ -40,11 +46,14 @@ use crate::record::Record;
 /// let warnings = Filtered::new(Stderr::new()).filter(LevelFilter::MoreSevereEqual(Level::Warn));
 /// let logger = LoggerBuilder::new().append(warnings).build();
 /// assert!(!logger.level_mask().contains(Level::Info));
+/// # }
 /// ```
 ///
 /// Combine two thresholds to select a range of levels:
 ///
 /// ```
+/// # #[cfg(feature = "std")]
+/// # {
 /// use logforth_core::LoggerBuilder;
 /// use logforth_core::append::Filtered;
 /// use logforth_core::append::Stdout;
@@ -57,6 +66,7 @@ use crate::record::Record;
 /// let logger = LoggerBuilder::new().append(appender).build();
 /// assert!(logger.level_mask().contains(Level::Warn));
 /// assert!(!logger.level_mask().contains(Level::Error));
+/// # }
 /// ```
 #[derive(Debug)]
 pub struct Filtered {
