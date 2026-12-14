@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! How to coordinate multiple channel `Logger`s over shared appenders with a shutdown guard?
+//! How to share an async pipeline across process-global channels with graceful shutdown?
 //!
 //! Build the appenders once, share `Clone` or `Arc` handles across channels, and return the
 //! `AsyncGuard` to `main`. Dropping the guard when `main` exits drains pending records and joins
