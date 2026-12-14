@@ -1,0 +1,11 @@
+error: no rules expected `key`
+  --> tests/macro_ui/non_literal_key.rs:18:35
+   |
+18 |     logforth_core::info!(logger, [key = 1], "msg");
+   |                                   ^^^ no rules expected this token in macro call
+   |
+note: while trying to match `]`
+  --> $WORKSPACE/core/src/macros.rs
+   |
+   |     (@fields [$($key:literal = $value:expr),* $(,)?]) => {
+   |                                                    ^

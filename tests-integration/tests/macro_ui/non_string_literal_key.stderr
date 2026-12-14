@@ -1,0 +1,14 @@
+error[E0308]: mismatched types
+  --> tests/macro_ui/non_string_literal_key.rs:17:35
+   |
+17 |     logforth_core::info!(logger, [123 = "v"], "msg");
+   |     ------------------------------^^^---------------
+   |     |                             |
+   |     |                             expected `&str`, found integer
+   |     arguments to this function are incorrect
+   |
+note: associated function defined here
+  --> $WORKSPACE/core/src/kv/mod.rs
+   |
+   |     pub const fn new(k: &'static str) -> Key<'static> {
+   |                  ^^^

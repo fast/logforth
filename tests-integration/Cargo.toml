@@ -48,6 +48,7 @@ opentelemetry_sdk = { workspace = true, features = ["logs", "testing"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
+trybuild = { workspace = true }
 
 [target.'cfg(unix)'.dev-dependencies]
 libc = { workspace = true }
