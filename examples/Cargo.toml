@@ -44,12 +44,16 @@ name = "library_logger"
 path = "src/library_logger.rs"
 
 [[example]]
-name = "multi_logger_pipeline"
-path = "src/multi_logger_pipeline.rs"
+name = "rustlog_filter"
+path = "src/rustlog_filter.rs"
 
 [[example]]
-name = "per_module_logger"
-path = "src/per_module_logger.rs"
+name = "channel_loggers"
+path = "src/channel_loggers.rs"
+
+[[example]]
+name = "async_shutdown_pipeline"
+path = "src/async_shutdown_pipeline.rs"
 
 [[example]]
 name = "log_bridge"
