@@ -24,16 +24,16 @@ use std::task::Poll;
 use std::task::Waker;
 use std::thread;
 
-use logforth::Logger;
-use logforth::LoggerBuilder;
-use logforth::context::Context;
-use logforth::context::TaskLocalContext;
-use logforth::context::TaskLocalFuture;
-use logforth::context::TaskLocalFutureExt;
-use logforth::error::Error;
-use logforth::kv::KeyView;
-use logforth::kv::ValueOwned;
-use logforth::kv::ValueView;
+use logforth_core::Logger;
+use logforth_core::LoggerBuilder;
+use logforth_core::context::Context;
+use logforth_core::context::TaskLocalContext;
+use logforth_core::context::TaskLocalFuture;
+use logforth_core::context::TaskLocalFutureExt;
+use logforth_core::error::Error;
+use logforth_core::kv::KeyView;
+use logforth_core::kv::ValueOwned;
+use logforth_core::kv::ValueView;
 use tests_integration::RecordingAppender;
 
 const CONST_TASK_CONTEXT: TaskLocalContext = TaskLocalContext::new();
@@ -76,9 +76,9 @@ fn interleaved_tasks_isolate_contexts_across_yield_points_and_threads() {
 
     let make_worker = |logger: Logger, task_id: u64, tenant: &'static str| {
         async move {
-            logforth::info!(logger, "before-yield");
+            logforth_core::info!(logger, "before-yield");
             YieldOnce::default().await;
-            logforth::info!(logger, "after-yield");
+            logforth_core::info!(logger, "after-yield");
             task_id
         }
         .with_task_local_context([
@@ -97,7 +97,7 @@ fn interleaved_tasks_isolate_contexts_across_yield_points_and_threads() {
     // resume B and A in reverse order.
     assert_eq!(task_a.as_mut().poll(&mut cx), Poll::Pending);
     assert_eq!(task_b.as_mut().poll(&mut cx), Poll::Pending);
-    logforth::info!(logger, "outside-poll");
+    logforth_core::info!(logger, "outside-poll");
     assert_eq!(task_b.as_mut().poll(&mut cx), Poll::Ready(2));
     assert_eq!(task_a.as_mut().poll(&mut cx), Poll::Ready(1));
 
@@ -176,18 +176,18 @@ fn nested_scopes_deduplicate_shadow_restore_and_recover_from_panics_and_visitor_
 
     block_on_ready(
         async {
-            logforth::info!(logger, "outer-before");
+            logforth_core::info!(logger, "outer-before");
 
             async {
                 YieldOnce::default().await;
-                logforth::info!(logger, "inner");
+                logforth_core::info!(logger, "inner");
             }
             .with_task_local_context([("req", "inner"), ("step", "db")])
             .await;
 
             // Empty inner scope does not clobber outer entries.
             async {
-                logforth::info!(logger, "empty-inner");
+                logforth_core::info!(logger, "empty-inner");
             }
             .with_task_local_context(std::iter::empty::<(&str, &str)>())
             .await;
@@ -202,7 +202,7 @@ fn nested_scopes_deduplicate_shadow_restore_and_recover_from_panics_and_visitor_
             }));
             assert!(panic_res.is_err());
 
-            logforth::info!(logger, "outer-after");
+            logforth_core::info!(logger, "outer-after");
 
             // Visitor errors propagate cleanly without corrupting the frame stack.
             let mut visited = 0usize;
@@ -253,7 +253,7 @@ fn task_local_context_degrades_to_empty_during_tls_destructor_teardown() {
             let tag = self.tag;
             block_on_ready(
                 async move {
-                    logforth::info!(logger, "dtor-{tag}");
+                    logforth_core::info!(logger, "dtor-{tag}");
                 }
                 .with_task_local_context([("teardown", tag)]),
             );

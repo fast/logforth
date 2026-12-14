@@ -13,4 +13,3 @@
 // limitations under the License.
 
 mod fastrace;
-mod task_local;
