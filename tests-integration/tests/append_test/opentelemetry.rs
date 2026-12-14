@@ -78,7 +78,7 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
     let historical_time = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let before = SystemTime::now();
 
-    let custom_record = RecordBuilder::with_time(historical_time)
+    let custom_record = RecordBuilder::new(historical_time)
         .level(Level::Info3)
         .module_path_static("app::billing")
         .file_static("src/billing.rs")

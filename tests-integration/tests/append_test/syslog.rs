@@ -83,7 +83,7 @@ fn syslog_udp_formats_rfc3164_and_rfc5424_across_severity_bands() {
         let pri = (16 << 3) | code;
         appender
             .append(
-                &RecordBuilder::with_time(UNIX_EPOCH)
+                &RecordBuilder::new(UNIX_EPOCH)
                     .level(level)
                     .message(format_args!("lvl-msg"))
                     .build(),
@@ -113,7 +113,7 @@ fn syslog_udp_formats_rfc3164_and_rfc5424_across_severity_bands() {
             .build();
         appender
             .append(
-                &RecordBuilder::with_time(UNIX_EPOCH + Duration::from_micros(123456))
+                &RecordBuilder::new(UNIX_EPOCH + Duration::from_micros(123456))
                     .level(Level::Info)
                     .message(format_args!("rfc5424-body"))
                     .build(),
@@ -266,7 +266,7 @@ fn tls_delivers_octet_counted_rfc5424_records_and_wraps_handshake_errors() {
         .unwrap()
         .header(billing_header())
         .build();
-    let record = RecordBuilder::with_time(UNIX_EPOCH)
+    let record = RecordBuilder::new(UNIX_EPOCH)
         .level(Level::Info)
         .message(format_args!("audit\ncomplete"))
         .build();

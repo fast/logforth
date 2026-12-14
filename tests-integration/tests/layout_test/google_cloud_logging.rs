@@ -43,7 +43,7 @@ fn gcl_layout_maps_severity_bands_omits_empty_source_location_and_preserves_pref
         (Level::Fatal3, "ALERT"),
         (Level::Fatal4, "EMERGENCY"),
     ] {
-        let record = RecordBuilder::with_time(ts)
+        let record = RecordBuilder::new(ts)
             .level(level)
             .message(format_args!("event"))
             .build();
@@ -54,7 +54,7 @@ fn gcl_layout_maps_severity_bands_omits_empty_source_location_and_preserves_pref
         );
     }
 
-    let bare = RecordBuilder::with_time(ts).build();
+    let bare = RecordBuilder::new(ts).build();
     let empty = bare.to_builder().message(format_args!("")).build();
     for (record, expected) in [(bare, None), (empty, Some(json!("")))] {
         let value: serde_json::Value =
@@ -62,7 +62,7 @@ fn gcl_layout_maps_severity_bands_omits_empty_source_location_and_preserves_pref
         assert_eq!(value.get("message"), expected.as_ref());
     }
 
-    let partial_location = RecordBuilder::with_time(ts)
+    let partial_location = RecordBuilder::new(ts)
         .level(Level::Info)
         .file_static("src/lib.rs")
         .message(format_args!("partial"))
@@ -112,7 +112,7 @@ fn gcl_layout_routes_traces_stringifies_labels_overrides_context_and_preserves_1
         (Key::new("list"), Value::list(&nested_list)),
         (Key::new("map"), Value::map(&nested_map)),
     ];
-    let record = RecordBuilder::with_time(ts)
+    let record = RecordBuilder::new(ts)
         .level(Level::Warn)
         .module_path_static("app::worker")
         .file_static("src/worker.rs")
@@ -158,7 +158,7 @@ fn gcl_layout_extracts_trace_fields_only_from_context() {
         ),
         (Key::new("trace_flags"), Value::static_str("00")),
     ];
-    let record = RecordBuilder::with_time(SystemTime::UNIX_EPOCH)
+    let record = RecordBuilder::new(SystemTime::UNIX_EPOCH)
         .level(Level::Info)
         .message(format_args!("event"))
         .key_values(&kvs[..])
@@ -184,7 +184,7 @@ fn gcl_layout_extracts_trace_fields_only_from_context() {
 #[test]
 fn gcl_layout_routes_context_fields_after_invalid_id_overrides() {
     let layout = GoogleCloudLoggingLayout::new().trace_project_id("demo");
-    let record = RecordBuilder::with_time(SystemTime::UNIX_EPOCH)
+    let record = RecordBuilder::new(SystemTime::UNIX_EPOCH)
         .level(Level::Info)
         .message(format_args!("event"))
         .build();
@@ -227,7 +227,7 @@ fn gcl_layout_routes_context_fields_after_invalid_id_overrides() {
 fn gcl_layout_surfaces_errors() {
     let layout = GoogleCloudLoggingLayout::new();
     let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);
-    let bad_ts_record = RecordBuilder::with_time(out_of_range)
+    let bad_ts_record = RecordBuilder::new(out_of_range)
         .message(format_args!("overflow"))
         .build();
 
@@ -236,7 +236,7 @@ fn gcl_layout_surfaces_errors() {
     assert!(buf.starts_with(b"untouched"));
     buf.truncate(b"untouched".len());
 
-    let valid_record = RecordBuilder::with_time(SystemTime::UNIX_EPOCH)
+    let valid_record = RecordBuilder::new(SystemTime::UNIX_EPOCH)
         .message(format_args!("ok"))
         .build();
     let ctx_err = layout

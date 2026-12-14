@@ -15,7 +15,7 @@
 //! Structured log records and severity levels.
 //!
 //! Synchronous logging paths construct a borrowed [`Record`] via [`RecordBuilder::now`],
-//! [`RecordBuilder::with_time`], or the native logging macros. Asynchronous boundaries promote a
+//! [`RecordBuilder::new`], or the native logging macros. Asynchronous boundaries promote a
 //! [`Record`] into a `'static + Send + Sync` [`RecordOwned`] via [`Record::to_owned`] and borrow it
 //! back through [`RecordOwned::with`].
 
@@ -35,7 +35,7 @@ use crate::str::RefStr;
 #[derive(Clone, Debug)]
 pub struct Record<'a> {
     // the event timestamp
-    now: SystemTime,
+    time: SystemTime,
 
     // the metadata
     level: Level,
@@ -53,9 +53,9 @@ pub struct Record<'a> {
 
 impl<'a> Record<'a> {
     /// Returns the timestamp captured by [`RecordBuilder::now`] or supplied through
-    /// [`RecordBuilder::with_time`] or [`RecordBuilder::time`].
+    /// [`RecordBuilder::new`] or [`RecordBuilder::time`].
     pub const fn time(&self) -> SystemTime {
-        self.now
+        self.time
     }
 
     /// Returns the severity [`Level`] of the record.
@@ -136,7 +136,7 @@ impl<'a> Record<'a> {
     pub const fn to_builder(&self) -> RecordBuilder<'a> {
         RecordBuilder {
             record: Record {
-                now: self.now,
+                time: self.time,
                 level: self.level,
                 module_path: self.module_path,
                 file: self.file,
@@ -154,7 +154,7 @@ impl<'a> Record<'a> {
     /// while formatted messages and borrowed values are materialized.
     pub fn to_owned(&self) -> RecordOwned {
         RecordOwned {
-            now: self.now,
+            time: self.time,
             level: self.level,
             module_path: self.module_path.map(|m| m.into_cow_static()),
             file: self.file.map(|f| f.into_cow_static()),
@@ -175,7 +175,7 @@ impl<'a> Record<'a> {
 
 /// A builder for constructing a [`Record`].
 ///
-/// Start with [`RecordBuilder::now`] for the current time or [`RecordBuilder::with_time`] for
+/// Start with [`RecordBuilder::now`] for the current time or [`RecordBuilder::new`] for
 /// a supplied timestamp. Both default to [`Level::Info`] with no source location, message,
 /// or application key-values.
 #[derive(Debug)]
@@ -184,16 +184,11 @@ pub struct RecordBuilder<'a> {
 }
 
 impl<'a> RecordBuilder<'a> {
-    /// Creates a builder with the current system time.
-    pub fn now() -> Self {
-        Self::with_time(SystemTime::now())
-    }
-
     /// Creates a builder with the supplied timestamp without reading the system clock.
-    pub const fn with_time(time: SystemTime) -> Self {
+    pub const fn new(time: SystemTime) -> Self {
         RecordBuilder {
             record: Record {
-                now: time,
+                time,
                 level: Level::Info,
                 module_path: None,
                 file: None,
@@ -205,9 +200,14 @@ impl<'a> RecordBuilder<'a> {
         }
     }
 
+    /// Creates a builder with the current system time.
+    pub fn now() -> Self {
+        Self::new(SystemTime::now())
+    }
+
     /// Sets [`Record::time`].
     pub const fn time(mut self, time: SystemTime) -> Self {
-        self.record.now = time;
+        self.record.time = time;
         self
     }
 
@@ -281,7 +281,7 @@ impl<'a> RecordBuilder<'a> {
 #[derive(Clone, Debug)]
 pub struct RecordOwned {
     // the event timestamp
-    now: SystemTime,
+    time: SystemTime,
 
     // the metadata
     level: Level,
@@ -302,7 +302,7 @@ impl RecordOwned {
     /// result.
     pub fn with<R>(&self, f: impl FnOnce(Record<'_>) -> R) -> R {
         let mut record = Record {
-            now: self.now,
+            time: self.time,
             level: self.level,
             module_path: self.module_path.as_ref().map(RefStr::from),
             file: self.file.as_ref().map(RefStr::from),

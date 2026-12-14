@@ -30,7 +30,7 @@ use tests_integration::format_record;
 #[test]
 fn logfmt_layout_formats_timestamps_precisions_and_location_omission() {
     let ts = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_700);
-    let record = RecordBuilder::with_time(ts)
+    let record = RecordBuilder::new(ts)
         .level(Level::Info)
         .module_path_static("app::http")
         .file_static("src/server/http.rs")
@@ -77,7 +77,7 @@ fn logfmt_layout_formats_timestamps_precisions_and_location_omission() {
     }
 
     // Unset `module_path` and `filename` omit `module` and `position` instead of empty/`:0` fields.
-    let bare = RecordBuilder::with_time(ts).build();
+    let bare = RecordBuilder::new(ts).build();
     assert_eq!(
         format_record(&zulu, &bare, &()),
         "timestamp=2023-11-14T22:13:20.123456Z level=INFO",
@@ -116,7 +116,7 @@ fn logfmt_layout_maps_record_values_and_context() {
 
     let out = format_record(
         &layout,
-        &RecordBuilder::with_time(ts)
+        &RecordBuilder::new(ts)
             .level(Level::Warn2)
             .module_path_static("app::worker")
             .file_static("src/my worker.rs")
@@ -142,7 +142,7 @@ fn logfmt_layout_rejects_empty_keys_and_surfaces_timestamp_and_context_errors() 
 
     let mut buf = b"untouched".to_vec();
     let kvs = [(Key::new(" = "), Value::u64(1))];
-    let record = RecordBuilder::with_time(ts)
+    let record = RecordBuilder::new(ts)
         .key_values(kvs.as_slice())
         .message(format_args!("msg"))
         .build();
@@ -151,16 +151,14 @@ fn logfmt_layout_rejects_empty_keys_and_surfaces_timestamp_and_context_errors() 
     buf.truncate(b"untouched".len());
 
     let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);
-    let bad_ts_record = RecordBuilder::with_time(out_of_range)
+    let bad_ts_record = RecordBuilder::new(out_of_range)
         .message(format_args!("overflow"))
         .build();
     assert!(layout.format(&bad_ts_record, &(), &mut buf).is_err());
     assert!(buf.starts_with(b"untouched"));
     buf.truncate(b"untouched".len());
 
-    let valid_record = RecordBuilder::with_time(ts)
-        .message(format_args!("ok"))
-        .build();
+    let valid_record = RecordBuilder::new(ts).message(format_args!("ok")).build();
     assert!(
         layout
             .format(

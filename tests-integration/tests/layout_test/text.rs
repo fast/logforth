@@ -65,7 +65,7 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
     let ts = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_700);
     let kvs = [(Key::new("port"), Value::u64(8080))];
     let ctx = ContextFields::new([("env", "prod")]);
-    let full = RecordBuilder::with_time(ts)
+    let full = RecordBuilder::new(ts)
         .level(Level::Info)
         .module_path_static("app::http")
         .file_static("src/server/http.rs")
@@ -144,7 +144,7 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
         "2023-11-14T22:13:20.123456+00:00   INFO server started port=8080",
     );
 
-    let unset_location = RecordBuilder::with_time(ts)
+    let unset_location = RecordBuilder::new(ts)
         .level(Level::Info)
         .message(format_args!("server started"))
         .build();
@@ -198,7 +198,7 @@ fn text_layout_colors_levels_by_severity_band() {
 #[test]
 fn text_layout_surfaces_out_of_range_timestamp_and_context_errors_without_panicking() {
     let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);
-    let bad_ts_record = RecordBuilder::with_time(out_of_range)
+    let bad_ts_record = RecordBuilder::new(out_of_range)
         .message(format_args!("overflow"))
         .build();
 
@@ -217,7 +217,7 @@ fn text_layout_surfaces_out_of_range_timestamp_and_context_errors_without_panick
         "  INFO overflow",
     );
 
-    let valid_record = RecordBuilder::with_time(SystemTime::UNIX_EPOCH)
+    let valid_record = RecordBuilder::new(SystemTime::UNIX_EPOCH)
         .message(format_args!("ok"))
         .build();
     let ctx_err = layout
