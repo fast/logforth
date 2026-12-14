@@ -60,10 +60,12 @@ fn main() {
         .build();
 
     logforth::info!(logger, "Import started");
+
+    clock.advance(Duration::from_millis(250));
     let record = RecordBuilder::new()
+        .time(logger.clock().now())
         .message(format_args!("Batch received"))
         .build();
-    clock.advance(Duration::from_millis(250));
     logger.log(&record);
 
     let historical = RecordBuilder::new()

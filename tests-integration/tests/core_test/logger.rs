@@ -74,13 +74,32 @@ fn noop_and_disabled_levels_skip_the_clock() {
 
     for logger in [Logger::noop(), empty, warnings] {
         logforth_core::info!(logger, "disabled");
-        logger.log(&RecordBuilder::new().level(Level::Info).build());
     }
     assert_eq!(clock.0.load(Ordering::Relaxed), 0);
 }
 
 #[test]
-fn filters_and_appenders_share_one_timestamp_per_log_call() {
+fn derived_loggers_share_the_configured_clock() {
+    static CLOCK: CountingClock = CountingClock(AtomicUsize::new(0));
+    let clock: Box<dyn Clock> = Box::new(&CLOCK);
+    let logger = builder()
+        .clock(clock)
+        .append(RecordingAppender::default())
+        .build();
+    let scoped = logger.with_fields([("tenant", "acme")]);
+
+    assert_eq!(
+        logger.clock().now(),
+        SystemTime::UNIX_EPOCH + Duration::from_secs(1)
+    );
+    assert_eq!(
+        scoped.clock().now(),
+        SystemTime::UNIX_EPOCH + Duration::from_secs(2)
+    );
+}
+
+#[test]
+fn filters_and_appenders_share_one_timestamp_per_record() {
     #[derive(Debug, Default)]
     struct CaptureTimes(std::sync::Mutex<Vec<SystemTime>>);
 
@@ -95,25 +114,27 @@ fn filters_and_appenders_share_one_timestamp_per_log_call() {
         }
     }
 
-    static CLOCK: CountingClock = CountingClock(AtomicUsize::new(0));
-    let clock: Box<dyn Clock> = Box::new(&CLOCK);
+    let clock = Arc::new(CountingClock::default());
     let filter = Arc::new(CaptureTimes::default());
     let first = RecordingAppender::default();
     let second = RecordingAppender::default();
     let logger = builder()
-        .clock(clock)
+        .clock(clock.clone())
         .filter(filter.clone())
         .append(first.clone())
         .append(Filtered::new(second.clone()).filter(filter.clone()))
         .build();
     let scoped = logger.with_fields([("tenant", "acme")]);
-    let record = RecordBuilder::new().build();
     logforth_core::info!(logger, "started");
+    assert_eq!(clock.0.load(Ordering::Relaxed), 1);
+
+    let record = RecordBuilder::new().time(logger.clock().now()).build();
+    assert_eq!(clock.0.load(Ordering::Relaxed), 2);
     logger.log(&record);
     scoped.log(&record);
 
-    assert_eq!(CLOCK.0.load(Ordering::Relaxed), 3);
-    let times = [1, 2, 3].map(|s| SystemTime::UNIX_EPOCH + Duration::from_secs(s));
+    assert_eq!(clock.0.load(Ordering::Relaxed), 2);
+    let times = [1, 2, 2].map(|s| SystemTime::UNIX_EPOCH + Duration::from_secs(s));
     assert_eq!(
         *filter.0.lock().unwrap(),
         times.into_iter().flat_map(|t| [t, t]).collect::<Vec<_>>()
@@ -143,15 +164,21 @@ fn explicit_epoch_bypasses_the_clock() {
 }
 
 #[test]
-fn unstamped_records_use_the_system_clock_when_read_directly() {
-    let clock = SystemClock::new();
-    let before = clock.now();
-    let time = RecordBuilder::new().build().time();
+fn default_builder_samples_the_system_clock_once() {
+    let logger = builder()
+        .clock(SystemClock::new())
+        .append(RecordingAppender::default())
+        .build();
+    let before = Logger::noop().clock().now();
+    let record = RecordBuilder::new().build();
+    let after = logger.clock().now();
+
+    assert_eq!(record.time(), record.time());
+    assert!((before..=after).contains(&record.time()));
     #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-    assert!(time > SystemTime::UNIX_EPOCH);
+    assert!(record.time() > SystemTime::UNIX_EPOCH);
     #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-    assert_eq!(time, SystemTime::UNIX_EPOCH);
-    assert!((before..=clock.now()).contains(&time));
+    assert_eq!(record.time(), SystemTime::UNIX_EPOCH);
 }
 
 #[test]

@@ -36,7 +36,7 @@ use crate::str::RefStr;
 #[derive(Clone, Debug)]
 pub struct Record<'a> {
     // the event timestamp
-    now: Option<SystemTime>,
+    now: SystemTime,
 
     // the metadata
     level: Level,
@@ -54,22 +54,8 @@ pub struct Record<'a> {
 
 impl<'a> Record<'a> {
     /// Returns the record's timestamp.
-    ///
-    /// [`Logger::log`][crate::Logger::log] stamps records without an explicit time using the
-    /// logger's clock. Direct reads of unstamped records query [`clock::SystemClock`] each time.
-    pub fn time(&self) -> SystemTime {
-        self.now.unwrap_or_else(clock::default_now)
-    }
-
-    pub(crate) const fn has_time(&self) -> bool {
-        self.now.is_some()
-    }
-
-    pub(crate) fn with_time(&self, time: SystemTime) -> Self {
-        Self {
-            now: Some(time),
-            ..self.clone()
-        }
+    pub const fn time(&self) -> SystemTime {
+        self.now
     }
 
     /// Returns the severity [`Level`] of the record.
@@ -149,16 +135,14 @@ impl<'a> Record<'a> {
     /// Creates a [`RecordBuilder`] initialized with a copy of this record's fields.
     pub const fn to_builder(&self) -> RecordBuilder<'a> {
         RecordBuilder {
-            record: Record {
-                now: self.now,
-                level: self.level,
-                module_path: self.module_path,
-                file: self.file,
-                line: self.line,
-                column: self.column,
-                message: self.message,
-                kvs: self.kvs,
-            },
+            now: Some(self.now),
+            level: self.level,
+            module_path: self.module_path,
+            file: self.file,
+            line: self.line,
+            column: self.column,
+            message: self.message,
+            kvs: self.kvs,
         }
     }
 
@@ -168,7 +152,7 @@ impl<'a> Record<'a> {
     /// while formatted messages and borrowed values are materialized.
     pub fn to_owned(&self) -> RecordOwned {
         RecordOwned {
-            now: self.time(),
+            now: self.now,
             level: self.level,
             module_path: self.module_path.map(|m| m.into_cow_static()),
             file: self.file.map(|f| f.into_cow_static()),
@@ -190,7 +174,14 @@ impl<'a> Record<'a> {
 /// A builder for constructing a [`Record`].
 #[derive(Debug)]
 pub struct RecordBuilder<'a> {
-    record: Record<'a>,
+    now: Option<SystemTime>,
+    level: Level,
+    module_path: Option<RefStr<'a>>,
+    file: Option<RefStr<'a>>,
+    line: Option<u32>,
+    column: Option<u32>,
+    message: Option<fmt::Arguments<'a>>,
+    kvs: KeyValues<'a>,
 }
 
 impl Default for RecordBuilder<'_> {
@@ -202,85 +193,92 @@ impl Default for RecordBuilder<'_> {
 impl<'a> RecordBuilder<'a> {
     /// Creates a builder with [`Level::Info`] and no message, source location, or fields.
     ///
-    /// The timestamp stays unset until [`Self::time`] is called or the record is logged.
+    /// Without [`Self::time`], [`Self::build`] uses [`clock::SystemClock`].
     pub const fn new() -> Self {
         RecordBuilder {
-            record: Record {
-                now: None,
-                level: Level::Info,
-                module_path: None,
-                file: None,
-                line: None,
-                column: None,
-                message: None,
-                kvs: KeyValues::empty(),
-            },
+            now: None,
+            level: Level::Info,
+            module_path: None,
+            file: None,
+            line: None,
+            column: None,
+            message: None,
+            kvs: KeyValues::empty(),
         }
     }
 
     /// Sets [`Record::time`].
     pub fn time(mut self, time: SystemTime) -> Self {
-        self.record.now = Some(time);
+        self.now = Some(time);
         self
     }
 
     /// Sets [`Record::message`] from format arguments or clears it with `None`.
     pub fn message(mut self, message: impl Into<Option<fmt::Arguments<'a>>>) -> Self {
-        self.record.message = message.into();
+        self.message = message.into();
         self
     }
 
     /// Sets [`Record::level`].
     pub fn level(mut self, level: Level) -> Self {
-        self.record.level = level;
+        self.level = level;
         self
     }
 
     /// Sets [`Record::module_path`] from an optional borrowed string.
     pub fn module_path(mut self, path: Option<&'a str>) -> Self {
-        self.record.module_path = path.map(RefStr::Borrowed);
+        self.module_path = path.map(RefStr::Borrowed);
         self
     }
 
     /// Sets [`Record::module_path`] from a `'static` string literal, preserving static provenance.
     pub fn module_path_static(mut self, path: &'static str) -> Self {
-        self.record.module_path = Some(RefStr::Static(path));
+        self.module_path = Some(RefStr::Static(path));
         self
     }
 
     /// Sets [`Record::file`] from an optional borrowed string.
     pub fn file(mut self, file: Option<&'a str>) -> Self {
-        self.record.file = file.map(RefStr::Borrowed);
+        self.file = file.map(RefStr::Borrowed);
         self
     }
 
     /// Sets [`Record::file`] from a `'static` string literal, preserving static provenance.
     pub fn file_static(mut self, file: &'static str) -> Self {
-        self.record.file = Some(RefStr::Static(file));
+        self.file = Some(RefStr::Static(file));
         self
     }
 
     /// Sets [`Record::line`].
     pub fn line(mut self, line: Option<u32>) -> Self {
-        self.record.line = line;
+        self.line = line;
         self
     }
 
     /// Sets [`Record::column`].
     pub fn column(mut self, column: Option<u32>) -> Self {
-        self.record.column = column;
+        self.column = column;
         self
     }
 
     /// Sets [`Record::key_values`].
     pub fn key_values(mut self, kvs: impl Into<KeyValues<'a>>) -> Self {
-        self.record.kvs = kvs.into();
+        self.kvs = kvs.into();
         self
     }
 
     /// Consumes the builder and returns the constructed [`Record`].
     pub fn build(self) -> Record<'a> {
-        self.record
+        Record {
+            now: self.now.unwrap_or_else(clock::default_now),
+            level: self.level,
+            module_path: self.module_path,
+            file: self.file,
+            line: self.line,
+            column: self.column,
+            message: self.message,
+            kvs: self.kvs,
+        }
     }
 }
 
@@ -309,7 +307,7 @@ impl RecordOwned {
     /// result.
     pub fn with<R>(&self, f: impl FnOnce(Record<'_>) -> R) -> R {
         let mut record = Record {
-            now: Some(self.now),
+            now: self.now,
             level: self.level,
             module_path: self.module_path.as_ref().map(RefStr::from),
             file: self.file.as_ref().map(RefStr::from),

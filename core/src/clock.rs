@@ -18,7 +18,10 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-/// A time source for records logged without an explicit timestamp.
+/// A time source for constructing log records.
+///
+/// Native macros and `LogBridge` sample [`Logger::clock`][crate::Logger::clock] once per
+/// record after the level check.
 pub trait Clock: fmt::Debug + Send + Sync + 'static {
     /// Returns the current time.
     fn now(&self) -> SystemTime;

@@ -18,6 +18,7 @@ use std::time::SystemTime;
 use crate::append::Append;
 use crate::clock;
 use crate::clock::Clock;
+use crate::clock::SystemClock;
 use crate::context::Context;
 use crate::context::ContextFields;
 use crate::error::Error;
@@ -28,6 +29,8 @@ use crate::filter::filter_chain_mask;
 use crate::kv;
 use crate::record::LevelMask;
 use crate::record::Record;
+
+static SYSTEM_CLOCK: SystemClock = SystemClock::new();
 
 /// A lightweight handle to a shared logging pipeline.
 ///
@@ -60,6 +63,10 @@ struct Pipeline {
 }
 
 impl Pipeline {
+    fn clock(&self) -> &dyn Clock {
+        self.clock.as_deref().unwrap_or(&SYSTEM_CLOCK)
+    }
+
     fn now(&self) -> SystemTime {
         match &self.clock {
             Some(clock) => clock.now(),
@@ -152,10 +159,24 @@ impl Logger {
             .map_or(LevelMask::EMPTY, |state| state.level_mask)
     }
 
-    /// Delivers accepted records to eligible appenders in registration order.
+    /// Returns the clock shared by this logger and its derived handles.
     ///
-    /// After the level check, records without an explicit time receive a single timestamp
-    /// shared by all filters and appenders.
+    /// Defaults to [`SystemClock`], including for [`Self::noop`]. To timestamp a record
+    /// manually, pass `logger.clock().now()` to
+    /// [`RecordBuilder::time`][crate::record::RecordBuilder::time].
+    pub fn clock(&self) -> &dyn Clock {
+        self.state
+            .as_deref()
+            .map_or(&SYSTEM_CLOCK, |state| state.pipeline.clock())
+    }
+
+    pub(crate) fn clock_now(&self) -> SystemTime {
+        self.state
+            .as_deref()
+            .map_or_else(clock::default_now, |state| state.pipeline.now())
+    }
+
+    /// Delivers accepted records to eligible appenders in registration order.
     ///
     /// Each append failure is forwarded to the logger's [`ErrorSink`]. Remaining appenders
     /// still receive the record.
@@ -166,12 +187,7 @@ impl Logger {
         if !state.level_mask.contains(record.level()) {
             return;
         }
-        if record.has_time() {
-            state.pipeline.log(record, &state.contexts);
-        } else {
-            let stamped = record.with_time(state.pipeline.now());
-            state.pipeline.log(&stamped, &state.contexts);
-        }
+        state.pipeline.log(record, &state.contexts);
     }
 
     /// Derives a handle that visits `context` after all inherited context sources.

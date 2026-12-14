@@ -62,6 +62,7 @@ pub mod __private {
         message: Option<fmt::Arguments<'_>>,
     ) {
         let record = RecordBuilder::new()
+            .time(logger.clock_now())
             .level(level)
             .module_path_static(loc.source.module_path)
             .file_static(loc.source.file)

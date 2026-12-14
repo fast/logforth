@@ -113,7 +113,8 @@ impl LoggerBuilder {
 
     /// Sets the clock shared by this logger and its derived handles.
     ///
-    /// Records without an explicit timestamp default to [`SystemClock`][crate::clock::SystemClock].
+    /// Native macros and `LogBridge` use [`Logger::clock`] when constructing records.
+    /// The default is [`SystemClock`][crate::clock::SystemClock].
     pub fn clock(mut self, clock: impl Clock) -> Self {
         self.clock = Some(Box::new(clock));
         self

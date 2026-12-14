@@ -1,0 +1,4 @@
+changes = [
+  { category = "improvement", text = "`LogBridge` now timestamps forwarded `log` records using `Logger::clock()`." },
+]
+crates = ["logforth-bridge-log"]

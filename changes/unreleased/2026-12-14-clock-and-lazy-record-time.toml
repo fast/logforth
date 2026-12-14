@@ -1,5 +1,5 @@
 changes = [
-  { category = "breaking", text = "Remove `const` from `Record::time`; `RecordBuilder::new()` is now `const fn` and defers timestamping to `Logger::log` (falling back to `SystemClock` on direct reads and `SystemTime::UNIX_EPOCH` on `wasm32-unknown-unknown`)." },
-  { category = "feature", text = "Add `clock::Clock`, `clock::SystemClock`, and `LoggerBuilder::clock` for configurable record timestamping." },
+  { category = "feature", text = "Add `clock::Clock`, `clock::SystemClock`, `LoggerBuilder::clock`, and `Logger::clock` for configurable record timestamping (falling back to `SystemTime::UNIX_EPOCH` on `wasm32-unknown-unknown`)." },
+  { category = "improvement", text = "Make `RecordBuilder::new()` a `const fn` that defers `SystemClock` sampling to `RecordBuilder::build()` when `RecordBuilder::time()` is not called." },
 ]
 crates = ["logforth-core"]

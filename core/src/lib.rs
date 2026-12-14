@@ -21,8 +21,11 @@
 //! zero mandatory third-party dependencies: explicit [`Logger`] channels,
 //! [`Record`](record::Record) metadata and messages, [`kv`] structured fields, native logging
 //! macros, and extension traits ([`clock::Clock`], [`filter::Filter`], [`context::Context`],
-//! [`layout::Layout`], [`append::Append`], and [`error::ErrorSink`]). Records without an explicit
-//! time use [`clock::SystemClock`] unless a custom clock is configured on [`LoggerBuilder::clock`].
+//! [`layout::Layout`], [`append::Append`], and [`error::ErrorSink`]).
+//!
+//! Native macros and `LogBridge` timestamp records at construction using [`Logger::clock`],
+//! configured via [`LoggerBuilder::clock`]. [`record::RecordBuilder::build`] uses
+//! [`clock::SystemClock`] unless [`record::RecordBuilder::time`] supplies a timestamp.
 //!
 //! Most applications can use the `logforth` facade crate, which re-exports this crate alongside
 //! optional appender, layout, filter, context, and bridge crates. Depend on `logforth-core`
@@ -63,7 +66,7 @@
 //! | Pipeline    | [`Logger`], [`LoggerBuilder`], [`builder`]                                                                                      | Build a shared pipeline and derive handles with additional context.                  |
 //! | Macros      | [`log!`], [`trace!`], [`debug!`], [`info!`], [`warn!`], [`error!`], [`fatal!`]                                                  | Emit structured key-values and/or a formatted message.                               |
 //! | Records     | [`record::Record`], [`record::RecordBuilder`], [`record::RecordOwned`], [`record::Level`], [`record::LevelMask`]                | Represent borrowed log events, owned cross-thread snapshots, and 24 severities.      |
-//! | Clock       | [`clock::Clock`], [`clock::SystemClock`]                                                                                        | Supply timestamps for records logged without an explicit time.                       |
+//! | Clock       | [`clock::Clock`], [`clock::SystemClock`]                                                                                        | Supply timestamps at record construction.                                           |
 //! | Key-values  | [`kv::Key`], [`kv::Value`], [`kv::LogValue`], [`kv::ValueView`], [`kv::ValueOwned`], [`kv::Visitor`]                            | Capture borrowed or owned structured scalars, byte slices, lists, and maps.          |
 //! | Filtering   | [`filter::Filter`], [`filter::FilterResult`], [`filter::LevelHint`], [`filter::LevelFilter`], [`append::Filtered`]              | Skip disabled levels before building a record and evaluate per-record filter chains. |
 //! | Context     | [`context::Context`], [`context::ContextFields`], [`context::ThreadLocalContext`], [`context::TaskLocalContext`], [`append::WithContext`] | Enrich records with owned, thread-local, task-local, or composite key-values.        |
