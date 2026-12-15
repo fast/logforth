@@ -531,6 +531,13 @@ fn key_to_key(key: Key) -> opentelemetry::Key {
 }
 
 fn value_to_any_value(value: Value) -> AnyValue {
+    fn int_to_any_value<T: Copy + TryInto<i64> + fmt::Display>(v: T) -> AnyValue {
+        match v.try_into() {
+            Ok(i) => AnyValue::Int(i),
+            Err(_) => AnyValue::String(v.to_string().into()),
+        }
+    }
+
     match value.view() {
         // TODO(@tisonkun): see https://github.com/open-telemetry/opentelemetry-rust/issues/1917
         ValueView::None => AnyValue::String("null".into()),
@@ -545,18 +552,9 @@ fn value_to_any_value(value: Value) -> AnyValue {
         // Integer overflow follows the string fallback used by `opentelemetry-appender-log`.
         // https://github.com/open-telemetry/opentelemetry-rust/blob/f7b0dd99/opentelemetry-appender-log/src/lib.rs#L259-L287
         ValueView::I64(v) => AnyValue::Int(v),
-        ValueView::U64(v) => match i64::try_from(v) {
-            Ok(i) => AnyValue::Int(i),
-            Err(_) => AnyValue::String(v.to_string().into()),
-        },
-        ValueView::I128(v) => match i64::try_from(v) {
-            Ok(i) => AnyValue::Int(i),
-            Err(_) => AnyValue::String(v.to_string().into()),
-        },
-        ValueView::U128(v) => match i64::try_from(v) {
-            Ok(i) => AnyValue::Int(i),
-            Err(_) => AnyValue::String(v.to_string().into()),
-        },
+        ValueView::U64(v) => int_to_any_value(v),
+        ValueView::I128(v) => int_to_any_value(v),
+        ValueView::U128(v) => int_to_any_value(v),
         ValueView::List(v) => {
             let mut l = Vec::with_capacity(v.len());
             for item in v.iter() {

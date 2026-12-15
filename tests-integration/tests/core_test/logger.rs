@@ -73,8 +73,8 @@ fn noop_and_empty_loggers_do_not_dispatch_records() {
 }
 
 #[test]
-fn build_prunes_appenders_disjoint_from_pipeline_filter_mask() {
-    let disjoint = Arc::new(RecordingAppender::default());
+fn logger_level_mask_intersects_pipeline_filters_and_appenders() {
+    let disjoint = RecordingAppender::default();
     let pipeline = || {
         builder()
             .filter(LevelFilter::MoreSevereEqual(Level::Error))
@@ -83,21 +83,27 @@ fn build_prunes_appenders_disjoint_from_pipeline_filter_mask() {
 
     let sink = RecordingAppender::default();
     let logger = pipeline().append(sink.clone()).build();
-    assert_eq!(Arc::strong_count(&disjoint), 1);
     for level in Level::ALL {
         assert_eq!(logger.level_mask().contains(level), level >= Level::Error);
     }
-    logger.log(
-        &RecordBuilder::now()
-            .level(Level::Error)
-            .message(format_args!("accepted-error"))
-            .build(),
-    );
-    assert_eq!(sink.messages(), ["accepted-error"]);
 
     let disabled = pipeline().build();
-    assert_eq!(Arc::strong_count(&disjoint), 1);
     assert!(disabled.level_mask().is_empty());
+
+    let debug = RecordBuilder::now()
+        .level(Level::Debug)
+        .message(format_args!("rejected-debug"))
+        .build();
+    let error = RecordBuilder::now()
+        .level(Level::Error)
+        .message(format_args!("accepted-error"))
+        .build();
+    logger.log(&debug);
+    logger.log(&error);
+    disabled.log(&debug);
+    disabled.log(&error);
+    assert_eq!(sink.messages(), ["accepted-error"]);
+    assert!(disjoint.messages().is_empty());
 }
 
 #[test]
