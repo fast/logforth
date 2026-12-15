@@ -86,14 +86,13 @@ use std::time::SystemTime;
 use logforth_core::append::Append;
 use logforth_core::context::Context;
 use logforth_core::error::Error;
-use logforth_core::kv;
+use logforth_core::kv::Key;
 use logforth_core::kv::Value;
 use logforth_core::kv::ValueView;
 use logforth_core::layout::Layout;
 use logforth_core::record::Level;
 use logforth_core::record::Record;
 use opentelemetry::InstrumentationScope;
-use opentelemetry::Key;
 use opentelemetry::SpanId;
 use opentelemetry::TraceFlags;
 use opentelemetry::TraceId;
@@ -258,7 +257,7 @@ impl Append for OpenTelemetryLog {
         };
         if self.allow_duplicate_keys {
             add_source_location(&mut log_record, record, |_| true);
-            ctx.visit(&mut |key: kv::Key, value: Value| {
+            ctx.visit(&mut |key: Key, value: Value| {
                 if !consumed(key.as_str()) {
                     log_record.add_attribute(key_to_key(key), value_to_any_value(value));
                 }
@@ -268,8 +267,8 @@ impl Append for OpenTelemetryLog {
                 log_record.add_attribute(key_to_key(key), value_to_any_value(value));
             }
         } else {
-            let mut attributes: Vec<(Key, Option<AnyValue>)> = Vec::new();
-            ctx.visit(&mut |key: kv::Key, value: Value| {
+            let mut attributes: Vec<(opentelemetry::Key, Option<AnyValue>)> = Vec::new();
+            ctx.visit(&mut |key: Key, value: Value| {
                 if !consumed(key.as_str()) {
                     attributes.push((key_to_key(key), Some(value_to_any_value(value))));
                 }
@@ -487,7 +486,7 @@ fn extract_trace_context(
     let mut trace_id = None;
     let mut span_id = None;
     let mut trace_flags = None;
-    ctx.visit(&mut |key: kv::Key, value: Value| {
+    ctx.visit(&mut |key: Key, value: Value| {
         match key.as_str() {
             KEY_TRACE_ID => trace_id = parse_trace_id(value),
             KEY_SPAN_ID => span_id = parse_span_id(value),
@@ -527,8 +526,8 @@ fn parse_trace_flags(value: Value<'_>) -> Option<TraceFlags> {
     u8::from_str_radix(s, 16).ok().map(TraceFlags::new)
 }
 
-fn key_to_key(key: kv::Key) -> Key {
-    Key::from(key.to_cow())
+fn key_to_key(key: Key) -> opentelemetry::Key {
+    opentelemetry::Key::from(key.to_cow())
 }
 
 fn value_to_any_value(value: Value) -> AnyValue {
