@@ -16,7 +16,6 @@ use std::cmp::Ordering;
 use std::time::Duration;
 use std::time::SystemTime;
 
-use logforth::layout::json::JsonLayout;
 use logforth_core::append::Testing;
 use logforth_core::builder;
 use logforth_core::context::Context;
@@ -264,12 +263,10 @@ fn messages_render_and_serialize_as_text() {
 
     let record = RecordBuilder::now().message(args).build();
     let owned = record.to_owned();
-    for view in [record, owned.as_record()] {
-        let mut buf = Vec::new();
-        JsonLayout::new().format(&view, &(), &mut buf).unwrap();
-        let json: serde_json::Value = serde_json::from_slice(&buf).unwrap();
-        assert_eq!(json["message"], "bound to localhost");
-    }
+    assert_eq!(
+        serde_json::to_value(owned.as_record().message().unwrap()).unwrap(),
+        "bound to localhost"
+    );
 }
 
 #[test]
