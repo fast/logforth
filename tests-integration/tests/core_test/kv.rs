@@ -34,13 +34,13 @@ use logforth_core::filter::FilterResult;
 use logforth_core::filter::LevelFilter;
 use logforth_core::filter::LevelHint;
 use logforth_core::kv;
-use logforth_core::kv::DebugValue;
-use logforth_core::kv::DisplayValue;
 use logforth_core::kv::Key;
 use logforth_core::kv::KeyOwned;
 use logforth_core::kv::KeyValues;
 use logforth_core::kv::LogValue;
 use logforth_core::kv::Value;
+use logforth_core::kv::ValueDebug;
+use logforth_core::kv::ValueDisplay;
 use logforth_core::kv::ValueOwned;
 use logforth_core::kv::ValueView;
 use logforth_core::record::Level;
@@ -636,7 +636,7 @@ fn serde_captures_structured_trees_and_degrades_gracefully_on_failure() {
     let numeric_map = root.get("numeric_map").unwrap().to_map().unwrap();
     assert_eq!(numeric_map.get("200").unwrap().to_str(), Some("ok"));
 
-    // Round-trip `ValueOwned`, `KeyValues`, `DebugValue`, and `DisplayValue` through `Serialize`.
+    // Round-trip `ValueOwned`, `KeyValues`, `ValueDebug`, and `ValueDisplay` through `Serialize`.
     let reserialized = ValueOwned::try_from_serde(&owned).unwrap();
     assert_eq!(
         reserialized
@@ -658,14 +658,14 @@ fn serde_captures_structured_trees_and_degrades_gracefully_on_failure() {
     assert_eq!(kvs_map.get("dbg").unwrap().to_str(), Some("42"));
     assert_eq!(kvs_map.get("disp").unwrap().to_str(), Some("plain"));
     assert_eq!(
-        ValueOwned::try_from_serde(&DebugValue::new(&7_u8))
+        ValueOwned::try_from_serde(&ValueDebug::new(&7_u8))
             .unwrap()
             .as_value()
             .to_str(),
         Some("7")
     );
     assert_eq!(
-        ValueOwned::from_serde(&DisplayValue::new(&"ok"))
+        ValueOwned::from_serde(&ValueDisplay::new(&"ok"))
             .as_value()
             .to_str(),
         Some("ok")
@@ -708,8 +708,8 @@ fn debug_and_display_value_wrappers_accept_non_sync_local_formatters() {
     }
 
     let local = LocalCellFormatter(Cell::new(7));
-    let dbg_view = ValueView::Debug(DebugValue::new(&local));
-    let disp_view = ValueView::Display(DisplayValue::new(&local));
+    let dbg_view = ValueView::Debug(ValueDebug::new(&local));
+    let disp_view = ValueView::Display(ValueDisplay::new(&local));
 
     assert_eq!(dbg_view.to_string(), "dbg:7");
     assert_eq!(disp_view.to_string(), "disp:7");
@@ -724,6 +724,11 @@ fn debug_and_display_value_wrappers_accept_non_sync_local_formatters() {
     local.0.set(8);
     assert_eq!(debug.to_string(), "dbg:8");
     assert_eq!(display.to_string(), "disp:8");
+    assert_eq!(debug.to_debug().unwrap().log_value().to_string(), "dbg:8");
+    assert_eq!(
+        display.to_display().unwrap().log_value().to_string(),
+        "disp:8"
+    );
     assert_eq!(kv::debug(&local).log_value().to_string(), "dbg:8");
     assert_eq!(kv::display(&local).log_value().to_string(), "disp:8");
     assert_eq!(lazy.to_u64(), Some(8));

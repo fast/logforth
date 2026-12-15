@@ -272,66 +272,6 @@ impl KeyOwned {
     }
 }
 
-/// A value captured through its [`fmt::Debug`] representation.
-#[derive(Clone, Copy)]
-pub struct DebugValue<'a>(&'a dyn fmt::Debug);
-
-impl<'a> DebugValue<'a> {
-    /// Creates a new [`DebugValue`] from a [`fmt::Debug`] reference.
-    pub const fn new(d: &'a dyn fmt::Debug) -> Self {
-        Self(d)
-    }
-}
-
-impl fmt::Debug for DebugValue<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&self.0, f)
-    }
-}
-
-impl fmt::Display for DebugValue<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&self.0, f)
-    }
-}
-
-#[cfg(feature = "serde")]
-impl serde::Serialize for DebugValue<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(self)
-    }
-}
-
-/// A value captured through its [`fmt::Display`] representation.
-#[derive(Clone, Copy)]
-pub struct DisplayValue<'a>(&'a dyn fmt::Display);
-
-impl<'a> DisplayValue<'a> {
-    /// Creates a new [`DisplayValue`] from a [`fmt::Display`] reference.
-    pub const fn new(d: &'a dyn fmt::Display) -> Self {
-        Self(d)
-    }
-}
-
-impl fmt::Debug for DisplayValue<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.0, f)
-    }
-}
-
-impl fmt::Display for DisplayValue<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.0, f)
-    }
-}
-
-#[cfg(feature = "serde")]
-impl serde::Serialize for DisplayValue<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(self)
-    }
-}
-
 struct QuotedWriter<'a, 'b>(&'a mut fmt::Formatter<'b>);
 
 impl fmt::Write for QuotedWriter<'_, '_> {
@@ -653,8 +593,8 @@ impl<'a> Value<'a> {
             ValueState::Bytes(b) => ValueView::Bytes(b),
             ValueState::List(l) => ValueView::List(ListValue(ListValueState::Borrowed(l))),
             ValueState::Map(m) => ValueView::Map(MapValue(KeyValues::from(m))),
-            ValueState::Debug(d) => ValueView::Debug(DebugValue(d)),
-            ValueState::Display(d) => ValueView::Display(DisplayValue(d)),
+            ValueState::Debug(d) => ValueView::Debug(ValueDebug::new(d)),
+            ValueState::Display(d) => ValueView::Display(ValueDisplay::new(d)),
             ValueState::Owned(o) => o.view_inner(),
             ValueState::LazyOwned(v) => (**v).view_inner(),
         }
@@ -774,8 +714,8 @@ impl<'a> Value<'a> {
         }
     }
 
-    /// Returns this value as a [`DisplayValue`] if it is [`ValueView::Display`].
-    pub fn to_display(&self) -> Option<DisplayValue<'a>> {
+    /// Returns this value as a [`ValueDisplay`] if it is [`ValueView::Display`].
+    pub fn to_display(&self) -> Option<ValueDisplay<&'a dyn fmt::Display>> {
         if let ValueView::Display(d) = self.view() {
             Some(d)
         } else {
@@ -801,8 +741,8 @@ impl<'a> Value<'a> {
         }
     }
 
-    /// Returns this value as a [`DebugValue`] if it is [`ValueView::Debug`].
-    pub fn to_debug(&self) -> Option<DebugValue<'a>> {
+    /// Returns this value as a [`ValueDebug`] if it is [`ValueView::Debug`].
+    pub fn to_debug(&self) -> Option<ValueDebug<&'a dyn fmt::Debug>> {
         if let ValueView::Debug(d) = self.view() {
             Some(d)
         } else {
@@ -1475,9 +1415,9 @@ pub enum ValueView<'a> {
     /// A map value.
     Map(MapValue<'a>),
     /// A lazily debug-formatted value.
-    Debug(DebugValue<'a>),
+    Debug(ValueDebug<&'a dyn fmt::Debug>),
     /// A lazily display-formatted value.
-    Display(DisplayValue<'a>),
+    Display(ValueDisplay<&'a dyn fmt::Display>),
 }
 
 impl fmt::Display for ValueView<'_> {
