@@ -73,6 +73,18 @@ fn noop_and_empty_loggers_do_not_dispatch_records() {
 }
 
 #[test]
+fn logger_debug_does_not_leak_bound_context_fields() {
+    let logger = builder()
+        .append(RecordingAppender::default())
+        .build()
+        .with_fields([("api_key", "super-secret-value")]);
+
+    let debug = format!("{logger:?}");
+    assert!(!debug.contains("super-secret-value"));
+    assert!(!debug.contains("api_key"));
+}
+
+#[test]
 fn build_prunes_appenders_disjoint_from_pipeline_filter_mask() {
     let disjoint = Arc::new(RecordingAppender::default());
     let pipeline = || {

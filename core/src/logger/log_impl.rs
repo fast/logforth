@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::fmt;
 use std::sync::Arc;
 
 use crate::append::Append;
@@ -30,25 +31,30 @@ use crate::record::Record;
 ///
 /// Clones share the pipeline and context. Derive a handle with additional context using
 /// [`Self::with_fields`] or [`Self::with_context`].
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct Logger {
     state: Option<Arc<LoggerState>>,
 }
 
-#[derive(Debug)]
+impl fmt::Debug for Logger {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Logger")
+            .field("level_mask", &self.level_mask())
+            .finish()
+    }
+}
+
 struct LoggerState {
     level_mask: LevelMask,
     pipeline: Arc<Pipeline>,
     contexts: Vec<Arc<dyn Context>>,
 }
 
-#[derive(Debug)]
 struct AppendEntry {
     level_mask: LevelMask,
     append: Box<dyn Append>,
 }
 
-#[derive(Debug)]
 struct Pipeline {
     filters: Vec<Box<dyn Filter>>,
     appends: Vec<AppendEntry>,
