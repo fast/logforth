@@ -274,24 +274,10 @@ pub struct SocketSyslog {
 impl Append for SocketSyslog {
     fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
         let mut msg_buf = Vec::new();
-        let message = if let Some(layout) = &self.layout {
-            layout.format(record, ctx, &mut msg_buf)?;
-            msg_buf.as_slice()
-        } else if let Some(message) = record.message() {
-            if let Some(s) = message.as_str() {
-                s.as_bytes()
-            } else {
-                write!(msg_buf, "{message}").map_err(|err| {
-                    Error::new("failed to format syslog message").with_source(err)
-                })?;
-                msg_buf.as_slice()
-            }
-        } else {
-            b""
-        };
+        let message = format_message(self.layout.as_deref(), record, ctx, &mut msg_buf)?;
 
         let severity = log_level_to_syslog_severity(record.level());
-        let mut wire_buf = Vec::with_capacity(256);
+        let mut wire_buf = Vec::with_capacity(message.len().saturating_add(128));
         match &self.format {
             SyslogFormat::Rfc3164(timezone) => {
                 let time = record.time();
@@ -326,6 +312,26 @@ impl Append for SocketSyslog {
             .send(&wire_buf)
             .map_err(|err| Error::new("failed to send syslog message").with_source(err))
     }
+}
+
+pub(crate) fn format_message<'a>(
+    layout: Option<&dyn Layout>,
+    record: &Record<'_>,
+    ctx: &dyn Context,
+    buf: &'a mut Vec<u8>,
+) -> Result<&'a [u8], Error> {
+    if let Some(layout) = layout {
+        layout.format(record, ctx, buf)?;
+    } else if let Some(message) = record.message() {
+        if let Some(s) = message.as_str() {
+            return Ok(s.as_bytes());
+        }
+        write!(buf, "{message}")
+            .map_err(|err| Error::new("failed to format syslog message").with_source(err))?;
+    } else {
+        return Ok(b"");
+    }
+    Ok(buf.as_slice())
 }
 
 // @see https://opentelemetry.io/docs/specs/otel/logs/data-model-appendix/#appendix-b-severitynumber-example-mappings
