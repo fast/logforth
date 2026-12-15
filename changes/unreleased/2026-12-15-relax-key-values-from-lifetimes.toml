@@ -1,0 +1,4 @@
+changes = [
+  { category = "improvement", text = "Relax the borrowed slice, array, and `Vec` `From` implementations for `kv::KeyValues` so key, value, and collection borrow lifetimes can vary independently." },
+]
+crates = ["logforth-core"]

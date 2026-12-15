@@ -1663,8 +1663,8 @@ impl<'a> KeyValues<'a> {
     }
 }
 
-impl<'a> From<&'a [(Key<'a>, Value<'a>)]> for KeyValues<'a> {
-    fn from(kvs: &'a [(Key<'a>, Value<'a>)]) -> Self {
+impl<'a, 'k: 'a, 'v: 'a> From<&'a [(Key<'k>, Value<'v>)]> for KeyValues<'a> {
+    fn from(kvs: &'a [(Key<'k>, Value<'v>)]) -> Self {
         Self(KeyValuesState::Borrowed(kvs))
     }
 }
@@ -1675,8 +1675,8 @@ impl<'a> From<&'a [(KeyOwned, ValueOwned)]> for KeyValues<'a> {
     }
 }
 
-impl<'a, const N: usize> From<&'a [(Key<'a>, Value<'a>); N]> for KeyValues<'a> {
-    fn from(kvs: &'a [(Key<'a>, Value<'a>); N]) -> Self {
+impl<'a, 'k: 'a, 'v: 'a, const N: usize> From<&'a [(Key<'k>, Value<'v>); N]> for KeyValues<'a> {
+    fn from(kvs: &'a [(Key<'k>, Value<'v>); N]) -> Self {
         Self::from(kvs.as_slice())
     }
 }
@@ -1687,8 +1687,8 @@ impl<'a, const N: usize> From<&'a [(KeyOwned, ValueOwned); N]> for KeyValues<'a>
     }
 }
 
-impl<'a> From<&'a Vec<(Key<'a>, Value<'a>)>> for KeyValues<'a> {
-    fn from(kvs: &'a Vec<(Key<'a>, Value<'a>)>) -> Self {
+impl<'a, 'k: 'a, 'v: 'a> From<&'a Vec<(Key<'k>, Value<'v>)>> for KeyValues<'a> {
+    fn from(kvs: &'a Vec<(Key<'k>, Value<'v>)>) -> Self {
         Self::from(kvs.as_slice())
     }
 }

@@ -728,3 +728,32 @@ fn debug_and_display_value_wrappers_accept_non_sync_local_formatters() {
     assert_eq!(kv::display(&local).log_value().to_string(), "disp:8");
     assert_eq!(lazy.to_u64(), Some(8));
 }
+
+#[test]
+fn record_accepts_borrowed_collections_with_independent_key_and_value_lifetimes() {
+    fn from_slice<'a, 'k: 'a, 'v: 'a>(kvs: &'a [(Key<'k>, Value<'v>)]) -> Record<'a> {
+        RecordBuilder::now().key_values(kvs).build()
+    }
+
+    fn from_array<'a, 'k: 'a, 'v: 'a, const N: usize>(
+        kvs: &'a [(Key<'k>, Value<'v>); N],
+    ) -> Record<'a> {
+        RecordBuilder::now().key_values(kvs).build()
+    }
+
+    fn from_vec<'a, 'k: 'a, 'v: 'a>(kvs: &'a Vec<(Key<'k>, Value<'v>)>) -> Record<'a> {
+        RecordBuilder::now().key_values(kvs).build()
+    }
+
+    let key = String::from("service.name");
+    let value = String::from("gateway");
+    let array = [(Key::borrowed(&key), Value::str(&value))];
+    let vec = array.to_vec();
+
+    for record in [from_slice(&array), from_array(&array), from_vec(&vec)] {
+        assert_eq!(
+            record.key_values().get(&key).unwrap().to_str(),
+            Some(value.as_str())
+        );
+    }
+}
