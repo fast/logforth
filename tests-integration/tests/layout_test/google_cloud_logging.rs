@@ -224,6 +224,66 @@ fn gcl_layout_routes_context_fields_after_invalid_id_overrides() {
 }
 
 #[test]
+fn gcl_layout_uses_the_last_trace_id_and_preserves_unpromoted_fields() {
+    let layout = GoogleCloudLoggingLayout::new()
+        .trace_project_id("demo")
+        .label_keys(["trace_id", "trace_flags"]);
+    let record = RecordBuilder::new(SystemTime::UNIX_EPOCH)
+        .level(Level::Info)
+        .build();
+    let fields = ContextFields::new([("span_id", "00112233445566AF"), ("trace_flags", "03")]);
+    let valid = ContextFields::new([("trace_id", "0123456789abcdef0123456789abcdef")]);
+    let invalid = ContextFields::new([("trace_id", "invalid")]);
+    let ctx: [&dyn Context; 4] = [&fields, &valid, &invalid, &valid];
+
+    for (count, mut expected) in [
+        (
+            1,
+            json!({"span_id": "00112233445566AF", "logging.googleapis.com/labels": {"trace_flags": "03"}}),
+        ),
+        (
+            3,
+            json!({"span_id": "00112233445566AF", "logging.googleapis.com/labels": {"trace_id": "invalid", "trace_flags": "03"}}),
+        ),
+        (
+            4,
+            json!({
+                "logging.googleapis.com/trace": "projects/demo/traces/0123456789abcdef0123456789abcdef",
+                "logging.googleapis.com/spanId": "00112233445566AF",
+                "logging.googleapis.com/trace_sampled": true
+            }),
+        ),
+    ] {
+        let raw = format_record(&layout, &record, &&ctx[..count]);
+        expected["severity"] = json!("INFO");
+        expected["timestamp"] = json!("1970-01-01T00:00:00Z");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&raw).unwrap(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn gcl_layout_stringifies_context_and_record_labels() {
+    let layout = GoogleCloudLoggingLayout::new().label_keys(["attempt", "missing", "pair"]);
+    let ctx = ContextFields::new([("attempt", 3)]);
+    let kvs = [
+        (Key::new("missing"), Value::none()),
+        (Key::new("pair"), Value::debug(&(1, 2))),
+    ];
+    let record = RecordBuilder::new(SystemTime::UNIX_EPOCH)
+        .key_values(&kvs[..])
+        .build();
+    let raw = format_record(&layout, &record, &ctx);
+    let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(
+        value["logging.googleapis.com/labels"],
+        json!({"attempt": "3", "missing": "<none>", "pair": "(1, 2)"})
+    );
+}
+
+#[test]
 fn gcl_layout_surfaces_errors() {
     let layout = GoogleCloudLoggingLayout::new();
     let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);

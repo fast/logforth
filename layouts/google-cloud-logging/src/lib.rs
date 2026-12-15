@@ -229,9 +229,8 @@ fn parse_trace_sampled(value: ValueView<'_>) -> Option<bool> {
     if s.len() != 2 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
-    u8::from_str_radix(s, 16)
-        .ok()
-        .map(|flags| (flags & 0x01) != 0)
+    let flags = u8::from_str_radix(s, 16).ok()?;
+    Some((flags & 0x01) != 0)
 }
 
 #[derive(Serialize)]
@@ -274,12 +273,36 @@ impl Layout for GoogleCloudLoggingLayout {
         let timestamp = jiff::Timestamp::try_from(record.time())
             .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
 
+        let mut ctx_trace = None;
+        let mut ctx_span = None;
+        let mut trace = None;
+        let mut span_id = None;
+        let mut trace_sampled = None;
+        if let Some(project_id) = &self.trace_project_id {
+            ctx.visit(&mut |key: KeyView, value: ValueView| {
+                match key.as_str() {
+                    KEY_TRACE_ID => ctx_trace = copy_id::<32>(value),
+                    KEY_SPAN_ID => ctx_span = copy_id::<16>(value),
+                    KEY_TRACE_FLAGS => trace_sampled = parse_trace_sampled(value),
+                    _ => {}
+                }
+                Ok(())
+            })?;
+
+            if let Some(id) = ctx_trace {
+                let id = std::str::from_utf8(&id).expect("validated hex trace ID");
+                trace = Some(format!("projects/{project_id}/traces/{id}"));
+                span_id = ctx_span
+                    .as_ref()
+                    .map(|span| std::str::from_utf8(span).expect("validated hex span ID"));
+            } else {
+                trace_sampled = None;
+            }
+        }
+
         let mut labels = BTreeMap::new();
         let mut payload_fields = BTreeMap::new();
-        let route = |key: KeyView,
-                     value: ValueView,
-                     labels: &mut BTreeMap<_, _>,
-                     payload_fields: &mut BTreeMap<_, _>| {
+        let mut route = |key: KeyView, value: ValueView| {
             if self.label_keys.contains(key.as_str()) {
                 labels.insert(key.to_owned(), value_to_cow_str(value));
             } else {
@@ -287,51 +310,22 @@ impl Layout for GoogleCloudLoggingLayout {
             }
         };
 
-        let mut ctx_trace = None;
-        let mut ctx_span = None;
-        let mut trace_sampled = None;
         ctx.visit(&mut |key: KeyView, value: ValueView| {
-            if self.trace_project_id.is_some() {
-                match key.as_str() {
-                    KEY_TRACE_ID => ctx_trace = copy_id::<32>(value),
-                    KEY_SPAN_ID => ctx_span = copy_id::<16>(value),
-                    KEY_TRACE_FLAGS => trace_sampled = parse_trace_sampled(value),
-                    _ => {}
-                }
+            let consumed = trace.is_some()
+                && match key.as_str() {
+                    KEY_TRACE_ID => true,
+                    KEY_SPAN_ID => span_id.is_some(),
+                    KEY_TRACE_FLAGS => trace_sampled.is_some(),
+                    _ => false,
+                };
+            if !consumed {
+                route(key, value);
             }
-            route(key, value, &mut labels, &mut payload_fields);
             Ok(())
         })?;
 
-        let mut trace = None;
-        let mut span_id = None;
-        if let (Some(project_id), Some(id)) = (&self.trace_project_id, ctx_trace) {
-            let id = std::str::from_utf8(&id).expect("validated hex trace ID");
-            trace = Some(format!("projects/{project_id}/traces/{id}"));
-            span_id = ctx_span
-                .as_ref()
-                .map(|span| std::str::from_utf8(span).expect("validated hex span ID"));
-
-            let mut remove = |key: &str| {
-                if self.label_keys.contains(key) {
-                    labels.remove(key);
-                } else {
-                    payload_fields.remove(key);
-                }
-            };
-            remove(KEY_TRACE_ID);
-            if span_id.is_some() {
-                remove(KEY_SPAN_ID);
-            }
-            if trace_sampled.is_some() {
-                remove(KEY_TRACE_FLAGS);
-            }
-        } else {
-            trace_sampled = None;
-        }
-
         for (key, value) in record.key_values() {
-            route(key, value, &mut labels, &mut payload_fields);
+            route(key, value);
         }
 
         let source_location = match (record.file(), record.line(), record.module_path()) {
