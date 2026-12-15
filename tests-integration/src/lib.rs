@@ -14,6 +14,8 @@
 
 //! Shared integration test utilities for Logforth.
 
+use std::process::Command;
+use std::process::Output;
 use std::sync::Arc;
 use std::sync::Mutex;
 
@@ -28,6 +30,31 @@ use logforth_core::layout::Layout;
 use logforth_core::layout::PlainTextLayout;
 use logforth_core::record::Record;
 use logforth_core::record::RecordOwned;
+
+/// Runs the named test in a subprocess and verifies that exactly one test passed.
+pub fn run_test_in_subprocess(test_name: &str, configure: impl FnOnce(&mut Command)) -> Output {
+    let mut command =
+        Command::new(std::env::current_exe().expect("failed to locate current test binary"));
+    command.args(["--exact", test_name, "--nocapture"]);
+    configure(&mut command);
+
+    let output = command
+        .output()
+        .expect("failed to spawn child test process");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "{test_name} exited with {}\nstdout:\n{stdout}\nstderr:\n{stderr}",
+        output.status
+    );
+    assert!(
+        stdout.lines().any(|line| line == "running 1 test")
+            && stdout.contains("test result: ok. 1 passed; 0 failed;"),
+        "expected exactly one passing test for {test_name}\nstdout:\n{stdout}\nstderr:\n{stderr}"
+    );
+    output
+}
 
 /// A captured log event stored by [`RecordingAppender`].
 #[derive(Debug, Clone)]

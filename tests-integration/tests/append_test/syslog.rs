@@ -353,20 +353,17 @@ mod unix {
         use logforth::append::syslog::PosixSyslogOptions;
         use logforth::append::syslog::posix_closelog;
         use logforth::append::syslog::posix_openlog;
+        use tests_integration::run_test_in_subprocess;
 
         const CHILD: &str = "LOGFORTH_POSIX_APPENDER_TEST_CHILD";
         if std::env::var_os(CHILD).is_none() {
-            let output = std::process::Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "syslog::unix::posix_syslog_dispatches_default_and_configured_appenders",
-                    "--nocapture",
-                ])
-                .env(CHILD, "1")
-                .output()
-                .unwrap();
+            let output = run_test_in_subprocess(
+                "syslog::unix::posix_syslog_dispatches_default_and_configured_appenders",
+                |cmd| {
+                    cmd.env(CHILD, "1");
+                },
+            );
             let stderr = String::from_utf8_lossy(&output.stderr);
-            assert!(output.status.success(), "{stderr}");
             assert!(
                 stderr.lines().any(|line| line.ends_with("worker ready")),
                 "{stderr}"
