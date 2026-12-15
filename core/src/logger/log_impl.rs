@@ -102,19 +102,26 @@ impl Logger {
             return Self::noop();
         }
 
-        let mut entries = Vec::with_capacity(appends.len());
-        let mut appends_mask = LevelMask::EMPTY;
-        for append in appends {
-            let level_mask = append.level_mask();
-            if level_mask.is_empty() {
-                continue;
-            }
-            appends_mask |= level_mask;
-            entries.push(AppendEntry { level_mask, append });
+        let filter_mask = filter_chain_mask(&filters);
+        if filter_mask.is_empty() {
+            return Self::noop();
         }
 
-        let level_mask = filter_chain_mask(&filters).intersection(appends_mask);
-        if entries.is_empty() || level_mask.is_empty() {
+        let mut entries = Vec::with_capacity(appends.len());
+        let mut level_mask = LevelMask::EMPTY;
+        for append in appends {
+            let entry_mask = filter_mask.intersection(append.level_mask());
+            if entry_mask.is_empty() {
+                continue;
+            }
+            level_mask |= entry_mask;
+            entries.push(AppendEntry {
+                level_mask: entry_mask,
+                append,
+            });
+        }
+
+        if entries.is_empty() {
             return Self::noop();
         }
 
