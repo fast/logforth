@@ -19,6 +19,7 @@ use std::task;
 use std::task::Poll;
 
 use crate::context::Context;
+use crate::context::visit_shadowed_frames;
 use crate::error::Error;
 use crate::kv::KeyOwned;
 use crate::kv::ValueOwned;
@@ -60,30 +61,10 @@ impl Context for TaskLocalContext {
         TASK_LOCAL_MAP
             .try_with(|map| {
                 let frames = map.borrow();
-                for (frame_idx, frame) in frames.iter().enumerate() {
-                    let inner_frames = &frames[frame_idx + 1..];
-                    for (entry_idx, (key, value)) in frame.iter().enumerate() {
-                        let rest_in_frame = &frame[entry_idx + 1..];
-                        if !is_shadowed(key, rest_in_frame, inner_frames) {
-                            visitor.visit(key.view(), value.view())?;
-                        }
-                    }
-                }
-                Ok(())
+                visit_shadowed_frames(&frames, visitor)
             })
             .unwrap_or(Ok(()))
     }
-}
-
-fn is_shadowed(
-    key: &KeyOwned,
-    rest_in_frame: &[(KeyOwned, ValueOwned)],
-    inner_frames: &[TaskLocalEntries],
-) -> bool {
-    rest_in_frame.iter().any(|(k, _)| k == key)
-        || inner_frames
-            .iter()
-            .any(|frame| frame.iter().any(|(k, _)| k == key))
 }
 
 /// Extension trait attaching scoped task-local context key-values to a [`Future`].
