@@ -21,8 +21,8 @@ use logforth_core::append::Append;
 use logforth_core::context::Context;
 use logforth_core::error::Error;
 use logforth_core::error::ErrorSink;
-use logforth_core::kv::KeyView;
-use logforth_core::kv::ValueView;
+use logforth_core::kv::Key;
+use logforth_core::kv::Value;
 use logforth_core::kv::Visitor;
 use logforth_core::layout::Layout;
 use logforth_core::layout::PlainTextLayout;
@@ -185,7 +185,7 @@ impl ErrorSink for RecordingErrorSink {
 /// Collects all entries from `ctx` as `(key, value.to_string())` pairs.
 pub fn collect_context(ctx: &dyn Context) -> Result<Vec<(String, String)>, Error> {
     let mut entries = Vec::new();
-    ctx.visit(&mut |key: KeyView, value: ValueView| {
+    ctx.visit(&mut |key: Key, value: Value| {
         entries.push((key.as_str().to_owned(), value.to_string()));
         Ok(())
     })?;

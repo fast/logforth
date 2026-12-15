@@ -18,8 +18,8 @@ use std::time::SystemTime;
 
 use crate::context::Context;
 use crate::error::Error;
-use crate::kv::KeyView;
-use crate::kv::ValueView;
+use crate::kv::Key;
+use crate::kv::Value;
 use crate::kv::Visitor;
 use crate::layout::Layout;
 use crate::record::Record;
@@ -85,7 +85,7 @@ impl Layout for PlainTextLayout {
         }
 
         impl Visitor for FmtBuf<'_> {
-            fn visit(&mut self, key: KeyView, value: ValueView) -> Result<(), Error> {
+            fn visit(&mut self, key: Key, value: Value) -> Result<(), Error> {
                 write!(self, " {key}={value}").map_err(make_error)
             }
         }

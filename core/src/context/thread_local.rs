@@ -139,7 +139,7 @@ impl Context for ThreadLocalContext {
                     for (entry_idx, (key, value)) in frame.entries.iter().enumerate() {
                         let rest_in_frame = &frame.entries[entry_idx + 1..];
                         if !is_shadowed(key, rest_in_frame, inner_frames) {
-                            visitor.visit(key.view(), value.view())?;
+                            visitor.visit(key.as_key(), value.as_value())?;
                         }
                     }
                 }

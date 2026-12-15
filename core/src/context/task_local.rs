@@ -65,7 +65,7 @@ impl Context for TaskLocalContext {
                     for (entry_idx, (key, value)) in frame.iter().enumerate() {
                         let rest_in_frame = &frame[entry_idx + 1..];
                         if !is_shadowed(key, rest_in_frame, inner_frames) {
-                            visitor.visit(key.view(), value.view())?;
+                            visitor.visit(key.as_key(), value.as_value())?;
                         }
                     }
                 }

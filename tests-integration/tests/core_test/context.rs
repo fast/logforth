@@ -43,10 +43,7 @@ struct ScopedContext<'a> {
 
 impl Context for ScopedContext<'_> {
     fn visit(&self, visitor: &mut dyn Visitor) -> Result<(), Error> {
-        visitor.visit(
-            Key::borrowed(self.key).view(),
-            Value::str(self.value).view(),
-        )
+        visitor.visit(Key::borrowed(self.key), Value::str(self.value))
     }
 }
 
@@ -60,10 +57,7 @@ struct CountingContext {
 impl Context for CountingContext {
     fn visit(&self, visitor: &mut dyn Visitor) -> Result<(), Error> {
         self.calls.fetch_add(1, Ordering::Relaxed);
-        visitor.visit(
-            Key::new(self.key).view(),
-            Value::static_str(self.value).view(),
-        )
+        visitor.visit(Key::new(self.key), Value::static_str(self.value))
     }
 }
 

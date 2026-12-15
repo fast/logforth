@@ -16,7 +16,7 @@
 //!
 //! Pass `kv::serde(&attempt)` to borrow a `serde::Serialize` struct as a structured log
 //! field, and wrap an inner `Layout` in a custom `Layout` that walks record fields and context
-//! via `ValueView` to redact sensitive keys across nested maps and lists before formatting.
+//! via `Value` to redact sensitive keys across nested maps and lists before formatting.
 
 use std::collections::BTreeMap;
 
@@ -25,11 +25,12 @@ use logforth::context::Context;
 use logforth::context::ContextFields;
 use logforth::error::Error;
 use logforth::kv;
+use logforth::kv::Key;
 use logforth::kv::KeyOwned;
 use logforth::kv::KeyValues;
-use logforth::kv::KeyView;
+use logforth::kv::Value;
+use logforth::kv::ValueKind;
 use logforth::kv::ValueOwned;
-use logforth::kv::ValueView;
 use logforth::layout::Layout;
 use logforth::layout::json::JsonLayout;
 use logforth::record::Record;
@@ -62,7 +63,7 @@ fn is_sensitive_key(key: &str) -> bool {
         .any(|name| key.eq_ignore_ascii_case(name))
 }
 
-fn redact_field(key: KeyView, value: ValueView) -> (KeyOwned, ValueOwned) {
+fn redact_field(key: Key, value: Value) -> (KeyOwned, ValueOwned) {
     let redacted = if is_sensitive_key(key.as_str()) {
         ValueOwned::from("[REDACTED]")
     } else {
@@ -71,10 +72,10 @@ fn redact_field(key: KeyView, value: ValueView) -> (KeyOwned, ValueOwned) {
     (key.to_owned(), redacted)
 }
 
-fn redact_value(value: ValueView<'_>) -> ValueOwned {
-    match value {
-        ValueView::Map(map) => ValueOwned::map(map.iter().map(|(k, v)| redact_field(k, v))),
-        ValueView::List(list) => ValueOwned::list(list.iter().map(redact_value)),
+fn redact_value(value: Value<'_>) -> ValueOwned {
+    match value.kind() {
+        ValueKind::Map(map) => ValueOwned::map(map.iter().map(|(k, v)| redact_field(k, v))),
+        ValueKind::List(list) => ValueOwned::list(list.iter().map(redact_value)),
         value => value.to_owned(),
     }
 }
@@ -87,7 +88,7 @@ impl Layout for RedactingJsonLayout {
             .map(|(k, v)| redact_field(k, v))
             .collect();
         let mut redacted_fields = Vec::new();
-        ctx.visit(&mut |key: KeyView, value: ValueView| {
+        ctx.visit(&mut |key: Key, value: Value| {
             redacted_fields.push(redact_field(key, value));
             Ok(())
         })?;

@@ -56,9 +56,9 @@ use jiff::fmt::temporal::DateTimePrinter;
 use jiff::tz::TimeZone;
 use logforth_core::context::Context;
 use logforth_core::error::Error;
+use logforth_core::kv::Key;
 use logforth_core::kv::KeyValues;
-use logforth_core::kv::KeyView;
-use logforth_core::kv::ValueView;
+use logforth_core::kv::Value;
 use logforth_core::layout::Layout;
 use logforth_core::record::Record;
 use serde::Serialize;
@@ -242,7 +242,7 @@ impl Layout for JsonLayout {
         serde_json::to_writer(&mut *buf, &record_line).map_err(make_error)?;
 
         let mut has_ctx = false;
-        ctx.visit(&mut |key: KeyView, value: ValueView| {
+        ctx.visit(&mut |key: Key, value: Value| {
             if !has_ctx {
                 has_ctx = true;
                 let popped = buf.pop();

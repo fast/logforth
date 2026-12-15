@@ -58,8 +58,8 @@ use std::path::PathBuf;
 use logforth_core::append::Append;
 use logforth_core::context::Context;
 use logforth_core::error::Error;
-use logforth_core::kv::KeyView;
-use logforth_core::kv::ValueView;
+use logforth_core::kv::Key;
+use logforth_core::kv::Value;
 use logforth_core::record::Level;
 use logforth_core::record::Record;
 
@@ -142,7 +142,8 @@ fn validate_socket_path(path: &Path) -> Result<(), Error> {
 ///
 /// [`Record::key_values`], active [`Context`] entries, and global extra fields registered via
 /// [`Journald::with_extra_field`] or [`Journald::with_extra_fields`] are emitted in that order as
-/// structured journal fields. Repeated field names produce multiple values. [`ValueView::Bytes`]
+/// structured journal fields. Repeated field names produce multiple values.
+/// [`ValueKind::Bytes`][logforth_core::kv::ValueKind::Bytes]
 /// values are written as raw binary payloads; all other values are formatted via
 /// [`Display`](std::fmt::Display).
 ///
@@ -367,13 +368,11 @@ impl Append for Journald {
             writeln!(&mut buffer, "CODE_LINE={line}").unwrap();
         }
 
-        record
-            .key_values()
-            .visit(&mut |key: KeyView, value: ValueView| {
-                put_field_length_encoded(&mut buffer, FieldName::WriteEscaped(key.as_str()), value);
-                Ok(())
-            })?;
-        ctx.visit(&mut |key: KeyView, value: ValueView| {
+        record.key_values().visit(&mut |key: Key, value: Value| {
+            put_field_length_encoded(&mut buffer, FieldName::WriteEscaped(key.as_str()), value);
+            Ok(())
+        })?;
+        ctx.visit(&mut |key: Key, value: Value| {
             put_field_length_encoded(&mut buffer, FieldName::WriteEscaped(key.as_str()), value);
             Ok(())
         })?;

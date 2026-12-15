@@ -34,9 +34,7 @@ use logforth_core::filter::FilterResult;
 use logforth_core::filter::LevelFilter;
 use logforth_core::filter::LevelHint;
 use logforth_core::kv::Key;
-use logforth_core::kv::KeyView;
 use logforth_core::kv::Value;
-use logforth_core::kv::ValueView;
 use logforth_core::layout::Layout;
 use logforth_core::record::Level;
 use logforth_core::record::Record;
@@ -241,7 +239,7 @@ impl Filter for SampledDebugPromoter {
             .and_then(|v| v.to_bool())
             .unwrap_or(false);
         let mut ctx_sampled = false;
-        let _ = ctx.visit(&mut |k: KeyView, v: ValueView| {
+        let _ = ctx.visit(&mut |k: Key, v: Value| {
             if k.as_str() == "sampled" && v.to_bool() == Some(true) {
                 ctx_sampled = true;
             }
@@ -475,7 +473,7 @@ impl Layout for PrefixLayout {
             record.message().unwrap_or(format_args!(""))
         )
         .unwrap();
-        ctx.visit(&mut |k: KeyView, v: ValueView| {
+        ctx.visit(&mut |k: Key, v: Value| {
             write!(buf, " {k}={v}").unwrap();
             Ok(())
         })
