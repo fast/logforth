@@ -14,6 +14,7 @@
 
 use std::borrow::Cow;
 use std::cell::Cell;
+use std::cell::LazyCell;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::fmt;
@@ -689,4 +690,16 @@ fn debug_and_display_value_wrappers_accept_non_sync_local_formatters() {
     assert_eq!(disp_view.to_string(), "disp:7");
     assert_eq!(dbg_view.to_owned().view().to_str(), Some("dbg:7"));
     assert_eq!(disp_view.to_owned().view().to_str(), Some("disp:7"));
+
+    let debug = Value::debug(&local);
+    let display = Value::display(&local);
+    let lazy_cell = LazyCell::new(|| ValueOwned::from(local.0.get()));
+    let lazy = Value::lazy_owned(&lazy_cell);
+
+    local.0.set(8);
+    assert_eq!(debug.to_string(), "dbg:8");
+    assert_eq!(display.to_string(), "disp:8");
+    assert_eq!(kv::debug(&local).log_value().to_string(), "dbg:8");
+    assert_eq!(kv::display(&local).log_value().to_string(), "disp:8");
+    assert_eq!(lazy.view().to_u64(), Some(8));
 }

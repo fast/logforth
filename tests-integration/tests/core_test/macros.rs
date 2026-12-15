@@ -20,6 +20,7 @@ use std::io;
 use std::num::NonZeroU16;
 use std::ops::Deref;
 use std::pin::pin;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::task::Context;
@@ -72,8 +73,6 @@ impl LogValue for CustomCopy {
     }
 }
 
-// `Send + !Sync` type converted eagerly via `LogValue::log_value` without holding `&Counter`
-// across `.await` points in other arguments.
 struct Counter(Cell<u32>);
 
 impl LogValue for Counter {
@@ -398,7 +397,39 @@ fn macro_releases_logger_guard_after_cloning_and_accepts_a_direct_guard() {
 }
 
 #[test]
-fn async_logging_across_await_points_remains_send_with_non_sync_temporaries() {
+fn macro_accepts_non_sync_and_non_send_kv_adapters() {
+    #[derive(serde::Serialize)]
+    struct CellWrapper(Cell<u32>);
+
+    let sink = RecordingAppender::default();
+    let logger = builder().append(sink.clone()).build();
+    let boxed_err: Box<dyn std::error::Error> = "oops".into();
+    let rc = Rc::new("local");
+    let cell_wrapper = CellWrapper(Cell::new(7));
+
+    logforth_core::info!(
+        logger,
+        [
+            "user" = kv::display(format_args!("user-{}", 42)),
+            "error" = kv::display(&boxed_err),
+            "name" = kv::debug(&rc),
+            "length" = kv::lazy(|| rc.len()),
+            "count" = kv::serde(&cell_wrapper),
+        ]
+    );
+
+    sink.events()[0].record.with(|r| {
+        let fields = r.key_values();
+        assert_eq!(fields.get("user").unwrap().to_str(), Some("user-42"));
+        assert_eq!(fields.get("error").unwrap().to_str(), Some("oops"));
+        assert_eq!(fields.get("name").unwrap().to_str(), Some("\"local\""));
+        assert_eq!(fields.get("length").unwrap().to_u64(), Some(5));
+        assert_eq!(fields.get("count").unwrap().to_u64(), Some(7));
+    });
+}
+
+#[test]
+fn async_logging_remains_send_when_no_field_is_held_across_await() {
     async fn ready_val<T>(val: T) -> T {
         std::future::ready(val).await
     }
@@ -407,24 +438,23 @@ fn async_logging_across_await_points_remains_send_with_non_sync_temporaries() {
     let logger = builder().append(sink.clone()).build();
 
     let fut = async move {
-        let mutex_logger = Mutex::new(logger);
+        let logger = ready_val(logger).await;
         let mutex_level = Mutex::new(Level::Info);
         let counter = Counter(Cell::new(5));
         let err = io::Error::other("async_err");
+        let step = ready_val(String::from("one")).await;
 
         logforth_core::log!(
-            ready_val(&mutex_logger).await.lock().unwrap().clone(),
+            logger,
             *mutex_level.lock().unwrap(),
-            [
-                "count" = counter,
-                "step" = ready_val(String::from("one")).await,
-                "err" = kv::display(&err),
-                "next" = ready_val(2_u64).await,
-            ],
-            "completed {} unlocked={}",
-            ready_val("ok").await,
+            ["count" = counter, "step" = step, "err" = kv::display(&err)],
+            "unlocked={}",
             mutex_level.try_lock().is_ok(),
         );
+        let status = ready_val("ok").await;
+        logforth_core::info!(ready_val(logger.clone()).await, "completed {}", status);
+        logforth_core::info!(logger, ["next" = ready_val(2_u64).await]);
+        logforth_core::info!(logger, "completed {}", ready_val("ok").await);
         counter.0.set(6);
         counter.0.get()
     };
@@ -443,15 +473,20 @@ fn async_logging_across_await_points_remains_send_with_non_sync_temporaries() {
     .unwrap();
 
     let events = sink.events();
-    assert_eq!(events.len(), 1);
+    assert_eq!(events.len(), 4);
     events[0].record.with(|r| {
-        assert_eq!(
-            r.message().unwrap().to_string(),
-            "completed ok unlocked=true"
-        );
+        assert_eq!(r.message().unwrap().to_string(), "unlocked=true");
         assert_eq!(r.key_values().get("count").unwrap().to_u64(), Some(5));
         assert_eq!(r.key_values().get("step").unwrap().to_str(), Some("one"));
         assert_eq!(r.key_values().get("err").unwrap().to_string(), "async_err");
+    });
+    events[1].record.with(|r| {
+        assert_eq!(r.message().unwrap().to_string(), "completed ok");
+    });
+    events[2].record.with(|r| {
         assert_eq!(r.key_values().get("next").unwrap().to_u64(), Some(2));
+    });
+    events[3].record.with(|r| {
+        assert_eq!(r.message().unwrap().to_string(), "completed ok");
     });
 }

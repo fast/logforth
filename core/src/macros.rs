@@ -53,6 +53,17 @@ pub mod __private {
         }
     }
 
+    // Construct the empty field slice after any awaits in the message, since Value is !Sync.
+    #[inline(never)]
+    pub fn log_message(
+        logger: &Logger,
+        level: Level,
+        loc: &'static Location,
+        message: Option<fmt::Arguments<'_>>,
+    ) {
+        log(logger, level, loc, &[], message);
+    }
+
     #[inline(never)]
     pub fn log(
         logger: &Logger,
@@ -98,11 +109,20 @@ macro_rules! __log_impl {
     (@capture $expr:expr) => {
         $crate::__private::capture_val(&($expr))
     };
-    (@fields [$($key:literal = $value:expr),* $(,)?]) => {
-        &[$((
-            $crate::kv::Key::new($key),
-            $crate::__log_impl!(@capture $value),
-        )),*]
+    (@call $logger:expr, $level:expr, $loc:expr, [], $message:expr) => {
+        $crate::__private::log_message($logger, $level, $loc, $message)
+    };
+    (@call $logger:expr, $level:expr, $loc:expr, [$($key:literal = $value:expr),* $(,)?], $message:expr) => {
+        $crate::__private::log(
+            $logger,
+            $level,
+            $loc,
+            &[$((
+                $crate::kv::Key::new($key),
+                $crate::__log_impl!(@capture $value),
+            )),*],
+            $message,
+        )
     };
     (@entry $logger:expr, $level:expr, $kv:tt) => {
         $crate::__log_impl!(@emit $logger, $level, $kv, ::core::option::Option::None)
@@ -114,7 +134,7 @@ macro_rules! __log_impl {
         let __logforth_logger: &$crate::Logger = &($logger);
         let __logforth_level: $crate::record::Level = $level;
         if __logforth_logger.level_mask().contains(__logforth_level) {
-            $crate::__private::log(
+            $crate::__log_impl!(@call
                 __logforth_logger,
                 __logforth_level,
                 {
@@ -131,8 +151,8 @@ macro_rules! __log_impl {
                         );
                     &LOC
                 },
-                $crate::__log_impl!(@fields $kv),
-                $message,
+                $kv,
+                $message
             );
         }
     }};

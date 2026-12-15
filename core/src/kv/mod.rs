@@ -16,7 +16,9 @@
 //!
 //! Logforth models structured data across three layers:
 //! - **Borrowed carriers** ([`Key`], [`Value`], [`KeyValues`]) live on the caller stack; native
-//!   logging macros project values into [`Value`] via [`LogValue`].
+//!   logging macros project values into [`Value`] via [`LogValue`]. A [`Value`] can borrow
+//!   thread-local data and is neither `Send` nor `Sync`. In a `Send` future, await field and
+//!   message arguments before invoking the macro to avoid holding borrowed fields across `.await`.
 //! - **Read-only views** ([`KeyView`], [`ValueView`], [`ListValue`], [`MapValue`], [`Visitor`])
 //!   unify inspection across borrowed and owned storage without intermediate allocations.
 //! - **Owned snapshots** ([`KeyOwned`], [`ValueOwned`]) carry `'static + Send + Sync` structured
@@ -28,8 +30,8 @@
 //! to compute.
 //!
 //! With the `serde` feature enabled, `kv::serde` wraps an owned value or reference in a
-//! [`ValueLazy`] that serializes on first access and implements [`LogValue`] when the input is
-//! `Send`. `ValueOwned::from_serde` and `ValueOwned::try_from_serde` capture snapshots immediately.
+//! [`ValueLazy`] that serializes on first access.
+//! `ValueOwned::from_serde` and `ValueOwned::try_from_serde` capture snapshots immediately.
 //! Key-value carriers and views also implement `serde::Serialize` with this feature.
 //!
 //! Iteration over [`KeyValues`] and [`MapValue`] preserves insertion order, while point lookups via
@@ -651,10 +653,10 @@ enum ValueState<'a> {
     Bytes(&'a [u8]),
     List(&'a [Value<'a>]),
     Map(&'a [(Key<'a>, Value<'a>)]),
-    Debug(&'a (dyn fmt::Debug + Sync)),
-    Display(&'a (dyn fmt::Display + Sync)),
+    Debug(&'a dyn fmt::Debug),
+    Display(&'a dyn fmt::Display),
     Owned(&'a ValueOwned),
-    LazyOwned(&'a (dyn Deref<Target = ValueOwned> + Sync)),
+    LazyOwned(&'a dyn Deref<Target = ValueOwned>),
 }
 
 impl fmt::Debug for Value<'_> {
@@ -775,12 +777,12 @@ impl<'a> Value<'a> {
     }
 
     /// Creates a value that is formatted lazily with [`fmt::Debug`].
-    pub const fn debug(d: &'a (dyn fmt::Debug + Sync)) -> Self {
+    pub const fn debug(d: &'a dyn fmt::Debug) -> Self {
         Value(ValueState::Debug(d))
     }
 
     /// Creates a value that is formatted lazily with [`fmt::Display`].
-    pub const fn display(d: &'a (dyn fmt::Display + Sync)) -> Self {
+    pub const fn display(d: &'a dyn fmt::Display) -> Self {
         Value(ValueState::Display(d))
     }
 
@@ -791,10 +793,8 @@ impl<'a> Value<'a> {
 
     /// Creates a value borrowing a lazily initialized [`ValueOwned`].
     ///
-    /// Inspection dereferences the source, which can be any `Deref<Target = ValueOwned> + Sync`
-    /// type, including the [`ValueLazy`] returned by [`lazy`] with a `Send` initializer.
-    /// With the `serde` feature enabled, `kv::serde` provides a [`ValueLazy`] source for
-    /// `serde::Serialize + Send` inputs.
+    /// Inspection dereferences the source, which can be a [`ValueLazy`], a [`std::cell::LazyCell`],
+    /// or any other type implementing `Deref<Target = ValueOwned>`.
     ///
     /// # Examples
     ///
@@ -808,7 +808,7 @@ impl<'a> Value<'a> {
     /// let value = Value::lazy_owned(&lazy);
     /// assert_eq!(value.view().to_str(), Some("computed"));
     /// ```
-    pub const fn lazy_owned(v: &'a (dyn Deref<Target = ValueOwned> + Sync)) -> Self {
+    pub const fn lazy_owned(v: &'a dyn Deref<Target = ValueOwned>) -> Self {
         Value(ValueState::LazyOwned(v))
     }
 }
@@ -816,11 +816,9 @@ impl<'a> Value<'a> {
 /// A value that can be captured as a borrowed structured [`Value`] for logging.
 ///
 /// Native logging macros use this trait to borrow the value in a field such as `["key" = value]`.
-/// [`debug`] and [`display`] defer formatting through [`ValueDebug`] and [`ValueDisplay`]. Both
-/// accept owned values or references and implement [`LogValue`] when the input is `Sync`.
-/// [`lazy`] creates a [`ValueLazy`] field from a `Send` initializer. With the `serde` feature
-/// enabled, `kv::serde` creates a [`ValueLazy`] field from a `serde::Serialize + Send` input,
-/// including a shared reference to a serializable `Sync` value.
+/// [`debug`] and [`display`] defer formatting through [`ValueDebug`] and [`ValueDisplay`].
+/// [`lazy`] defers computation until first access. With the `serde` feature enabled,
+/// `kv::serde` defers serialization of an owned value or reference.
 ///
 /// Custom implementations can expose a scalar with [`Value::str`] or [`Value::u64`], borrow a
 /// snapshot with [`Value::owned`] or [`Value::lazy_owned`], or defer formatting with
@@ -1188,7 +1186,6 @@ impl ValueOwned {
 ///
 /// Conversion to [`ValueOwned`] stores the formatted text as a string. With the `serde` feature,
 /// `serde::Serialize` serializes the same string.
-/// With a `Sync` input that implements [`fmt::Debug`], the adapter implements [`LogValue`].
 #[derive(Clone, Copy)]
 pub struct ValueDebug<T>(T);
 
@@ -1211,7 +1208,7 @@ impl<T: fmt::Debug> fmt::Display for ValueDebug<T> {
     }
 }
 
-impl<T: fmt::Debug + Sync> LogValue for ValueDebug<T> {
+impl<T: fmt::Debug> LogValue for ValueDebug<T> {
     fn log_value(&self) -> Value<'_> {
         Value::debug(&self.0)
     }
@@ -1234,7 +1231,6 @@ impl<T: fmt::Debug> serde::Serialize for ValueDebug<T> {
 ///
 /// Conversion to [`ValueOwned`] stores the formatted text as a string. With the `serde` feature,
 /// `serde::Serialize` serializes the same string.
-/// With a `Sync` input that implements [`fmt::Display`], the adapter implements [`LogValue`].
 #[derive(Clone, Copy)]
 pub struct ValueDisplay<T>(T);
 
@@ -1257,7 +1253,7 @@ impl<T: fmt::Display> fmt::Display for ValueDisplay<T> {
     }
 }
 
-impl<T: fmt::Display + Sync> LogValue for ValueDisplay<T> {
+impl<T: fmt::Display> LogValue for ValueDisplay<T> {
     fn log_value(&self) -> Value<'_> {
         Value::display(&self.0)
     }
@@ -1280,8 +1276,7 @@ impl<T: fmt::Display> serde::Serialize for ValueDisplay<T> {
 ///
 /// Dereferencing, displaying, or serializing via `serde::Serialize` (with the `serde` feature)
 /// initializes the snapshot on first access and reuses it thereafter. Display formats the snapshot
-/// through its [`ValueView`]. Debug formatting does not invoke the initializer. With a `Send`
-/// initializer, the value implements [`LogValue`] for structured fields.
+/// through its [`ValueView`]. Debug formatting does not invoke the initializer.
 ///
 /// Appenders that eagerly snapshot accepted records on the calling thread, such as async appenders
 /// using [`Record::to_owned`][crate::record::Record::to_owned], evaluate the value on that thread.
@@ -1331,7 +1326,7 @@ impl<F: FnOnce() -> ValueOwned> fmt::Display for ValueLazy<F> {
     }
 }
 
-impl<F: FnOnce() -> ValueOwned + Send> LogValue for ValueLazy<F> {
+impl<F: FnOnce() -> ValueOwned> LogValue for ValueLazy<F> {
     fn log_value(&self) -> Value<'_> {
         Value::lazy_owned(self)
     }
