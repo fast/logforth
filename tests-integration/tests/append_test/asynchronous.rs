@@ -243,16 +243,16 @@ fn append_message(appender: &Async, message: &str) -> Result<(), Error> {
     )
 }
 
+struct ReleaseOnDrop<'a>(&'a Barrier);
+
+impl Drop for ReleaseOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.wait();
+    }
+}
+
 #[test]
 fn async_appender_blocks_flush_and_sheds_load_under_drop_incoming() {
-    struct ReleaseOnDrop<'a>(&'a Barrier);
-
-    impl Drop for ReleaseOnDrop<'_> {
-        fn drop(&mut self) {
-            self.0.wait();
-        }
-    }
-
     let (entered_append_tx, entered_append_rx) = mpsc::channel();
     let append_gate = Arc::new(Barrier::new(2));
     let seen = Arc::new(Mutex::new(Vec::new()));
@@ -269,23 +269,14 @@ fn async_appender_blocks_flush_and_sheds_load_under_drop_incoming() {
         .build()
         .unwrap();
 
-    let emit = |msg: &'static str| {
-        async_append
-            .append(
-                &RecordBuilder::now().message(format_args!("{msg}")).build(),
-                &(),
-            )
-            .unwrap();
-    };
-
     // Record 1 enters `GatedAppender::append`, freeing the single bounded queue slot.
-    emit("first");
+    append_message(&async_append, "first").unwrap();
     entered_append_rx.recv().unwrap();
     let release = ReleaseOnDrop(&append_gate);
 
     // Record 2 fills the 1-slot queue; record 3 overflows and is dropped without error.
-    emit("second");
-    emit("dropped");
+    append_message(&async_append, "second").unwrap();
+    append_message(&async_append, "dropped").unwrap();
 
     let started = Barrier::new(2);
     let seen_after_flush = thread::scope(|scope| {
@@ -321,6 +312,7 @@ fn async_appender_drains_blocked_producer_on_shutdown_without_deadlock() {
 
     append_message(&appender, "first").unwrap();
     entered_append_rx.recv().unwrap();
+    let release = ReleaseOnDrop(&append_gate);
     append_message(&appender, "second").unwrap();
 
     let started = Barrier::new(2);
@@ -330,7 +322,7 @@ fn async_appender_drains_blocked_producer_on_shutdown_without_deadlock() {
             append_message(&appender, "third")
         });
         started.wait();
-        append_gate.wait();
+        drop(release);
         drop(guard);
         producer.join().unwrap()
     });
