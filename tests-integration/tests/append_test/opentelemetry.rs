@@ -12,7 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::cell::Cell;
 use std::collections::HashMap;
+use std::ops::Deref;
 use std::time::Duration;
 use std::time::SystemTime;
 
@@ -263,6 +265,39 @@ fn opentelemetry_appender_encodes_typed_attributes_and_context() {
             ("serde".to_owned(), AnyValue::Map(Box::new(expected_map))),
         ]
     );
+}
+
+#[test]
+fn opentelemetry_appender_dereferences_each_lazy_integer_once() {
+    struct CountingValue {
+        value: ValueOwned,
+        calls: Cell<usize>,
+    }
+
+    impl Deref for CountingValue {
+        type Target = ValueOwned;
+
+        fn deref(&self) -> &Self::Target {
+            self.calls.set(self.calls.get() + 1);
+            &self.value
+        }
+    }
+
+    let provider = SdkLoggerProvider::builder()
+        .with_simple_exporter(InMemoryLogExporter::default())
+        .build();
+    let appender = OpenTelemetryLog::new(InstrumentationScope::builder("lazy").build(), provider);
+
+    for n in [99, u64::MAX] {
+        let lazy = CountingValue {
+            value: ValueOwned::u64(n),
+            calls: Cell::new(0),
+        };
+        let fields = [(kv::Key::new("number"), Value::lazy_owned(&lazy))];
+        let record = RecordBuilder::now().key_values(&fields[..]).build();
+        appender.append(&record, &()).unwrap();
+        assert_eq!(lazy.calls.get(), 1, "number = {n}");
+    }
 }
 
 #[test]
