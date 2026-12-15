@@ -15,7 +15,6 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::error::Error as _;
-use std::process::Command;
 
 use log::Log as _;
 use log::kv::Key;
@@ -33,6 +32,7 @@ use logforth::kv::ValueView;
 use logforth::record::Level;
 use serde::Serialize;
 use tests_integration::RecordingAppender;
+use tests_integration::run_test_in_subprocess;
 
 fn recording_bridge(filter: impl Filter) -> (LogBridge, RecordingAppender) {
     let appender = RecordingAppender::default();
@@ -346,15 +346,12 @@ fn fallible_kv_source_and_failing_serde_never_panic() {
 fn child_global_try_install_sets_max_level_and_preserves_it_on_duplicate_install() {
     const CHILD: &str = "LOGFORTH_TEST_BRIDGE_INSTALL_CHILD";
     if std::env::var_os(CHILD).is_none() {
-        let status = Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "log::child_global_try_install_sets_max_level_and_preserves_it_on_duplicate_install",
-            ])
-            .env(CHILD, "1")
-            .status()
-            .unwrap();
-        assert!(status.success());
+        run_test_in_subprocess(
+            "log::child_global_try_install_sets_max_level_and_preserves_it_on_duplicate_install",
+            |cmd| {
+                cmd.env(CHILD, "1");
+            },
+        );
         return;
     }
 

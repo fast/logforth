@@ -13,7 +13,6 @@
 // limitations under the License.
 
 use std::error::Error as _;
-use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
@@ -33,6 +32,7 @@ use logforth::record::Level;
 use logforth::record::Record;
 use logforth::record::RecordBuilder;
 use tests_integration::RecordingAppender;
+use tests_integration::run_test_in_subprocess;
 
 const EMPTY_BUILDER: RustLogFilterBuilder = RustLogFilterBuilder::new();
 
@@ -362,38 +362,28 @@ fn from_env_and_from_default_env_handle_unset_set_and_non_utf8_in_isolated_subpr
         return;
     }
 
-    let exe = std::env::current_exe().unwrap();
     let test_name = "rustlog::from_env_and_from_default_env_handle_unset_set_and_non_utf8_in_isolated_subprocesses";
 
-    let status_unset = Command::new(&exe)
-        .args(["--exact", test_name, "--nocapture"])
-        .env(CHILD_MODE_ENV, "unset")
-        .env_remove(DEFAULT_FILTER_ENV)
-        .env_remove(CUSTOM_LOG_ENV)
-        .status()
-        .unwrap();
-    assert!(status_unset.success());
+    run_test_in_subprocess(test_name, |cmd| {
+        cmd.env(CHILD_MODE_ENV, "unset")
+            .env_remove(DEFAULT_FILTER_ENV)
+            .env_remove(CUSTOM_LOG_ENV);
+    });
 
-    let status_set = Command::new(&exe)
-        .args(["--exact", test_name, "--nocapture"])
-        .env(CHILD_MODE_ENV, "set")
-        .env(DEFAULT_FILTER_ENV, "my_srv=trace")
-        .env(CUSTOM_LOG_ENV, "custom_mod=info2")
-        .status()
-        .unwrap();
-    assert!(status_set.success());
+    run_test_in_subprocess(test_name, |cmd| {
+        cmd.env(CHILD_MODE_ENV, "set")
+            .env(DEFAULT_FILTER_ENV, "my_srv=trace")
+            .env(CUSTOM_LOG_ENV, "custom_mod=info2");
+    });
 
     #[cfg(unix)]
     {
         use std::ffi::OsStr;
         use std::os::unix::ffi::OsStrExt as _;
 
-        let status_non_utf8 = Command::new(&exe)
-            .args(["--exact", test_name, "--nocapture"])
-            .env(CHILD_MODE_ENV, "non_utf8")
-            .env(CUSTOM_LOG_ENV, OsStr::from_bytes(b"\xff\xfe"))
-            .status()
-            .unwrap();
-        assert!(status_non_utf8.success());
+        run_test_in_subprocess(test_name, |cmd| {
+            cmd.env(CHILD_MODE_ENV, "non_utf8")
+                .env(CUSTOM_LOG_ENV, OsStr::from_bytes(b"\xff\xfe"));
+        });
     }
 }
