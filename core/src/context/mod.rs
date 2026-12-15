@@ -80,3 +80,25 @@ impl<T: Context + ?Sized> Context for &mut T {
         (**self).visit(visitor)
     }
 }
+
+fn visit_shadowed_frames<F>(frames: &[F], visitor: &mut dyn kv::Visitor) -> Result<(), Error>
+where
+    F: AsRef<[(kv::KeyOwned, kv::ValueOwned)]>,
+{
+    for (frame_idx, frame) in frames.iter().enumerate() {
+        let entries = frame.as_ref();
+        let inner_frames = &frames[frame_idx + 1..];
+        for (entry_idx, (key, value)) in entries.iter().enumerate() {
+            let rest_in_frame = &entries[entry_idx + 1..];
+            if rest_in_frame.iter().any(|(k, _)| k == key)
+                || inner_frames
+                    .iter()
+                    .any(|frame| frame.as_ref().iter().any(|(k, _)| k == key))
+            {
+                continue;
+            }
+            visitor.visit(key.view(), value.view())?;
+        }
+    }
+    Ok(())
+}
