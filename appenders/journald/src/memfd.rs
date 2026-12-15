@@ -34,7 +34,7 @@ pub fn send_large_payload(
     socket: &UnixDatagram,
     socket_path: &Path,
     payload: &[u8],
-) -> io::Result<usize> {
+) -> io::Result<()> {
     let mut mem = create_sealable()?;
     mem.write_all(payload)?;
     // Fully seal the memfd to signal journald that its backing data won't resize anymore
@@ -43,31 +43,23 @@ pub fn send_large_payload(
     send_one_fd_to(socket, mem.as_raw_fd(), socket_path)
 }
 
-fn create(flags: libc::c_uint) -> io::Result<File> {
-    let fd = memfd_create_syscall(flags);
+/// Invoke `SYS_memfd_create` directly so binaries built against older `glibc` (< 2.27) still work
+/// on kernels supporting `memfd_create`.
+///
+/// See: <https://github.com/tokio-rs/tracing/issues/1879>
+fn create_sealable() -> io::Result<File> {
+    let fd = unsafe {
+        libc::syscall(
+            libc::SYS_memfd_create,
+            c"logforth-journald".as_ptr() as *const libc::c_char,
+            libc::MFD_ALLOW_SEALING | libc::MFD_CLOEXEC,
+        )
+    };
     if fd < 0 {
         Err(io::Error::last_os_error())
     } else {
         Ok(unsafe { File::from_raw_fd(fd as RawFd) })
     }
-}
-
-/// Invoke `SYS_memfd_create` directly so binaries built against older `glibc` (< 2.27) still work
-/// on kernels supporting `memfd_create`.
-///
-/// See: <https://github.com/tokio-rs/tracing/issues/1879>
-fn memfd_create_syscall(flags: libc::c_uint) -> libc::c_int {
-    unsafe {
-        libc::syscall(
-            libc::SYS_memfd_create,
-            c"logforth-journald".as_ptr() as *const libc::c_char,
-            flags,
-        ) as libc::c_int
-    }
-}
-
-fn create_sealable() -> io::Result<File> {
-    create(libc::MFD_ALLOW_SEALING | libc::MFD_CLOEXEC)
 }
 
 fn seal_fully(fd: RawFd) -> io::Result<()> {
@@ -89,7 +81,7 @@ union AlignedBuffer<T: Copy + Clone> {
     align: libc::cmsghdr,
 }
 
-fn send_one_fd_to(socket: &UnixDatagram, fd: RawFd, path: &Path) -> io::Result<usize> {
+fn send_one_fd_to(socket: &UnixDatagram, fd: RawFd, path: &Path) -> io::Result<()> {
     let cmsg_space = unsafe { libc::CMSG_SPACE(mem::size_of::<RawFd>() as u32) } as usize;
     if cmsg_space > CMSG_BUFSIZE {
         return Err(io::Error::other(
@@ -147,7 +139,7 @@ fn send_one_fd_to(socket: &UnixDatagram, fd: RawFd, path: &Path) -> io::Result<u
     loop {
         let result = unsafe { libc::sendmsg(socket.as_raw_fd(), &msg, libc::MSG_NOSIGNAL) };
         if result >= 0 {
-            return Ok(result as usize);
+            return Ok(());
         }
         let err = io::Error::last_os_error();
         if err.raw_os_error() != Some(libc::EINTR) {
