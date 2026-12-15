@@ -98,6 +98,37 @@ fn keys_preserve_static_provenance_and_satisfy_borrow_str_equivalence() {
 }
 
 #[test]
+fn string_snapshots_preserve_static_borrows() {
+    let text = "service";
+    let direct = Value::static_str(text);
+    let owned = direct.to_owned();
+    let lazy = LazyCell::new(|| direct.to_owned());
+    for value in [direct, Value::owned(&owned), Value::lazy_owned(&lazy)] {
+        assert!(std::ptr::eq(value.to_static_str().unwrap(), text));
+        let snapshot = value.to_owned();
+        assert!(std::ptr::eq(
+            snapshot.as_value().to_static_str().unwrap(),
+            text
+        ));
+    }
+
+    let borrowed = Value::str(text);
+    assert_eq!(borrowed.to_static_str(), None);
+    let items = [direct, borrowed];
+    let snapshot = Value::map(&[(Key::new("items"), Value::list(&items))]).to_owned();
+    let map = snapshot.as_value().to_map().unwrap();
+    let list = map.get("items").unwrap().to_list().unwrap();
+    let mut values = list.iter();
+    assert!(std::ptr::eq(
+        values.next().unwrap().to_static_str().unwrap(),
+        text
+    ));
+    let copied = values.next().unwrap();
+    assert_eq!(copied.to_str(), Some(text));
+    assert_eq!(copied.to_static_str(), None);
+}
+
+#[test]
 fn log_value_and_value_owned_project_scalars_containers_and_wrappers() {
     let wide = NonZeroU128::new(u128::MAX).unwrap();
     assert_eq!(wide.log_value().to_u128(), Some(u128::MAX));
@@ -713,8 +744,14 @@ fn debug_and_display_value_wrappers_accept_non_sync_local_formatters() {
 
     assert_eq!(dbg_view.to_string(), "dbg:7");
     assert_eq!(disp_view.to_string(), "disp:7");
-    assert_eq!(dbg_view.to_owned().as_value().to_str(), Some("dbg:7"));
-    assert_eq!(disp_view.to_owned().as_value().to_str(), Some("disp:7"));
+    assert_eq!(
+        Value::debug(&local).to_owned().as_value().to_str(),
+        Some("dbg:7")
+    );
+    assert_eq!(
+        Value::display(&local).to_owned().as_value().to_str(),
+        Some("disp:7")
+    );
 
     let debug = Value::debug(&local);
     let display = Value::display(&local);

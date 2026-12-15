@@ -1,0 +1,5 @@
+changes = [
+  { category = "breaking", text = "Replace `kv::ValueView::BorrowedStr` and `kv::ValueView::StaticStr` with `kv::ValueView::Str`; callers that preserve `'static` string provenance should call `Value::to_static_str`." },
+  { category = "breaking", text = "Remove `kv::ValueView::to_owned` and `From<ValueView<'_>> for ValueOwned`; use `Value::to_owned` or `ValueOwned::from(Value)` instead." },
+]
+crates = ["logforth-core"]

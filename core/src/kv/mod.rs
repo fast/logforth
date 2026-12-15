@@ -359,7 +359,7 @@ fn write_quoted_str(f: &mut fmt::Formatter<'_>, s: &str) -> fmt::Result {
 
 fn write_container_value(f: &mut fmt::Formatter<'_>, value: Value<'_>) -> fmt::Result {
     match value.view() {
-        ValueView::BorrowedStr(v) | ValueView::StaticStr(v) => write_quoted_str(f, v),
+        ValueView::Str(v) => write_quoted_str(f, v),
         ValueView::Debug(v) => {
             f.write_char('"')?;
             write!(QuotedWriter(f), "{v}")?;
@@ -648,8 +648,7 @@ impl<'a> Value<'a> {
             ValueState::I128(i) => ValueView::I128(i),
             ValueState::U128(u) => ValueView::U128(u),
             ValueState::Char(c) => ValueView::Char(c),
-            ValueState::Str(RefStr::Static(s)) => ValueView::StaticStr(s),
-            ValueState::Str(RefStr::Borrowed(s)) => ValueView::BorrowedStr(s),
+            ValueState::Str(s) => ValueView::Str(s.get()),
             ValueState::Bytes(b) => ValueView::Bytes(b),
             ValueState::List(l) => ValueView::List(ListValue(ListValueState::Borrowed(l))),
             ValueState::Map(m) => ValueView::Map(MapValue(KeyValues::from(m))),
@@ -663,9 +662,24 @@ impl<'a> Value<'a> {
     /// Converts this borrowed value into an owned [`ValueOwned`].
     pub fn to_owned(&self) -> ValueOwned {
         match self.0 {
+            ValueState::None => ValueOwned::none(),
+            ValueState::Bool(b) => ValueOwned::bool(b),
+            ValueState::I64(i) => ValueOwned::i64(i),
+            ValueState::U64(u) => ValueOwned::u64(u),
+            ValueState::F64(f) => ValueOwned::f64(f),
+            ValueState::I128(i) => ValueOwned::i128(i),
+            ValueState::U128(u) => ValueOwned::u128(u),
+            ValueState::Char(c) => ValueOwned::char(c),
+            ValueState::Str(s) => ValueOwned::str(s.into_cow_static()),
+            ValueState::Bytes(b) => ValueOwned::bytes(b),
+            ValueState::List(l) => ValueOwned::list(l.iter().map(Value::to_owned)),
+            ValueState::Map(m) => {
+                ValueOwned::map(m.iter().map(|(k, v)| (k.to_owned(), v.to_owned())))
+            }
+            ValueState::Debug(d) => ValueOwned::str(format!("{d:?}")),
+            ValueState::Display(d) => ValueOwned::str(d.to_string()),
             ValueState::Owned(o) => o.clone(),
             ValueState::LazyOwned(v) => (**v).clone(),
-            _ => self.view().to_owned(),
         }
     }
 
@@ -747,21 +761,21 @@ impl<'a> Value<'a> {
         }
     }
 
-    /// Returns this value as a string slice if it is [`ValueView::BorrowedStr`] or
-    /// [`ValueView::StaticStr`].
+    /// Returns this value as a string slice if it is [`ValueView::Str`].
     pub fn to_str(&self) -> Option<&'a str> {
         match self.view() {
-            ValueView::BorrowedStr(s) | ValueView::StaticStr(s) => Some(s),
+            ValueView::Str(s) => Some(s),
             _ => None,
         }
     }
 
-    /// Returns this value as a `'static` string slice if it is [`ValueView::StaticStr`].
+    /// Returns the string slice if this value retains its `'static` lifetime.
     pub fn to_static_str(&self) -> Option<&'static str> {
-        if let ValueView::StaticStr(s) = self.view() {
-            Some(s)
-        } else {
-            None
+        match self.0 {
+            ValueState::Str(s) => s.get_static(),
+            ValueState::Owned(o) => o.as_static_str(),
+            ValueState::LazyOwned(v) => (**v).as_static_str(),
+            _ => None,
         }
     }
 
@@ -923,9 +937,8 @@ impl<'a> Value<'a> {
 /// snapshot with [`Value::owned`] or [`Value::lazy_owned`], or defer formatting with
 /// [`Value::debug`] or [`Value::display`].
 ///
-/// Capturing a string through [`LogValue::log_value`] ties its borrow to `&self` and yields
-/// [`ValueView::BorrowedStr`]. Pass [`Value::static_str`] explicitly to preserve a string's
-/// `'static` lifetime across asynchronous boundaries.
+/// Calling [`LogValue::log_value`] on `&str` ties the borrow to `&self`. Use
+/// [`Value::static_str`] explicitly to preserve the string's `'static` lifetime.
 pub trait LogValue {
     /// Projects `self` as a borrowed [`Value`].
     fn log_value(&self) -> Value<'_>;
@@ -1180,12 +1193,6 @@ impl From<Value<'_>> for ValueOwned {
     }
 }
 
-impl From<ValueView<'_>> for ValueOwned {
-    fn from(v: ValueView<'_>) -> Self {
-        v.to_owned()
-    }
-}
-
 impl<T: Into<ValueOwned>> From<Option<T>> for ValueOwned {
     fn from(v: Option<T>) -> Self {
         match v {
@@ -1208,6 +1215,13 @@ impl ValueOwned {
         Value::owned(self)
     }
 
+    fn as_static_str(&self) -> Option<&'static str> {
+        match &self.0 {
+            ValueOwnedState::Str(Cow::Borrowed(s)) => Some(s),
+            _ => None,
+        }
+    }
+
     fn view_inner(&self) -> ValueView<'_> {
         match &self.0 {
             ValueOwnedState::None => ValueView::None,
@@ -1218,8 +1232,7 @@ impl ValueOwned {
             ValueOwnedState::I128(i) => ValueView::I128(*i),
             ValueOwnedState::U128(u) => ValueView::U128(*u),
             ValueOwnedState::Char(c) => ValueView::Char(*c),
-            ValueOwnedState::Str(Cow::Borrowed(s)) => ValueView::StaticStr(s),
-            ValueOwnedState::Str(Cow::Owned(s)) => ValueView::BorrowedStr(s.as_str()),
+            ValueOwnedState::Str(s) => ValueView::Str(s),
             ValueOwnedState::Bytes(b) => ValueView::Bytes(b),
             ValueOwnedState::List(l) => ValueView::List(ListValue(ListValueState::Owned(l))),
             ValueOwnedState::Map(m) => ValueView::Map(MapValue(KeyValues::from(m.as_ref()))),
@@ -1450,10 +1463,8 @@ impl<F: FnOnce() -> ValueOwned> serde::Serialize for ValueLazy<F> {
 pub enum ValueView<'a> {
     /// The absence of a value.
     None,
-    /// A borrowed string value.
-    BorrowedStr(&'a str),
-    /// A static string value.
-    StaticStr(&'static str),
+    /// A string value.
+    Str(&'a str),
     /// A byte slice value.
     Bytes(&'a [u8]),
     /// A boolean value.
@@ -1484,8 +1495,7 @@ impl fmt::Display for ValueView<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ValueView::None => write!(f, "<none>"),
-            ValueView::BorrowedStr(v) => v.fmt(f),
-            ValueView::StaticStr(v) => v.fmt(f),
+            ValueView::Str(v) => v.fmt(f),
             ValueView::Bytes(v) => {
                 // this follows what `bytes` does:
                 // https://github.com/tokio-rs/bytes/blob/2256e6dc/src/fmt/debug.rs
@@ -1532,8 +1542,7 @@ impl serde::Serialize for ValueView<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match &self {
             ValueView::None => serializer.serialize_none(),
-            ValueView::BorrowedStr(v) => serializer.serialize_str(v),
-            ValueView::StaticStr(v) => serializer.serialize_str(v),
+            ValueView::Str(v) => serializer.serialize_str(v),
             ValueView::Bytes(v) => serializer.serialize_bytes(v),
             ValueView::Bool(v) => serializer.serialize_bool(*v),
             ValueView::I64(v) => serializer.serialize_i64(*v),
@@ -1546,29 +1555,6 @@ impl serde::Serialize for ValueView<'_> {
             ValueView::Map(v) => v.serialize(serializer),
             ValueView::Debug(v) => serializer.collect_str(v),
             ValueView::Display(v) => serializer.collect_str(v),
-        }
-    }
-}
-
-impl ValueView<'_> {
-    /// Captures the contents as an owned value.
-    pub fn to_owned(&self) -> ValueOwned {
-        match self {
-            Self::None => ValueOwned::none(),
-            Self::BorrowedStr(s) => ValueOwned::str((*s).to_owned()),
-            Self::StaticStr(s) => ValueOwned::str(*s),
-            Self::Bytes(b) => ValueOwned::bytes(*b),
-            Self::Bool(b) => ValueOwned::bool(*b),
-            Self::I64(i) => ValueOwned::i64(*i),
-            Self::U64(u) => ValueOwned::u64(*u),
-            Self::F64(f) => ValueOwned::f64(*f),
-            Self::I128(i) => ValueOwned::i128(*i),
-            Self::U128(u) => ValueOwned::u128(*u),
-            Self::Char(c) => ValueOwned::char(*c),
-            Self::List(l) => ValueOwned::list(l.iter().map(|v| v.to_owned())),
-            Self::Map(m) => ValueOwned::map(m.iter().map(|(k, v)| (k.to_owned(), v.to_owned()))),
-            Self::Debug(d) => ValueOwned::str(format!("{d:?}")),
-            Self::Display(d) => ValueOwned::str(d.to_string()),
         }
     }
 }
