@@ -207,8 +207,10 @@ const fn level_to_gcp_severity(level: Level) -> &'static str {
 
 fn value_to_cow_str(value: Value<'_>) -> Cow<'static, str> {
     match value.view() {
-        ValueView::StaticStr(s) => Cow::Borrowed(s),
-        ValueView::BorrowedStr(s) => Cow::Owned(s.to_owned()),
+        ValueView::Str(v) => match value.to_static_str() {
+            Some(s) => Cow::Borrowed(s),
+            None => Cow::Owned(v.to_owned()),
+        },
         other => Cow::Owned(other.to_string()),
     }
 }

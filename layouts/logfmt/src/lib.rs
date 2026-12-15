@@ -239,7 +239,7 @@ fn encode_error(key: &str, err: EncodeError) -> Error {
 fn encode_kv(enc: &mut Encoder<'_>, key: &str, value: Value<'_>) -> Result<(), Error> {
     match value.view() {
         ValueView::None => enc.encode_null(key),
-        ValueView::BorrowedStr(s) | ValueView::StaticStr(s) => enc.encode_str(key, s),
+        ValueView::Str(s) => enc.encode_str(key, s),
         ValueView::Char(c) => enc.encode_str(key, c.encode_utf8(&mut [0; 4])),
         other => enc.encode(key, other),
     }

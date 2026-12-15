@@ -1,0 +1,8 @@
+changes = [
+  { category = "breaking", text = "Unify `kv::ValueView::BorrowedStr` and `ValueView::StaticStr` into `ValueView::Str`, and remove `ValueView::to_owned` and `From<ValueView> for ValueOwned`; call `Value::to_owned` and `Value::to_static_str` (or `Value::to_cow`) on `Value` directly." },
+  { category = "breaking", text = "Rename `kv::ListValue`, `ListValueIter`, `MapValue`, and `MapValueIter` to `ValueList`, `ValueListIter`, `ValueMap`, and `ValueMapIter`." },
+  { category = "feature", text = "Implement `LogValue` and `From<...> for Value` for `ValueList`, `ValueMap`, and `KeyValues`, and implement `LogValue` for owned value slices, arrays, and vectors (`[ValueOwned]` and `[(KeyOwned, ValueOwned)]`)." },
+  { category = "feature", text = "Implement `DoubleEndedIterator`, `ExactSizeIterator`, and `FusedIterator` for `KeyValuesIter`, `ValueListIter`, and `ValueMapIter`, add `Value::to_cow`, and add `From<KeyOwned> for Cow<'static, str>` and `String`." },
+  { category = "improvement", text = "Relax borrowed `From` implementations on `KeyValues` to accept independent key, value, and slice borrow lifetimes." },
+]
+crates = ["logforth-core"]

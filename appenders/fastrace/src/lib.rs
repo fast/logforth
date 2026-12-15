@@ -126,8 +126,10 @@ impl Append for FastraceEvent {
 
 fn format_value(value: Value<'_>) -> Cow<'static, str> {
     match value.view() {
-        ValueView::StaticStr(s) => Cow::Borrowed(s),
-        ValueView::BorrowedStr(s) => Cow::Owned(s.to_owned()),
+        ValueView::Str(v) => match value.to_static_str() {
+            Some(s) => Cow::Borrowed(s),
+            None => Cow::Owned(v.to_owned()),
+        },
         ValueView::Bool(true) => Cow::Borrowed("true"),
         ValueView::Bool(false) => Cow::Borrowed("false"),
         ValueView::None => Cow::Borrowed("<none>"),

@@ -15,8 +15,8 @@
 //! Structured key-value pairs for log records and contexts.
 //!
 //! Borrowed [`Key`] and [`Value`] pairs are used for both capture and traversal. Native logging
-//! macros capture values via [`LogValue`]. [`KeyValues`] and [`MapValue`] yield these pairs to
-//! callers, and [`Visitor`] accepts them directly. [`ListValue`] yields individual values.
+//! macros capture values via [`LogValue`]. [`KeyValues`] and [`ValueMap`] yield these pairs to
+//! callers, and [`Visitor`] accepts them directly. [`ValueList`] yields individual values.
 //!
 //! A [`Value`] can borrow thread-local data and is neither `Send` nor `Sync`. In a `Send` future,
 //! await field and message arguments before invoking the macro to avoid holding borrowed fields
@@ -38,8 +38,8 @@
 //! `ValueOwned::from_serde` and `ValueOwned::try_from_serde` capture snapshots immediately.
 //! Borrowed and owned pairs and [`ValueView`] also support `serde::Serialize` with this feature.
 //!
-//! Iteration over [`KeyValues`] and [`MapValue`] preserves insertion order, while point lookups via
-//! [`KeyValues::get`] and [`MapValue::get`] resolve duplicate keys using last-entry-wins order.
+//! Iteration over [`KeyValues`] and [`ValueMap`] preserves insertion order, while point lookups via
+//! [`KeyValues::get`] and [`ValueMap::get`] resolve duplicate keys using last-entry-wins order.
 
 use std::borrow::Borrow;
 use std::borrow::Cow;
@@ -272,6 +272,18 @@ impl KeyOwned {
     }
 }
 
+impl From<KeyOwned> for Cow<'static, str> {
+    fn from(key: KeyOwned) -> Self {
+        key.0
+    }
+}
+
+impl From<KeyOwned> for String {
+    fn from(key: KeyOwned) -> Self {
+        key.0.into_owned()
+    }
+}
+
 struct QuotedWriter<'a, 'b>(&'a mut fmt::Formatter<'b>);
 
 impl fmt::Write for QuotedWriter<'_, '_> {
@@ -299,7 +311,7 @@ fn write_quoted_str(f: &mut fmt::Formatter<'_>, s: &str) -> fmt::Result {
 
 fn write_container_value(f: &mut fmt::Formatter<'_>, value: Value<'_>) -> fmt::Result {
     match value.view() {
-        ValueView::BorrowedStr(v) | ValueView::StaticStr(v) => write_quoted_str(f, v),
+        ValueView::Str(v) => write_quoted_str(f, v),
         ValueView::Debug(v) => {
             f.write_char('"')?;
             write!(QuotedWriter(f), "{v}")?;
@@ -321,21 +333,21 @@ fn write_container_value(f: &mut fmt::Formatter<'_>, value: Value<'_>) -> fmt::R
 
 /// A borrowed view over a list value.
 #[derive(Clone, Copy)]
-pub struct ListValue<'a>(ListValueState<'a>);
+pub struct ValueList<'a>(ValueListState<'a>);
 
 #[derive(Clone, Copy)]
-enum ListValueState<'a> {
+enum ValueListState<'a> {
     Borrowed(&'a [Value<'a>]),
     Owned(&'a [ValueOwned]),
 }
 
-impl fmt::Debug for ListValue<'_> {
+impl fmt::Debug for ValueList<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_list().entries(self.iter()).finish()
     }
 }
 
-impl fmt::Display for ListValue<'_> {
+impl fmt::Display for ValueList<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_char('[')?;
         for (index, v) in self.iter().enumerate() {
@@ -349,50 +361,50 @@ impl fmt::Display for ListValue<'_> {
 }
 
 #[cfg(feature = "serde")]
-impl serde::Serialize for ListValue<'_> {
+impl serde::Serialize for ValueList<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_seq(self.iter())
     }
 }
 
-impl<'a> ListValue<'a> {
+impl<'a> ValueList<'a> {
     /// Returns the number of elements.
     pub const fn len(&self) -> usize {
         match self.0 {
-            ListValueState::Borrowed(p) => p.len(),
-            ListValueState::Owned(p) => p.len(),
+            ValueListState::Borrowed(p) => p.len(),
+            ValueListState::Owned(p) => p.len(),
         }
     }
 
     /// Returns `true` if the list is empty.
     pub const fn is_empty(&self) -> bool {
         match self.0 {
-            ListValueState::Borrowed(p) => p.is_empty(),
-            ListValueState::Owned(p) => p.is_empty(),
+            ValueListState::Borrowed(p) => p.is_empty(),
+            ValueListState::Owned(p) => p.is_empty(),
         }
     }
 
     /// Returns an iterator over the list values.
-    pub fn iter(&self) -> ListValueIter<'a> {
+    pub fn iter(&self) -> ValueListIter<'a> {
         match self.0 {
-            ListValueState::Borrowed(v) => ListValueIter(ListValueIterState::Borrowed(v.iter())),
-            ListValueState::Owned(v) => ListValueIter(ListValueIterState::Owned(v.iter())),
+            ValueListState::Borrowed(v) => ValueListIter(ValueListIterState::Borrowed(v.iter())),
+            ValueListState::Owned(v) => ValueListIter(ValueListIterState::Owned(v.iter())),
         }
     }
 }
 
-impl<'a> IntoIterator for ListValue<'a> {
+impl<'a> IntoIterator for ValueList<'a> {
     type Item = Value<'a>;
-    type IntoIter = ListValueIter<'a>;
+    type IntoIter = ValueListIter<'a>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
     }
 }
 
-impl<'a> IntoIterator for &ListValue<'a> {
+impl<'a> IntoIterator for &ValueList<'a> {
     type Item = Value<'a>;
-    type IntoIter = ListValueIter<'a>;
+    type IntoIter = ValueListIter<'a>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
@@ -401,49 +413,62 @@ impl<'a> IntoIterator for &ListValue<'a> {
 
 /// An iterator over list values.
 #[derive(Clone)]
-pub struct ListValueIter<'a>(ListValueIterState<'a>);
+pub struct ValueListIter<'a>(ValueListIterState<'a>);
 
 #[derive(Clone)]
-enum ListValueIterState<'a> {
+enum ValueListIterState<'a> {
     Borrowed(slice::Iter<'a, Value<'a>>),
     Owned(slice::Iter<'a, ValueOwned>),
 }
 
-impl fmt::Debug for ListValueIter<'_> {
+impl fmt::Debug for ValueListIter<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_list().entries(self.clone()).finish()
     }
 }
 
-impl<'a> Iterator for ListValueIter<'a> {
+impl<'a> Iterator for ValueListIter<'a> {
     type Item = Value<'a>;
 
     fn next(&mut self) -> Option<Self::Item> {
         match &mut self.0 {
-            ListValueIterState::Borrowed(v) => v.next().copied(),
-            ListValueIterState::Owned(v) => v.next().map(ValueOwned::as_value),
+            ValueListIterState::Borrowed(v) => v.next().copied(),
+            ValueListIterState::Owned(v) => v.next().map(ValueOwned::as_value),
         }
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
         match &self.0 {
-            ListValueIterState::Borrowed(v) => v.size_hint(),
-            ListValueIterState::Owned(v) => v.size_hint(),
+            ValueListIterState::Borrowed(v) => v.size_hint(),
+            ValueListIterState::Owned(v) => v.size_hint(),
         }
     }
 }
 
+impl DoubleEndedIterator for ValueListIter<'_> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        match &mut self.0 {
+            ValueListIterState::Borrowed(v) => v.next_back().copied(),
+            ValueListIterState::Owned(v) => v.next_back().map(ValueOwned::as_value),
+        }
+    }
+}
+
+impl ExactSizeIterator for ValueListIter<'_> {}
+
+impl std::iter::FusedIterator for ValueListIter<'_> {}
+
 /// A borrowed view over a map value.
 #[derive(Clone, Copy)]
-pub struct MapValue<'a>(KeyValues<'a>);
+pub struct ValueMap<'a>(KeyValues<'a>);
 
-impl fmt::Debug for MapValue<'_> {
+impl fmt::Debug for ValueMap<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(f)
     }
 }
 
-impl fmt::Display for MapValue<'_> {
+impl fmt::Display for ValueMap<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_char('{')?;
         for (index, (k, v)) in self.iter().enumerate() {
@@ -459,13 +484,13 @@ impl fmt::Display for MapValue<'_> {
 }
 
 #[cfg(feature = "serde")]
-impl serde::Serialize for MapValue<'_> {
+impl serde::Serialize for ValueMap<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         self.0.serialize(serializer)
     }
 }
 
-impl<'a> MapValue<'a> {
+impl<'a> ValueMap<'a> {
     /// Returns the number of key-value pairs.
     pub const fn len(&self) -> usize {
         self.0.len()
@@ -477,8 +502,8 @@ impl<'a> MapValue<'a> {
     }
 
     /// Returns an iterator over the map key-value pairs in insertion order.
-    pub fn iter(&self) -> MapValueIter<'a> {
-        MapValueIter(self.0.iter())
+    pub fn iter(&self) -> ValueMapIter<'a> {
+        ValueMapIter(self.0.iter())
     }
 
     /// Returns the value for `key`, using the last matching entry if duplicate keys exist.
@@ -487,18 +512,18 @@ impl<'a> MapValue<'a> {
     }
 }
 
-impl<'a> IntoIterator for MapValue<'a> {
+impl<'a> IntoIterator for ValueMap<'a> {
     type Item = (Key<'a>, Value<'a>);
-    type IntoIter = MapValueIter<'a>;
+    type IntoIter = ValueMapIter<'a>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
     }
 }
 
-impl<'a> IntoIterator for &MapValue<'a> {
+impl<'a> IntoIterator for &ValueMap<'a> {
     type Item = (Key<'a>, Value<'a>);
-    type IntoIter = MapValueIter<'a>;
+    type IntoIter = ValueMapIter<'a>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
@@ -507,15 +532,15 @@ impl<'a> IntoIterator for &MapValue<'a> {
 
 /// An iterator over map key-value pairs.
 #[derive(Clone)]
-pub struct MapValueIter<'a>(KeyValuesIter<'a>);
+pub struct ValueMapIter<'a>(KeyValuesIter<'a>);
 
-impl fmt::Debug for MapValueIter<'_> {
+impl fmt::Debug for ValueMapIter<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(f)
     }
 }
 
-impl<'a> Iterator for MapValueIter<'a> {
+impl<'a> Iterator for ValueMapIter<'a> {
     type Item = (Key<'a>, Value<'a>);
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -526,6 +551,16 @@ impl<'a> Iterator for MapValueIter<'a> {
         self.0.size_hint()
     }
 }
+
+impl DoubleEndedIterator for ValueMapIter<'_> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        self.0.next_back()
+    }
+}
+
+impl ExactSizeIterator for ValueMapIter<'_> {}
+
+impl std::iter::FusedIterator for ValueMapIter<'_> {}
 
 /// A borrowed value in a key-value pair.
 #[derive(Clone, Copy)]
@@ -543,8 +578,8 @@ enum ValueState<'a> {
     Char(char),
     Str(RefStr<'a>),
     Bytes(&'a [u8]),
-    List(&'a [Value<'a>]),
-    Map(&'a [(Key<'a>, Value<'a>)]),
+    List(ValueList<'a>),
+    Map(ValueMap<'a>),
     Debug(&'a dyn fmt::Debug),
     Display(&'a dyn fmt::Display),
     Owned(&'a ValueOwned),
@@ -576,6 +611,24 @@ impl serde::Serialize for Value<'_> {
     }
 }
 
+impl<'a> From<ValueList<'a>> for Value<'a> {
+    fn from(list: ValueList<'a>) -> Self {
+        Value(ValueState::List(list))
+    }
+}
+
+impl<'a> From<ValueMap<'a>> for Value<'a> {
+    fn from(map: ValueMap<'a>) -> Self {
+        Value(ValueState::Map(map))
+    }
+}
+
+impl<'a> From<KeyValues<'a>> for Value<'a> {
+    fn from(kvs: KeyValues<'a>) -> Self {
+        Value(ValueState::Map(ValueMap(kvs)))
+    }
+}
+
 impl<'a> Value<'a> {
     /// Returns a view of this value, evaluating it if lazy.
     pub fn view(&self) -> ValueView<'a> {
@@ -588,11 +641,10 @@ impl<'a> Value<'a> {
             ValueState::I128(i) => ValueView::I128(i),
             ValueState::U128(u) => ValueView::U128(u),
             ValueState::Char(c) => ValueView::Char(c),
-            ValueState::Str(RefStr::Static(s)) => ValueView::StaticStr(s),
-            ValueState::Str(RefStr::Borrowed(s)) => ValueView::BorrowedStr(s),
+            ValueState::Str(s) => ValueView::Str(s.get()),
             ValueState::Bytes(b) => ValueView::Bytes(b),
-            ValueState::List(l) => ValueView::List(ListValue(ListValueState::Borrowed(l))),
-            ValueState::Map(m) => ValueView::Map(MapValue(KeyValues::from(m))),
+            ValueState::List(l) => ValueView::List(l),
+            ValueState::Map(m) => ValueView::Map(m),
             ValueState::Debug(d) => ValueView::Debug(ValueDebug::new(d)),
             ValueState::Display(d) => ValueView::Display(ValueDisplay::new(d)),
             ValueState::Owned(o) => o.view_inner(),
@@ -603,9 +655,24 @@ impl<'a> Value<'a> {
     /// Converts this borrowed value into an owned [`ValueOwned`].
     pub fn to_owned(&self) -> ValueOwned {
         match self.0 {
+            ValueState::None => ValueOwned::none(),
+            ValueState::Str(s) => ValueOwned::str(s.into_cow_static()),
+            ValueState::Bytes(b) => ValueOwned::bytes(b),
+            ValueState::Bool(b) => ValueOwned::bool(b),
+            ValueState::I64(i) => ValueOwned::i64(i),
+            ValueState::U64(u) => ValueOwned::u64(u),
+            ValueState::F64(f) => ValueOwned::f64(f),
+            ValueState::I128(i) => ValueOwned::i128(i),
+            ValueState::U128(u) => ValueOwned::u128(u),
+            ValueState::Char(c) => ValueOwned::char(c),
+            ValueState::List(l) => ValueOwned::list(l.iter().map(|v| v.to_owned())),
+            ValueState::Map(m) => {
+                ValueOwned::map(m.iter().map(|(k, v)| (k.to_owned(), v.to_owned())))
+            }
+            ValueState::Debug(d) => ValueOwned::str(format!("{d:?}")),
+            ValueState::Display(d) => ValueOwned::str(d.to_string()),
             ValueState::Owned(o) => o.clone(),
             ValueState::LazyOwned(v) => (**v).clone(),
-            _ => self.view().to_owned(),
         }
     }
 
@@ -687,22 +754,19 @@ impl<'a> Value<'a> {
         }
     }
 
-    /// Returns this value as a string slice if it is [`ValueView::BorrowedStr`] or
-    /// [`ValueView::StaticStr`].
+    /// Returns this value as a string slice if it is [`ValueView::Str`].
     pub fn to_str(&self) -> Option<&'a str> {
-        match self.view() {
-            ValueView::BorrowedStr(s) | ValueView::StaticStr(s) => Some(s),
-            _ => None,
-        }
+        Some(self.string_ref()?.get())
     }
 
-    /// Returns this value as a `'static` string slice if it is [`ValueView::StaticStr`].
+    /// Returns the string slice if the value retains a `'static` borrow.
     pub fn to_static_str(&self) -> Option<&'static str> {
-        if let ValueView::StaticStr(s) = self.view() {
-            Some(s)
-        } else {
-            None
-        }
+        self.string_ref()?.get_static()
+    }
+
+    /// Returns this string as a [`Cow`], borrowing static strings and copying other strings.
+    pub fn to_cow(&self) -> Option<Cow<'static, str>> {
+        Some(self.string_ref()?.into_cow_static())
     }
 
     /// Returns this value as a byte slice if it is [`ValueView::Bytes`].
@@ -723,8 +787,8 @@ impl<'a> Value<'a> {
         }
     }
 
-    /// Returns this value as a [`ListValue`] if it is [`ValueView::List`].
-    pub fn to_list(&self) -> Option<ListValue<'a>> {
+    /// Returns this value as a [`ValueList`] if it is [`ValueView::List`].
+    pub fn to_list(&self) -> Option<ValueList<'a>> {
         if let ValueView::List(l) = self.view() {
             Some(l)
         } else {
@@ -732,8 +796,8 @@ impl<'a> Value<'a> {
         }
     }
 
-    /// Returns this value as a [`MapValue`] if it is [`ValueView::Map`].
-    pub fn to_map(&self) -> Option<MapValue<'a>> {
+    /// Returns this value as a [`ValueMap`] if it is [`ValueView::Map`].
+    pub fn to_map(&self) -> Option<ValueMap<'a>> {
         if let ValueView::Map(m) = self.view() {
             Some(m)
         } else {
@@ -807,12 +871,14 @@ impl<'a> Value<'a> {
 
     /// Creates a value from a borrowed list of values.
     pub const fn list(l: &'a [Value<'a>]) -> Self {
-        Value(ValueState::List(l))
+        Value(ValueState::List(ValueList(ValueListState::Borrowed(l))))
     }
 
     /// Creates a value from a borrowed map of key-value pairs.
     pub const fn map(m: &'a [(Key<'a>, Value<'a>)]) -> Self {
-        Value(ValueState::Map(m))
+        Value(ValueState::Map(ValueMap(KeyValues(
+            KeyValuesState::Borrowed(m),
+        ))))
     }
 
     /// Creates a value that is formatted lazily with [`fmt::Debug`].
@@ -850,6 +916,19 @@ impl<'a> Value<'a> {
     pub const fn lazy_owned(v: &'a dyn Deref<Target = ValueOwned>) -> Self {
         Value(ValueState::LazyOwned(v))
     }
+
+    fn string_ref(&self) -> Option<RefStr<'a>> {
+        let owned = match self.0 {
+            ValueState::Str(s) => return Some(s),
+            ValueState::Owned(o) => o,
+            ValueState::LazyOwned(v) => &**v,
+            _ => return None,
+        };
+        match &owned.0 {
+            ValueOwnedState::Str(s) => Some(RefStr::from(s)),
+            _ => None,
+        }
+    }
 }
 
 /// A value that can be captured as a borrowed structured [`Value`] for logging.
@@ -864,7 +943,7 @@ impl<'a> Value<'a> {
 /// [`Value::debug`] or [`Value::display`].
 ///
 /// Capturing a string through [`LogValue::log_value`] ties its borrow to `&self` and yields
-/// [`ValueView::BorrowedStr`]. Pass [`Value::static_str`] explicitly to preserve a string's
+/// [`ValueView::Str`]. Pass [`Value::static_str`] explicitly to preserve a string's
 /// `'static` lifetime across asynchronous boundaries.
 pub trait LogValue {
     /// Projects `self` as a borrowed [`Value`].
@@ -999,6 +1078,24 @@ impl LogValue for ValueOwned {
     }
 }
 
+impl LogValue for ValueList<'_> {
+    fn log_value(&self) -> Value<'_> {
+        Value::from(*self)
+    }
+}
+
+impl LogValue for ValueMap<'_> {
+    fn log_value(&self) -> Value<'_> {
+        Value::from(*self)
+    }
+}
+
+impl LogValue for KeyValues<'_> {
+    fn log_value(&self) -> Value<'_> {
+        Value::from(*self)
+    }
+}
+
 impl LogValue for [Value<'_>] {
     fn log_value(&self) -> Value<'_> {
         Value::list(self)
@@ -1032,6 +1129,42 @@ impl<const N: usize> LogValue for [(Key<'_>, Value<'_>); N] {
 impl LogValue for Vec<(Key<'_>, Value<'_>)> {
     fn log_value(&self) -> Value<'_> {
         Value::map(self.as_slice())
+    }
+}
+
+impl LogValue for [ValueOwned] {
+    fn log_value(&self) -> Value<'_> {
+        Value::from(ValueList(ValueListState::Owned(self)))
+    }
+}
+
+impl<const N: usize> LogValue for [ValueOwned; N] {
+    fn log_value(&self) -> Value<'_> {
+        self.as_slice().log_value()
+    }
+}
+
+impl LogValue for Vec<ValueOwned> {
+    fn log_value(&self) -> Value<'_> {
+        self.as_slice().log_value()
+    }
+}
+
+impl LogValue for [(KeyOwned, ValueOwned)] {
+    fn log_value(&self) -> Value<'_> {
+        Value::from(KeyValues::from(self))
+    }
+}
+
+impl<const N: usize> LogValue for [(KeyOwned, ValueOwned); N] {
+    fn log_value(&self) -> Value<'_> {
+        self.as_slice().log_value()
+    }
+}
+
+impl LogValue for Vec<(KeyOwned, ValueOwned)> {
+    fn log_value(&self) -> Value<'_> {
+        self.as_slice().log_value()
     }
 }
 
@@ -1120,12 +1253,6 @@ impl From<Value<'_>> for ValueOwned {
     }
 }
 
-impl From<ValueView<'_>> for ValueOwned {
-    fn from(v: ValueView<'_>) -> Self {
-        v.to_owned()
-    }
-}
-
 impl<T: Into<ValueOwned>> From<Option<T>> for ValueOwned {
     fn from(v: Option<T>) -> Self {
         match v {
@@ -1158,11 +1285,10 @@ impl ValueOwned {
             ValueOwnedState::I128(i) => ValueView::I128(*i),
             ValueOwnedState::U128(u) => ValueView::U128(*u),
             ValueOwnedState::Char(c) => ValueView::Char(*c),
-            ValueOwnedState::Str(Cow::Borrowed(s)) => ValueView::StaticStr(s),
-            ValueOwnedState::Str(Cow::Owned(s)) => ValueView::BorrowedStr(s.as_str()),
+            ValueOwnedState::Str(s) => ValueView::Str(s),
             ValueOwnedState::Bytes(b) => ValueView::Bytes(b),
-            ValueOwnedState::List(l) => ValueView::List(ListValue(ListValueState::Owned(l))),
-            ValueOwnedState::Map(m) => ValueView::Map(MapValue(KeyValues::from(m.as_ref()))),
+            ValueOwnedState::List(l) => ValueView::List(ValueList(ValueListState::Owned(l))),
+            ValueOwnedState::Map(m) => ValueView::Map(ValueMap(KeyValues::from(m.as_ref()))),
         }
     }
 
@@ -1390,10 +1516,8 @@ impl<F: FnOnce() -> ValueOwned> serde::Serialize for ValueLazy<F> {
 pub enum ValueView<'a> {
     /// The absence of a value.
     None,
-    /// A borrowed string value.
-    BorrowedStr(&'a str),
-    /// A static string value.
-    StaticStr(&'static str),
+    /// A string value. Use [`Value::to_static_str`] to check for a static borrow.
+    Str(&'a str),
     /// A byte slice value.
     Bytes(&'a [u8]),
     /// A boolean value.
@@ -1411,9 +1535,9 @@ pub enum ValueView<'a> {
     /// A Unicode scalar value.
     Char(char),
     /// A list value.
-    List(ListValue<'a>),
+    List(ValueList<'a>),
     /// A map value.
-    Map(MapValue<'a>),
+    Map(ValueMap<'a>),
     /// A lazily debug-formatted value.
     Debug(ValueDebug<&'a dyn fmt::Debug>),
     /// A lazily display-formatted value.
@@ -1424,8 +1548,7 @@ impl fmt::Display for ValueView<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ValueView::None => write!(f, "<none>"),
-            ValueView::BorrowedStr(v) => v.fmt(f),
-            ValueView::StaticStr(v) => v.fmt(f),
+            ValueView::Str(v) => v.fmt(f),
             ValueView::Bytes(v) => {
                 // this follows what `bytes` does:
                 // https://github.com/tokio-rs/bytes/blob/2256e6dc/src/fmt/debug.rs
@@ -1472,8 +1595,7 @@ impl serde::Serialize for ValueView<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match &self {
             ValueView::None => serializer.serialize_none(),
-            ValueView::BorrowedStr(v) => serializer.serialize_str(v),
-            ValueView::StaticStr(v) => serializer.serialize_str(v),
+            ValueView::Str(v) => serializer.serialize_str(v),
             ValueView::Bytes(v) => serializer.serialize_bytes(v),
             ValueView::Bool(v) => serializer.serialize_bool(*v),
             ValueView::I64(v) => serializer.serialize_i64(*v),
@@ -1486,29 +1608,6 @@ impl serde::Serialize for ValueView<'_> {
             ValueView::Map(v) => v.serialize(serializer),
             ValueView::Debug(v) => serializer.collect_str(v),
             ValueView::Display(v) => serializer.collect_str(v),
-        }
-    }
-}
-
-impl ValueView<'_> {
-    /// Captures the contents as an owned value.
-    pub fn to_owned(&self) -> ValueOwned {
-        match self {
-            Self::None => ValueOwned::none(),
-            Self::BorrowedStr(s) => ValueOwned::str((*s).to_owned()),
-            Self::StaticStr(s) => ValueOwned::str(*s),
-            Self::Bytes(b) => ValueOwned::bytes(*b),
-            Self::Bool(b) => ValueOwned::bool(*b),
-            Self::I64(i) => ValueOwned::i64(*i),
-            Self::U64(u) => ValueOwned::u64(*u),
-            Self::F64(f) => ValueOwned::f64(*f),
-            Self::I128(i) => ValueOwned::i128(*i),
-            Self::U128(u) => ValueOwned::u128(*u),
-            Self::Char(c) => ValueOwned::char(*c),
-            Self::List(l) => ValueOwned::list(l.iter().map(|v| v.to_owned())),
-            Self::Map(m) => ValueOwned::map(m.iter().map(|(k, v)| (k.to_owned(), v.to_owned()))),
-            Self::Debug(d) => ValueOwned::str(format!("{d:?}")),
-            Self::Display(d) => ValueOwned::str(d.to_string()),
         }
     }
 }
@@ -1603,8 +1702,8 @@ impl<'a> KeyValues<'a> {
     }
 }
 
-impl<'a> From<&'a [(Key<'a>, Value<'a>)]> for KeyValues<'a> {
-    fn from(kvs: &'a [(Key<'a>, Value<'a>)]) -> Self {
+impl<'a, 'k: 'a, 'v: 'a> From<&'a [(Key<'k>, Value<'v>)]> for KeyValues<'a> {
+    fn from(kvs: &'a [(Key<'k>, Value<'v>)]) -> Self {
         Self(KeyValuesState::Borrowed(kvs))
     }
 }
@@ -1615,8 +1714,8 @@ impl<'a> From<&'a [(KeyOwned, ValueOwned)]> for KeyValues<'a> {
     }
 }
 
-impl<'a, const N: usize> From<&'a [(Key<'a>, Value<'a>); N]> for KeyValues<'a> {
-    fn from(kvs: &'a [(Key<'a>, Value<'a>); N]) -> Self {
+impl<'a, 'k: 'a, 'v: 'a, const N: usize> From<&'a [(Key<'k>, Value<'v>); N]> for KeyValues<'a> {
+    fn from(kvs: &'a [(Key<'k>, Value<'v>); N]) -> Self {
         Self::from(kvs.as_slice())
     }
 }
@@ -1627,8 +1726,8 @@ impl<'a, const N: usize> From<&'a [(KeyOwned, ValueOwned); N]> for KeyValues<'a>
     }
 }
 
-impl<'a> From<&'a Vec<(Key<'a>, Value<'a>)>> for KeyValues<'a> {
-    fn from(kvs: &'a Vec<(Key<'a>, Value<'a>)>) -> Self {
+impl<'a, 'k: 'a, 'v: 'a> From<&'a Vec<(Key<'k>, Value<'v>)>> for KeyValues<'a> {
+    fn from(kvs: &'a Vec<(Key<'k>, Value<'v>)>) -> Self {
         Self::from(kvs.as_slice())
     }
 }
@@ -1692,3 +1791,18 @@ impl<'a> Iterator for KeyValuesIter<'a> {
         }
     }
 }
+
+impl DoubleEndedIterator for KeyValuesIter<'_> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        match &mut self.0 {
+            KeyValuesIterState::Borrowed(iter) => iter.next_back().copied(),
+            KeyValuesIterState::Owned(iter) => {
+                iter.next_back().map(|(k, v)| (k.as_key(), v.as_value()))
+            }
+        }
+    }
+}
+
+impl ExactSizeIterator for KeyValuesIter<'_> {}
+
+impl std::iter::FusedIterator for KeyValuesIter<'_> {}

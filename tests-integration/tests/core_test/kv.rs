@@ -87,6 +87,13 @@ fn keys_preserve_static_provenance_and_satisfy_borrow_str_equivalence() {
     );
     assert_eq!(owned_from_string.as_key().to_static_str(), None);
 
+    assert!(matches!(
+        Cow::from(owned_from_static),
+        Cow::Borrowed("service.name")
+    ));
+    assert!(matches!(Cow::from(owned_from_borrowed), Cow::Owned(s) if s == dynamic_raw));
+    assert_eq!(String::from(owned_from_key), dynamic_raw);
+
     let mut hash_map = HashMap::new();
     hash_map.insert(static_key, 1);
     assert_eq!(hash_map.get("service.name"), Some(&1));
@@ -128,6 +135,73 @@ fn log_value_and_value_owned_project_scalars_containers_and_wrappers() {
     let items: Vec<_> = list_view.into_iter().collect();
     assert_eq!(items[0].to_i64(), Some(1));
     assert_eq!(items[1].to_static_str(), Some("two"));
+}
+
+#[test]
+fn string_views_preserve_provenance_through_snapshots_and_lazy_values() {
+    let text = String::from("text");
+    for (direct, expected) in [
+        (Value::static_str("text"), Some("text")),
+        (Value::str(&text), None),
+    ] {
+        let owned = direct.to_owned();
+        let lazy = kv::lazy(|| direct.to_owned());
+        for value in [direct, owned.as_value(), lazy.as_value()] {
+            assert!(matches!(value.view(), ValueView::Str("text")));
+            assert_eq!(value.to_static_str(), expected);
+            let cow = value.to_cow().unwrap();
+            assert_eq!(cow, text);
+            assert_eq!(matches!(cow, Cow::Borrowed(_)), expected.is_some());
+        }
+    }
+}
+
+#[test]
+fn container_views_forward_both_backings_in_reverse_order() {
+    let values = [Value::i64(1), Value::i64(2)];
+    let owned = values.map(|v| v.to_owned());
+    for value in [Value::list(&values), owned.as_slice().log_value()] {
+        let list = value.to_list().unwrap();
+        for forwarded in [Value::from(list), list.log_value()] {
+            let mut iter = forwarded.to_list().unwrap().iter().rev();
+            assert_eq!(iter.next().unwrap().to_i64(), Some(2));
+            assert_eq!(iter.len(), 1);
+            assert_eq!(iter.next().unwrap().to_i64(), Some(1));
+        }
+    }
+
+    let pairs = [(Key::new("a"), values[0]), (Key::new("b"), values[1])];
+    let owned = pairs.map(|(k, v)| (k.to_owned(), v.to_owned()));
+    let owned_map = owned.as_slice().log_value().to_map().unwrap();
+    assert_eq!(owned_map.get("b").unwrap().to_i64(), Some(2));
+    for kvs in [KeyValues::from(&pairs), KeyValues::from(&owned)] {
+        let keys: Vec<_> = kvs.iter().rev().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(keys, ["b", "a"]);
+        let map = Value::from(kvs).to_map().unwrap();
+        for forwarded in [Value::from(map), map.log_value(), kvs.log_value()] {
+            let map = forwarded.to_map().unwrap();
+            let entries: Vec<_> = map
+                .iter()
+                .rev()
+                .map(|(k, v)| (k.as_str(), v.to_i64()))
+                .collect();
+            assert_eq!(entries, [("b", Some(2)), ("a", Some(1))]);
+        }
+    }
+}
+
+#[test]
+fn record_borrows_pairs_with_independent_key_and_value_lifetimes() {
+    fn build<'a, 'k: 'a, 'v: 'a>(pairs: &'a [(Key<'k>, Value<'v>)]) -> Record<'a> {
+        RecordBuilder::now().key_values(pairs).build()
+    }
+
+    let text = String::from("ready");
+    let pairs = [(Key::new("status"), Value::str(&text))];
+    assert_eq!(
+        build(&pairs).key_values().get("status").unwrap().to_str(),
+        Some(text.as_str())
+    );
 }
 
 #[test]
@@ -708,16 +782,11 @@ fn debug_and_display_value_wrappers_accept_non_sync_local_formatters() {
     }
 
     let local = LocalCellFormatter(Cell::new(7));
-    let dbg_view = ValueView::Debug(ValueDebug::new(&local));
-    let disp_view = ValueView::Display(ValueDisplay::new(&local));
-
-    assert_eq!(dbg_view.to_string(), "dbg:7");
-    assert_eq!(disp_view.to_string(), "disp:7");
-    assert_eq!(dbg_view.to_owned().as_value().to_str(), Some("dbg:7"));
-    assert_eq!(disp_view.to_owned().as_value().to_str(), Some("disp:7"));
-
     let debug = Value::debug(&local);
     let display = Value::display(&local);
+    assert_eq!(debug.to_owned().as_value().to_str(), Some("dbg:7"));
+    assert_eq!(display.to_owned().as_value().to_str(), Some("disp:7"));
+
     let lazy_cell = LazyCell::new(|| ValueOwned::from(local.0.get()));
     let lazy = Value::lazy_owned(&lazy_cell);
 

@@ -1,4 +1,4 @@
 changes = [
-  { category = "breaking", text = "Remove `kv::KeyView`. `kv::Visitor`, `KeyValues`, and `MapValue` now pass `(kv::Key, kv::Value)` directly and `ListValue` yields `kv::Value`, without eagerly evaluating `ValueLazy` fields. Move typed `to_*` accessors and `is_none` from `ValueView` to `Value`. `Value::view()` returns `ValueView` for pattern matching. Replace `KeyOwned::view` and `ValueOwned::view` with `KeyOwned::as_key` and `ValueOwned::as_value`, respectively." },
+  { category = "breaking", text = "Remove `kv::KeyView`. `kv::Visitor`, `KeyValues`, and `ValueMap` now pass `(kv::Key, kv::Value)` directly and `ValueList` yields `kv::Value`, without eagerly evaluating `ValueLazy` fields. Move typed `to_*` accessors and `is_none` from `ValueView` to `Value`. `Value::view()` returns `ValueView` for pattern matching. Replace `KeyOwned::view` and `ValueOwned::view` with `KeyOwned::as_key` and `ValueOwned::as_value`, respectively." },
 ]
 crates = ["logforth-core"]
