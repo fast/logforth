@@ -1,0 +1,4 @@
+changes = [
+  { category = "improvement", text = "Make `Logger`'s `Debug` implementation opaque so formatting a `Logger` does not leak bound context fields or internal pipeline state." },
+]
+crates = ["logforth-core"]
