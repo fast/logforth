@@ -71,6 +71,7 @@ use logforth_core::context::Context;
 use logforth_core::error::Error;
 use logforth_core::kv::Key;
 use logforth_core::kv::Value;
+use logforth_core::kv::ValueView;
 use logforth_core::record::Record;
 
 /// An appender that records log events on the active local [`fastrace`] span.
@@ -112,12 +113,7 @@ impl Append for FastraceEvent {
         properties.push((Cow::Borrowed("level"), Cow::Borrowed(record.level().name())));
 
         let mut collect = |key: Key, value: Value| {
-            let k = key.to_cow();
-            let v = match value.to_static_str() {
-                Some(s) => Cow::Borrowed(s),
-                None => Cow::Owned(value.to_string()),
-            };
-            properties.push((k, v));
+            properties.push((key.to_cow(), format_value(value)));
             Ok(())
         };
         ctx.visit(&mut collect)?;
@@ -125,5 +121,16 @@ impl Append for FastraceEvent {
 
         LocalSpan::add_event(Event::new(message).with_properties(|| properties));
         Ok(())
+    }
+}
+
+fn format_value(value: Value<'_>) -> Cow<'static, str> {
+    match value.view() {
+        ValueView::StaticStr(s) => Cow::Borrowed(s),
+        ValueView::BorrowedStr(s) => Cow::Owned(s.to_owned()),
+        ValueView::Bool(true) => Cow::Borrowed("true"),
+        ValueView::Bool(false) => Cow::Borrowed("false"),
+        ValueView::None => Cow::Borrowed("<none>"),
+        other => Cow::Owned(other.to_string()),
     }
 }

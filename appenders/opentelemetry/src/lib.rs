@@ -88,7 +88,7 @@ use logforth_core::context::Context;
 use logforth_core::error::Error;
 use logforth_core::kv;
 use logforth_core::kv::Value;
-use logforth_core::kv::ValueKind;
+use logforth_core::kv::ValueView;
 use logforth_core::layout::Layout;
 use logforth_core::record::Level;
 use logforth_core::record::Record;
@@ -532,33 +532,33 @@ fn key_to_key(key: kv::Key) -> Key {
 }
 
 fn value_to_any_value(value: Value) -> AnyValue {
-    match value.kind() {
+    match value.view() {
         // TODO(@tisonkun): see https://github.com/open-telemetry/opentelemetry-rust/issues/1917
-        ValueKind::None => AnyValue::String("null".into()),
-        ValueKind::BorrowedStr(v) => AnyValue::String(v.to_string().into()),
-        ValueKind::StaticStr(v) => AnyValue::String(v.into()),
-        ValueKind::Bytes(v) => AnyValue::Bytes(Box::new(v.to_vec())),
-        ValueKind::Char(v) => AnyValue::String(v.to_string().into()),
-        ValueKind::Debug(v) => AnyValue::String(v.to_string().into()),
-        ValueKind::Display(v) => AnyValue::String(v.to_string().into()),
-        ValueKind::Bool(v) => AnyValue::Boolean(v),
-        ValueKind::F64(v) => AnyValue::Double(v),
+        ValueView::None => AnyValue::String("null".into()),
+        ValueView::BorrowedStr(v) => AnyValue::String(v.to_string().into()),
+        ValueView::StaticStr(v) => AnyValue::String(v.into()),
+        ValueView::Bytes(v) => AnyValue::Bytes(Box::new(v.to_vec())),
+        ValueView::Char(v) => AnyValue::String(v.to_string().into()),
+        ValueView::Debug(v) => AnyValue::String(v.to_string().into()),
+        ValueView::Display(v) => AnyValue::String(v.to_string().into()),
+        ValueView::Bool(v) => AnyValue::Boolean(v),
+        ValueView::F64(v) => AnyValue::Double(v),
         // Integer overflow follows the string fallback used by `opentelemetry-appender-log`.
         // https://github.com/open-telemetry/opentelemetry-rust/blob/f7b0dd99/opentelemetry-appender-log/src/lib.rs#L259-L287
-        ValueKind::I64(_) | ValueKind::U64(_) | ValueKind::I128(_) | ValueKind::U128(_) => {
+        ValueView::I64(_) | ValueView::U64(_) | ValueView::I128(_) | ValueView::U128(_) => {
             match value.to_i64() {
                 Some(i) => AnyValue::Int(i),
                 None => AnyValue::String(value.to_string().into()),
             }
         }
-        ValueKind::List(v) => {
+        ValueView::List(v) => {
             let mut l = Vec::with_capacity(v.len());
             for item in v.iter() {
                 l.push(value_to_any_value(item));
             }
             AnyValue::ListAny(Box::new(l))
         }
-        ValueKind::Map(v) => {
+        ValueView::Map(v) => {
             let mut m = HashMap::with_capacity(v.len());
             for (k, v) in v.iter() {
                 m.insert(key_to_key(k), value_to_any_value(v));

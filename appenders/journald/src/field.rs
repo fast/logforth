@@ -17,7 +17,7 @@
 use std::io::Write as _;
 
 use logforth_core::kv::Value;
-use logforth_core::kv::ValueKind;
+use logforth_core::kv::ValueView;
 
 const MAX_FIELD_NAME_LEN: usize = 64;
 
@@ -89,11 +89,11 @@ impl PutAsFieldValue for std::fmt::Arguments<'_> {
 
 impl PutAsFieldValue for Value<'_> {
     fn put_field_value(self, buffer: &mut Vec<u8>) {
-        match self.kind() {
-            ValueKind::BorrowedStr(s) | ValueKind::StaticStr(s) => {
+        match self.view() {
+            ValueView::BorrowedStr(s) | ValueView::StaticStr(s) => {
                 buffer.extend_from_slice(s.as_bytes());
             }
-            ValueKind::Bytes(bytes) => {
+            ValueView::Bytes(bytes) => {
                 buffer.extend_from_slice(bytes);
             }
             other => {

@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::fmt::Write as _;
-
 use logforth_core::append::Append;
 use logforth_core::context::Context;
 use logforth_core::error::Error;
@@ -21,7 +19,8 @@ use logforth_core::layout::Layout;
 use logforth_core::record::Record;
 use logforth_syslog::Facility;
 
-use crate::socket::log_level_to_syslog_severity;
+use crate::format_message;
+use crate::log_level_to_syslog_severity;
 
 /// An appender that writes through POSIX `syslog(3)`.
 ///
@@ -101,23 +100,9 @@ impl PosixSyslogBuilder {
 impl Append for PosixSyslog {
     fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
         let severity = log_level_to_syslog_severity(record.level());
-        if let Some(layout) = &self.layout {
-            let mut buf = Vec::new();
-            layout.format(record, ctx, &mut buf)?;
-            logforth_syslog::posix::syslog(self.facility, severity, &buf);
-        } else if let Some(message) = record.message() {
-            if let Some(s) = message.as_str() {
-                logforth_syslog::posix::syslog(self.facility, severity, s);
-            } else {
-                let mut buf = String::new();
-                write!(buf, "{message}").map_err(|err| {
-                    Error::new("failed to format syslog message").with_source(err)
-                })?;
-                logforth_syslog::posix::syslog(self.facility, severity, &buf);
-            }
-        } else {
-            logforth_syslog::posix::syslog(self.facility, severity, "");
-        }
+        let mut msg_buf = Vec::new();
+        let message = format_message(self.layout.as_deref(), record, ctx, &mut msg_buf)?;
+        logforth_syslog::posix::syslog(self.facility, severity, message);
         Ok(())
     }
 }

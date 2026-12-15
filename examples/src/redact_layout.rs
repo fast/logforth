@@ -29,8 +29,8 @@ use logforth::kv::Key;
 use logforth::kv::KeyOwned;
 use logforth::kv::KeyValues;
 use logforth::kv::Value;
-use logforth::kv::ValueKind;
 use logforth::kv::ValueOwned;
+use logforth::kv::ValueView;
 use logforth::layout::Layout;
 use logforth::layout::json::JsonLayout;
 use logforth::record::Record;
@@ -73,9 +73,9 @@ fn redact_field(key: Key, value: Value) -> (KeyOwned, ValueOwned) {
 }
 
 fn redact_value(value: Value<'_>) -> ValueOwned {
-    match value.kind() {
-        ValueKind::Map(map) => ValueOwned::map(map.iter().map(|(k, v)| redact_field(k, v))),
-        ValueKind::List(list) => ValueOwned::list(list.iter().map(redact_value)),
+    match value.view() {
+        ValueView::Map(map) => ValueOwned::map(map.iter().map(|(k, v)| redact_field(k, v))),
+        ValueView::List(list) => ValueOwned::list(list.iter().map(redact_value)),
         value => value.to_owned(),
     }
 }
@@ -103,10 +103,7 @@ impl Layout for RedactingJsonLayout {
 
 fn main() {
     let logger = logforth::builder()
-        .context(ContextFields::new([
-            ("tenant", "acme"),
-            ("api_key", "tenant-key"),
-        ]))
+        .fields([("tenant", "acme"), ("api_key", "tenant-key")])
         .append(Stdout::new().layout(RedactingJsonLayout::new()))
         .build();
     let attempt = WebhookAttempt {

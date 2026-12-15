@@ -40,8 +40,8 @@ use logforth_core::kv::KeyOwned;
 use logforth_core::kv::KeyValues;
 use logforth_core::kv::LogValue;
 use logforth_core::kv::Value;
-use logforth_core::kv::ValueKind;
 use logforth_core::kv::ValueOwned;
+use logforth_core::kv::ValueView;
 use logforth_core::record::Level;
 use logforth_core::record::Record;
 use logforth_core::record::RecordBuilder;
@@ -270,7 +270,7 @@ fn value_integer_accessors_convert_losslessly_and_reject_out_of_range_values() {
         assert_integer_accessors(value, (None, None, None, None));
     }
 
-    // `to_f64` remains strictly `ValueKind::F64` without lossy integer coercion.
+    // `to_f64` remains strictly `ValueView::F64` without lossy integer coercion.
     assert_eq!(Value::i64(42).to_f64(), None);
     assert_eq!(Value::u64(42).to_f64(), None);
 }
@@ -704,11 +704,11 @@ fn debug_and_display_value_wrappers_accept_non_sync_local_formatters() {
     }
 
     let local = LocalCellFormatter(Cell::new(7));
-    let dbg_kind = ValueKind::Debug(DebugValue::new(&local));
-    let disp_kind = ValueKind::Display(DisplayValue::new(&local));
+    let dbg_view = ValueView::Debug(DebugValue::new(&local));
+    let disp_view = ValueView::Display(DisplayValue::new(&local));
 
-    assert_eq!(dbg_kind.to_string(), "dbg:7");
-    assert_eq!(disp_kind.to_string(), "disp:7");
-    assert_eq!(dbg_kind.to_owned().as_value().to_str(), Some("dbg:7"));
-    assert_eq!(disp_kind.to_owned().as_value().to_str(), Some("disp:7"));
+    assert_eq!(dbg_view.to_string(), "dbg:7");
+    assert_eq!(disp_view.to_string(), "disp:7");
+    assert_eq!(dbg_view.to_owned().as_value().to_str(), Some("dbg:7"));
+    assert_eq!(disp_view.to_owned().as_value().to_str(), Some("disp:7"));
 }

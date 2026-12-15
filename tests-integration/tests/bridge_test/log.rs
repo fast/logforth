@@ -15,7 +15,6 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::error::Error as _;
-use std::process::Command;
 
 use log::Log as _;
 use log::kv::Key;
@@ -28,11 +27,12 @@ use logforth::bridge::log::log;
 use logforth::filter::Filter;
 use logforth::filter::LevelFilter;
 use logforth::filter::rustlog::RustLogFilterBuilder;
-use logforth::kv::ValueKind;
 use logforth::kv::ValueOwned;
+use logforth::kv::ValueView;
 use logforth::record::Level;
 use serde::Serialize;
 use tests_integration::RecordingAppender;
+use tests_integration::run_test_in_subprocess;
 
 fn recording_bridge(filter: impl Filter) -> (LogBridge, RecordingAppender) {
     let appender = RecordingAppender::default();
@@ -232,8 +232,8 @@ fn structured_kv_primitives_borrowed_strings_and_serde_trees() {
         let field = |name: &str| fields.get(name).unwrap();
         assert!(field("null").is_none());
         assert_eq!(field("flag").to_bool(), Some(true));
-        assert!(matches!(field("unsigned").kind(), ValueKind::U64(u64::MAX)));
-        assert!(matches!(field("signed").kind(), ValueKind::I64(-9)));
+        assert!(matches!(field("unsigned").view(), ValueView::U64(u64::MAX)));
+        assert!(matches!(field("signed").view(), ValueView::I64(-9)));
         assert_eq!(field("wide_unsigned").to_u128(), Some(u128::MAX));
         assert_eq!(field("wide_signed").to_i128(), Some(i128::MIN));
         assert_eq!(field("float").to_f64(), Some(1.25));
@@ -346,15 +346,12 @@ fn fallible_kv_source_and_failing_serde_never_panic() {
 fn child_global_try_install_sets_max_level_and_preserves_it_on_duplicate_install() {
     const CHILD: &str = "LOGFORTH_TEST_BRIDGE_INSTALL_CHILD";
     if std::env::var_os(CHILD).is_none() {
-        let status = Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "log::child_global_try_install_sets_max_level_and_preserves_it_on_duplicate_install",
-            ])
-            .env(CHILD, "1")
-            .status()
-            .unwrap();
-        assert!(status.success());
+        run_test_in_subprocess(
+            "log::child_global_try_install_sets_max_level_and_preserves_it_on_duplicate_install",
+            |cmd| {
+                cmd.env(CHILD, "1");
+            },
+        );
         return;
     }
 

@@ -143,7 +143,7 @@ fn validate_socket_path(path: &Path) -> Result<(), Error> {
 /// [`Record::key_values`], active [`Context`] entries, and global extra fields registered via
 /// [`Journald::with_extra_field`] or [`Journald::with_extra_fields`] are emitted in that order as
 /// structured journal fields. Repeated field names produce multiple values.
-/// [`ValueKind::Bytes`][logforth_core::kv::ValueKind::Bytes]
+/// [`ValueView::Bytes`][logforth_core::kv::ValueView::Bytes]
 /// values are written as raw binary payloads; all other values are formatted via
 /// [`Display`](std::fmt::Display).
 ///
@@ -282,26 +282,24 @@ impl Journald {
         &self.syslog_identifier
     }
 
-    fn send_payload(&self, payload: &[u8]) -> Result<usize, Error> {
-        self.socket
-            .send_to(payload, &self.socket_path)
-            .or_else(|err| {
-                if Some(libc::EMSGSIZE) == err.raw_os_error() {
-                    self.send_large_payload(payload)
-                } else {
-                    Err(Error::new("failed to send entry to journald").with_source(err))
-                }
-            })
+    fn send_payload(&self, payload: &[u8]) -> Result<(), Error> {
+        match self.socket.send_to(payload, &self.socket_path) {
+            Ok(_) => Ok(()),
+            Err(err) if Some(libc::EMSGSIZE) == err.raw_os_error() => {
+                self.send_large_payload(payload)
+            }
+            Err(err) => Err(Error::new("failed to send entry to journald").with_source(err)),
+        }
     }
 
     #[cfg(all(unix, not(target_os = "linux")))]
-    fn send_large_payload(&self, _payload: &[u8]) -> Result<usize, Error> {
+    fn send_large_payload(&self, _payload: &[u8]) -> Result<(), Error> {
         Err(Error::new("entry exceeds the journald datagram size limit"))
     }
 
     /// Send large payloads to journald via a sealed `memfd`.
     #[cfg(target_os = "linux")]
-    fn send_large_payload(&self, payload: &[u8]) -> Result<usize, Error> {
+    fn send_large_payload(&self, payload: &[u8]) -> Result<(), Error> {
         memfd::send_large_payload(&self.socket, &self.socket_path, payload)
             .map_err(|err| Error::new("failed to send large entry to journald").with_source(err))
     }
@@ -378,7 +376,6 @@ impl Append for Journald {
         })?;
 
         buffer.extend_from_slice(&self.extra_fields);
-        self.send_payload(&buffer)?;
-        Ok(())
+        self.send_payload(&buffer)
     }
 }

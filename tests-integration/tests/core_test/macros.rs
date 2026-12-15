@@ -282,8 +282,12 @@ fn macro_evaluates_logger_and_level_once_and_skips_disabled_arguments() {
 
 #[test]
 fn macro_borrows_non_copy_locals_releases_level_guards_and_respects_hygiene() {
+    #[expect(
+        dead_code,
+        reason = "guards macro expansion against method-syntax hijacking"
+    )]
     trait Hijack: Sized {
-        fn capture_val(&self) -> Value<'static> {
+        fn log_value(&self) -> Value<'static> {
             Value::none()
         }
     }
@@ -305,8 +309,6 @@ fn macro_borrows_non_copy_locals_releases_level_guards_and_respects_hygiene() {
     let mut local_static: &'static str = "before";
     let err = io::Error::other("boom");
     let mutex_level = Mutex::new(Level::Info);
-
-    assert!(123_i32.capture_val().is_none());
 
     logforth_core::log!(
         arc_logger,

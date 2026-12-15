@@ -22,7 +22,7 @@
 //! Borrow them with [`KeyOwned::as_key`] and [`ValueOwned::as_value`].
 //!
 //! Iteration and lookup leave lazy values unevaluated. Use typed accessors on [`Value`] or
-//! match on the [`ValueKind`] returned by [`Value::kind`] to inspect a value.
+//! match on the [`ValueView`] returned by [`Value::view`] to inspect a value.
 //!
 //! [`debug`] and [`display`] wrap owned values or references in [`ValueDebug`] and [`ValueDisplay`]
 //! to defer formatting until a field or message argument is rendered.
@@ -32,7 +32,7 @@
 //! With the `serde` feature enabled, `kv::serde` wraps an owned value or reference in a
 //! [`ValueLazy`] that serializes on first access and implements [`LogValue`] when the input is
 //! `Send`. `ValueOwned::from_serde` and `ValueOwned::try_from_serde` capture snapshots immediately.
-//! Borrowed and owned pairs and [`ValueKind`] also support `serde::Serialize` with this feature.
+//! Borrowed and owned pairs and [`ValueView`] also support `serde::Serialize` with this feature.
 //!
 //! Iteration over [`KeyValues`] and [`MapValue`] preserves insertion order, while point lookups via
 //! [`KeyValues::get`] and [`MapValue::get`] resolve duplicate keys using last-entry-wins order.
@@ -354,19 +354,19 @@ fn write_quoted_str(f: &mut fmt::Formatter<'_>, s: &str) -> fmt::Result {
 }
 
 fn write_container_value(f: &mut fmt::Formatter<'_>, value: Value<'_>) -> fmt::Result {
-    match value.kind() {
-        ValueKind::BorrowedStr(v) | ValueKind::StaticStr(v) => write_quoted_str(f, v),
-        ValueKind::Debug(v) => {
+    match value.view() {
+        ValueView::BorrowedStr(v) | ValueView::StaticStr(v) => write_quoted_str(f, v),
+        ValueView::Debug(v) => {
             f.write_char('"')?;
             write!(QuotedWriter(f), "{v}")?;
             f.write_char('"')
         }
-        ValueKind::Display(v) => {
+        ValueView::Display(v) => {
             f.write_char('"')?;
             write!(QuotedWriter(f), "{v}")?;
             f.write_char('"')
         }
-        ValueKind::Char(v) => {
+        ValueView::Char(v) => {
             f.write_char('\'')?;
             fmt::Display::fmt(&v.escape_debug(), f)?;
             f.write_char('\'')
@@ -609,44 +609,44 @@ enum ValueState<'a> {
 
 impl fmt::Debug for Value<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_tuple("Value").field(&self.kind()).finish()
+        f.debug_tuple("Value").field(&self.view()).finish()
     }
 }
 
 impl fmt::Display for Value<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.kind(), f)
+        fmt::Display::fmt(&self.view(), f)
     }
 }
 
 #[cfg(feature = "serde")]
 impl serde::Serialize for Value<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.kind().serialize(serializer)
+        self.view().serialize(serializer)
     }
 }
 
 impl<'a> Value<'a> {
-    /// Returns the kind and contents of this value, evaluating it if lazy.
-    pub fn kind(&self) -> ValueKind<'a> {
+    /// Returns a view of this value, evaluating it if lazy.
+    pub fn view(&self) -> ValueView<'a> {
         match self.0 {
-            ValueState::None => ValueKind::None,
-            ValueState::Bool(b) => ValueKind::Bool(b),
-            ValueState::I64(i) => ValueKind::I64(i),
-            ValueState::U64(u) => ValueKind::U64(u),
-            ValueState::F64(f) => ValueKind::F64(f),
-            ValueState::I128(i) => ValueKind::I128(i),
-            ValueState::U128(u) => ValueKind::U128(u),
-            ValueState::Char(c) => ValueKind::Char(c),
-            ValueState::Str(RefStr::Static(s)) => ValueKind::StaticStr(s),
-            ValueState::Str(RefStr::Borrowed(s)) => ValueKind::BorrowedStr(s),
-            ValueState::Bytes(b) => ValueKind::Bytes(b),
-            ValueState::List(l) => ValueKind::List(ListValue(ListValueState::Borrowed(l))),
-            ValueState::Map(m) => ValueKind::Map(MapValue(KeyValues::from(m))),
-            ValueState::Debug(d) => ValueKind::Debug(DebugValue(d)),
-            ValueState::Display(d) => ValueKind::Display(DisplayValue(d)),
-            ValueState::Owned(o) => o.kind_inner(),
-            ValueState::LazyOwned(v) => (**v).kind_inner(),
+            ValueState::None => ValueView::None,
+            ValueState::Bool(b) => ValueView::Bool(b),
+            ValueState::I64(i) => ValueView::I64(i),
+            ValueState::U64(u) => ValueView::U64(u),
+            ValueState::F64(f) => ValueView::F64(f),
+            ValueState::I128(i) => ValueView::I128(i),
+            ValueState::U128(u) => ValueView::U128(u),
+            ValueState::Char(c) => ValueView::Char(c),
+            ValueState::Str(RefStr::Static(s)) => ValueView::StaticStr(s),
+            ValueState::Str(RefStr::Borrowed(s)) => ValueView::BorrowedStr(s),
+            ValueState::Bytes(b) => ValueView::Bytes(b),
+            ValueState::List(l) => ValueView::List(ListValue(ListValueState::Borrowed(l))),
+            ValueState::Map(m) => ValueView::Map(MapValue(KeyValues::from(m))),
+            ValueState::Debug(d) => ValueView::Debug(DebugValue(d)),
+            ValueState::Display(d) => ValueView::Display(DisplayValue(d)),
+            ValueState::Owned(o) => o.view_inner(),
+            ValueState::LazyOwned(v) => (**v).view_inner(),
         }
     }
 
@@ -655,18 +655,18 @@ impl<'a> Value<'a> {
         match self.0 {
             ValueState::Owned(o) => o.clone(),
             ValueState::LazyOwned(v) => (**v).clone(),
-            _ => self.kind().to_owned(),
+            _ => self.view().to_owned(),
         }
     }
 
-    /// Returns `true` if this value is [`ValueKind::None`].
+    /// Returns `true` if this value is [`ValueView::None`].
     pub fn is_none(&self) -> bool {
-        matches!(self.kind(), ValueKind::None)
+        matches!(self.view(), ValueView::None)
     }
 
-    /// Returns this value as a `bool` if it is [`ValueKind::Bool`].
+    /// Returns this value as a `bool` if it is [`ValueView::Bool`].
     pub fn to_bool(&self) -> Option<bool> {
-        if let ValueKind::Bool(b) = self.kind() {
+        if let ValueView::Bool(b) = self.view() {
             Some(b)
         } else {
             None
@@ -675,31 +675,31 @@ impl<'a> Value<'a> {
 
     /// Returns this value as an `i64` if it is an integer within `i64::MIN..=i64::MAX`.
     pub fn to_i64(&self) -> Option<i64> {
-        match self.kind() {
-            ValueKind::I64(i) => Some(i),
-            ValueKind::U64(u) if u <= i64::MAX as u64 => Some(u as i64),
-            ValueKind::I128(i) if i >= i64::MIN as i128 && i <= i64::MAX as i128 => Some(i as i64),
-            ValueKind::U128(u) if u <= i64::MAX as u128 => Some(u as i64),
+        match self.view() {
+            ValueView::I64(i) => Some(i),
+            ValueView::U64(u) if u <= i64::MAX as u64 => Some(u as i64),
+            ValueView::I128(i) if i >= i64::MIN as i128 && i <= i64::MAX as i128 => Some(i as i64),
+            ValueView::U128(u) if u <= i64::MAX as u128 => Some(u as i64),
             _ => None,
         }
     }
 
     /// Returns this value as a `u64` if it is a non-negative integer within `0..=u64::MAX`.
     pub fn to_u64(&self) -> Option<u64> {
-        match self.kind() {
-            ValueKind::U64(u) => Some(u),
-            ValueKind::I64(i) if i >= 0 => Some(i as u64),
-            ValueKind::I128(i) if i >= 0 && i <= u64::MAX as i128 => Some(i as u64),
-            ValueKind::U128(u) if u <= u64::MAX as u128 => Some(u as u64),
+        match self.view() {
+            ValueView::U64(u) => Some(u),
+            ValueView::I64(i) if i >= 0 => Some(i as u64),
+            ValueView::I128(i) if i >= 0 && i <= u64::MAX as i128 => Some(i as u64),
+            ValueView::U128(u) if u <= u64::MAX as u128 => Some(u as u64),
             _ => None,
         }
     }
 
-    /// Returns this value as an `f64` if it is [`ValueKind::F64`].
+    /// Returns this value as an `f64` if it is [`ValueView::F64`].
     ///
     /// Integer variants are not coerced to `f64`.
     pub fn to_f64(&self) -> Option<f64> {
-        if let ValueKind::F64(f) = self.kind() {
+        if let ValueView::F64(f) = self.view() {
             Some(f)
         } else {
             None
@@ -708,92 +708,92 @@ impl<'a> Value<'a> {
 
     /// Returns this value as an `i128` if it is an integer within `i128::MIN..=i128::MAX`.
     pub fn to_i128(&self) -> Option<i128> {
-        match self.kind() {
-            ValueKind::I128(i) => Some(i),
-            ValueKind::I64(i) => Some(i as i128),
-            ValueKind::U64(u) => Some(u as i128),
-            ValueKind::U128(u) if u <= i128::MAX as u128 => Some(u as i128),
+        match self.view() {
+            ValueView::I128(i) => Some(i),
+            ValueView::I64(i) => Some(i as i128),
+            ValueView::U64(u) => Some(u as i128),
+            ValueView::U128(u) if u <= i128::MAX as u128 => Some(u as i128),
             _ => None,
         }
     }
 
     /// Returns this value as a `u128` if it is a non-negative integer within `0..=u128::MAX`.
     pub fn to_u128(&self) -> Option<u128> {
-        match self.kind() {
-            ValueKind::U128(u) => Some(u),
-            ValueKind::U64(u) => Some(u as u128),
-            ValueKind::I64(i) if i >= 0 => Some(i as u128),
-            ValueKind::I128(i) if i >= 0 => Some(i as u128),
+        match self.view() {
+            ValueView::U128(u) => Some(u),
+            ValueView::U64(u) => Some(u as u128),
+            ValueView::I64(i) if i >= 0 => Some(i as u128),
+            ValueView::I128(i) if i >= 0 => Some(i as u128),
             _ => None,
         }
     }
 
-    /// Returns this value as a `char` if it is [`ValueKind::Char`].
+    /// Returns this value as a `char` if it is [`ValueView::Char`].
     pub fn to_char(&self) -> Option<char> {
-        if let ValueKind::Char(c) = self.kind() {
+        if let ValueView::Char(c) = self.view() {
             Some(c)
         } else {
             None
         }
     }
 
-    /// Returns this value as a string slice if it is [`ValueKind::BorrowedStr`] or
-    /// [`ValueKind::StaticStr`].
+    /// Returns this value as a string slice if it is [`ValueView::BorrowedStr`] or
+    /// [`ValueView::StaticStr`].
     pub fn to_str(&self) -> Option<&'a str> {
-        match self.kind() {
-            ValueKind::BorrowedStr(s) | ValueKind::StaticStr(s) => Some(s),
+        match self.view() {
+            ValueView::BorrowedStr(s) | ValueView::StaticStr(s) => Some(s),
             _ => None,
         }
     }
 
-    /// Returns this value as a `'static` string slice if it is [`ValueKind::StaticStr`].
+    /// Returns this value as a `'static` string slice if it is [`ValueView::StaticStr`].
     pub fn to_static_str(&self) -> Option<&'static str> {
-        if let ValueKind::StaticStr(s) = self.kind() {
+        if let ValueView::StaticStr(s) = self.view() {
             Some(s)
         } else {
             None
         }
     }
 
-    /// Returns this value as a byte slice if it is [`ValueKind::Bytes`].
+    /// Returns this value as a byte slice if it is [`ValueView::Bytes`].
     pub fn to_bytes(&self) -> Option<&'a [u8]> {
-        if let ValueKind::Bytes(b) = self.kind() {
+        if let ValueView::Bytes(b) = self.view() {
             Some(b)
         } else {
             None
         }
     }
 
-    /// Returns this value as a [`DisplayValue`] if it is [`ValueKind::Display`].
+    /// Returns this value as a [`DisplayValue`] if it is [`ValueView::Display`].
     pub fn to_display(&self) -> Option<DisplayValue<'a>> {
-        if let ValueKind::Display(d) = self.kind() {
+        if let ValueView::Display(d) = self.view() {
             Some(d)
         } else {
             None
         }
     }
 
-    /// Returns this value as a [`ListValue`] if it is [`ValueKind::List`].
+    /// Returns this value as a [`ListValue`] if it is [`ValueView::List`].
     pub fn to_list(&self) -> Option<ListValue<'a>> {
-        if let ValueKind::List(l) = self.kind() {
+        if let ValueView::List(l) = self.view() {
             Some(l)
         } else {
             None
         }
     }
 
-    /// Returns this value as a [`MapValue`] if it is [`ValueKind::Map`].
+    /// Returns this value as a [`MapValue`] if it is [`ValueView::Map`].
     pub fn to_map(&self) -> Option<MapValue<'a>> {
-        if let ValueKind::Map(m) = self.kind() {
+        if let ValueView::Map(m) = self.view() {
             Some(m)
         } else {
             None
         }
     }
 
-    /// Returns this value as a [`DebugValue`] if it is [`ValueKind::Debug`].
+    /// Returns this value as a [`DebugValue`] if it is [`ValueView::Debug`].
     pub fn to_debug(&self) -> Option<DebugValue<'a>> {
-        if let ValueKind::Debug(d) = self.kind() {
+        if let ValueView::Debug(d) = self.view() {
             Some(d)
         } else {
             None
@@ -918,7 +918,7 @@ impl<'a> Value<'a> {
 /// [`Value::debug`] or [`Value::display`].
 ///
 /// Capturing a string through [`LogValue::log_value`] ties its borrow to `&self` and yields
-/// [`ValueKind::BorrowedStr`]. Pass [`Value::static_str`] explicitly to preserve a string's
+/// [`ValueView::BorrowedStr`]. Pass [`Value::static_str`] explicitly to preserve a string's
 /// `'static` lifetime across asynchronous boundaries.
 pub trait LogValue {
     /// Projects `self` as a borrowed [`Value`].
@@ -1096,14 +1096,14 @@ pub struct ValueOwned(ValueOwnedState);
 impl fmt::Debug for ValueOwned {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_tuple("ValueOwned")
-            .field(&self.kind_inner())
+            .field(&self.view_inner())
             .finish()
     }
 }
 
 impl fmt::Display for ValueOwned {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.kind_inner(), f)
+        fmt::Display::fmt(&self.view_inner(), f)
     }
 }
 
@@ -1174,8 +1174,8 @@ impl From<Value<'_>> for ValueOwned {
     }
 }
 
-impl From<ValueKind<'_>> for ValueOwned {
-    fn from(v: ValueKind<'_>) -> Self {
+impl From<ValueView<'_>> for ValueOwned {
+    fn from(v: ValueView<'_>) -> Self {
         v.to_owned()
     }
 }
@@ -1192,7 +1192,7 @@ impl<T: Into<ValueOwned>> From<Option<T>> for ValueOwned {
 #[cfg(feature = "serde")]
 impl serde::Serialize for ValueOwned {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.kind_inner().serialize(serializer)
+        self.view_inner().serialize(serializer)
     }
 }
 
@@ -1202,21 +1202,21 @@ impl ValueOwned {
         Value::owned(self)
     }
 
-    fn kind_inner(&self) -> ValueKind<'_> {
+    fn view_inner(&self) -> ValueView<'_> {
         match &self.0 {
-            ValueOwnedState::None => ValueKind::None,
-            ValueOwnedState::Bool(b) => ValueKind::Bool(*b),
-            ValueOwnedState::I64(i) => ValueKind::I64(*i),
-            ValueOwnedState::U64(u) => ValueKind::U64(*u),
-            ValueOwnedState::F64(f) => ValueKind::F64(*f),
-            ValueOwnedState::I128(i) => ValueKind::I128(*i),
-            ValueOwnedState::U128(u) => ValueKind::U128(*u),
-            ValueOwnedState::Char(c) => ValueKind::Char(*c),
-            ValueOwnedState::Str(Cow::Borrowed(s)) => ValueKind::StaticStr(s),
-            ValueOwnedState::Str(Cow::Owned(s)) => ValueKind::BorrowedStr(s.as_str()),
-            ValueOwnedState::Bytes(b) => ValueKind::Bytes(b),
-            ValueOwnedState::List(l) => ValueKind::List(ListValue(ListValueState::Owned(l))),
-            ValueOwnedState::Map(m) => ValueKind::Map(MapValue(KeyValues::from(m.as_ref()))),
+            ValueOwnedState::None => ValueView::None,
+            ValueOwnedState::Bool(b) => ValueView::Bool(*b),
+            ValueOwnedState::I64(i) => ValueView::I64(*i),
+            ValueOwnedState::U64(u) => ValueView::U64(*u),
+            ValueOwnedState::F64(f) => ValueView::F64(*f),
+            ValueOwnedState::I128(i) => ValueView::I128(*i),
+            ValueOwnedState::U128(u) => ValueView::U128(*u),
+            ValueOwnedState::Char(c) => ValueView::Char(*c),
+            ValueOwnedState::Str(Cow::Borrowed(s)) => ValueView::StaticStr(s),
+            ValueOwnedState::Str(Cow::Owned(s)) => ValueView::BorrowedStr(s.as_str()),
+            ValueOwnedState::Bytes(b) => ValueView::Bytes(b),
+            ValueOwnedState::List(l) => ValueView::List(ListValue(ListValueState::Owned(l))),
+            ValueOwnedState::Map(m) => ValueView::Map(MapValue(KeyValues::from(m.as_ref()))),
         }
     }
 
@@ -1441,10 +1441,10 @@ impl<F: FnOnce() -> ValueOwned> serde::Serialize for ValueLazy<F> {
     }
 }
 
-/// The kind and contents of a [`Value`], returned by [`Value::kind`].
+/// A view of a [`Value`] returned by [`Value::view`].
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
-pub enum ValueKind<'a> {
+pub enum ValueView<'a> {
     /// The absence of a value.
     None,
     /// A borrowed string value.
@@ -1477,13 +1477,13 @@ pub enum ValueKind<'a> {
     Display(DisplayValue<'a>),
 }
 
-impl fmt::Display for ValueKind<'_> {
+impl fmt::Display for ValueView<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ValueKind::None => write!(f, "<none>"),
-            ValueKind::BorrowedStr(v) => v.fmt(f),
-            ValueKind::StaticStr(v) => v.fmt(f),
-            ValueKind::Bytes(v) => {
+            ValueView::None => write!(f, "<none>"),
+            ValueView::BorrowedStr(v) => v.fmt(f),
+            ValueView::StaticStr(v) => v.fmt(f),
+            ValueView::Bytes(v) => {
                 // this follows what `bytes` does:
                 // https://github.com/tokio-rs/bytes/blob/2256e6dc/src/fmt/debug.rs
                 write!(f, "b\"")?;
@@ -1509,45 +1509,45 @@ impl fmt::Display for ValueKind<'_> {
                 write!(f, "\"")?;
                 Ok(())
             }
-            ValueKind::Bool(v) => v.fmt(f),
-            ValueKind::I64(v) => v.fmt(f),
-            ValueKind::U64(v) => v.fmt(f),
-            ValueKind::F64(v) => v.fmt(f),
-            ValueKind::I128(v) => v.fmt(f),
-            ValueKind::U128(v) => v.fmt(f),
-            ValueKind::Char(v) => v.fmt(f),
-            ValueKind::List(v) => fmt::Display::fmt(v, f),
-            ValueKind::Map(v) => fmt::Display::fmt(v, f),
-            ValueKind::Debug(v) => fmt::Display::fmt(v, f),
-            ValueKind::Display(v) => fmt::Display::fmt(v, f),
+            ValueView::Bool(v) => v.fmt(f),
+            ValueView::I64(v) => v.fmt(f),
+            ValueView::U64(v) => v.fmt(f),
+            ValueView::F64(v) => v.fmt(f),
+            ValueView::I128(v) => v.fmt(f),
+            ValueView::U128(v) => v.fmt(f),
+            ValueView::Char(v) => v.fmt(f),
+            ValueView::List(v) => fmt::Display::fmt(v, f),
+            ValueView::Map(v) => fmt::Display::fmt(v, f),
+            ValueView::Debug(v) => fmt::Display::fmt(v, f),
+            ValueView::Display(v) => fmt::Display::fmt(v, f),
         }
     }
 }
 
 #[cfg(feature = "serde")]
-impl serde::Serialize for ValueKind<'_> {
+impl serde::Serialize for ValueView<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match &self {
-            ValueKind::None => serializer.serialize_none(),
-            ValueKind::BorrowedStr(v) => serializer.serialize_str(v),
-            ValueKind::StaticStr(v) => serializer.serialize_str(v),
-            ValueKind::Bytes(v) => serializer.serialize_bytes(v),
-            ValueKind::Bool(v) => serializer.serialize_bool(*v),
-            ValueKind::I64(v) => serializer.serialize_i64(*v),
-            ValueKind::U64(v) => serializer.serialize_u64(*v),
-            ValueKind::F64(v) => serializer.serialize_f64(*v),
-            ValueKind::I128(v) => serializer.serialize_i128(*v),
-            ValueKind::U128(v) => serializer.serialize_u128(*v),
-            ValueKind::Char(v) => serializer.serialize_char(*v),
-            ValueKind::List(v) => v.serialize(serializer),
-            ValueKind::Map(v) => v.serialize(serializer),
-            ValueKind::Debug(v) => serializer.collect_str(v),
-            ValueKind::Display(v) => serializer.collect_str(v),
+            ValueView::None => serializer.serialize_none(),
+            ValueView::BorrowedStr(v) => serializer.serialize_str(v),
+            ValueView::StaticStr(v) => serializer.serialize_str(v),
+            ValueView::Bytes(v) => serializer.serialize_bytes(v),
+            ValueView::Bool(v) => serializer.serialize_bool(*v),
+            ValueView::I64(v) => serializer.serialize_i64(*v),
+            ValueView::U64(v) => serializer.serialize_u64(*v),
+            ValueView::F64(v) => serializer.serialize_f64(*v),
+            ValueView::I128(v) => serializer.serialize_i128(*v),
+            ValueView::U128(v) => serializer.serialize_u128(*v),
+            ValueView::Char(v) => serializer.serialize_char(*v),
+            ValueView::List(v) => v.serialize(serializer),
+            ValueView::Map(v) => v.serialize(serializer),
+            ValueView::Debug(v) => serializer.collect_str(v),
+            ValueView::Display(v) => serializer.collect_str(v),
         }
     }
 }
 
-impl ValueKind<'_> {
+impl ValueView<'_> {
     /// Captures the contents as an owned value.
     pub fn to_owned(&self) -> ValueOwned {
         match self {

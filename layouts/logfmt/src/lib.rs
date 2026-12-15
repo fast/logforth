@@ -57,7 +57,7 @@ use logforth_core::context::Context;
 use logforth_core::error::Error;
 use logforth_core::kv::Key;
 use logforth_core::kv::Value;
-use logforth_core::kv::ValueKind;
+use logforth_core::kv::ValueView;
 use logforth_core::layout::Layout;
 use logforth_core::record::Record;
 use logforth_logfmt::EncodeError;
@@ -83,7 +83,7 @@ use logforth_logfmt::Encoder;
 /// conventions:
 /// - Keys strip whitespace, `'='`, `'"'`, and control characters. Keys that are empty after
 ///   stripping return an [`Error`].
-/// - [`ValueKind::None`] renders as `null`, while the literal string `"null"` is quoted as
+/// - [`ValueView::None`] renders as `null`, while the literal string `"null"` is quoted as
 ///   `"null"`.
 /// - Formatted values containing whitespace, `'='`, `'"'`, or control characters are enclosed in
 ///   double quotes with `\"`, `\\`, `\n`, `\r`, `\t`, and `\u00XX` escapes. Other values are
@@ -237,10 +237,10 @@ fn encode_error(key: &str, err: EncodeError) -> Error {
 }
 
 fn encode_kv(enc: &mut Encoder<'_>, key: &str, value: Value<'_>) -> Result<(), Error> {
-    match value.kind() {
-        ValueKind::None => enc.encode_null(key),
-        ValueKind::BorrowedStr(s) | ValueKind::StaticStr(s) => enc.encode_str(key, s),
-        ValueKind::Char(c) => enc.encode_str(key, c.encode_utf8(&mut [0; 4])),
+    match value.view() {
+        ValueView::None => enc.encode_null(key),
+        ValueView::BorrowedStr(s) | ValueView::StaticStr(s) => enc.encode_str(key, s),
+        ValueView::Char(c) => enc.encode_str(key, c.encode_utf8(&mut [0; 4])),
         other => enc.encode(key, other),
     }
     .map_err(|err| encode_error(key, err))
