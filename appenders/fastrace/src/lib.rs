@@ -102,7 +102,7 @@ impl Append for FastraceEvent {
         }
 
         let message = match record.message() {
-            Some(message) => match message.as_str() {
+            Some(message) => match message.to_static_str() {
                 Some(s) => Cow::Borrowed(s),
                 None => Cow::Owned(message.to_string()),
             },

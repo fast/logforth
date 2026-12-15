@@ -238,7 +238,7 @@ impl Append for OpenTelemetryLog {
                 log_record.set_body(body);
             }
         } else if let Some(message) = record.message() {
-            if let Some(s) = message.as_str() {
+            if let Some(s) = message.to_static_str() {
                 log_record.set_body(AnyValue::from(s));
             } else {
                 log_record.set_body(AnyValue::from(message.to_string()));

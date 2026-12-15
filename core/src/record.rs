@@ -17,7 +17,7 @@
 //! Synchronous logging paths construct a borrowed [`Record`] via [`RecordBuilder::now`],
 //! [`RecordBuilder::new`], or the native logging macros. Asynchronous boundaries promote a
 //! [`Record`] into a `'static + Send + Sync` [`RecordOwned`] via [`Record::to_owned`] and borrow it
-//! back through [`RecordOwned::with`].
+//! back through [`RecordOwned::as_record`].
 
 use std::borrow::Cow;
 use std::fmt;
@@ -29,6 +29,89 @@ use crate::error::Error;
 use crate::kv;
 use crate::kv::KeyValues;
 use crate::str::RefStr;
+
+#[derive(Clone, Copy)]
+enum MessageState<'a> {
+    Str(RefStr<'a>),
+    Arguments(fmt::Arguments<'a>),
+}
+
+/// A log message backed by a string or deferred format arguments.
+#[derive(Clone, Copy)]
+pub struct Message<'a>(MessageState<'a>);
+
+impl<'a> Message<'a> {
+    /// Borrows a string without marking it as static.
+    pub const fn str(s: &'a str) -> Self {
+        Self(MessageState::Str(RefStr::Borrowed(s)))
+    }
+
+    /// Borrows a static string that can be shared with owned records.
+    pub const fn static_str(s: &'static str) -> Self {
+        Self(MessageState::Str(RefStr::Static(s)))
+    }
+
+    /// Wraps format arguments without rendering them.
+    pub const fn from_arguments(args: fmt::Arguments<'a>) -> Self {
+        Self(MessageState::Arguments(args))
+    }
+
+    /// Returns the message text when available without formatting or allocation.
+    pub const fn as_str(&self) -> Option<&'a str> {
+        match self.0 {
+            MessageState::Str(s) => Some(s.get()),
+            MessageState::Arguments(args) => args.as_str(),
+        }
+    }
+
+    /// Returns the message text when known to be static.
+    pub const fn to_static_str(&self) -> Option<&'static str> {
+        match self.0 {
+            MessageState::Str(s) => s.get_static(),
+            MessageState::Arguments(args) => args.as_str(),
+        }
+    }
+}
+
+impl fmt::Display for Message<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            MessageState::Str(s) => fmt::Display::fmt(s.get(), f),
+            MessageState::Arguments(args) => fmt::Display::fmt(&args, f),
+        }
+    }
+}
+
+impl fmt::Debug for Message<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            MessageState::Str(s) => fmt::Debug::fmt(&s, f),
+            MessageState::Arguments(args) => fmt::Debug::fmt(&args, f),
+        }
+    }
+}
+
+impl<'a> From<fmt::Arguments<'a>> for Message<'a> {
+    fn from(args: fmt::Arguments<'a>) -> Self {
+        Self::from_arguments(args)
+    }
+}
+
+impl<'a> From<&'a str> for Message<'a> {
+    fn from(s: &'a str) -> Self {
+        Self::str(s)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl serde::Serialize for Message<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self.as_str() {
+            Some(s) => serializer.serialize_str(s),
+            None => serializer.collect_str(self),
+        }
+    }
+}
 
 /// A borrowed log event carrying timestamp, severity, source location, an optional formatted
 /// message, and structured key-values.
@@ -45,7 +128,7 @@ pub struct Record<'a> {
     column: Option<u32>,
 
     // the message
-    message: Option<fmt::Arguments<'a>>,
+    message: Option<Message<'a>>,
 
     // structural logging
     kvs: KeyValues<'a>,
@@ -114,15 +197,15 @@ impl<'a> Record<'a> {
         self.column
     }
 
-    /// Returns the format arguments for the optional message.
-    pub const fn message(&self) -> Option<fmt::Arguments<'a>> {
+    /// Returns the optional log message.
+    pub const fn message(&self) -> Option<Message<'a>> {
         self.message
     }
 
     /// Returns the message body if present and available as a static string.
     pub const fn message_static(&self) -> Option<&'static str> {
         match self.message {
-            Some(message) => message.as_str(),
+            Some(message) => message.to_static_str(),
             None => None,
         }
     }
@@ -160,9 +243,12 @@ impl<'a> Record<'a> {
             file: self.file.map(|f| f.into_cow_static()),
             line: self.line,
             column: self.column,
-            message: self.message.map(|message| match message.as_str() {
-                Some(s) => Cow::Borrowed(s),
-                None => Cow::Owned(message.to_string()),
+            message: self.message.map(|message| match message.0 {
+                MessageState::Str(s) => s.into_cow_static(),
+                MessageState::Arguments(args) => match args.as_str() {
+                    Some(s) => Cow::Borrowed(s),
+                    None => Cow::Owned(args.to_string()),
+                },
             }),
             kvs: self
                 .kvs
@@ -213,7 +299,22 @@ impl<'a> RecordBuilder<'a> {
 
     /// Sets [`Record::message`] from format arguments or clears it with `None`.
     pub fn message(mut self, message: impl Into<Option<fmt::Arguments<'a>>>) -> Self {
-        self.record.message = message.into();
+        self.record.message = message.into().map(Message::from);
+        self
+    }
+
+    /// Sets [`Record::message`] from a borrowed string or clears it with `None`.
+    pub const fn message_str(mut self, message: Option<&'a str>) -> Self {
+        self.record.message = match message {
+            Some(message) => Some(Message::str(message)),
+            None => None,
+        };
+        self
+    }
+
+    /// Sets [`Record::message`] from a static string.
+    pub const fn message_static(mut self, message: &'static str) -> Self {
+        self.record.message = Some(Message::static_str(message));
         self
     }
 
@@ -298,26 +399,20 @@ pub struct RecordOwned {
 }
 
 impl RecordOwned {
-    /// Invokes `f` with a borrowed [`Record`] view over this owned snapshot and returns its
-    /// result.
-    pub fn with<R>(&self, f: impl FnOnce(Record<'_>) -> R) -> R {
-        let mut record = Record {
+    /// Returns a borrowed [`Record`] view of this snapshot without allocating.
+    pub fn as_record(&self) -> Record<'_> {
+        Record {
             time: self.time,
             level: self.level,
             module_path: self.module_path.as_ref().map(RefStr::from),
             file: self.file.as_ref().map(RefStr::from),
             line: self.line,
             column: self.column,
-            message: None,
+            message: self
+                .message
+                .as_ref()
+                .map(|m| Message(MessageState::Str(RefStr::from(m)))),
             kvs: KeyValues::from(self.kvs.as_slice()),
-        };
-        match &self.message {
-            Some(message) => {
-                let args = format_args!("{message}");
-                record.message = Some(args);
-                f(record)
-            }
-            None => f(record),
         }
     }
 }

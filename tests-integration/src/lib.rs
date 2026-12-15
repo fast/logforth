@@ -111,11 +111,12 @@ impl RecordingAppender {
             .unwrap()
             .iter()
             .map(|event| {
-                event.record.with(|r| {
-                    r.message()
-                        .map(|message| message.to_string())
-                        .unwrap_or_default()
-                })
+                event
+                    .record
+                    .as_record()
+                    .message()
+                    .map(|message| message.to_string())
+                    .unwrap_or_default()
             })
             .collect()
     }

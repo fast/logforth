@@ -1,0 +1,5 @@
+changes = [
+  { category = "breaking", text = "Change `Record::message` to return `Option<record::Message<'a>>` instead of `Option<fmt::Arguments<'a>>`, adding `RecordBuilder::message_str` and `RecordBuilder::message_static` so string and formatted messages preserve zero-allocation `as_str()` and `'static` provenance." },
+  { category = "breaking", text = "Replace `RecordOwned::with` with `RecordOwned::as_record`, returning a borrowed `Record<'_>` view directly while preserving `Record::message_static()` and `Message::as_str()`." },
+]
+crates = ["logforth-core"]

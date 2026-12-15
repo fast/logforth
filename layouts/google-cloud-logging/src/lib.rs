@@ -67,6 +67,7 @@ use logforth_core::kv::ValueOwned;
 use logforth_core::kv::ValueView;
 use logforth_core::layout::Layout;
 use logforth_core::record::Level;
+use logforth_core::record::Message;
 use logforth_core::record::Record;
 use serde::Serialize;
 
@@ -251,7 +252,7 @@ struct RecordLine<'a> {
     severity: &'a str,
     timestamp: jiff::Timestamp,
     #[serde(skip_serializing_if = "Option::is_none")]
-    message: Option<std::fmt::Arguments<'a>>,
+    message: Option<Message<'a>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     #[serde(rename = "logging.googleapis.com/labels")]
     labels: BTreeMap<KeyOwned, Cow<'static, str>>,
