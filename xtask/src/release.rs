@@ -29,8 +29,10 @@ use toml_edit::Formatted;
 use toml_edit::Item;
 
 use crate::changelog;
+use crate::changelog::Archive;
 use crate::changelog::ChangeImpact;
 use crate::changelog::PackageInfo;
+use crate::changelog::Unreleased;
 use crate::changelog::Workspace;
 
 #[derive(Parser)]
@@ -81,34 +83,28 @@ impl CommandRelease {
         let sub = self.sub.unwrap_or(ReleaseSubcommand::Status);
         let workspace = Workspace::load(root)?;
         match sub {
-            ReleaseSubcommand::Status => status(
-                root,
-                &workspace,
-                &git_tags(root)?,
-                &changelog::staged_releases(&workspace, root)?,
-            ),
+            ReleaseSubcommand::Status => {
+                let tags = git_tags(root)?;
+                let archive = Archive::load(root, &workspace)?;
+                let unreleased = Unreleased::load(root, &workspace)?;
+                status(root, &workspace, &tags, &archive, &unreleased)
+            }
             ReleaseSubcommand::Prepare { crates } => {
                 prepare(root, &workspace, &git_tags(root)?, crates)
             }
             ReleaseSubcommand::Publish { dry_run } => {
-                let targets = staged_targets(
-                    &workspace.ordered,
-                    &changelog::staged_releases(&workspace, root)?,
-                )?;
+                let archive = Archive::load(root, &workspace)?;
+                let targets = staged_targets(&workspace.ordered, &archive.staged_releases())?;
                 publish(root, &targets, dry_run)
             }
             ReleaseSubcommand::Tag { dry_run } => {
-                let targets = staged_targets(
-                    &workspace.ordered,
-                    &changelog::staged_releases(&workspace, root)?,
-                )?;
+                let archive = Archive::load(root, &workspace)?;
+                let targets = staged_targets(&workspace.ordered, &archive.staged_releases())?;
                 tag(root, &targets, dry_run)
             }
             ReleaseSubcommand::Date { date } => {
-                let targets = staged_targets(
-                    &workspace.ordered,
-                    &changelog::staged_releases(&workspace, root)?,
-                )?;
+                let mut archive = Archive::load(root, &workspace)?;
+                let targets = staged_targets(&workspace.ordered, &archive.staged_releases())?;
                 let tags = git_tags(root)?;
                 if targets.iter().any(|pkg| !tags.contains(&pkg.tag())) {
                     return Err(
@@ -122,7 +118,7 @@ impl CommandRelease {
                         .to_zoned_datetime(jiff::tz::TimeZone::UTC)
                         .date(),
                 };
-                let updated = changelog::record_release_date(&workspace, root, date)?;
+                let updated = archive.record_release_date(&workspace, date)?;
                 let names = updated
                     .into_iter()
                     .map(|(name, ver)| format!("{name} v{ver}"))
@@ -229,8 +225,10 @@ fn status(
     root: &Path,
     workspace: &Workspace,
     tags: &BTreeSet<String>,
-    staged: &BTreeMap<String, Version>,
+    archive: &Archive,
+    unreleased: &Unreleased,
 ) -> Result<String, String> {
+    let staged = archive.staged_releases();
     let rows: Vec<_> = workspace
         .ordered
         .iter()
@@ -271,14 +269,9 @@ fn status(
             .collect();
         writeln!(out, "Staged crates ({}): {}", names.len(), names.join(", ")).unwrap();
     }
-    writeln!(
-        out,
-        "Unreleased fragments: {}.",
-        changelog::unreleased_count(workspace, root)?
-    )
-    .unwrap();
+    writeln!(out, "Unreleased fragments: {}.", unreleased.count()).unwrap();
     if staged.is_empty() {
-        let suggestion = suggested_release(root, workspace, tags)?;
+        let suggestion = suggested_release(root, workspace, tags, archive, unreleased)?;
         if !suggestion.is_empty() {
             writeln!(out, "\nSuggested release:").unwrap();
             out.push_str(&suggestion);
@@ -389,9 +382,11 @@ fn suggested_release(
     root: &Path,
     workspace: &Workspace,
     tags: &BTreeSet<String>,
+    archive: &Archive,
+    unreleased: &Unreleased,
 ) -> Result<String, String> {
-    let impacts = changelog::unreleased_impacts(workspace, root)?;
-    let archived_deps = changelog::latest_archived_deps(workspace, root)?;
+    let impacts = unreleased.impacts(workspace);
+    let archived_deps = archive.latest_archived_deps();
     let planned = compute_release_plan(&workspace.ordered, tags, &impacts, &archived_deps);
     let mut draft = String::new();
     let mut specs = Vec::new();
@@ -438,57 +433,71 @@ fn read_text(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn manifest_edit(
+fn replace_version(
     path: &Path,
-    package: Option<&str>,
-    bumps: &Bumps,
-) -> Result<Option<(PathBuf, String)>, String> {
-    let original = read_text(path)?;
-    let mut manifest = original
+    name: &str,
+    version: Option<&mut Item>,
+    old: &Version,
+    new: &Version,
+) -> Result<(), String> {
+    let expected = || format!("{}: expected version \"{old}\" for {name}", path.display());
+    let Some(toml_edit::Value::String(value)) = version.and_then(Item::as_value_mut) else {
+        return Err(expected());
+    };
+    if *value.value() != old.to_string() {
+        return Err(expected());
+    }
+
+    let mut replacement = Formatted::new(new.to_string());
+    *replacement.decor_mut() = value.decor().clone();
+    *value = replacement;
+    Ok(())
+}
+
+fn edit_package_version(
+    path: &Path,
+    name: &str,
+    old: &Version,
+    new: &Version,
+) -> Result<(PathBuf, String), String> {
+    let mut manifest = read_text(path)?
         .parse::<DocumentMut>()
         .map_err(|e| format!("{}: {e}", path.display()))?;
+    let version = manifest
+        .get_mut("package")
+        .and_then(|pkg| pkg.get_mut("version"));
+    replace_version(path, name, version, old, new)?;
+    Ok((path.to_owned(), manifest.to_string()))
+}
+
+fn edit_workspace_dependencies(
+    path: &Path,
+    bumps: &Bumps,
+) -> Result<Option<(PathBuf, String)>, String> {
+    let mut manifest = read_text(path)?
+        .parse::<DocumentMut>()
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let Some(deps) = manifest
+        .get_mut("workspace")
+        .and_then(|workspace| workspace.get_mut("dependencies"))
+        .and_then(Item::as_table_like_mut)
+    else {
+        return Ok(None);
+    };
     let mut changed = false;
     for (name, (old, new)) in bumps {
-        let version = match package {
-            Some(pkg) if pkg != name => continue,
-            Some(_) => manifest
-                .get_mut("package")
-                .and_then(|pkg| pkg.get_mut("version")),
-            None => {
-                let Some(dep) = manifest
-                    .get_mut("workspace")
-                    .and_then(|workspace| workspace.get_mut("dependencies"))
-                    .and_then(Item::as_table_like_mut)
-                    .and_then(|deps| deps.get_mut(name))
-                else {
-                    continue;
-                };
-                if dep.is_str() {
-                    Some(dep)
-                } else {
-                    dep.get_mut("version")
-                }
-            }
+        let Some(dep) = deps.get_mut(name) else {
+            continue;
         };
-        let expected = || format!("{}: expected version \"{old}\" for {name}", path.display());
-        let Some(toml_edit::Value::String(value)) = version.and_then(Item::as_value_mut) else {
-            return Err(expected());
+        let version = if dep.is_str() {
+            Some(dep)
+        } else {
+            dep.get_mut("version")
         };
-        if *value.value() != old.to_string() {
-            return Err(expected());
-        }
-        if old != new {
-            let mut replacement = Formatted::new(new.to_string());
-            *replacement.decor_mut() = value.decor().clone();
-            *value = replacement;
-            changed = true;
-        }
+        replace_version(path, name, version, old, new)?;
+        changed = true;
     }
-    if !changed {
-        return Ok(None);
-    }
-    let updated = manifest.to_string();
-    Ok((updated != original).then(|| (path.to_owned(), updated)))
+    Ok(changed.then(|| (path.to_owned(), manifest.to_string())))
 }
 
 fn collect_sources(dir: &Path, files: &mut BTreeSet<PathBuf>) -> Result<(), String> {
@@ -638,16 +647,26 @@ fn prepare(
         }
         writeln!(summary, "  {name}: {current} -> {ver}").unwrap();
     }
-    let impacts = changelog::unreleased_impacts(workspace, root)?;
-    let archived_deps = changelog::latest_archived_deps(workspace, root)?;
+    let unreleased = Unreleased::load(root, workspace)?;
+    let mut archive = Archive::load(root, workspace)?;
+    let impacts = unreleased.impacts(workspace);
+    let archived_deps = archive.latest_archived_deps();
     validate_breaking_propagation(&workspace.ordered, tags, &impacts, &archived_deps, &plan)?;
     let mut edits = Vec::new();
     for pkg in &workspace.ordered {
-        if bumps.contains_key(&pkg.name) {
-            edits.extend(manifest_edit(&pkg.manifest_path, Some(&pkg.name), &bumps)?);
+        if let Some((old, new)) = bumps.get(&pkg.name) {
+            edits.push(edit_package_version(
+                &pkg.manifest_path,
+                &pkg.name,
+                old,
+                new,
+            )?);
         }
     }
-    edits.extend(manifest_edit(&root.join("Cargo.toml"), None, &bumps)?);
+    edits.extend(edit_workspace_dependencies(
+        &root.join("Cargo.toml"),
+        &bumps,
+    )?);
     let mut files = BTreeSet::from([root.join("README.md")]);
     for dir in &workspace.dirs {
         let readme = dir.join("README.md");
@@ -681,7 +700,7 @@ fn prepare(
         }
     }
 
-    changelog::settle_release(workspace, root, &plan)?;
+    archive.settle_release(workspace, unreleased, &plan)?;
     for (path, updated) in edits {
         fs::write(&path, updated).map_err(|e| format!("{}: {e}", path.display()))?;
     }
