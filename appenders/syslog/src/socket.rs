@@ -129,6 +129,11 @@ impl SocketSyslogBuilder {
     /// After a write or flush error, the next record reconnects to the resolved addresses and
     /// calls the closure again.
     ///
+    /// Transport writes, reconnects, and failure cleanup (including dropping the custom
+    /// [`io::Write`] stream) run serially under the internal sender lock. The stream's
+    /// [`Drop`] implementation must avoid acquiring locks in an order that could cause
+    /// lock inversion with log producers.
+    ///
     /// See [`TcpTlsSender::connect`][logforth_syslog::TcpTlsSender::connect] for TLS handshake
     /// examples and RFC 5425 §4.4 `close_notify` guidance.
     ///
