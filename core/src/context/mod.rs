@@ -81,7 +81,7 @@ impl<T: Context + ?Sized> Context for &mut T {
     }
 }
 
-pub(crate) fn visit_shadowed_frames<F>(
+fn visit_shadowed_frames<F>(
     frames: &[F],
     visitor: &mut dyn kv::Visitor,
 ) -> Result<(), Error>
