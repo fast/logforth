@@ -535,6 +535,9 @@ fn lazy_debug_observes_cached_state_with_a_non_send_initializer() {
         label.to_string()
     });
     let _ = format!("{value:?}");
+    let _ = format!("{:?}", value.log_value());
+    let entries = [(Key::new("k"), value.log_value())];
+    let _ = format!("{:?}", KeyValues::from(entries.as_slice()));
     assert_eq!(calls.get(), 0);
     assert_eq!(value.to_string(), "ready");
     assert_eq!(value.as_value().to_str(), Some("ready"));

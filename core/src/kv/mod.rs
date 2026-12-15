@@ -613,7 +613,13 @@ enum ValueState<'a> {
 
 impl fmt::Debug for Value<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_tuple("Value").field(&self.view()).finish()
+        match self.0 {
+            ValueState::LazyOwned(_) => f
+                .debug_tuple("Value")
+                .field(&format_args!("<lazy>"))
+                .finish(),
+            _ => f.debug_tuple("Value").field(&self.view()).finish(),
+        }
     }
 }
 
