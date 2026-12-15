@@ -63,7 +63,7 @@ impl ValueOwned {
 /// Defers serialization of a [`serde::Serialize`](::serde::Serialize) value until first access.
 ///
 /// Pass `value` directly or `&value` to borrow it without moving it. The result implements
-/// [`LogValue`][crate::kv::LogValue] when `T: Send`, including `&U` when `U: Sync`.
+/// [`LogValue`][crate::kv::LogValue].
 ///
 /// The first dereference or display serializes the value through [`ValueOwned::from_serde`].
 /// Serialization errors yield the string `"<serde error: {message}>"`. For an eager snapshot,
