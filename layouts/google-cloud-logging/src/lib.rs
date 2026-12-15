@@ -60,6 +60,7 @@ use std::collections::BTreeSet;
 
 use logforth_core::context::Context;
 use logforth_core::error::Error;
+use logforth_core::kv::KeyOwned;
 use logforth_core::kv::KeyView;
 use logforth_core::kv::ValueOwned;
 use logforth_core::kv::ValueView;
@@ -67,7 +68,6 @@ use logforth_core::layout::Layout;
 use logforth_core::record::Level;
 use logforth_core::record::Record;
 use serde::Serialize;
-use serde::ser::SerializeMap;
 
 // Keep synchronized with "Appendix: Key-Value Naming Conventions" in DESIGN.md.
 const KEY_TRACE_ID: &str = "trace_id";
@@ -204,29 +204,11 @@ const fn level_to_gcp_severity(level: Level) -> &'static str {
     }
 }
 
-enum TraceSlot<const N: usize> {
-    Unset,
-    Valid([u8; N]),
-    Fallback(ValueOwned),
-}
-
-impl<const N: usize> TraceSlot<N> {
-    fn capture(value: ValueView<'_>, bytes: Option<[u8; N]>) -> Self {
-        match bytes {
-            Some(bytes) => Self::Valid(bytes),
-            None => Self::Fallback(value.to_owned()),
-        }
-    }
-
-    fn as_fallback(&self) -> Option<FieldValue<'_>> {
-        let value = match self {
-            Self::Unset => return None,
-            Self::Valid(bytes) => {
-                ValueView::BorrowedStr(std::str::from_utf8(bytes).expect("validated hex"))
-            }
-            Self::Fallback(value) => value.view(),
-        };
-        Some(FieldValue::Borrowed(value))
+fn value_to_cow_str(value: ValueView<'_>) -> Cow<'static, str> {
+    match value {
+        ValueView::StaticStr(s) => Cow::Borrowed(s),
+        ValueView::BorrowedStr(s) => Cow::Owned(s.to_owned()),
+        _ => Cow::Owned(value.to_string()),
     }
 }
 
@@ -242,77 +224,13 @@ fn copy_id<const N: usize>(value: ValueView<'_>) -> Option<[u8; N]> {
     valid_id(value, N)?.as_bytes().try_into().ok()
 }
 
-fn copy_trace_flags(value: ValueView<'_>) -> Option<[u8; 2]> {
-    let bytes: [u8; 2] = value.to_str()?.as_bytes().try_into().ok()?;
-    bytes.iter().all(u8::is_ascii_hexdigit).then_some(bytes)
-}
-
-fn is_trace_sampled(flags: &[u8; 2]) -> bool {
-    let hex = std::str::from_utf8(flags).expect("validated hex flags");
-    u8::from_str_radix(hex, 16).expect("validated hex flags") & 1 != 0
-}
-
-struct TracePath<'a> {
-    project_id: &'a str,
-    trace_id: &'a str,
-}
-
-impl Serialize for TracePath<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(&format_args!(
-            "projects/{}/traces/{}",
-            self.project_id, self.trace_id
-        ))
+fn parse_trace_sampled(value: ValueView<'_>) -> Option<bool> {
+    let s = value.to_str()?;
+    if s.len() != 2 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
     }
-}
-
-enum FieldValue<'a> {
-    Borrowed(ValueView<'a>),
-    Owned(ValueOwned),
-}
-
-impl FieldValue<'_> {
-    fn view(&self) -> ValueView<'_> {
-        match self {
-            Self::Borrowed(value) => *value,
-            Self::Owned(value) => value.view(),
-        }
-    }
-}
-
-impl Serialize for FieldValue<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.view().serialize(serializer)
-    }
-}
-
-struct LabelMap<'a>(BTreeMap<Cow<'a, str>, FieldValue<'a>>);
-
-impl LabelMap<'_> {
-    fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-}
-
-impl Serialize for LabelMap<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut map = serializer.serialize_map(Some(self.0.len()))?;
-        for (key, value) in &self.0 {
-            map.serialize_entry(key, &LabelValue(value.view()))?;
-        }
-        map.end()
-    }
-}
-
-struct LabelValue<'a>(ValueView<'a>);
-
-impl Serialize for LabelValue<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match self.0.to_str() {
-            Some(s) => serializer.serialize_str(s),
-            None => serializer.collect_str(&self.0),
-        }
-    }
+    let flags = u8::from_str_radix(s, 16).ok()?;
+    Some((flags & 0x01) != 0)
 }
 
 #[derive(Serialize)]
@@ -328,17 +246,17 @@ struct SourceLocation<'a> {
 #[derive(Serialize)]
 struct RecordLine<'a> {
     #[serde(flatten)]
-    extra_fields: BTreeMap<Cow<'a, str>, FieldValue<'a>>,
+    extra_fields: BTreeMap<KeyOwned, ValueOwned>,
     severity: &'a str,
     timestamp: jiff::Timestamp,
     #[serde(skip_serializing_if = "Option::is_none")]
     message: Option<std::fmt::Arguments<'a>>,
-    #[serde(skip_serializing_if = "LabelMap::is_empty")]
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     #[serde(rename = "logging.googleapis.com/labels")]
-    labels: LabelMap<'a>,
+    labels: BTreeMap<KeyOwned, Cow<'static, str>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(rename = "logging.googleapis.com/trace")]
-    trace: Option<TracePath<'a>>,
+    trace: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(rename = "logging.googleapis.com/spanId")]
     span_id: Option<&'a str>,
@@ -355,76 +273,59 @@ impl Layout for GoogleCloudLoggingLayout {
         let timestamp = jiff::Timestamp::try_from(record.time())
             .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
 
-        let mut ctx_trace = TraceSlot::Unset;
-        let mut ctx_span = TraceSlot::Unset;
-        let mut ctx_flags = TraceSlot::Unset;
+        let mut ctx_trace = None;
+        let mut ctx_span = None;
+        let mut trace = None;
+        let mut span_id = None;
+        let mut trace_sampled = None;
+        if let Some(project_id) = &self.trace_project_id {
+            ctx.visit(&mut |key: KeyView, value: ValueView| {
+                match key.as_str() {
+                    KEY_TRACE_ID => ctx_trace = copy_id::<32>(value),
+                    KEY_SPAN_ID => ctx_span = copy_id::<16>(value),
+                    KEY_TRACE_FLAGS => trace_sampled = parse_trace_sampled(value),
+                    _ => {}
+                }
+                Ok(())
+            })?;
+
+            if let Some(id) = ctx_trace {
+                let id = std::str::from_utf8(&id).expect("validated hex trace ID");
+                trace = Some(format!("projects/{project_id}/traces/{id}"));
+                span_id = ctx_span
+                    .as_ref()
+                    .map(|span| std::str::from_utf8(span).expect("validated hex span ID"));
+            } else {
+                trace_sampled = None;
+            }
+        }
+
         let mut labels = BTreeMap::new();
         let mut payload_fields = BTreeMap::new();
-        let mut route = |key, value| {
-            let key: Cow<'_, str> = key;
-            if self.label_keys.contains(key.as_ref()) {
-                labels.insert(key, value);
+        let mut route = |key: KeyView, value: ValueView| {
+            if self.label_keys.contains(key.as_str()) {
+                labels.insert(key.to_owned(), value_to_cow_str(value));
             } else {
-                payload_fields.insert(key, value);
+                payload_fields.insert(key.to_owned(), value.to_owned());
             }
         };
 
         ctx.visit(&mut |key: KeyView, value: ValueView| {
-            match (self.trace_project_id.is_some(), key.as_str()) {
-                (true, KEY_TRACE_ID) => ctx_trace = TraceSlot::capture(value, copy_id::<32>(value)),
-                (true, KEY_SPAN_ID) => ctx_span = TraceSlot::capture(value, copy_id::<16>(value)),
-                (true, KEY_TRACE_FLAGS) => {
-                    ctx_flags = TraceSlot::capture(value, copy_trace_flags(value));
-                }
-                _ => route(key.to_cow(), FieldValue::Owned(value.to_owned())),
+            let consumed = trace.is_some()
+                && match key.as_str() {
+                    KEY_TRACE_ID => true,
+                    KEY_SPAN_ID => span_id.is_some(),
+                    KEY_TRACE_FLAGS => trace_sampled.is_some(),
+                    _ => false,
+                };
+            if !consumed {
+                route(key, value);
             }
             Ok(())
         })?;
 
-        let mut trace = None;
-        let mut span_id = None;
-        let mut trace_sampled = None;
-        if let (Some(project_id), TraceSlot::Valid(id)) = (&self.trace_project_id, &ctx_trace) {
-            trace = Some(TracePath {
-                project_id,
-                trace_id: std::str::from_utf8(id).expect("validated hex trace ID"),
-            });
-            match &ctx_span {
-                TraceSlot::Valid(span) => {
-                    span_id = Some(std::str::from_utf8(span).expect("validated hex span ID"));
-                }
-                TraceSlot::Fallback(value) => {
-                    route(
-                        Cow::Borrowed(KEY_SPAN_ID),
-                        FieldValue::Borrowed(value.view()),
-                    );
-                }
-                TraceSlot::Unset => {}
-            }
-            match &ctx_flags {
-                TraceSlot::Valid(flags) => trace_sampled = Some(is_trace_sampled(flags)),
-                TraceSlot::Fallback(value) => {
-                    route(
-                        Cow::Borrowed(KEY_TRACE_FLAGS),
-                        FieldValue::Borrowed(value.view()),
-                    );
-                }
-                TraceSlot::Unset => {}
-            }
-        } else {
-            for (key, value) in [
-                (KEY_TRACE_ID, ctx_trace.as_fallback()),
-                (KEY_SPAN_ID, ctx_span.as_fallback()),
-                (KEY_TRACE_FLAGS, ctx_flags.as_fallback()),
-            ] {
-                if let Some(value) = value {
-                    route(Cow::Borrowed(key), value);
-                }
-            }
-        }
-
         for (key, value) in record.key_values() {
-            route(Cow::Borrowed(key.as_str()), FieldValue::Borrowed(value));
+            route(key, value);
         }
 
         let source_location = match (record.file(), record.line(), record.module_path()) {
@@ -441,7 +342,7 @@ impl Layout for GoogleCloudLoggingLayout {
             timestamp,
             severity: level_to_gcp_severity(record.level()),
             message: record.message(),
-            labels: LabelMap(labels),
+            labels,
             trace,
             span_id,
             trace_sampled,
