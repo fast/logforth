@@ -81,10 +81,7 @@ impl<T: Context + ?Sized> Context for &mut T {
     }
 }
 
-fn visit_shadowed_frames<F>(
-    frames: &[F],
-    visitor: &mut dyn kv::Visitor,
-) -> Result<(), Error>
+fn visit_shadowed_frames<F>(frames: &[F], visitor: &mut dyn kv::Visitor) -> Result<(), Error>
 where
     F: AsRef<[(kv::KeyOwned, kv::ValueOwned)]>,
 {
