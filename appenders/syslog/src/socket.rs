@@ -13,7 +13,6 @@
 // limitations under the License.
 
 use std::io;
-use std::io::Write as _;
 use std::net::TcpStream;
 use std::net::ToSocketAddrs;
 use std::net::UdpSocket;
@@ -25,16 +24,17 @@ use logforth_core::append::Append;
 use logforth_core::context::Context;
 use logforth_core::error::Error;
 use logforth_core::layout::Layout;
-use logforth_core::record::Level;
 use logforth_core::record::Record;
 use logforth_syslog::Framing;
 use logforth_syslog::Sender;
-use logforth_syslog::Severity;
 use logforth_syslog::SyslogHeader;
 use logforth_syslog::TcpSender;
 use logforth_syslog::TcpTlsSender;
 use logforth_syslog::UdpSender;
 use logforth_syslog::UtcOffset;
+
+use crate::format_message;
+use crate::log_level_to_syslog_severity;
 
 /// Wire format of emitted syslog messages.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -311,46 +311,5 @@ impl Append for SocketSyslog {
             .unwrap_or_else(|e| e.into_inner())
             .send(&wire_buf)
             .map_err(|err| Error::new("failed to send syslog message").with_source(err))
-    }
-}
-
-pub(crate) fn format_message<'a>(
-    layout: Option<&dyn Layout>,
-    record: &Record<'_>,
-    ctx: &dyn Context,
-    buf: &'a mut Vec<u8>,
-) -> Result<&'a [u8], Error> {
-    if let Some(layout) = layout {
-        layout.format(record, ctx, buf)?;
-    } else if let Some(message) = record.message() {
-        if let Some(s) = message.as_str() {
-            return Ok(s.as_bytes());
-        }
-        write!(buf, "{message}")
-            .map_err(|err| Error::new("failed to format syslog message").with_source(err))?;
-    } else {
-        return Ok(b"");
-    }
-    Ok(buf.as_slice())
-}
-
-// @see https://opentelemetry.io/docs/specs/otel/logs/data-model-appendix/#appendix-b-severitynumber-example-mappings
-pub(crate) fn log_level_to_syslog_severity(level: Level) -> Severity {
-    match level {
-        Level::Fatal | Level::Fatal2 | Level::Fatal3 | Level::Fatal4 => Severity::Emergency,
-        Level::Error3 | Level::Error4 => Severity::Alert,
-        Level::Error2 => Severity::Critical,
-        Level::Error => Severity::Error,
-        Level::Warn | Level::Warn2 | Level::Warn3 | Level::Warn4 => Severity::Warning,
-        Level::Info2 | Level::Info3 | Level::Info4 => Severity::Notice,
-        Level::Info => Severity::Informational,
-        Level::Debug
-        | Level::Debug2
-        | Level::Debug3
-        | Level::Debug4
-        | Level::Trace
-        | Level::Trace2
-        | Level::Trace3
-        | Level::Trace4 => Severity::Debug,
     }
 }

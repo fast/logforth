@@ -19,8 +19,8 @@ use logforth_core::layout::Layout;
 use logforth_core::record::Record;
 use logforth_syslog::Facility;
 
-use crate::socket::format_message;
-use crate::socket::log_level_to_syslog_severity;
+use crate::format_message;
+use crate::log_level_to_syslog_severity;
 
 /// An appender that writes through POSIX `syslog(3)`.
 ///
