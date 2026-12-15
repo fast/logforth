@@ -327,6 +327,64 @@ fn container_display_formats_values_consistently_across_sync_and_owned_paths() {
 }
 
 #[test]
+fn kv_iterators_support_reverse_and_mixed_iteration_and_keys_preserve_ownership() {
+    use std::iter::FusedIterator;
+
+    fn verify<T: Copy + PartialEq + fmt::Debug>(
+        mut iter: impl DoubleEndedIterator<Item = T> + ExactSizeIterator + FusedIterator + Clone,
+        [first, middle, last]: [T; 3],
+    ) {
+        assert!(iter.clone().rev().eq([last, middle, first]));
+        assert_eq!(iter.len(), 3);
+        assert_eq!(iter.next(), Some(first));
+        assert_eq!(iter.len(), 2);
+        assert_eq!(iter.next_back(), Some(last));
+        assert_eq!(iter.len(), 1);
+        assert_eq!(iter.next_back(), Some(middle));
+        assert_eq!(iter.len(), 0);
+        for _ in 0..2 {
+            assert_eq!(iter.next(), None);
+            assert_eq!(iter.next_back(), None);
+        }
+    }
+
+    let values = [Value::i64(1), Value::i64(2), Value::i64(3)];
+    let list = Value::list(&values);
+    let owned_list = list.to_owned();
+    for value in [list, owned_list.as_value()] {
+        let list = value.to_list().unwrap();
+        verify(list.iter().map(|v| v.to_i64().unwrap()), [1, 2, 3]);
+    }
+
+    let entries = [
+        (Key::new("dup"), values[0]),
+        (Key::new("other"), values[1]),
+        (Key::new("dup"), values[2]),
+    ];
+    let owned_entries = entries.map(|(k, v)| (k.to_owned(), v.to_owned()));
+    let map = Value::map(&entries);
+    let owned_map = map.to_owned();
+    let expected = [("dup", 1), ("other", 2), ("dup", 3)];
+    for kvs in [KeyValues::from(&entries), KeyValues::from(&owned_entries)] {
+        let pairs = kvs.iter().map(|(k, v)| (k.as_str(), v.to_i64().unwrap()));
+        verify(pairs, expected);
+    }
+    for value in [map, owned_map.as_value()] {
+        let map = value.to_map().unwrap();
+        let pairs = map.iter().map(|(k, v)| (k.as_str(), v.to_i64().unwrap()));
+        verify(pairs, expected);
+    }
+
+    let static_key: Cow<'static, str> = Cow::from(KeyOwned::from("service"));
+    let dynamic_key: Cow<'static, str> = Cow::from(KeyOwned::from(String::from("request")));
+    assert!(matches!(static_key, Cow::Borrowed("service")));
+    assert!(matches!(dynamic_key, Cow::Owned(s) if s == "request"));
+    assert_eq!(String::from(KeyOwned::from("service")), "service");
+    let key = KeyOwned::from(String::from("request"));
+    assert_eq!(String::from(key), "request");
+}
+
+#[test]
 fn duplicate_keys_preserve_insertion_order_and_resolve_get_with_last_entry_wins() {
     let k = Key::new("dup");
     let other = Key::new("other");

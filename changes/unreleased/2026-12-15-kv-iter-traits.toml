@@ -1,0 +1,5 @@
+changes = [
+  { category = "feature", text = "Add `DoubleEndedIterator`, `ExactSizeIterator`, and `FusedIterator` implementations for `kv::KeyValuesIter`, `kv::MapValueIter`, and `kv::ListValueIter`." },
+  { category = "feature", text = "Add `From<kv::KeyOwned>` implementations for `Cow<'static, str>` and `String`." },
+]
+crates = ["logforth-core"]

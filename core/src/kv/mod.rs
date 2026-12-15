@@ -45,6 +45,7 @@ use std::borrow::Borrow;
 use std::borrow::Cow;
 use std::fmt;
 use std::fmt::Write as _;
+use std::iter::FusedIterator;
 use std::ops::Deref;
 use std::rc::Rc;
 use std::slice;
@@ -227,6 +228,18 @@ impl From<Box<str>> for KeyOwned {
 impl From<Key<'_>> for KeyOwned {
     fn from(k: Key<'_>) -> Self {
         k.to_owned()
+    }
+}
+
+impl From<KeyOwned> for Cow<'static, str> {
+    fn from(k: KeyOwned) -> Self {
+        k.0
+    }
+}
+
+impl From<KeyOwned> for String {
+    fn from(k: KeyOwned) -> Self {
+        k.0.into_owned()
     }
 }
 
@@ -493,6 +506,26 @@ impl<'a> Iterator for ListValueIter<'a> {
     }
 }
 
+impl DoubleEndedIterator for ListValueIter<'_> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        match &mut self.0 {
+            ListValueIterState::Borrowed(v) => v.next_back().copied(),
+            ListValueIterState::Owned(v) => v.next_back().map(ValueOwned::as_value),
+        }
+    }
+}
+
+impl ExactSizeIterator for ListValueIter<'_> {
+    fn len(&self) -> usize {
+        match &self.0 {
+            ListValueIterState::Borrowed(v) => v.len(),
+            ListValueIterState::Owned(v) => v.len(),
+        }
+    }
+}
+
+impl FusedIterator for ListValueIter<'_> {}
+
 /// A borrowed view over a map value.
 #[derive(Clone, Copy)]
 pub struct MapValue<'a>(KeyValues<'a>);
@@ -586,6 +619,20 @@ impl<'a> Iterator for MapValueIter<'a> {
         self.0.size_hint()
     }
 }
+
+impl DoubleEndedIterator for MapValueIter<'_> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        self.0.next_back()
+    }
+}
+
+impl ExactSizeIterator for MapValueIter<'_> {
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+}
+
+impl FusedIterator for MapValueIter<'_> {}
 
 /// A borrowed value in a key-value pair.
 #[derive(Clone, Copy)]
@@ -1752,3 +1799,25 @@ impl<'a> Iterator for KeyValuesIter<'a> {
         }
     }
 }
+
+impl DoubleEndedIterator for KeyValuesIter<'_> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        match &mut self.0 {
+            KeyValuesIterState::Borrowed(iter) => iter.next_back().copied(),
+            KeyValuesIterState::Owned(iter) => {
+                iter.next_back().map(|(k, v)| (k.as_key(), v.as_value()))
+            }
+        }
+    }
+}
+
+impl ExactSizeIterator for KeyValuesIter<'_> {
+    fn len(&self) -> usize {
+        match &self.0 {
+            KeyValuesIterState::Borrowed(iter) => iter.len(),
+            KeyValuesIterState::Owned(iter) => iter.len(),
+        }
+    }
+}
+
+impl FusedIterator for KeyValuesIter<'_> {}
