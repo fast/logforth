@@ -147,7 +147,7 @@ struct PartialFailingContext;
 
 impl Context for PartialFailingContext {
     fn visit(&self, visitor: &mut dyn Visitor) -> Result<(), Error> {
-        visitor.visit(Key::new("k").view(), Value::u64(1).view())?;
+        visitor.visit(Key::new("k"), Value::u64(1))?;
         Err(Error::new("partial context failure"))
     }
 }

@@ -55,7 +55,8 @@ use jiff::fmt::temporal::DateTimePrinter;
 use jiff::tz::TimeZone;
 use logforth_core::context::Context;
 use logforth_core::error::Error;
-use logforth_core::kv::KeyView;
+use logforth_core::kv::Key;
+use logforth_core::kv::Value;
 use logforth_core::kv::ValueView;
 use logforth_core::layout::Layout;
 use logforth_core::record::Record;
@@ -222,7 +223,7 @@ impl Layout for LogfmtLayout {
             }
         }
 
-        let mut visit = |key: KeyView, value: ValueView| encode_kv(&mut enc, key.as_str(), value);
+        let mut visit = |key: Key, value: Value| encode_kv(&mut enc, key.as_str(), value);
         ctx.visit(&mut visit)?;
         record.key_values().visit(&mut visit)
     }
@@ -235,12 +236,12 @@ fn encode_error(key: &str, err: EncodeError) -> Error {
     }
 }
 
-fn encode_kv(enc: &mut Encoder<'_>, key: &str, value: ValueView<'_>) -> Result<(), Error> {
-    match value {
+fn encode_kv(enc: &mut Encoder<'_>, key: &str, value: Value<'_>) -> Result<(), Error> {
+    match value.view() {
         ValueView::None => enc.encode_null(key),
         ValueView::BorrowedStr(s) | ValueView::StaticStr(s) => enc.encode_str(key, s),
         ValueView::Char(c) => enc.encode_str(key, c.encode_utf8(&mut [0; 4])),
-        _ => enc.encode(key, value),
+        other => enc.encode(key, other),
     }
     .map_err(|err| encode_error(key, err))
 }

@@ -60,8 +60,9 @@ use std::collections::BTreeSet;
 
 use logforth_core::context::Context;
 use logforth_core::error::Error;
+use logforth_core::kv::Key;
 use logforth_core::kv::KeyOwned;
-use logforth_core::kv::KeyView;
+use logforth_core::kv::Value;
 use logforth_core::kv::ValueOwned;
 use logforth_core::kv::ValueView;
 use logforth_core::layout::Layout;
@@ -204,15 +205,15 @@ const fn level_to_gcp_severity(level: Level) -> &'static str {
     }
 }
 
-fn value_to_cow_str(value: ValueView<'_>) -> Cow<'static, str> {
-    match value {
+fn value_to_cow_str(value: Value<'_>) -> Cow<'static, str> {
+    match value.view() {
         ValueView::StaticStr(s) => Cow::Borrowed(s),
         ValueView::BorrowedStr(s) => Cow::Owned(s.to_owned()),
-        _ => Cow::Owned(value.to_string()),
+        other => Cow::Owned(other.to_string()),
     }
 }
 
-fn valid_id(value: ValueView<'_>, digits: usize) -> Option<&str> {
+fn valid_id(value: Value<'_>, digits: usize) -> Option<&str> {
     value.to_str().filter(|s| {
         s.len() == digits
             && s.bytes().all(|b| b.is_ascii_hexdigit())
@@ -220,11 +221,11 @@ fn valid_id(value: ValueView<'_>, digits: usize) -> Option<&str> {
     })
 }
 
-fn copy_id<const N: usize>(value: ValueView<'_>) -> Option<[u8; N]> {
+fn copy_id<const N: usize>(value: Value<'_>) -> Option<[u8; N]> {
     valid_id(value, N)?.as_bytes().try_into().ok()
 }
 
-fn parse_trace_sampled(value: ValueView<'_>) -> Option<bool> {
+fn parse_trace_sampled(value: Value<'_>) -> Option<bool> {
     let s = value.to_str()?;
     if s.len() != 2 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
@@ -279,7 +280,7 @@ impl Layout for GoogleCloudLoggingLayout {
         let mut span_id = None;
         let mut trace_sampled = None;
         if let Some(project_id) = &self.trace_project_id {
-            ctx.visit(&mut |key: KeyView, value: ValueView| {
+            ctx.visit(&mut |key: Key, value: Value| {
                 match key.as_str() {
                     KEY_TRACE_ID => ctx_trace = copy_id::<32>(value),
                     KEY_SPAN_ID => ctx_span = copy_id::<16>(value),
@@ -302,7 +303,7 @@ impl Layout for GoogleCloudLoggingLayout {
 
         let mut labels = BTreeMap::new();
         let mut payload_fields = BTreeMap::new();
-        let mut route = |key: KeyView, value: ValueView| {
+        let mut route = |key: Key, value: Value| {
             if self.label_keys.contains(key.as_str()) {
                 labels.insert(key.to_owned(), value_to_cow_str(value));
             } else {
@@ -310,7 +311,7 @@ impl Layout for GoogleCloudLoggingLayout {
             }
         };
 
-        ctx.visit(&mut |key: KeyView, value: ValueView| {
+        ctx.visit(&mut |key: Key, value: Value| {
             let consumed = trace.is_some()
                 && match key.as_str() {
                     KEY_TRACE_ID => true,

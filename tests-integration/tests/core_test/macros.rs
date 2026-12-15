@@ -34,7 +34,6 @@ use logforth_core::kv;
 use logforth_core::kv::LogValue;
 use logforth_core::kv::Value;
 use logforth_core::kv::ValueOwned;
-use logforth_core::kv::ValueView;
 use logforth_core::record::Level;
 use tests_integration::RecordingAppender;
 
@@ -340,7 +339,7 @@ fn macro_borrows_non_copy_locals_releases_level_guards_and_respects_hygiene() {
     assert_eq!(owned_str, "owned");
     assert_eq!(&*cow_bytes, b"cb");
     assert_eq!(bytes_vec, [1, 2, 3]);
-    assert_eq!(val_owned.view().to_str(), Some("value_owned"));
+    assert_eq!(val_owned.as_value().to_str(), Some("value_owned"));
     assert_eq!(custom.0, "custom");
     assert_eq!(opt_string.as_deref(), Some("opt_str"));
 
@@ -355,7 +354,7 @@ fn macro_borrows_non_copy_locals_releases_level_guards_and_respects_hygiene() {
         assert_eq!(kvs.get("custom").unwrap().to_str(), Some("custom"));
         assert_eq!(kvs.get("custom_copy").unwrap().to_u64(), Some(42));
         assert_eq!(kvs.get("opt_string").unwrap().to_str(), Some("opt_str"));
-        assert!(matches!(kvs.get("none_str").unwrap(), ValueView::None));
+        assert!(kvs.get("none_str").unwrap().is_none());
         assert_eq!(
             kvs.get("static_val").unwrap().to_static_str(),
             Some("static_provenance")

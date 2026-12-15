@@ -86,13 +86,13 @@ use std::time::SystemTime;
 use logforth_core::append::Append;
 use logforth_core::context::Context;
 use logforth_core::error::Error;
-use logforth_core::kv::KeyView;
+use logforth_core::kv::Key;
+use logforth_core::kv::Value;
 use logforth_core::kv::ValueView;
 use logforth_core::layout::Layout;
 use logforth_core::record::Level;
 use logforth_core::record::Record;
 use opentelemetry::InstrumentationScope;
-use opentelemetry::Key;
 use opentelemetry::SpanId;
 use opentelemetry::TraceFlags;
 use opentelemetry::TraceId;
@@ -257,7 +257,7 @@ impl Append for OpenTelemetryLog {
         };
         if self.allow_duplicate_keys {
             add_source_location(&mut log_record, record, |_| true);
-            ctx.visit(&mut |key: KeyView, value: ValueView| {
+            ctx.visit(&mut |key: Key, value: Value| {
                 if !consumed(key.as_str()) {
                     log_record.add_attribute(key_to_key(key), value_to_any_value(value));
                 }
@@ -267,8 +267,8 @@ impl Append for OpenTelemetryLog {
                 log_record.add_attribute(key_to_key(key), value_to_any_value(value));
             }
         } else {
-            let mut attributes: Vec<(Key, Option<AnyValue>)> = Vec::new();
-            ctx.visit(&mut |key: KeyView, value: ValueView| {
+            let mut attributes: Vec<(opentelemetry::Key, Option<AnyValue>)> = Vec::new();
+            ctx.visit(&mut |key: Key, value: Value| {
                 if !consumed(key.as_str()) {
                     attributes.push((key_to_key(key), Some(value_to_any_value(value))));
                 }
@@ -486,7 +486,7 @@ fn extract_trace_context(
     let mut trace_id = None;
     let mut span_id = None;
     let mut trace_flags = None;
-    ctx.visit(&mut |key: KeyView, value: ValueView| {
+    ctx.visit(&mut |key: Key, value: Value| {
         match key.as_str() {
             KEY_TRACE_ID => trace_id = parse_trace_id(value),
             KEY_SPAN_ID => span_id = parse_span_id(value),
@@ -500,7 +500,7 @@ fn extract_trace_context(
         .map(|(trace_id, span_id)| (trace_id, span_id, trace_flags)))
 }
 
-fn parse_trace_id(value: ValueView<'_>) -> Option<TraceId> {
+fn parse_trace_id(value: Value<'_>) -> Option<TraceId> {
     let s = value.to_str()?;
     if s.len() != 32 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
@@ -510,7 +510,7 @@ fn parse_trace_id(value: ValueView<'_>) -> Option<TraceId> {
         .filter(|id| *id != TraceId::INVALID)
 }
 
-fn parse_span_id(value: ValueView<'_>) -> Option<SpanId> {
+fn parse_span_id(value: Value<'_>) -> Option<SpanId> {
     let s = value.to_str()?;
     if s.len() != 16 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
@@ -518,7 +518,7 @@ fn parse_span_id(value: ValueView<'_>) -> Option<SpanId> {
     SpanId::from_hex(s).ok().filter(|id| *id != SpanId::INVALID)
 }
 
-fn parse_trace_flags(value: ValueView<'_>) -> Option<TraceFlags> {
+fn parse_trace_flags(value: Value<'_>) -> Option<TraceFlags> {
     let s = value.to_str()?;
     if s.len() != 2 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
@@ -526,12 +526,12 @@ fn parse_trace_flags(value: ValueView<'_>) -> Option<TraceFlags> {
     u8::from_str_radix(s, 16).ok().map(TraceFlags::new)
 }
 
-fn key_to_key(key: KeyView) -> Key {
-    Key::from(key.to_cow())
+fn key_to_key(key: Key) -> opentelemetry::Key {
+    opentelemetry::Key::from(key.to_cow())
 }
 
-fn value_to_any_value(value: ValueView) -> AnyValue {
-    match value {
+fn value_to_any_value(value: Value) -> AnyValue {
+    match value.view() {
         // TODO(@tisonkun): see https://github.com/open-telemetry/opentelemetry-rust/issues/1917
         ValueView::None => AnyValue::String("null".into()),
         ValueView::BorrowedStr(v) => AnyValue::String(v.to_string().into()),
@@ -544,12 +544,19 @@ fn value_to_any_value(value: ValueView) -> AnyValue {
         ValueView::F64(v) => AnyValue::Double(v),
         // Integer overflow follows the string fallback used by `opentelemetry-appender-log`.
         // https://github.com/open-telemetry/opentelemetry-rust/blob/f7b0dd99/opentelemetry-appender-log/src/lib.rs#L259-L287
-        ValueView::I64(_) | ValueView::U64(_) | ValueView::I128(_) | ValueView::U128(_) => {
-            match value.to_i64() {
-                Some(i) => AnyValue::Int(i),
-                None => AnyValue::String(value.to_string().into()),
-            }
-        }
+        ValueView::I64(v) => AnyValue::Int(v),
+        ValueView::U64(v) => match i64::try_from(v) {
+            Ok(i) => AnyValue::Int(i),
+            Err(_) => AnyValue::String(v.to_string().into()),
+        },
+        ValueView::I128(v) => match i64::try_from(v) {
+            Ok(i) => AnyValue::Int(i),
+            Err(_) => AnyValue::String(v.to_string().into()),
+        },
+        ValueView::U128(v) => match i64::try_from(v) {
+            Ok(i) => AnyValue::Int(i),
+            Err(_) => AnyValue::String(v.to_string().into()),
+        },
         ValueView::List(v) => {
             let mut l = Vec::with_capacity(v.len());
             for item in v.iter() {

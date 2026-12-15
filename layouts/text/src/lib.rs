@@ -65,8 +65,8 @@ use jiff::fmt::temporal::DateTimePrinter;
 use jiff::tz::TimeZone;
 use logforth_core::context::Context;
 use logforth_core::error::Error;
-use logforth_core::kv::KeyView;
-use logforth_core::kv::ValueView;
+use logforth_core::kv::Key;
+use logforth_core::kv::Value;
 use logforth_core::kv::Visitor;
 use logforth_core::layout::Layout;
 use logforth_core::record::Level;
@@ -316,7 +316,7 @@ impl Layout for TextLayout {
         }
 
         impl Visitor for FmtBuf<'_> {
-            fn visit(&mut self, key: KeyView, value: ValueView) -> Result<(), Error> {
+            fn visit(&mut self, key: Key, value: Value) -> Result<(), Error> {
                 write!(self, " {key}={value}").map_err(make_error)
             }
         }

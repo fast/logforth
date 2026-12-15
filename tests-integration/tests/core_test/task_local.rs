@@ -31,9 +31,9 @@ use logforth_core::context::TaskLocalContext;
 use logforth_core::context::TaskLocalFuture;
 use logforth_core::context::TaskLocalFutureExt;
 use logforth_core::error::Error;
-use logforth_core::kv::KeyView;
+use logforth_core::kv::Key;
+use logforth_core::kv::Value;
 use logforth_core::kv::ValueOwned;
-use logforth_core::kv::ValueView;
 use tests_integration::RecordingAppender;
 
 const CONST_TASK_CONTEXT: TaskLocalContext = TaskLocalContext::new();
@@ -151,7 +151,7 @@ fn interleaved_tasks_isolate_contexts_across_yield_points_and_threads() {
         async {
             let mut saw_typed_u64 = false;
             CONST_TASK_CONTEXT
-                .visit(&mut |k: KeyView, v: ValueView| {
+                .visit(&mut |k: Key, v: Value| {
                     if k.as_str() == "task_id" {
                         assert_eq!(v.to_u64(), Some(7));
                         assert_eq!(v.to_str(), None);
@@ -207,7 +207,7 @@ fn nested_scopes_deduplicate_shadow_restore_and_recover_from_panics_and_visitor_
             // Visitor errors propagate cleanly without corrupting the frame stack.
             let mut visited = 0usize;
             let err = CONST_TASK_CONTEXT
-                .visit(&mut |_: KeyView, _: ValueView| {
+                .visit(&mut |_: Key, _: Value| {
                     visited += 1;
                     Err(Error::new("stop visit"))
                 })

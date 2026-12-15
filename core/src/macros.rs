@@ -87,7 +87,7 @@ pub mod __private {
     #[inline]
     pub fn capture_lit<T: LogValue + ?Sized>(v: &'static T) -> Value<'static> {
         let value = v.log_value();
-        if let Some(s) = value.view().to_str() {
+        if let Some(s) = value.to_str() {
             Value::static_str(s)
         } else {
             value

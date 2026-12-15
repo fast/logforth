@@ -119,7 +119,7 @@ impl Append for Async {
         }
 
         let mut entries = Vec::new();
-        ctx.visit(&mut |key: kv::KeyView, value: kv::ValueView| {
+        ctx.visit(&mut |key: kv::Key, value: kv::Value| {
             entries.push((key.to_owned(), value.to_owned()));
             Ok(())
         })?;

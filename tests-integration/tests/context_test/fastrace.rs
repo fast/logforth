@@ -21,8 +21,8 @@ use logforth::LoggerBuilder;
 use logforth::context::Context;
 use logforth::context::fastrace::FastraceContext;
 use logforth::error::Error;
-use logforth::kv::KeyView;
-use logforth::kv::ValueView;
+use logforth::kv::Key;
+use logforth::kv::Value;
 use logforth::layout::google_cloud_logging::GoogleCloudLoggingLayout;
 use tests_integration::RecordingAppender;
 
@@ -46,7 +46,7 @@ fn fastrace_context_formats_zero_padded_hex_ids_tracks_nested_spans_and_handles_
     let trace_flags = || {
         let mut flags = None;
         FastraceContext::default()
-            .visit(&mut |k: KeyView, v: ValueView| {
+            .visit(&mut |k: Key, v: Value| {
                 if k.as_str() == "trace_flags" {
                     flags = v.to_static_str();
                 }
@@ -74,7 +74,7 @@ fn fastrace_context_formats_zero_padded_hex_ids_tracks_nested_spans_and_handles_
             // The visitor error must stop traversal before trace_flags.
             let mut seen = Vec::new();
             let err = CONST_FASTRACE_CONTEXT
-                .visit(&mut |k: KeyView, v: ValueView| {
+                .visit(&mut |k: Key, v: Value| {
                     seen.push((k.as_str().to_owned(), v.to_bool(), v.to_str().is_some()));
                     if k.as_str() == "span_id" {
                         return Err(Error::new("stop after span_id"));

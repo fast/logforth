@@ -97,7 +97,7 @@ where
             {
                 continue;
             }
-            visitor.visit(key.view(), value.view())?;
+            visitor.visit(key.as_key(), value.as_value())?;
         }
     }
     Ok(())

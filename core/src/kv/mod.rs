@@ -14,15 +14,19 @@
 
 //! Structured key-value pairs for log records and contexts.
 //!
-//! Logforth models structured data across three layers:
-//! - **Borrowed carriers** ([`Key`], [`Value`], [`KeyValues`]) live on the caller stack; native
-//!   logging macros project values into [`Value`] via [`LogValue`]. A [`Value`] can borrow
-//!   thread-local data and is neither `Send` nor `Sync`. In a `Send` future, await field and
-//!   message arguments before invoking the macro to avoid holding borrowed fields across `.await`.
-//! - **Read-only views** ([`KeyView`], [`ValueView`], [`ListValue`], [`MapValue`], [`Visitor`])
-//!   unify inspection across borrowed and owned storage without intermediate allocations.
-//! - **Owned snapshots** ([`KeyOwned`], [`ValueOwned`]) carry `'static + Send + Sync` structured
-//!   trees across thread boundaries and context scopes.
+//! Borrowed [`Key`] and [`Value`] pairs are used for both capture and traversal. Native logging
+//! macros capture values via [`LogValue`]. [`KeyValues`] and [`MapValue`] yield these pairs to
+//! callers, and [`Visitor`] accepts them directly. [`ListValue`] yields individual values.
+//!
+//! A [`Value`] can borrow thread-local data and is neither `Send` nor `Sync`. In a `Send` future,
+//! await field and message arguments before invoking the macro to avoid holding borrowed fields
+//! across `.await`.
+//!
+//! Owned snapshots ([`KeyOwned`] and [`ValueOwned`]) can cross threads and context scopes.
+//! Borrow them with [`KeyOwned::as_key`] and [`ValueOwned::as_value`].
+//!
+//! Iteration and lookup leave lazy values unevaluated. Use typed accessors on [`Value`] or
+//! match on the [`ValueView`] returned by [`Value::view`] to inspect a value.
 //!
 //! [`debug`] and [`display`] wrap owned values or references in [`ValueDebug`] and [`ValueDisplay`]
 //! to defer formatting until a field or message argument is rendered.
@@ -32,7 +36,7 @@
 //! With the `serde` feature enabled, `kv::serde` wraps an owned value or reference in a
 //! [`ValueLazy`] that serializes on first access.
 //! `ValueOwned::from_serde` and `ValueOwned::try_from_serde` capture snapshots immediately.
-//! Key-value carriers and views also implement `serde::Serialize` with this feature.
+//! Borrowed and owned pairs and [`ValueView`] also support `serde::Serialize` with this feature.
 //!
 //! Iteration over [`KeyValues`] and [`MapValue`] preserves insertion order, while point lookups via
 //! [`KeyValues::get`] and [`MapValue::get`] resolve duplicate keys using last-entry-wins order.
@@ -111,21 +115,21 @@ where
 
 /// A visitor that walks structured key-value pairs.
 ///
-/// Implemented automatically for closures of type `FnMut(KeyView, ValueView) -> Result<(), Error>`.
+/// Implemented automatically for closures of type `FnMut(Key, Value) -> Result<(), Error>`.
 pub trait Visitor {
     /// Visits a single key-value pair.
     ///
     /// # Errors
     ///
     /// Returns an [`Error`] if processing the entry fails, stopping further traversal.
-    fn visit(&mut self, key: KeyView, value: ValueView) -> Result<(), Error>;
+    fn visit(&mut self, key: Key, value: Value) -> Result<(), Error>;
 }
 
 impl<F> Visitor for F
 where
-    F: FnMut(KeyView, ValueView) -> Result<(), Error>,
+    F: FnMut(Key, Value) -> Result<(), Error>,
 {
-    fn visit(&mut self, key: KeyView, value: ValueView) -> Result<(), Error> {
+    fn visit(&mut self, key: Key, value: Value) -> Result<(), Error> {
         self(key, value)
     }
 }
@@ -179,15 +183,20 @@ impl<'a> Key<'a> {
         self.0.get()
     }
 
-    /// Returns a read-only [`KeyView`] of this key.
-    pub const fn view(&self) -> KeyView<'a> {
-        KeyView(self.0)
+    /// Returns the key string if it was captured as a static string.
+    pub const fn to_static_str(&self) -> Option<&'static str> {
+        self.0.get_static()
+    }
+
+    /// Borrows a static key string or copies a non-static one.
+    pub fn to_cow(&self) -> Cow<'static, str> {
+        self.0.into_cow_static()
     }
 
     /// Converts this borrowed key into an owned [`KeyOwned`], preserving `'static` provenance when
     /// available.
     pub fn to_owned(&self) -> KeyOwned {
-        self.view().to_owned()
+        KeyOwned(self.0.into_cow_static())
     }
 }
 
@@ -217,12 +226,6 @@ impl From<Box<str>> for KeyOwned {
 
 impl From<Key<'_>> for KeyOwned {
     fn from(k: Key<'_>) -> Self {
-        k.to_owned()
-    }
-}
-
-impl From<KeyView<'_>> for KeyOwned {
-    fn from(k: KeyView<'_>) -> Self {
         k.to_owned()
     }
 }
@@ -263,60 +266,9 @@ impl KeyOwned {
         &self.0
     }
 
-    /// Returns a read-only [`KeyView`] of this owned key.
-    pub fn view(&self) -> KeyView<'_> {
-        KeyView(RefStr::from(&self.0))
-    }
-}
-
-/// A read-only view of a key across borrowed and owned key representations.
-#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Hash)]
-pub struct KeyView<'a>(RefStr<'a>);
-
-impl Borrow<str> for KeyView<'_> {
-    fn borrow(&self) -> &str {
-        self.as_str()
-    }
-}
-
-impl AsRef<str> for KeyView<'_> {
-    fn as_ref(&self) -> &str {
-        self.as_str()
-    }
-}
-
-impl fmt::Display for KeyView<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.0, f)
-    }
-}
-
-#[cfg(feature = "serde")]
-impl serde::Serialize for KeyView<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(self.as_str())
-    }
-}
-
-impl<'a> KeyView<'a> {
-    /// Converts this view into an owned key.
-    pub fn to_owned(&self) -> KeyOwned {
-        KeyOwned(self.0.into_cow_static())
-    }
-
-    /// Converts this view into a `Cow<'static, str>`.
-    pub fn to_cow(&self) -> Cow<'static, str> {
-        self.0.into_cow_static()
-    }
-
-    /// Returns the key string.
-    pub const fn as_str(&self) -> &'a str {
-        self.0.get()
-    }
-
-    /// Returns the key string if it is `'static`.
-    pub const fn to_static_str(&self) -> Option<&'static str> {
-        self.0.get_static()
+    /// Borrows this key, preserving static strings.
+    pub fn as_key(&self) -> Key<'_> {
+        Key(RefStr::from(&self.0))
     }
 }
 
@@ -405,8 +357,8 @@ fn write_quoted_str(f: &mut fmt::Formatter<'_>, s: &str) -> fmt::Result {
     f.write_char('"')
 }
 
-fn write_container_value(f: &mut fmt::Formatter<'_>, value: ValueView<'_>) -> fmt::Result {
-    match value {
+fn write_container_value(f: &mut fmt::Formatter<'_>, value: Value<'_>) -> fmt::Result {
+    match value.view() {
         ValueView::BorrowedStr(v) | ValueView::StaticStr(v) => write_quoted_str(f, v),
         ValueView::Debug(v) => {
             f.write_char('"')?;
@@ -490,7 +442,7 @@ impl<'a> ListValue<'a> {
 }
 
 impl<'a> IntoIterator for ListValue<'a> {
-    type Item = ValueView<'a>;
+    type Item = Value<'a>;
     type IntoIter = ListValueIter<'a>;
 
     fn into_iter(self) -> Self::IntoIter {
@@ -499,7 +451,7 @@ impl<'a> IntoIterator for ListValue<'a> {
 }
 
 impl<'a> IntoIterator for &ListValue<'a> {
-    type Item = ValueView<'a>;
+    type Item = Value<'a>;
     type IntoIter = ListValueIter<'a>;
 
     fn into_iter(self) -> Self::IntoIter {
@@ -524,12 +476,12 @@ impl fmt::Debug for ListValueIter<'_> {
 }
 
 impl<'a> Iterator for ListValueIter<'a> {
-    type Item = ValueView<'a>;
+    type Item = Value<'a>;
 
     fn next(&mut self) -> Option<Self::Item> {
         match &mut self.0 {
-            ListValueIterState::Borrowed(v) => v.next().map(Value::view),
-            ListValueIterState::Owned(v) => v.next().map(ValueOwned::view),
+            ListValueIterState::Borrowed(v) => v.next().copied(),
+            ListValueIterState::Owned(v) => v.next().map(ValueOwned::as_value),
         }
     }
 
@@ -590,13 +542,13 @@ impl<'a> MapValue<'a> {
     }
 
     /// Returns the value for `key`, using the last matching entry if duplicate keys exist.
-    pub fn get(&self, key: &str) -> Option<ValueView<'a>> {
+    pub fn get(&self, key: &str) -> Option<Value<'a>> {
         self.0.get(key)
     }
 }
 
 impl<'a> IntoIterator for MapValue<'a> {
-    type Item = (KeyView<'a>, ValueView<'a>);
+    type Item = (Key<'a>, Value<'a>);
     type IntoIter = MapValueIter<'a>;
 
     fn into_iter(self) -> Self::IntoIter {
@@ -605,7 +557,7 @@ impl<'a> IntoIterator for MapValue<'a> {
 }
 
 impl<'a> IntoIterator for &MapValue<'a> {
-    type Item = (KeyView<'a>, ValueView<'a>);
+    type Item = (Key<'a>, Value<'a>);
     type IntoIter = MapValueIter<'a>;
 
     fn into_iter(self) -> Self::IntoIter {
@@ -624,7 +576,7 @@ impl fmt::Debug for MapValueIter<'_> {
 }
 
 impl<'a> Iterator for MapValueIter<'a> {
-    type Item = (KeyView<'a>, ValueView<'a>);
+    type Item = (Key<'a>, Value<'a>);
 
     fn next(&mut self) -> Option<Self::Item> {
         self.0.next()
@@ -661,7 +613,13 @@ enum ValueState<'a> {
 
 impl fmt::Debug for Value<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_tuple("Value").field(&self.view()).finish()
+        match self.0 {
+            ValueState::LazyOwned(_) => f
+                .debug_tuple("Value")
+                .field(&format_args!("<lazy>"))
+                .finish(),
+            _ => f.debug_tuple("Value").field(&self.view()).finish(),
+        }
     }
 }
 
@@ -679,7 +637,7 @@ impl serde::Serialize for Value<'_> {
 }
 
 impl<'a> Value<'a> {
-    /// Creates a borrowed view of this value.
+    /// Returns a view of this value, evaluating it if lazy.
     pub fn view(&self) -> ValueView<'a> {
         match self.0 {
             ValueState::None => ValueView::None,
@@ -697,8 +655,8 @@ impl<'a> Value<'a> {
             ValueState::Map(m) => ValueView::Map(MapValue(KeyValues::from(m))),
             ValueState::Debug(d) => ValueView::Debug(DebugValue(d)),
             ValueState::Display(d) => ValueView::Display(DisplayValue(d)),
-            ValueState::Owned(o) => o.view(),
-            ValueState::LazyOwned(v) => (**v).view(),
+            ValueState::Owned(o) => o.view_inner(),
+            ValueState::LazyOwned(v) => (**v).view_inner(),
         }
     }
 
@@ -708,6 +666,147 @@ impl<'a> Value<'a> {
             ValueState::Owned(o) => o.clone(),
             ValueState::LazyOwned(v) => (**v).clone(),
             _ => self.view().to_owned(),
+        }
+    }
+
+    /// Returns `true` if this value is [`ValueView::None`].
+    pub fn is_none(&self) -> bool {
+        matches!(self.view(), ValueView::None)
+    }
+
+    /// Returns this value as a `bool` if it is [`ValueView::Bool`].
+    pub fn to_bool(&self) -> Option<bool> {
+        if let ValueView::Bool(b) = self.view() {
+            Some(b)
+        } else {
+            None
+        }
+    }
+
+    /// Returns this value as an `i64` if it is an integer within `i64::MIN..=i64::MAX`.
+    pub fn to_i64(&self) -> Option<i64> {
+        match self.view() {
+            ValueView::I64(i) => Some(i),
+            ValueView::U64(u) if u <= i64::MAX as u64 => Some(u as i64),
+            ValueView::I128(i) if i >= i64::MIN as i128 && i <= i64::MAX as i128 => Some(i as i64),
+            ValueView::U128(u) if u <= i64::MAX as u128 => Some(u as i64),
+            _ => None,
+        }
+    }
+
+    /// Returns this value as a `u64` if it is a non-negative integer within `0..=u64::MAX`.
+    pub fn to_u64(&self) -> Option<u64> {
+        match self.view() {
+            ValueView::U64(u) => Some(u),
+            ValueView::I64(i) if i >= 0 => Some(i as u64),
+            ValueView::I128(i) if i >= 0 && i <= u64::MAX as i128 => Some(i as u64),
+            ValueView::U128(u) if u <= u64::MAX as u128 => Some(u as u64),
+            _ => None,
+        }
+    }
+
+    /// Returns this value as an `f64` if it is [`ValueView::F64`].
+    ///
+    /// Integer variants are not coerced to `f64`.
+    pub fn to_f64(&self) -> Option<f64> {
+        if let ValueView::F64(f) = self.view() {
+            Some(f)
+        } else {
+            None
+        }
+    }
+
+    /// Returns this value as an `i128` if it is an integer within `i128::MIN..=i128::MAX`.
+    pub fn to_i128(&self) -> Option<i128> {
+        match self.view() {
+            ValueView::I128(i) => Some(i),
+            ValueView::I64(i) => Some(i as i128),
+            ValueView::U64(u) => Some(u as i128),
+            ValueView::U128(u) if u <= i128::MAX as u128 => Some(u as i128),
+            _ => None,
+        }
+    }
+
+    /// Returns this value as a `u128` if it is a non-negative integer within `0..=u128::MAX`.
+    pub fn to_u128(&self) -> Option<u128> {
+        match self.view() {
+            ValueView::U128(u) => Some(u),
+            ValueView::U64(u) => Some(u as u128),
+            ValueView::I64(i) if i >= 0 => Some(i as u128),
+            ValueView::I128(i) if i >= 0 => Some(i as u128),
+            _ => None,
+        }
+    }
+
+    /// Returns this value as a `char` if it is [`ValueView::Char`].
+    pub fn to_char(&self) -> Option<char> {
+        if let ValueView::Char(c) = self.view() {
+            Some(c)
+        } else {
+            None
+        }
+    }
+
+    /// Returns this value as a string slice if it is [`ValueView::BorrowedStr`] or
+    /// [`ValueView::StaticStr`].
+    pub fn to_str(&self) -> Option<&'a str> {
+        match self.view() {
+            ValueView::BorrowedStr(s) | ValueView::StaticStr(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    /// Returns this value as a `'static` string slice if it is [`ValueView::StaticStr`].
+    pub fn to_static_str(&self) -> Option<&'static str> {
+        if let ValueView::StaticStr(s) = self.view() {
+            Some(s)
+        } else {
+            None
+        }
+    }
+
+    /// Returns this value as a byte slice if it is [`ValueView::Bytes`].
+    pub fn to_bytes(&self) -> Option<&'a [u8]> {
+        if let ValueView::Bytes(b) = self.view() {
+            Some(b)
+        } else {
+            None
+        }
+    }
+
+    /// Returns this value as a [`DisplayValue`] if it is [`ValueView::Display`].
+    pub fn to_display(&self) -> Option<DisplayValue<'a>> {
+        if let ValueView::Display(d) = self.view() {
+            Some(d)
+        } else {
+            None
+        }
+    }
+
+    /// Returns this value as a [`ListValue`] if it is [`ValueView::List`].
+    pub fn to_list(&self) -> Option<ListValue<'a>> {
+        if let ValueView::List(l) = self.view() {
+            Some(l)
+        } else {
+            None
+        }
+    }
+
+    /// Returns this value as a [`MapValue`] if it is [`ValueView::Map`].
+    pub fn to_map(&self) -> Option<MapValue<'a>> {
+        if let ValueView::Map(m) = self.view() {
+            Some(m)
+        } else {
+            None
+        }
+    }
+
+    /// Returns this value as a [`DebugValue`] if it is [`ValueView::Debug`].
+    pub fn to_debug(&self) -> Option<DebugValue<'a>> {
+        if let ValueView::Debug(d) = self.view() {
+            Some(d)
+        } else {
+            None
         }
     }
 
@@ -806,7 +905,7 @@ impl<'a> Value<'a> {
     ///
     /// let lazy = LazyLock::new(|| ValueOwned::from("computed"));
     /// let value = Value::lazy_owned(&lazy);
-    /// assert_eq!(value.view().to_str(), Some("computed"));
+    /// assert_eq!(value.to_str(), Some("computed"));
     /// ```
     pub const fn lazy_owned(v: &'a dyn Deref<Target = ValueOwned>) -> Self {
         Value(ValueState::LazyOwned(v))
@@ -1002,13 +1101,15 @@ pub struct ValueOwned(ValueOwnedState);
 
 impl fmt::Debug for ValueOwned {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_tuple("ValueOwned").field(&self.view()).finish()
+        f.debug_tuple("ValueOwned")
+            .field(&self.view_inner())
+            .finish()
     }
 }
 
 impl fmt::Display for ValueOwned {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.view(), f)
+        fmt::Display::fmt(&self.view_inner(), f)
     }
 }
 
@@ -1097,13 +1198,17 @@ impl<T: Into<ValueOwned>> From<Option<T>> for ValueOwned {
 #[cfg(feature = "serde")]
 impl serde::Serialize for ValueOwned {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.view().serialize(serializer)
+        self.view_inner().serialize(serializer)
     }
 }
 
 impl ValueOwned {
-    /// Creates a borrowed view of this owned value.
-    pub fn view(&self) -> ValueView<'_> {
+    /// Borrows this snapshot as a [`Value`].
+    pub const fn as_value(&self) -> Value<'_> {
+        Value::owned(self)
+    }
+
+    fn view_inner(&self) -> ValueView<'_> {
         match &self.0 {
             ValueOwnedState::None => ValueView::None,
             ValueOwnedState::Bool(b) => ValueView::Bool(*b),
@@ -1276,7 +1381,7 @@ impl<T: fmt::Display> serde::Serialize for ValueDisplay<T> {
 ///
 /// Dereferencing, displaying, or serializing via `serde::Serialize` (with the `serde` feature)
 /// initializes the snapshot on first access and reuses it thereafter. Display formats the snapshot
-/// through its [`ValueView`]. Debug formatting does not invoke the initializer.
+/// through its [`Value`]. Debug formatting does not invoke the initializer.
 ///
 /// Appenders that eagerly snapshot accepted records on the calling thread, such as async appenders
 /// using [`Record::to_owned`][crate::record::Record::to_owned], evaluate the value on that thread.
@@ -1299,7 +1404,7 @@ impl<F: FnOnce() -> ValueOwned> ValueLazy<F> {
     /// use logforth_core::kv::ValueOwned;
     ///
     /// static ATTEMPTS: ValueLazy = ValueLazy::new(|| ValueOwned::from(3_u64));
-    /// assert_eq!(ATTEMPTS.view().to_u64(), Some(3));
+    /// assert_eq!(ATTEMPTS.as_value().to_u64(), Some(3));
     /// ```
     pub const fn new(init: F) -> Self {
         Self(LazyLock::new(init))
@@ -1322,7 +1427,7 @@ impl<F> fmt::Debug for ValueLazy<F> {
 
 impl<F: FnOnce() -> ValueOwned> fmt::Display for ValueLazy<F> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.view(), f)
+        fmt::Display::fmt(&self.as_value(), f)
     }
 }
 
@@ -1335,11 +1440,11 @@ impl<F: FnOnce() -> ValueOwned> LogValue for ValueLazy<F> {
 #[cfg(feature = "serde")]
 impl<F: FnOnce() -> ValueOwned> serde::Serialize for ValueLazy<F> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.view().serialize(serializer)
+        self.as_value().serialize(serializer)
     }
 }
 
-/// A borrowed view of a value.
+/// A view of a [`Value`] returned by [`Value::view`].
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub enum ValueView<'a> {
@@ -1446,7 +1551,7 @@ impl serde::Serialize for ValueView<'_> {
 }
 
 impl ValueView<'_> {
-    /// Converts this view into an owned value.
+    /// Captures the contents as an owned value.
     pub fn to_owned(&self) -> ValueOwned {
         match self {
             Self::None => ValueOwned::none(),
@@ -1464,152 +1569,6 @@ impl ValueView<'_> {
             Self::Map(m) => ValueOwned::map(m.iter().map(|(k, v)| (k.to_owned(), v.to_owned()))),
             Self::Debug(d) => ValueOwned::str(format!("{d:?}")),
             Self::Display(d) => ValueOwned::str(d.to_string()),
-        }
-    }
-}
-
-impl<'a> ValueView<'a> {
-    /// Returns `true` if this view is [`ValueView::None`].
-    pub const fn is_none(&self) -> bool {
-        matches!(self, ValueView::None)
-    }
-
-    /// Returns this view as a `bool` if it is [`ValueView::Bool`].
-    pub const fn to_bool(&self) -> Option<bool> {
-        if let ValueView::Bool(b) = self {
-            Some(*b)
-        } else {
-            None
-        }
-    }
-
-    /// Returns this view as an `i64` if it is an integer within `i64::MIN..=i64::MAX`.
-    pub const fn to_i64(&self) -> Option<i64> {
-        match *self {
-            ValueView::I64(i) => Some(i),
-            ValueView::U64(u) if u <= i64::MAX as u64 => Some(u as i64),
-            ValueView::I128(i) if i >= i64::MIN as i128 && i <= i64::MAX as i128 => Some(i as i64),
-            ValueView::U128(u) if u <= i64::MAX as u128 => Some(u as i64),
-            _ => None,
-        }
-    }
-
-    /// Returns this view as a `u64` if it is a non-negative integer within `0..=u64::MAX`.
-    pub const fn to_u64(&self) -> Option<u64> {
-        match *self {
-            ValueView::U64(u) => Some(u),
-            ValueView::I64(i) if i >= 0 => Some(i as u64),
-            ValueView::I128(i) if i >= 0 && i <= u64::MAX as i128 => Some(i as u64),
-            ValueView::U128(u) if u <= u64::MAX as u128 => Some(u as u64),
-            _ => None,
-        }
-    }
-
-    /// Returns this view as an `f64` if it is [`ValueView::F64`].
-    ///
-    /// Integer variants are not coerced to `f64`.
-    pub const fn to_f64(&self) -> Option<f64> {
-        if let ValueView::F64(f) = self {
-            Some(*f)
-        } else {
-            None
-        }
-    }
-
-    /// Returns this view as an `i128` if it is an integer within `i128::MIN..=i128::MAX`.
-    pub const fn to_i128(&self) -> Option<i128> {
-        match *self {
-            ValueView::I128(i) => Some(i),
-            ValueView::I64(i) => Some(i as i128),
-            ValueView::U64(u) => Some(u as i128),
-            ValueView::U128(u) if u <= i128::MAX as u128 => Some(u as i128),
-            _ => None,
-        }
-    }
-
-    /// Returns this view as a `u128` if it is a non-negative integer within `0..=u128::MAX`.
-    pub const fn to_u128(&self) -> Option<u128> {
-        match *self {
-            ValueView::U128(u) => Some(u),
-            ValueView::U64(u) => Some(u as u128),
-            ValueView::I64(i) if i >= 0 => Some(i as u128),
-            ValueView::I128(i) if i >= 0 => Some(i as u128),
-            _ => None,
-        }
-    }
-
-    /// Returns this view as a `char` if it is [`ValueView::Char`].
-    pub const fn to_char(&self) -> Option<char> {
-        if let ValueView::Char(c) = self {
-            Some(*c)
-        } else {
-            None
-        }
-    }
-
-    /// Returns this view as a string slice if it is [`ValueView::BorrowedStr`] or
-    /// [`ValueView::StaticStr`].
-    pub const fn to_str(&self) -> Option<&'a str> {
-        if let ValueView::BorrowedStr(s) = self {
-            Some(*s)
-        } else if let ValueView::StaticStr(s) = self {
-            Some(*s)
-        } else {
-            None
-        }
-    }
-
-    /// Returns this view as a `'static` string slice if it is [`ValueView::StaticStr`].
-    pub const fn to_static_str(&self) -> Option<&'static str> {
-        if let ValueView::StaticStr(s) = self {
-            Some(*s)
-        } else {
-            None
-        }
-    }
-
-    /// Returns this view as a byte slice if it is [`ValueView::Bytes`].
-    pub const fn to_bytes(&self) -> Option<&'a [u8]> {
-        if let ValueView::Bytes(b) = self {
-            Some(*b)
-        } else {
-            None
-        }
-    }
-
-    /// Returns this view as a [`DisplayValue`] if it is [`ValueView::Display`].
-    pub const fn to_display(&self) -> Option<DisplayValue<'a>> {
-        if let ValueView::Display(d) = self {
-            Some(*d)
-        } else {
-            None
-        }
-    }
-
-    /// Returns this view as a [`ListValue`] if it is [`ValueView::List`].
-    pub const fn to_list(&self) -> Option<ListValue<'a>> {
-        if let ValueView::List(l) = self {
-            Some(*l)
-        } else {
-            None
-        }
-    }
-
-    /// Returns this view as a [`MapValue`] if it is [`ValueView::Map`].
-    pub const fn to_map(&self) -> Option<MapValue<'a>> {
-        if let ValueView::Map(m) = self {
-            Some(*m)
-        } else {
-            None
-        }
-    }
-
-    /// Returns this view as a [`DebugValue`] if it is [`ValueView::Debug`].
-    pub const fn to_debug(&self) -> Option<DebugValue<'a>> {
-        if let ValueView::Debug(d) = self {
-            Some(*d)
-        } else {
-            None
         }
     }
 }
@@ -1678,16 +1637,16 @@ impl<'a> KeyValues<'a> {
     }
 
     /// Returns the value for `key`, using the last matching entry if duplicate keys exist.
-    pub fn get(&self, key: &str) -> Option<ValueView<'a>> {
+    pub fn get(&self, key: &str) -> Option<Value<'a>> {
         match self.0 {
             KeyValuesState::Borrowed(p) => p
                 .iter()
                 .rev()
-                .find_map(|(k, v)| (k.view().as_str() == key).then(|| v.view())),
+                .find_map(|(k, v)| (k.as_str() == key).then_some(*v)),
             KeyValuesState::Owned(p) => p
                 .iter()
                 .rev()
-                .find_map(|(k, v)| (k.view().as_str() == key).then(|| v.view())),
+                .find_map(|(k, v)| (k.as_str() == key).then(|| v.as_value())),
         }
     }
 
@@ -1741,7 +1700,7 @@ impl<'a> From<&'a Vec<(KeyOwned, ValueOwned)>> for KeyValues<'a> {
 }
 
 impl<'a> IntoIterator for KeyValues<'a> {
-    type Item = (KeyView<'a>, ValueView<'a>);
+    type Item = (Key<'a>, Value<'a>);
     type IntoIter = KeyValuesIter<'a>;
 
     fn into_iter(self) -> Self::IntoIter {
@@ -1750,7 +1709,7 @@ impl<'a> IntoIterator for KeyValues<'a> {
 }
 
 impl<'a> IntoIterator for &KeyValues<'a> {
-    type Item = (KeyView<'a>, ValueView<'a>);
+    type Item = (Key<'a>, Value<'a>);
     type IntoIter = KeyValuesIter<'a>;
 
     fn into_iter(self) -> Self::IntoIter {
@@ -1777,12 +1736,12 @@ impl fmt::Debug for KeyValuesIter<'_> {
 }
 
 impl<'a> Iterator for KeyValuesIter<'a> {
-    type Item = (KeyView<'a>, ValueView<'a>);
+    type Item = (Key<'a>, Value<'a>);
 
     fn next(&mut self) -> Option<Self::Item> {
         match &mut self.0 {
-            KeyValuesIterState::Borrowed(iter) => iter.next().map(|(k, v)| (k.view(), v.view())),
-            KeyValuesIterState::Owned(iter) => iter.next().map(|(k, v)| (k.view(), v.view())),
+            KeyValuesIterState::Borrowed(iter) => iter.next().copied(),
+            KeyValuesIterState::Owned(iter) => iter.next().map(|(k, v)| (k.as_key(), v.as_value())),
         }
     }
 

@@ -28,8 +28,8 @@ use logforth::filter::Filter;
 use logforth::filter::FilterResult;
 use logforth::filter::LevelFilter;
 use logforth::filter::LevelHint;
-use logforth::kv::KeyView;
-use logforth::kv::ValueView;
+use logforth::kv::Key;
+use logforth::kv::Value;
 use logforth::layout::text::TextLayout;
 use logforth::record::Level;
 use logforth::record::Record;
@@ -48,7 +48,7 @@ impl Filter for DebugRequestFilter {
 
     fn filter(&self, record: &Record, ctx: &dyn Context) -> FilterResult {
         let mut debug_enabled = false;
-        let _ = ctx.visit(&mut |key: KeyView, value: ValueView| {
+        let _ = ctx.visit(&mut |key: Key, value: Value| {
             if key.as_str() == "debug" && value.to_bool() == Some(true) {
                 debug_enabled = true;
             }

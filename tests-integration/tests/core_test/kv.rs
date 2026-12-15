@@ -39,7 +39,6 @@ use logforth_core::kv::DisplayValue;
 use logforth_core::kv::Key;
 use logforth_core::kv::KeyOwned;
 use logforth_core::kv::KeyValues;
-use logforth_core::kv::KeyView;
 use logforth_core::kv::LogValue;
 use logforth_core::kv::Value;
 use logforth_core::kv::ValueOwned;
@@ -58,39 +57,35 @@ fn keys_preserve_static_provenance_and_satisfy_borrow_str_equivalence() {
 
     assert_eq!(static_key.as_str(), "service.name");
     assert_eq!(static_key.as_ref(), "service.name");
-    assert_eq!(borrowed_key.view().as_ref(), "service.name");
+    assert_eq!(borrowed_key.as_ref(), "service.name");
     assert_eq!(static_key, borrowed_key);
-    assert_eq!(static_key.view(), borrowed_key.view());
-    assert_eq!(static_key.view().to_static_str(), Some("service.name"));
-    assert_eq!(borrowed_key.view().to_static_str(), None);
+    assert_eq!(static_key.to_static_str(), Some("service.name"));
+    assert_eq!(borrowed_key.to_static_str(), None);
 
-    assert!(matches!(
-        static_key.view().to_cow(),
-        Cow::Borrowed("service.name")
-    ));
-    assert!(matches!(borrowed_key.view().to_cow(), Cow::Owned(_)));
+    assert!(matches!(static_key.to_cow(), Cow::Borrowed("service.name")));
+    assert!(matches!(borrowed_key.to_cow(), Cow::Owned(_)));
 
     let owned_from_static = KeyOwned::from("service.name");
     let owned_from_string = KeyOwned::from(dynamic_raw.clone());
     let owned_from_cow = KeyOwned::from(Cow::Borrowed("service.name"));
     let owned_from_key = KeyOwned::from(static_key);
-    let owned_from_view = KeyOwned::from(borrowed_key.view());
+    let owned_from_borrowed = KeyOwned::from(borrowed_key);
     assert_eq!(owned_from_static.as_str(), "service.name");
     assert_eq!(owned_from_static.as_ref(), "service.name");
     assert_eq!(owned_from_static, owned_from_string);
     assert_eq!(owned_from_static, owned_from_cow);
     assert_eq!(owned_from_static, owned_from_key);
-    assert_eq!(owned_from_static, owned_from_view);
+    assert_eq!(owned_from_static, owned_from_borrowed);
     assert_eq!(
-        static_key.to_owned().view().to_static_str(),
+        static_key.to_owned().as_key().to_static_str(),
         Some("service.name")
     );
-    assert_eq!(owned_from_view.view().to_static_str(), None);
+    assert_eq!(owned_from_borrowed.as_key().to_static_str(), None);
     assert_eq!(
-        owned_from_static.view().to_static_str(),
+        owned_from_static.as_key().to_static_str(),
         Some("service.name")
     );
-    assert_eq!(owned_from_string.view().to_static_str(), None);
+    assert_eq!(owned_from_string.as_key().to_static_str(), None);
 
     let mut hash_map = HashMap::new();
     hash_map.insert(static_key, 1);
@@ -105,8 +100,8 @@ fn keys_preserve_static_provenance_and_satisfy_borrow_str_equivalence() {
 #[test]
 fn log_value_and_value_owned_project_scalars_containers_and_wrappers() {
     let wide = NonZeroU128::new(u128::MAX).unwrap();
-    assert_eq!(wide.log_value().view().to_u128(), Some(u128::MAX));
-    assert_eq!(ValueOwned::from(wide).view().to_u128(), Some(u128::MAX));
+    assert_eq!(wide.log_value().to_u128(), Some(u128::MAX));
+    assert_eq!(ValueOwned::from(wide).as_value().to_u128(), Some(u128::MAX));
 
     let text = String::from("wrapped");
     let rc: Rc<str> = Rc::from(text.as_str());
@@ -114,27 +109,21 @@ fn log_value_and_value_owned_project_scalars_containers_and_wrappers() {
     let cow: Cow<'_, str> = Cow::Borrowed(&text);
     let wrappers: [&dyn LogValue; 4] = [&&text, &rc, &arc, &cow];
     for wrapper in wrappers {
-        assert_eq!(wrapper.log_value().view().to_str(), Some(text.as_str()));
+        assert_eq!(wrapper.log_value().to_str(), Some(text.as_str()));
     }
 
-    assert_eq!(None::<u64>.log_value().view().to_string(), "<none>");
+    assert_eq!(None::<u64>.log_value().to_string(), "<none>");
     let box_bytes: Box<[u8]> = Box::from(&b"\x00\r\n\t\\\"A\x7f"[..]);
     let bytes_view = box_bytes.log_value();
-    assert_eq!(
-        bytes_view.view().to_bytes(),
-        Some(&b"\x00\r\n\t\\\"A\x7f"[..])
-    );
-    assert_eq!(
-        bytes_view.view().to_string(),
-        "b\"\\0\\r\\n\\t\\\\\\\"A\\x7f\""
-    );
+    assert_eq!(bytes_view.to_bytes(), Some(&b"\x00\r\n\t\\\"A\x7f"[..]));
+    assert_eq!(bytes_view.to_string(), "b\"\\0\\r\\n\\t\\\\\\\"A\\x7f\"");
 
     let owned_list = ValueOwned::list([
         ValueOwned::from(Value::i64(1)),
-        ValueOwned::from(Value::static_str("two").view()),
+        ValueOwned::from(Value::static_str("two")),
     ]);
     let borrowed_owned = Value::owned(&owned_list).to_owned();
-    let list_view = borrowed_owned.log_value().view().to_list().unwrap();
+    let list_view = borrowed_owned.log_value().to_list().unwrap();
     assert_eq!(list_view.len(), 2);
     let items: Vec<_> = list_view.into_iter().collect();
     assert_eq!(items[0].to_i64(), Some(1));
@@ -146,22 +135,22 @@ fn debug_and_display_map_optional_references() {
     let some = Some(String::from("hello"));
     let debug = some.as_ref().map(kv::debug);
     let display = some.as_ref().map(kv::display);
-    assert!(debug.log_value().view().to_debug().is_some());
-    assert!(display.log_value().view().to_display().is_some());
+    assert!(debug.log_value().to_debug().is_some());
+    assert!(display.log_value().to_display().is_some());
     assert_eq!(debug.unwrap().to_string(), r#""hello""#);
     assert_eq!(display.unwrap().to_string(), "hello");
 
     let none = None::<String>;
     let debug = none.as_ref().map(kv::debug);
     let display = none.as_ref().map(kv::display);
-    assert!(debug.log_value().view().is_none());
-    assert!(display.log_value().view().is_none());
+    assert!(debug.log_value().is_none());
+    assert!(display.log_value().is_none());
 
     let path = Path::new("/tmp/logforth.log");
     let direct = kv::display(path.display());
     let mapped = Some(path).map(|p| kv::display(p.display()));
     assert_eq!(direct.to_string(), "/tmp/logforth.log");
-    assert_eq!(mapped.log_value().view().to_string(), "/tmp/logforth.log");
+    assert_eq!(mapped.log_value().to_string(), "/tmp/logforth.log");
 }
 
 #[test]
@@ -204,7 +193,7 @@ fn formatting_adapters_preserve_text_in_context_fields_and_json() {
     ]);
     let mut expected = [("d", "hello"), ("b", r#""hello""#)].into_iter();
     fields
-        .visit(&mut |key: KeyView, value: ValueView| {
+        .visit(&mut |key: Key, value: Value| {
             let (name, text) = expected.next().unwrap();
             assert_eq!(key.as_ref(), name);
             assert_eq!(value.to_str(), Some(text));
@@ -215,31 +204,34 @@ fn formatting_adapters_preserve_text_in_context_fields_and_json() {
 }
 
 #[test]
-fn value_view_integer_accessors_convert_losslessly_and_reject_out_of_range_values() {
-    const {
-        assert!(ValueView::None.is_none());
-        assert!(matches!(ValueView::I64(8080).to_u64(), Some(8080)));
-        assert!(matches!(ValueView::U64(8080).to_i64(), Some(8080)));
-        assert!(matches!(ValueView::I64(8080).to_u128(), Some(8080)));
-        assert!(matches!(ValueView::U128(8080).to_i128(), Some(8080)));
-    }
+fn value_integer_accessors_convert_losslessly_and_reject_out_of_range_values() {
+    assert!(Value::none().is_none());
+    assert_eq!(Value::i64(8080).to_u64(), Some(8080));
+    assert_eq!(Value::u64(8080).to_i64(), Some(8080));
+    assert_eq!(Value::i64(8080).to_u128(), Some(8080));
+    assert_eq!(Value::u128(8080).to_i128(), Some(8080));
 
-    fn assert_int_view(
-        view: ValueView<'_>,
+    fn assert_integer_accessors(
+        value: Value<'_>,
         expected: (Option<i64>, Option<u64>, Option<i128>, Option<u128>),
     ) {
-        let actual = (view.to_i64(), view.to_u64(), view.to_i128(), view.to_u128());
-        assert_eq!(actual, expected, "mismatch for view {view}");
+        let actual = (
+            value.to_i64(),
+            value.to_u64(),
+            value.to_i128(),
+            value.to_u128(),
+        );
+        assert_eq!(actual, expected, "mismatch for {value}");
     }
 
     for n in [i64::MIN, -1, 0, i64::MAX] {
         let unsigned = u64::try_from(n).ok();
         let expected = (Some(n), unsigned, Some(n.into()), unsigned.map(u128::from));
-        assert_int_view(ValueView::I64(n), expected);
+        assert_integer_accessors(Value::i64(n), expected);
     }
     for n in [i64::MAX as u64, i64::MAX as u64 + 1, u64::MAX] {
         let expected = (n.try_into().ok(), Some(n), Some(n.into()), Some(n.into()));
-        assert_int_view(ValueView::U64(n), expected);
+        assert_integer_accessors(Value::u64(n), expected);
     }
     for n in [
         i128::MIN,
@@ -254,7 +246,7 @@ fn value_view_integer_accessors_convert_losslessly_and_reject_out_of_range_value
         let signed64 = i64::try_from(n).ok();
         let unsigned64 = u64::try_from(n).ok();
         let expected = (signed64, unsigned64, Some(n), n.try_into().ok());
-        assert_int_view(ValueView::I128(n), expected);
+        assert_integer_accessors(Value::i128(n), expected);
     }
     for n in [
         i64::MAX as u128,
@@ -268,20 +260,20 @@ fn value_view_integer_accessors_convert_losslessly_and_reject_out_of_range_value
         let signed64 = i64::try_from(n).ok();
         let unsigned64 = u64::try_from(n).ok();
         let expected = (signed64, unsigned64, n.try_into().ok(), Some(n));
-        assert_int_view(ValueView::U128(n), expected);
+        assert_integer_accessors(Value::u128(n), expected);
     }
-    for view in [
-        ValueView::F64(42.0),
-        ValueView::StaticStr("42"),
-        ValueView::Bool(true),
-        ValueView::None,
+    for value in [
+        Value::f64(42.0),
+        Value::static_str("42"),
+        Value::bool(true),
+        Value::none(),
     ] {
-        assert_int_view(view, (None, None, None, None));
+        assert_integer_accessors(value, (None, None, None, None));
     }
 
     // `to_f64` remains strictly `ValueView::F64` without lossy integer coercion.
-    assert_eq!(ValueView::I64(42).to_f64(), None);
-    assert_eq!(ValueView::U64(42).to_f64(), None);
+    assert_eq!(Value::i64(42).to_f64(), None);
+    assert_eq!(Value::u64(42).to_f64(), None);
 }
 
 #[test]
@@ -380,7 +372,7 @@ fn duplicate_keys_preserve_insertion_order_and_resolve_get_with_last_entry_wins(
     // Visitor errors stop iteration immediately.
     let mut visited = 0usize;
     let err = KeyValues::from(outer_entries.as_slice())
-        .visit(&mut |_: KeyView, _: ValueView| {
+        .visit(&mut |_: Key, _: Value| {
             visited += 1;
             Err(Error::new("stop early"))
         })
@@ -443,6 +435,34 @@ impl Filter for RejectDrop {
 }
 
 #[test]
+fn iter_visit_and_get_do_not_force_unrelated_lazy_values() {
+    let calls = AtomicUsize::new(0);
+    let lazy = kv::lazy(|| {
+        calls.fetch_add(1, Ordering::Relaxed);
+        42_u64
+    });
+    let entries = [
+        (Key::new("other"), Value::u64(7)),
+        (Key::new("lazy"), lazy.log_value()),
+    ];
+    let fields = KeyValues::from(entries.as_slice());
+
+    assert!(
+        fields
+            .iter()
+            .map(|(key, _)| key.as_str())
+            .eq(["other", "lazy"])
+    );
+    fields.visit(&mut |_: Key, _: Value| Ok(())).unwrap();
+    assert_eq!(fields.get("other").unwrap().to_u64(), Some(7));
+    let value = fields.get("lazy").unwrap();
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+
+    assert_eq!(value.to_u64(), Some(42));
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
+}
+
+#[test]
 fn lazy_skips_rejected_records_and_memoizes_fields_and_messages() {
     struct CountCalls(AtomicUsize);
 
@@ -501,7 +521,7 @@ fn lazy_skips_rejected_records_and_memoizes_fields_and_messages() {
     assert_eq!(message_calls.load(Ordering::Relaxed), 1);
     assert_eq!(serde_calls.0.load(Ordering::Relaxed), 1);
     assert_eq!(
-        kv::serde("unsized str").view().to_str(),
+        kv::serde("unsized str").as_value().to_str(),
         Some("unsized str")
     );
 }
@@ -515,9 +535,12 @@ fn lazy_debug_observes_cached_state_with_a_non_send_initializer() {
         label.to_string()
     });
     let _ = format!("{value:?}");
+    let _ = format!("{:?}", value.log_value());
+    let entries = [(Key::new("k"), value.log_value())];
+    let _ = format!("{:?}", KeyValues::from(entries.as_slice()));
     assert_eq!(calls.get(), 0);
     assert_eq!(value.to_string(), "ready");
-    assert_eq!(value.view().to_str(), Some("ready"));
+    assert_eq!(value.as_value().to_str(), Some("ready"));
     assert_eq!(calls.get(), 1);
 }
 
@@ -533,7 +556,7 @@ fn serde_captures_structured_trees_and_degrades_gracefully_on_failure() {
     let values = Some(vec![1_u64, 2]);
     let borrowed = values.as_ref().map(kv::serde);
     for field in [owned.log_value(), borrowed.log_value()] {
-        let list = field.view().to_list().unwrap();
+        let list = field.to_list().unwrap();
         assert!(list.iter().map(|v| v.to_u64()).eq([Some(1), Some(2)]));
     }
 
@@ -557,9 +580,9 @@ fn serde_captures_structured_trees_and_degrades_gracefully_on_failure() {
     };
 
     let owned = ValueOwned::try_from_serde(&payload).unwrap();
-    let root = owned.view().to_map().unwrap();
+    let root = owned.as_value().to_map().unwrap();
 
-    assert!(matches!(root.get("unit").unwrap(), ValueView::None));
+    assert!(root.get("unit").unwrap().is_none());
     assert_eq!(
         root.get("marker").unwrap().to_static_str(),
         Some("UnitMarker")
@@ -617,7 +640,7 @@ fn serde_captures_structured_trees_and_degrades_gracefully_on_failure() {
     let reserialized = ValueOwned::try_from_serde(&owned).unwrap();
     assert_eq!(
         reserialized
-            .view()
+            .as_value()
             .to_map()
             .unwrap()
             .get("big_unsigned")
@@ -631,19 +654,19 @@ fn serde_captures_structured_trees_and_degrades_gracefully_on_failure() {
     ];
     let serialized_kvs =
         ValueOwned::try_from_serde(&KeyValues::from(fmt_entries.as_slice())).unwrap();
-    let kvs_map = serialized_kvs.view().to_map().unwrap();
+    let kvs_map = serialized_kvs.as_value().to_map().unwrap();
     assert_eq!(kvs_map.get("dbg").unwrap().to_str(), Some("42"));
     assert_eq!(kvs_map.get("disp").unwrap().to_str(), Some("plain"));
     assert_eq!(
         ValueOwned::try_from_serde(&DebugValue::new(&7_u8))
             .unwrap()
-            .view()
+            .as_value()
             .to_str(),
         Some("7")
     );
     assert_eq!(
         ValueOwned::from_serde(&DisplayValue::new(&"ok"))
-            .view()
+            .as_value()
             .to_str(),
         Some("ok")
     );
@@ -653,15 +676,17 @@ fn serde_captures_structured_trees_and_degrades_gracefully_on_failure() {
     assert_eq!(err.message(), "cannot serialize secret");
     let fallback = ValueOwned::from_serde(&FallibleSerialize);
     assert_eq!(
-        fallback.view().to_str(),
+        fallback.as_value().to_str(),
         Some("<serde error: cannot serialize secret>")
     );
     assert_eq!(
-        kv::serde(FallibleSerialize).view().to_str(),
+        kv::serde(FallibleSerialize).as_value().to_str(),
         Some("<serde error: cannot serialize secret>")
     );
     assert_eq!(
-        ValueOwned::from_serde(&kv::lazy(|| 42_u64)).view().to_u64(),
+        ValueOwned::from_serde(&kv::lazy(|| 42_u64))
+            .as_value()
+            .to_u64(),
         Some(42)
     );
 }
@@ -688,8 +713,8 @@ fn debug_and_display_value_wrappers_accept_non_sync_local_formatters() {
 
     assert_eq!(dbg_view.to_string(), "dbg:7");
     assert_eq!(disp_view.to_string(), "disp:7");
-    assert_eq!(dbg_view.to_owned().view().to_str(), Some("dbg:7"));
-    assert_eq!(disp_view.to_owned().view().to_str(), Some("disp:7"));
+    assert_eq!(dbg_view.to_owned().as_value().to_str(), Some("dbg:7"));
+    assert_eq!(disp_view.to_owned().as_value().to_str(), Some("disp:7"));
 
     let debug = Value::debug(&local);
     let display = Value::display(&local);
@@ -701,5 +726,5 @@ fn debug_and_display_value_wrappers_accept_non_sync_local_formatters() {
     assert_eq!(display.to_string(), "disp:8");
     assert_eq!(kv::debug(&local).log_value().to_string(), "dbg:8");
     assert_eq!(kv::display(&local).log_value().to_string(), "disp:8");
-    assert_eq!(lazy.view().to_u64(), Some(8));
+    assert_eq!(lazy.to_u64(), Some(8));
 }

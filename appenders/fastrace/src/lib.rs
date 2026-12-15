@@ -69,7 +69,8 @@ use fastrace::local::LocalSpan;
 use logforth_core::append::Append;
 use logforth_core::context::Context;
 use logforth_core::error::Error;
-use logforth_core::kv::KeyView;
+use logforth_core::kv::Key;
+use logforth_core::kv::Value;
 use logforth_core::kv::ValueView;
 use logforth_core::record::Record;
 
@@ -111,17 +112,8 @@ impl Append for FastraceEvent {
         let mut properties = Vec::with_capacity(1 + record.key_values().len());
         properties.push((Cow::Borrowed("level"), Cow::Borrowed(record.level().name())));
 
-        let mut collect = |key: KeyView, value: ValueView| {
-            let k = key.to_cow();
-            let v = match value {
-                ValueView::StaticStr(s) => Cow::Borrowed(s),
-                ValueView::BorrowedStr(s) => Cow::Owned(s.to_owned()),
-                ValueView::Bool(true) => Cow::Borrowed("true"),
-                ValueView::Bool(false) => Cow::Borrowed("false"),
-                ValueView::None => Cow::Borrowed("<none>"),
-                _ => Cow::Owned(value.to_string()),
-            };
-            properties.push((k, v));
+        let mut collect = |key: Key, value: Value| {
+            properties.push((key.to_cow(), format_value(value)));
             Ok(())
         };
         ctx.visit(&mut collect)?;
@@ -129,5 +121,16 @@ impl Append for FastraceEvent {
 
         LocalSpan::add_event(Event::new(message).with_properties(|| properties));
         Ok(())
+    }
+}
+
+fn format_value(value: Value<'_>) -> Cow<'static, str> {
+    match value.view() {
+        ValueView::StaticStr(s) => Cow::Borrowed(s),
+        ValueView::BorrowedStr(s) => Cow::Owned(s.to_owned()),
+        ValueView::Bool(true) => Cow::Borrowed("true"),
+        ValueView::Bool(false) => Cow::Borrowed("false"),
+        ValueView::None => Cow::Borrowed("<none>"),
+        other => Cow::Owned(other.to_string()),
     }
 }

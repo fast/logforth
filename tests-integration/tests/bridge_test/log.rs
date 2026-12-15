@@ -232,8 +232,8 @@ fn structured_kv_primitives_borrowed_strings_and_serde_trees() {
         let field = |name: &str| fields.get(name).unwrap();
         assert!(field("null").is_none());
         assert_eq!(field("flag").to_bool(), Some(true));
-        assert!(matches!(field("unsigned"), ValueView::U64(u64::MAX)));
-        assert!(matches!(field("signed"), ValueView::I64(-9)));
+        assert!(matches!(field("unsigned").view(), ValueView::U64(u64::MAX)));
+        assert!(matches!(field("signed").view(), ValueView::I64(-9)));
         assert_eq!(field("wide_unsigned").to_u128(), Some(u128::MAX));
         assert_eq!(field("wide_signed").to_i128(), Some(i128::MIN));
         assert_eq!(field("float").to_f64(), Some(1.25));
