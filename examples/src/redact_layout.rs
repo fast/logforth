@@ -102,10 +102,7 @@ impl Layout for RedactingJsonLayout {
 
 fn main() {
     let logger = logforth::builder()
-        .context(ContextFields::new([
-            ("tenant", "acme"),
-            ("api_key", "tenant-key"),
-        ]))
+        .fields([("tenant", "acme"), ("api_key", "tenant-key")])
         .append(Stdout::new().layout(RedactingJsonLayout::new()))
         .build();
     let attempt = WebhookAttempt {
