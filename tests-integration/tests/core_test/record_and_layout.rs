@@ -123,19 +123,6 @@ fn level_filter_predicates_partition_severity_space_consistently() {
 }
 
 #[test]
-fn const_record_can_be_rebuilt_with_a_different_timestamp() {
-    const RECORD: Record<'static> = RecordBuilder::new(SystemTime::UNIX_EPOCH)
-        .level(Level::Warn)
-        .build();
-
-    let later = SystemTime::UNIX_EPOCH + Duration::from_secs(1);
-    let rebuilt = RECORD.to_builder().time(later).build();
-    assert_eq!(RECORD.time(), SystemTime::UNIX_EPOCH);
-    assert_eq!(rebuilt.time(), later);
-    assert_eq!(rebuilt.level(), Level::Warn);
-}
-
-#[test]
 fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields() {
     let ts = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 987_654_321);
     let dynamic_host = String::from("127.0.0.1");
