@@ -86,20 +86,13 @@ fn find_command(command: &str) -> process::Command {
     }
 }
 
-fn ensure_installed(binary: &str, crate_name: &str, version: &str) {
+fn ensure_installed(binary: &str, crate_name: &str) {
     if which::which(binary).is_err() {
         let mut cmd = cargo();
         if which::which("cargo-binstall").is_ok() {
-            cmd.args([
-                "binstall",
-                "--no-confirm",
-                "--locked",
-                "--version",
-                version,
-                crate_name,
-            ]);
+            cmd.args(["binstall", "--no-confirm", "--locked", crate_name]);
         } else {
-            cmd.args(["install", "--locked", "--version", version, crate_name]);
+            cmd.args(["install", "--locked", crate_name]);
         }
         run_command(cmd);
     }

@@ -79,12 +79,8 @@ fn make_doc_cmd() -> process::Command {
     cmd
 }
 
-const HAWKEYE_VERSION: &str = "7.3.0";
-const TYPOS_VERSION: &str = "1.53.0";
-const TAPLO_VERSION: &str = "0.10.0";
-
 fn make_hawkeye_cmd(fix: bool) -> process::Command {
-    ensure_installed("hawkeye", "hawkeye", HAWKEYE_VERSION);
+    ensure_installed("hawkeye", "hawkeye");
     let mut cmd = find_command("hawkeye");
     if fix {
         cmd.arg("format");
@@ -95,12 +91,12 @@ fn make_hawkeye_cmd(fix: bool) -> process::Command {
 }
 
 fn make_typos_cmd() -> process::Command {
-    ensure_installed("typos", "typos-cli", TYPOS_VERSION);
+    ensure_installed("typos", "typos-cli");
     find_command("typos")
 }
 
 fn make_taplo_cmd(fix: bool) -> process::Command {
-    ensure_installed("taplo", "taplo-cli", TAPLO_VERSION);
+    ensure_installed("taplo", "taplo-cli");
     let mut cmd = find_command("taplo");
     if fix {
         cmd.arg("format");

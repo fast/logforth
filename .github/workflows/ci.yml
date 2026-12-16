@@ -70,11 +70,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cargo binstall --no-confirm --locked typos-cli@1.53.0 hawkeye@7.3.0
+          cargo binstall --no-confirm --locked typos-cli hawkeye
           cargo binstall --no-confirm --locked \
             --pkg-url "{ repo }/releases/download/{ version }/taplo-{ target-family }-{ target-arch }.gz" \
             --pkg-fmt gz \
-            taplo-cli@0.10.0
+            taplo-cli
       - name: Check lockfile
         run: cargo update -w --locked --verbose
       - name: Run linters
