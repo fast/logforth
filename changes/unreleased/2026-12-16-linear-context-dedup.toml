@@ -1,0 +1,4 @@
+changes = [
+  { category = "performance", text = "Speed up `ThreadLocalContext` and `TaskLocalContext` frame deduplication from quadratic to linear time for larger context stacks while preserving zero-allocation fast-path traversal for small scopes." },
+]
+crates = ["logforth-core"]

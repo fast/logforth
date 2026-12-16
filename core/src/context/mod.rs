@@ -23,6 +23,7 @@
 //! Built-in implementations forward `&T`, `&mut T`, `Box<T>`, and `Arc<T>`, and compose `()` for
 //! empty context, `Option<T>`, `[T]`, `[T; N]`, and `Vec<T>` sequentially.
 
+use std::collections::HashSet;
 use std::fmt;
 use std::sync::Arc;
 
@@ -81,24 +82,47 @@ impl<T: Context + ?Sized> Context for &mut T {
     }
 }
 
+const SMALL_FRAME_ENTRY_LIMIT: usize = 16;
+
 fn visit_shadowed_frames<F>(frames: &[F], visitor: &mut dyn kv::Visitor) -> Result<(), Error>
 where
     F: AsRef<[(kv::KeyOwned, kv::ValueOwned)]>,
 {
-    for (frame_idx, frame) in frames.iter().enumerate() {
-        let entries = frame.as_ref();
-        let inner_frames = &frames[frame_idx + 1..];
-        for (entry_idx, (key, value)) in entries.iter().enumerate() {
-            let rest_in_frame = &entries[entry_idx + 1..];
-            if rest_in_frame.iter().any(|(k, _)| k == key)
-                || inner_frames
-                    .iter()
-                    .any(|frame| frame.as_ref().iter().any(|(k, _)| k == key))
-            {
-                continue;
+    let total_entries: usize = frames.iter().map(|frame| frame.as_ref().len()).sum();
+    if total_entries == 0 {
+        return Ok(());
+    }
+
+    if total_entries <= SMALL_FRAME_ENTRY_LIMIT {
+        for (frame_idx, frame) in frames.iter().enumerate() {
+            let entries = frame.as_ref();
+            let inner_frames = &frames[frame_idx + 1..];
+            for (entry_idx, (key, value)) in entries.iter().enumerate() {
+                let rest_in_frame = &entries[entry_idx + 1..];
+                if rest_in_frame.iter().any(|(k, _)| k == key)
+                    || inner_frames
+                        .iter()
+                        .any(|frame| frame.as_ref().iter().any(|(k, _)| k == key))
+                {
+                    continue;
+                }
+                visitor.visit(key.as_key(), value.as_value())?;
             }
-            visitor.visit(key.as_key(), value.as_value())?;
         }
+        return Ok(());
+    }
+
+    let mut seen = HashSet::with_capacity(total_entries);
+    let mut visible = Vec::with_capacity(total_entries);
+    for frame in frames.iter().rev() {
+        for (key, value) in frame.as_ref().iter().rev() {
+            if seen.insert(key.as_str()) {
+                visible.push((key, value));
+            }
+        }
+    }
+    for (key, value) in visible.into_iter().rev() {
+        visitor.visit(key.as_key(), value.as_value())?;
     }
     Ok(())
 }
