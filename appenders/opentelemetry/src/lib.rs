@@ -541,8 +541,7 @@ fn value_to_any_value(value: Value) -> AnyValue {
     match value.view() {
         // TODO(@tisonkun): see https://github.com/open-telemetry/opentelemetry-rust/issues/1917
         ValueView::None => AnyValue::String("null".into()),
-        ValueView::BorrowedStr(v) => AnyValue::String(v.to_string().into()),
-        ValueView::StaticStr(v) => AnyValue::String(v.into()),
+        ValueView::Str(v) => AnyValue::from(v.to_cow()),
         ValueView::Bytes(v) => AnyValue::Bytes(Box::new(v.to_vec())),
         ValueView::Char(v) => AnyValue::String(v.to_string().into()),
         ValueView::Debug(v) => AnyValue::String(v.to_string().into()),

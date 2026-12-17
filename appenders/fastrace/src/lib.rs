@@ -113,7 +113,7 @@ impl Append for FastraceEvent {
         properties.push((Cow::Borrowed("level"), Cow::Borrowed(record.level().name())));
 
         let mut collect = |key: Key, value: Value| {
-            properties.push((key.to_cow(), format_value(value)));
+            properties.push((key.to_cow(), format_value(value.view())));
             Ok(())
         };
         ctx.visit(&mut collect)?;
@@ -124,10 +124,9 @@ impl Append for FastraceEvent {
     }
 }
 
-fn format_value(value: Value<'_>) -> Cow<'static, str> {
-    match value.view() {
-        ValueView::StaticStr(s) => Cow::Borrowed(s),
-        ValueView::BorrowedStr(s) => Cow::Owned(s.to_owned()),
+fn format_value(value: ValueView<'_>) -> Cow<'static, str> {
+    match value {
+        ValueView::Str(s) => s.to_cow(),
         ValueView::Bool(true) => Cow::Borrowed("true"),
         ValueView::Bool(false) => Cow::Borrowed("false"),
         ValueView::None => Cow::Borrowed("<none>"),

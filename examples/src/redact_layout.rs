@@ -75,7 +75,7 @@ fn redact_value(value: Value<'_>) -> ValueOwned {
     match value.view() {
         ValueView::Map(map) => ValueOwned::map(map.iter().map(|(k, v)| redact_field(k, v))),
         ValueView::List(list) => ValueOwned::list(list.iter().map(redact_value)),
-        value => value.to_owned(),
+        _ => value.to_owned(),
     }
 }
 
