@@ -31,7 +31,7 @@
 //!   hexadecimal string. Unconsumed entries remain available as attributes.
 //! - `attributes` begin with the available source location fields (`code.module.name` from
 //!   [`Record::module_path`], `code.file.path`, `code.line.number`, and `code.column.number`),
-//!   followed by context entries and then [`Record::key_values`]. By default only the last
+//!   followed by context entries and then [`Record::attributes`]. By default only the last
 //!   occurrence of each key survives, in its original position.
 //!   [`OpenTelemetryLog::allow_duplicate_keys`] retains every occurrence.
 //!
@@ -263,7 +263,7 @@ impl Append for OpenTelemetryLog {
                 }
                 Ok(())
             })?;
-            for (key, value) in record.key_values() {
+            for (key, value) in record.attributes() {
                 log_record.add_attribute(key_to_key(key), value_to_any_value(value));
             }
         } else {
@@ -274,7 +274,7 @@ impl Append for OpenTelemetryLog {
                 }
                 Ok(())
             })?;
-            let kvs = record.key_values();
+            let kvs = record.attributes();
             attributes.reserve(kvs.len());
             for (key, value) in kvs {
                 attributes.push((key_to_key(key), Some(value_to_any_value(value))));

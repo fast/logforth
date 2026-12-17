@@ -26,8 +26,7 @@
 //! - `line`: [`Record::line`] (omitted when unset);
 //! - `column`: [`Record::column`] (omitted when unset);
 //! - `message`: [`Record::message`], omitted when `None`;
-//! - `attributes`: structured [`Record::key_values`] in callsite insertion order (omitted when
-//!   empty);
+//! - `attributes`: [`Record::attributes`] in callsite insertion order (omitted when empty);
 //! - `context`: structured [`Context`] entries (omitted when empty).
 //!
 //! [`jiff`] is re-exported at the crate root so callers can configure [`TimeZone`] without adding a
@@ -56,8 +55,8 @@ use jiff::fmt::temporal::DateTimePrinter;
 use jiff::tz::TimeZone;
 use logforth_core::context::Context;
 use logforth_core::error::Error;
+use logforth_core::kv::Fields;
 use logforth_core::kv::Key;
-use logforth_core::kv::KeyValues;
 use logforth_core::kv::Value;
 use logforth_core::layout::Layout;
 use logforth_core::record::Record;
@@ -77,7 +76,7 @@ use serde::Serialize;
 ///
 /// # Structured Fields
 ///
-/// [`Record::key_values`] are serialized under `attributes` in callsite insertion order, and
+/// [`Record::attributes`] are serialized under `attributes` in callsite insertion order, and
 /// [`Context`] entries are serialized under `context`. Each object is omitted when empty,
 /// keeping user keys separate from top-level fields.
 ///
@@ -211,8 +210,8 @@ struct RecordLine<'a> {
     column: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     message: Option<std::fmt::Arguments<'a>>,
-    #[serde(skip_serializing_if = "KeyValues::is_empty")]
-    attributes: KeyValues<'a>,
+    #[serde(skip_serializing_if = "Fields::is_empty")]
+    attributes: Fields<'a>,
 }
 
 impl Layout for JsonLayout {
@@ -232,7 +231,7 @@ impl Layout for JsonLayout {
             line: record.line(),
             column: record.column(),
             message: record.message(),
-            attributes: record.key_values(),
+            attributes: record.attributes(),
         };
 
         fn make_error(src: impl Into<Box<dyn std::error::Error + Send + Sync + 'static>>) -> Error {

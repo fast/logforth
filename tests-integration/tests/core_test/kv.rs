@@ -34,9 +34,9 @@ use logforth_core::filter::FilterResult;
 use logforth_core::filter::LevelFilter;
 use logforth_core::filter::LevelHint;
 use logforth_core::kv;
+use logforth_core::kv::Fields;
 use logforth_core::kv::Key;
 use logforth_core::kv::KeyOwned;
-use logforth_core::kv::KeyValues;
 use logforth_core::kv::LogValue;
 use logforth_core::kv::Value;
 use logforth_core::kv::ValueDebug;
@@ -128,6 +128,42 @@ fn log_value_and_value_owned_project_scalars_containers_and_wrappers() {
     let items: Vec<_> = list_view.into_iter().collect();
     assert_eq!(items[0].to_i64(), Some(1));
     assert_eq!(items[1].to_static_str(), Some("two"));
+}
+
+#[test]
+fn container_views_forward_borrowed_and_owned_fields_without_losing_types() {
+    fn record<'a, 'k: 'a, 'v: 'a>(pairs: &'a [(Key<'k>, Value<'v>)]) -> Record<'a> {
+        RecordBuilder::now().attributes(pairs).build()
+    }
+
+    let tag = String::from("retry");
+    let tags = [Value::static_str("http"), Value::str(&tag)];
+    let fields = [
+        (Key::new("id"), Value::u64(7)),
+        (Key::new("tags"), tags.log_value()),
+    ];
+    let owned_tags = tags.map(|v| v.to_owned());
+    let owned_fields = [
+        (KeyOwned::new("id"), ValueOwned::u64(7)),
+        (KeyOwned::new("tags"), owned_tags.log_value().to_owned()),
+    ];
+
+    let event = record(&fields);
+    for map in [Value::from(event.attributes()), owned_fields.log_value()] {
+        let nested = map.to_map().unwrap();
+        let flat = event.to_builder().attributes(nested).build();
+        let mut iter = flat.attributes().iter();
+        let (key, value) = iter.next_back().unwrap();
+        assert_eq!(key.as_str(), "tags");
+        assert_eq!(iter.len(), 1);
+        assert_eq!(iter.next().unwrap().1.to_u64(), Some(7));
+
+        let list = value.to_list().unwrap();
+        let forwarded = list.log_value();
+        let mut items = forwarded.to_list().unwrap().iter();
+        assert_eq!(items.next_back().unwrap().to_str(), Some(tag.as_str()));
+        assert_eq!(items.next().unwrap().to_static_str(), Some("http"));
+    }
 }
 
 #[test]
@@ -312,9 +348,9 @@ fn container_display_formats_values_consistently_across_sync_and_owned_paths() {
         r#"[-1, "borrowed", "static", 'x', <none>, b"\0\nA", {expected_display}, {expected_debug}, {expected_map}]"#
     );
 
-    let record = RecordBuilder::now().key_values(top_kvs.as_slice()).build();
+    let record = RecordBuilder::now().attributes(&top_kvs).build();
     let verify = |r: &Record<'_>| {
-        let mut iter = r.key_values().iter();
+        let mut iter = r.attributes().iter();
         let (_, first_val) = iter.next().unwrap();
         assert_eq!(first_val.to_string(), expected_list);
 
@@ -341,12 +377,10 @@ fn duplicate_keys_preserve_insertion_order_and_resolve_get_with_last_entry_wins(
         (k, Value::map(&inner_entries)),
     ];
 
-    let record = RecordBuilder::now()
-        .key_values(outer_entries.as_slice())
-        .build();
+    let record = RecordBuilder::now().attributes(&outer_entries).build();
 
     let verify = |r: &Record<'_>| {
-        let kvs = r.key_values();
+        let kvs = r.attributes();
         assert_eq!(kvs.len(), 3);
         assert!(!kvs.is_empty());
 
@@ -371,7 +405,7 @@ fn duplicate_keys_preserve_insertion_order_and_resolve_get_with_last_entry_wins(
 
     // Visitor errors stop iteration immediately.
     let mut visited = 0usize;
-    let err = KeyValues::from(outer_entries.as_slice())
+    let err = Fields::from(&outer_entries)
         .visit(&mut |_: Key, _: Value| {
             visited += 1;
             Err(Error::new("stop early"))
@@ -445,7 +479,9 @@ fn iter_visit_and_get_do_not_force_unrelated_lazy_values() {
         (Key::new("other"), Value::u64(7)),
         (Key::new("lazy"), lazy.log_value()),
     ];
-    let fields = KeyValues::from(entries.as_slice());
+    let fields = Fields::from(&entries);
+    let forwarded = fields.log_value();
+    let fields = forwarded.to_map().unwrap();
 
     assert!(
         fields
@@ -511,8 +547,8 @@ fn lazy_skips_rejected_records_and_memoizes_fields_and_messages() {
     assert_eq!(events.len(), 2);
     for event in events {
         event.record.with(|record| {
-            assert_eq!(record.key_values().get("k").unwrap().to_u64(), Some(0));
-            let tree = record.key_values().get("tree").unwrap().to_map().unwrap();
+            assert_eq!(record.attributes().get("k").unwrap().to_u64(), Some(0));
+            let tree = record.attributes().get("tree").unwrap().to_map().unwrap();
             assert_eq!(tree.get("count").unwrap().to_u64(), Some(42));
             assert_eq!(record.message().unwrap().to_string(), "0");
         });
@@ -537,7 +573,7 @@ fn lazy_debug_observes_cached_state_with_a_non_send_initializer() {
     let _ = format!("{value:?}");
     let _ = format!("{:?}", value.log_value());
     let entries = [(Key::new("k"), value.log_value())];
-    let _ = format!("{:?}", KeyValues::from(entries.as_slice()));
+    let _ = format!("{:?}", Fields::from(&entries));
     assert_eq!(calls.get(), 0);
     assert_eq!(value.to_string(), "ready");
     assert_eq!(value.as_value().to_str(), Some("ready"));
@@ -636,7 +672,7 @@ fn serde_captures_structured_trees_and_degrades_gracefully_on_failure() {
     let numeric_map = root.get("numeric_map").unwrap().to_map().unwrap();
     assert_eq!(numeric_map.get("200").unwrap().to_str(), Some("ok"));
 
-    // Round-trip `ValueOwned`, `KeyValues`, `ValueDebug`, and `ValueDisplay` through `Serialize`.
+    // Round-trip `ValueOwned`, `Fields`, `ValueDebug`, and `ValueDisplay` through `Serialize`.
     let reserialized = ValueOwned::try_from_serde(&owned).unwrap();
     assert_eq!(
         reserialized
@@ -652,8 +688,7 @@ fn serde_captures_structured_trees_and_degrades_gracefully_on_failure() {
         (Key::new("dbg"), Value::debug(&42_u32)),
         (Key::new("disp"), Value::display(&"plain")),
     ];
-    let serialized_kvs =
-        ValueOwned::try_from_serde(&KeyValues::from(fmt_entries.as_slice())).unwrap();
+    let serialized_kvs = ValueOwned::try_from_serde(&Fields::from(&fmt_entries)).unwrap();
     let kvs_map = serialized_kvs.as_value().to_map().unwrap();
     assert_eq!(kvs_map.get("dbg").unwrap().to_str(), Some("42"));
     assert_eq!(kvs_map.get("disp").unwrap().to_str(), Some("plain"));

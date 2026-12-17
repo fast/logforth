@@ -1,0 +1,9 @@
+changes = [
+  { category = "breaking", text = "Rename `Record::key_values` and `RecordBuilder::key_values` to `attributes`." },
+  { category = "breaking", text = "Replace `kv::KeyValues` and `kv::MapValue` with `kv::Fields` and rename `kv::ListValue` to `kv::Values`. Use `FieldsIter` and `ValuesIter` for their iterators." },
+  { category = "feature", text = "Add `LogValue` and conversions to `Value` for `Fields` and `Values` so extracted containers can be logged directly." },
+  { category = "feature", text = "Add `LogValue` for slices, arrays, and vectors of `ValueOwned` or `(KeyOwned, ValueOwned)`." },
+  { category = "feature", text = "Add reverse iteration and exact remaining lengths to field and list iterators." },
+  { category = "improvement", text = "Allow `Fields` to borrow slices, arrays, and vectors with independent key and value lifetimes." },
+]
+crates = ["logforth-core"]

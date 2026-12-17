@@ -82,7 +82,6 @@ pub extern crate log;
 use logforth_core::Logger;
 use logforth_core::error::Error;
 use logforth_core::kv::Key;
-use logforth_core::kv::KeyValues;
 use logforth_core::kv::Value;
 use logforth_core::record::Level;
 use logforth_core::record::RecordBuilder;
@@ -187,8 +186,7 @@ impl LogBridge {
         for (idx, value) in &owned_values {
             kvs[*idx].1 = Value::owned(value);
         }
-        builder = builder.key_values(KeyValues::from(kvs.as_slice()));
-        self.logger.log(&builder.build());
+        self.logger.log(&builder.attributes(&kvs).build());
     }
 }
 

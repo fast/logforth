@@ -52,7 +52,7 @@ fn text_layout_omits_separator_only_for_unset_messages() {
             format_record(&no_ts, &located, &()),
             format!("  INFO app::http: http.rs:42:0{separator}")
         );
-        let fields = located.to_builder().key_values(kvs.as_slice()).build();
+        let fields = located.to_builder().attributes(kvs.as_slice()).build();
         assert_eq!(
             format_record(&no_ts, &fields, &ctx),
             format!("  INFO app::http: http.rs:42:0{separator} port=8080 env=prod")
@@ -71,7 +71,7 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
         .file_static("src/server/http.rs")
         .line(Some(42))
         .column(Some(7))
-        .key_values(kvs.as_slice())
+        .attributes(kvs.as_slice())
         .message(format_args!("server started"))
         .build();
 

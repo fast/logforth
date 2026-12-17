@@ -117,7 +117,7 @@ fn gcl_layout_routes_traces_stringifies_labels_overrides_context_and_preserves_1
         .module_path_static("app::worker")
         .file_static("src/worker.rs")
         .line(Some(88))
-        .key_values(kvs.as_slice())
+        .attributes(kvs.as_slice())
         .message(format_args!("job delayed"))
         .build();
 
@@ -161,7 +161,7 @@ fn gcl_layout_extracts_trace_fields_only_from_context() {
     let record = RecordBuilder::new(SystemTime::UNIX_EPOCH)
         .level(Level::Info)
         .message(format_args!("event"))
-        .key_values(&kvs[..])
+        .attributes(&kvs[..])
         .build();
     let labeled = layout.label_keys(["trace_id", "span_id", "trace_flags"]);
     let raw = format_record(&labeled, &record, &());
@@ -273,7 +273,7 @@ fn gcl_layout_stringifies_context_and_record_labels() {
         (Key::new("pair"), Value::debug(&(1, 2))),
     ];
     let record = RecordBuilder::new(SystemTime::UNIX_EPOCH)
-        .key_values(&kvs[..])
+        .attributes(&kvs[..])
         .build();
     let raw = format_record(&layout, &record, &ctx);
     let value: serde_json::Value = serde_json::from_str(&raw).unwrap();

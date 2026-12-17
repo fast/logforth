@@ -23,7 +23,7 @@
 //! - Event timestamp: recorded natively by `fastrace` in
 //!   [`EventRecord::timestamp_unix_ns`](fastrace::collector::EventRecord::timestamp_unix_ns);
 //! - Event properties: `("level", record.level().name())` comes first, followed by active
-//!   [`Context`] entries and [`Record::key_values`] in order, formatted as strings.
+//!   [`Context`] entries and [`Record::attributes`] in order, formatted as strings.
 //!
 //! [`FastraceEvent::append`] only records events when the current thread has a sampled local parent
 //! span (`sampled == true`) and the `fastrace/enable` Cargo feature is active in the final binary.
@@ -109,7 +109,7 @@ impl Append for FastraceEvent {
             None => Cow::Borrowed(""),
         };
 
-        let mut properties = Vec::with_capacity(1 + record.key_values().len());
+        let mut properties = Vec::with_capacity(1 + record.attributes().len());
         properties.push((Cow::Borrowed("level"), Cow::Borrowed(record.level().name())));
 
         let mut collect = |key: Key, value: Value| {
@@ -117,7 +117,7 @@ impl Append for FastraceEvent {
             Ok(())
         };
         ctx.visit(&mut collect)?;
-        record.key_values().visit(&mut collect)?;
+        record.attributes().visit(&mut collect)?;
 
         LocalSpan::add_event(Event::new(message).with_properties(|| properties));
         Ok(())

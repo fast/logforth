@@ -124,7 +124,7 @@ fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
             .module_path_static("app::worker")
             .file_static("src/worker.rs")
             .line(Some(99))
-            .key_values(kvs.as_slice())
+            .attributes(kvs.as_slice())
             .message(format_args!("handled \"req\" {req_id}\nnext"))
             .build(),
         &ctx,

@@ -25,7 +25,7 @@
 //! - the module path (unless unset or hidden with [`TextLayout::no_module_path`]);
 //! - the source location as `filename:line:column`, defaulting an unset line or column to `0`
 //!   (omitted when the filename is unset or [`TextLayout::no_file`] is set);
-//! - the message, followed by [`Record::key_values`] and [`Context`] entries as `key=value` pairs.
+//! - the message, followed by [`Record::attributes`] and [`Context`] entries as `key=value` pairs.
 //!
 //! When [`Record::message`] is `None`, the message is omitted. A present message is written
 //! verbatim after a single space, even if it formats to an empty string.
@@ -348,7 +348,7 @@ impl Layout for TextLayout {
             write!(writer, " {message}").map_err(make_error)?;
         }
 
-        record.key_values().visit(&mut writer)?;
+        record.attributes().visit(&mut writer)?;
         ctx.visit(&mut writer)
     }
 }

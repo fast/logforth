@@ -30,7 +30,7 @@ impl ValueOwned {
     /// Non-string map keys use the [`Value`][crate::kv::Value] `Display` representation.
     /// For example, `1` becomes `"1"` and `None` becomes `"<none>"`. This conversion is lossy and
     /// can collide with string keys of the same spelling.
-    /// [`MapValue::get`][crate::kv::MapValue::get] returns the value of the last matching entry.
+    /// [`Fields::get`][crate::kv::Fields::get] returns the value of the last matching entry.
     pub fn from_serde(value: &(impl serde::Serialize + ?Sized)) -> Self {
         Self::try_from_serde(value)
             .unwrap_or_else(|err| Self::str(format!("<serde error: {}>", err.message())))
@@ -41,7 +41,7 @@ impl ValueOwned {
     /// Non-string map keys use the [`Value`][crate::kv::Value] `Display` representation.
     /// For example, `1` becomes `"1"` and `None` becomes `"<none>"`. This conversion is lossy and
     /// can collide with string keys of the same spelling.
-    /// [`MapValue::get`][crate::kv::MapValue::get] returns the value of the last matching entry.
+    /// [`Fields::get`][crate::kv::Fields::get] returns the value of the last matching entry.
     ///
     /// # Errors
     ///
@@ -71,7 +71,7 @@ impl ValueOwned {
 ///
 /// Non-string map keys use the [`Value`][crate::kv::Value] `Display` representation. For
 /// example, `1` becomes `"1"` and `None` becomes `"<none>"`. This conversion is lossy and can
-/// collide with string keys of the same spelling. [`MapValue::get`][crate::kv::MapValue::get]
+/// collide with string keys of the same spelling. [`Fields::get`][crate::kv::Fields::get]
 /// returns the value of the last matching entry.
 ///
 /// # Examples
