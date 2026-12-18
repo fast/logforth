@@ -46,6 +46,7 @@ logforth-append-journald = { version = "0.7.0", path = "appenders/journald" }
 logforth-append-opentelemetry = { version = "0.7.0", path = "appenders/opentelemetry" }
 logforth-append-syslog = { version = "0.7.0", path = "appenders/syslog" }
 logforth-bridge-log = { version = "0.7.0", path = "bridges/log" }
+logforth-context-baggage = { version = "0.1.0", path = "contexts/baggage" }
 logforth-context-fastrace = { version = "0.7.0", path = "contexts/fastrace" }
 logforth-core = { version = "0.7.0", path = "core" }
 logforth-filter-rustlog = { version = "0.7.0", path = "filters/rustlog" }
@@ -58,6 +59,7 @@ logforth-syslog = { version = "0.3.0", path = "libs/syslog" }
 
 # Crates.io dependencies
 anstyle = { version = "1.0.15" }
+baggage = { version = "0.0.1" }
 cargo_metadata = { version = "0.23.1" }
 clap = { version = "4.6.10", features = ["derive"] }
 fastrace = { version = "0.7.19" }

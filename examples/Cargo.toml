@@ -29,6 +29,7 @@ logforth = { workspace = true, features = [
   "append-opentelemetry",
   "bridge-log",
   "bridge-log-serde",
+  "context-baggage",
   "context-fastrace",
   "filter-rustlog",
   "layout-json",
@@ -58,6 +59,10 @@ path = "src/async_shutdown_pipeline.rs"
 [[example]]
 name = "log_bridge"
 path = "src/log_bridge.rs"
+
+[[example]]
+name = "baggage_context"
+path = "src/baggage_context.rs"
 
 [[example]]
 name = "task_local_context"
