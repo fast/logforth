@@ -26,8 +26,11 @@
 //! - `line`: [`Record::line`] (omitted when unset);
 //! - `column`: [`Record::column`] (omitted when unset);
 //! - `message`: [`Record::message`], omitted when `None`;
-//! - `attributes`: [`Record::attributes`] in callsite insertion order (omitted when empty);
+//! - `attributes`: structured [`Record::attributes`] (omitted when empty);
 //! - `context`: structured [`Context`] entries (omitted when empty).
+//!
+//! By default each object keeps the last occurrence of each key. Use
+//! [`JsonLayout::allow_duplicate_keys`] to emit every occurrence.
 //!
 //! [`jiff`] is re-exported at the crate root so callers can configure [`TimeZone`] without adding a
 //! separate dependency.
@@ -49,19 +52,23 @@
 
 pub extern crate jiff;
 
+use std::collections::HashSet;
+use std::ops::Range;
+
 use jiff::Timestamp;
 use jiff::fmt::StdFmtWrite;
 use jiff::fmt::temporal::DateTimePrinter;
 use jiff::tz::TimeZone;
 use logforth_core::context::Context;
 use logforth_core::error::Error;
-use logforth_core::kv::Fields;
 use logforth_core::kv::Key;
 use logforth_core::kv::Value;
+use logforth_core::kv::ValueView;
 use logforth_core::layout::Layout;
 use logforth_core::record::Message;
 use logforth_core::record::Record;
 use serde::Serialize;
+use serde::ser::SerializeMap;
 
 /// A [`Layout`] that formats log records as single-line JSON objects.
 ///
@@ -77,9 +84,14 @@ use serde::Serialize;
 ///
 /// # Structured Fields
 ///
-/// [`Record::attributes`] are serialized under `attributes` in callsite insertion order, and
+/// [`Record::attributes`] are serialized under `attributes`, and
 /// [`Context`] entries are serialized under `context`. Each object is omitted when empty,
 /// keeping user keys separate from top-level fields.
+///
+/// Each object keeps the last occurrence of each key at its original position. For example,
+/// `x=1, y=2, x=3` produces `{"y":2,"x":3}`. This applies independently to `attributes`,
+/// `context`, and nested objects, including those in arrays. Keys are case-sensitive.
+/// [`JsonLayout::allow_duplicate_keys`] preserves all occurrences.
 ///
 /// # Timestamps
 ///
@@ -102,6 +114,7 @@ use serde::Serialize;
 pub struct JsonLayout {
     precision: u8,
     timezone: Option<TimeZone>,
+    allow_duplicate_keys: bool,
 }
 
 impl Default for JsonLayout {
@@ -116,6 +129,7 @@ impl JsonLayout {
         Self {
             precision: 6,
             timezone: Some(TimeZone::system()),
+            allow_duplicate_keys: false,
         }
     }
 
@@ -169,6 +183,23 @@ impl JsonLayout {
         self.timezone = None;
         self
     }
+
+    /// Emits every occurrence of a key in input order, including in nested objects.
+    ///
+    /// By default each object retains only the last occurrence of each key. Enable this
+    /// option only if the reader supports duplicate keys. Readers may select different
+    /// values or reject the object.
+    pub fn allow_duplicate_keys(mut self) -> Self {
+        self.allow_duplicate_keys = true;
+        self
+    }
+
+    fn value<'a>(&self, value: Value<'a>) -> JsonValue<'a> {
+        JsonValue {
+            value,
+            allow_duplicate_keys: self.allow_duplicate_keys,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -211,8 +242,84 @@ struct RecordLine<'a> {
     column: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     message: Option<Message<'a>>,
-    #[serde(skip_serializing_if = "Fields::is_empty")]
-    attributes: Fields<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attributes: Option<JsonValue<'a>>,
+}
+
+// Return the positions to skip in input order. Small objects need no hash table.
+fn shadowed_indices<'a>(
+    keys: impl ExactSizeIterator<Item = &'a [u8]> + DoubleEndedIterator + Clone,
+) -> Vec<usize> {
+    let mut indices = Vec::new();
+    if keys.len() <= 16 {
+        let mut entries = keys.enumerate();
+        while let Some((i, key)) = entries.next() {
+            if entries.clone().any(|(_, other)| other == key) {
+                indices.push(i);
+            }
+        }
+    } else {
+        let mut seen = HashSet::with_capacity(keys.len());
+        for (i, key) in keys.enumerate().rev() {
+            if !seen.insert(key) {
+                indices.push(i);
+            }
+        }
+        indices.reverse();
+    }
+    indices
+}
+
+struct JsonValue<'a> {
+    value: Value<'a>,
+    allow_duplicate_keys: bool,
+}
+
+impl Serialize for JsonValue<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if self.allow_duplicate_keys {
+            return self.value.serialize(serializer);
+        }
+        let nested = |value| JsonValue { value, ..*self };
+        match self.value.view() {
+            ValueView::List(list) => serializer.collect_seq(list.iter().map(nested)),
+            ValueView::Map(fields) => {
+                let skip = shadowed_indices(fields.iter().map(|(key, _)| key.as_str().as_bytes()));
+                let mut map = serializer.serialize_map(Some(fields.len() - skip.len()))?;
+                let mut skip = skip.into_iter().peekable();
+                for (i, (key, value)) in fields.iter().enumerate() {
+                    if skip.next_if_eq(&i).is_none() {
+                        map.serialize_entry(&key, &nested(value))?;
+                    }
+                }
+                map.end()
+            }
+            other => other.serialize(serializer),
+        }
+    }
+}
+
+// A context can lend values for just one visitor call. Compare the encoded keys in the
+// output buffer so we can visit once without cloning the values.
+fn deduplicate_context(buf: &mut Vec<u8>, keys: &[Range<usize>]) {
+    let mut skip = shadowed_indices(keys.iter().map(|key| &buf[key.clone()]))
+        .into_iter()
+        .peekable();
+    let Some(first) = skip.next() else {
+        return;
+    };
+    // Copy the comma after each surviving entry. The last entry always survives.
+    let mut write = keys[first].start;
+    for i in first + 1..keys.len() {
+        if skip.next_if_eq(&i).is_some() {
+            continue;
+        }
+        let start = keys[i].start;
+        let end = keys.get(i + 1).map_or(buf.len(), |key| key.start);
+        buf.copy_within(start..end, write);
+        write += end - start;
+    }
+    buf.truncate(write);
 }
 
 impl Layout for JsonLayout {
@@ -220,6 +327,7 @@ impl Layout for JsonLayout {
         let ts = Timestamp::try_from(record.time())
             .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
 
+        let fields = record.attributes();
         let record_line = RecordLine {
             timestamp: FormattedTimestamp {
                 ts,
@@ -232,16 +340,14 @@ impl Layout for JsonLayout {
             line: record.line(),
             column: record.column(),
             message: record.message(),
-            attributes: record.attributes(),
+            attributes: (!fields.is_empty()).then(|| self.value(fields.into())),
         };
 
-        fn make_error(src: impl Into<Box<dyn std::error::Error + Send + Sync + 'static>>) -> Error {
-            Error::new("failed to serialize log record").with_source(src)
-        }
-
+        let make_error = |err| Error::new("failed to serialize log record").with_source(err);
         serde_json::to_writer(&mut *buf, &record_line).map_err(make_error)?;
 
         let mut has_ctx = false;
+        let mut keys = Vec::new();
         ctx.visit(&mut |key: Key, value: Value| {
             if !has_ctx {
                 has_ctx = true;
@@ -251,12 +357,19 @@ impl Layout for JsonLayout {
             } else {
                 buf.push(b',');
             }
+            let start = buf.len();
             serde_json::to_writer(&mut *buf, &key).map_err(make_error)?;
+            if !self.allow_duplicate_keys {
+                keys.push(start..buf.len());
+            }
             buf.push(b':');
-            serde_json::to_writer(&mut *buf, &value).map_err(make_error)?;
+            serde_json::to_writer(&mut *buf, &self.value(value)).map_err(make_error)?;
             Ok(())
         })?;
         if has_ctx {
+            if keys.len() > 1 {
+                deduplicate_context(buf, &keys);
+            }
             buf.extend_from_slice(b"}}");
         }
         Ok(())
