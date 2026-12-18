@@ -388,7 +388,7 @@ fn container_display_formats_values_consistently_across_sync_and_owned_paths() {
     };
 
     verify(&record);
-    record.to_owned().with(|owned_record| verify(&owned_record));
+    verify(&record.to_owned().as_record());
 }
 
 #[test]
@@ -430,7 +430,7 @@ fn duplicate_keys_preserve_insertion_order_and_resolve_get_with_last_entry_wins(
     };
 
     verify(&record);
-    record.to_owned().with(|owned_record| verify(&owned_record));
+    verify(&record.to_owned().as_record());
 
     // Visitor errors stop iteration immediately.
     let mut visited = 0usize;
@@ -575,12 +575,11 @@ fn lazy_skips_rejected_records_and_memoizes_fields_and_messages() {
     let events = sink.events();
     assert_eq!(events.len(), 2);
     for event in events {
-        event.record.with(|record| {
-            assert_eq!(record.attributes().get("k").unwrap().to_u64(), Some(0));
-            let tree = record.attributes().get("tree").unwrap().to_map().unwrap();
-            assert_eq!(tree.get("count").unwrap().to_u64(), Some(42));
-            assert_eq!(record.message().unwrap().to_string(), "0");
-        });
+        let record = event.record.as_record();
+        assert_eq!(record.attributes().get("k").unwrap().to_u64(), Some(0));
+        let tree = record.attributes().get("tree").unwrap().to_map().unwrap();
+        assert_eq!(tree.get("count").unwrap().to_u64(), Some(42));
+        assert_eq!(record.message().unwrap().to_string(), "0");
     }
     assert_eq!(calls.load(Ordering::Relaxed), 1);
     assert_eq!(message_calls.load(Ordering::Relaxed), 1);
@@ -622,7 +621,7 @@ fn serde_captures_structured_trees_and_degrades_gracefully_on_failure() {
     let borrowed = values.as_ref().map(kv::serde);
     for field in [owned.log_value(), borrowed.log_value()] {
         let list = field.to_list().unwrap();
-        assert!(list.iter().map(|v| v.to_u64()).eq([Some(1), Some(2)]));
+        assert!(list.iter().map(Value::to_u64).eq([Some(1), Some(2)]));
     }
 
     let payload = ComplexPayload {

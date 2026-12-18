@@ -61,8 +61,6 @@ pub fn run_test_in_subprocess(test_name: &str, configure: impl FnOnce(&mut Comma
 pub struct CapturedEvent {
     /// Owned snapshot of the emitted record.
     pub record: RecordOwned,
-    /// `Record::message_static()` observed by the appender before taking the snapshot.
-    pub message_static: Option<&'static str>,
     /// Formatted bytes produced by the configured [`Layout`].
     pub formatted: Vec<u8>,
     /// Context entries `(key, value.to_string())` observed during `append`.
@@ -111,11 +109,12 @@ impl RecordingAppender {
             .unwrap()
             .iter()
             .map(|event| {
-                event.record.with(|r| {
-                    r.message()
-                        .map(|message| message.to_string())
-                        .unwrap_or_default()
-                })
+                event
+                    .record
+                    .as_record()
+                    .message()
+                    .map(|message| message.to_string())
+                    .unwrap_or_default()
             })
             .collect()
     }
@@ -143,7 +142,6 @@ impl Append for RecordingAppender {
         let context = collect_context(ctx)?;
         let event = CapturedEvent {
             record: record.to_owned(),
-            message_static: record.message_static(),
             formatted,
             context,
         };

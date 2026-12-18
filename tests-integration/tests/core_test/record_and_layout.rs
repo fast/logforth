@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::cell::Cell;
 use std::cmp::Ordering;
 use std::time::Duration;
 use std::time::SystemTime;
@@ -22,11 +23,13 @@ use logforth_core::context::Context;
 use logforth_core::context::ContextFields;
 use logforth_core::error::Error;
 use logforth_core::filter::LevelFilter;
+use logforth_core::kv;
 use logforth_core::kv::Key;
 use logforth_core::kv::Value;
 use logforth_core::layout::Layout;
 use logforth_core::layout::PlainTextLayout;
 use logforth_core::record::Level;
+use logforth_core::record::Message;
 use logforth_core::record::Record;
 use logforth_core::record::RecordBuilder;
 use tests_integration::FailingContext;
@@ -148,24 +151,28 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
     assert_eq!(static_record.message_static(), Some("static message"));
 
     let expected_snapshot = snapshot_record(&static_record);
-    let reprojected_snapshot = static_record.to_owned().with(|reprojected| {
-        assert_eq!(reprojected.module_path_static(), Some("app::net"));
-        assert_eq!(reprojected.file_static(), Some("src/net/listener.rs"));
-        assert_eq!(
-            reprojected.attributes().get("env").unwrap().to_static_str(),
-            Some("prod")
-        );
-        assert_eq!(
-            reprojected
-                .attributes()
-                .get("host")
-                .unwrap()
-                .to_static_str(),
-            None
-        );
-        snapshot_record(&reprojected)
-    });
-    assert_eq!(reprojected_snapshot, expected_snapshot);
+    let owned = static_record.to_owned();
+    let reprojected = owned.as_record();
+    assert_eq!(reprojected.module_path_static(), Some("app::net"));
+    assert_eq!(reprojected.file_static(), Some("src/net/listener.rs"));
+    assert_eq!(
+        reprojected.attributes().get("env").unwrap().to_static_str(),
+        Some("prod")
+    );
+    assert_eq!(
+        reprojected
+            .attributes()
+            .get("host")
+            .unwrap()
+            .to_static_str(),
+        None
+    );
+    assert_eq!(reprojected.message_static(), Some("static message"));
+    assert_eq!(
+        reprojected.message().unwrap().as_str(),
+        Some("static message")
+    );
+    assert_eq!(snapshot_record(&reprojected), expected_snapshot);
 
     // Override via `to_builder` with non-static borrows and verify provenance and `'a` lifetimes.
     let dynamic_mod = String::from("dynamic::worker");
@@ -176,13 +183,16 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
         assert_eq!(rebuilt.message_static(), None);
 
         let rebuilt_snapshot = snapshot_record(rebuilt);
-        let owned_snapshot = rebuilt.to_owned().with(|reprojected| {
-            assert_eq!(reprojected.module_path_static(), None);
-            assert_eq!(reprojected.file_static(), None);
-            assert_eq!(reprojected.message_static(), None);
-            snapshot_record(&reprojected)
-        });
-        assert_eq!(owned_snapshot, rebuilt_snapshot);
+        let owned = rebuilt.to_owned();
+        let reprojected = owned.as_record();
+        assert_eq!(reprojected.module_path_static(), None);
+        assert_eq!(reprojected.file_static(), None);
+        assert_eq!(reprojected.message_static(), None);
+        assert_eq!(
+            reprojected.message().unwrap().as_str(),
+            Some("bound to 127.0.0.1")
+        );
+        assert_eq!(snapshot_record(&reprojected), rebuilt_snapshot);
     };
     check_rebuilt(
         &static_record
@@ -212,13 +222,57 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
     assert_eq!(default_record.filename(), None);
     assert!(default_record.message().is_none());
     assert_eq!(default_record.message_static(), None);
-    default_record.to_owned().with(|r| {
-        assert!(r.filename().is_none());
-        assert!(r.message().is_none());
-    });
+    let owned = default_record.to_owned();
+    let reprojected = owned.as_record();
+    assert!(reprojected.filename().is_none());
+    assert!(reprojected.message().is_none());
     assert_eq!(
         RecordBuilder::now().file_static("/").build().filename(),
         None
+    );
+}
+
+#[test]
+fn inspecting_a_message_defers_formatting_until_capture() {
+    let phase = Cell::new("queued");
+    let current = kv::lazy(|| phase.get());
+    let args = format_args!("job {current}");
+    let record = RecordBuilder::now().message(args).build();
+    assert_eq!(record.message().unwrap().as_str(), None);
+    assert_eq!(record.message_static(), None);
+
+    phase.set("running");
+    let snapshot = record.to_owned();
+    let message = snapshot.as_record().message().unwrap();
+    assert_eq!(message.as_str(), Some("job running"));
+    assert_eq!(message.to_static_str(), None);
+}
+
+#[test]
+fn forwarded_messages_preserve_borrows_until_the_snapshot() {
+    let base = RecordBuilder::now()
+        .message(Message::static_str("ready"))
+        .build();
+    let text = String::from("worker started");
+    let borrowed = RecordBuilder::now().message(text.as_str()).build();
+    let forwarded = base
+        .to_builder()
+        .optional_message(borrowed.message())
+        .build();
+    assert_eq!(forwarded.message().unwrap().as_str(), Some(text.as_str()));
+    assert_eq!(forwarded.message_static(), None);
+
+    let snapshot = forwarded.to_owned();
+    drop(text);
+    let message = snapshot.as_record().message().unwrap();
+    assert_eq!(message.as_str(), Some("worker started"));
+    assert_eq!(message.to_static_str(), None);
+    assert!(
+        base.to_builder()
+            .optional_message(None)
+            .build()
+            .message()
+            .is_none()
     );
 }
 
@@ -238,9 +292,9 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
 
     let mut format_both = |record: &Record<'_>| {
         layout.format(record, &ctx, &mut direct_buf).unwrap();
-        record.to_owned().with(|owned_record| {
-            layout.format(&owned_record, &ctx, &mut owned_buf).unwrap();
-        });
+        layout
+            .format(&record.to_owned().as_record(), &ctx, &mut owned_buf)
+            .unwrap();
     };
     format_both(
         &RecordBuilder::new(ts)
@@ -262,9 +316,10 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
     let empty = "";
     let message = format_args!("{empty}");
     let present = base.to_builder().message(message).build();
-    present
-        .to_owned()
-        .with(|r| assert_eq!(r.message().unwrap().to_string(), ""));
+    assert_eq!(
+        present.to_owned().as_record().message().unwrap().as_str(),
+        Some("")
+    );
     for (record, expected) in [(base, "0   INFO"), (present, "0   INFO ")] {
         let mut buf = Vec::new();
         layout.format(&record, &(), &mut buf).unwrap();

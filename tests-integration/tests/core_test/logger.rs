@@ -37,6 +37,7 @@ use logforth_core::kv::Key;
 use logforth_core::kv::Value;
 use logforth_core::layout::Layout;
 use logforth_core::record::Level;
+use logforth_core::record::Message;
 use logforth_core::record::Record;
 use logforth_core::record::RecordBuilder;
 use tests_integration::FailingAppender;
@@ -158,12 +159,11 @@ fn derived_handles_inherit_ordered_context_and_isolate_siblings() {
         assert_eq!(event.context, expected);
     }
     assert_eq!(events[2].context, inherited);
-    events[0].record.with(|record| {
-        assert_eq!(
-            record.attributes().get("request").and_then(|v| v.to_str()),
-            Some("callsite")
-        );
-    });
+    let record = events[0].record.as_record();
+    assert_eq!(
+        record.attributes().get("request").and_then(Value::to_str),
+        Some("callsite")
+    );
 }
 
 #[test]
@@ -270,7 +270,7 @@ impl Filter for SampledDebugPromoter {
         let record_sampled = record
             .attributes()
             .get("sampled")
-            .and_then(|v| v.to_bool())
+            .and_then(Value::to_bool)
             .unwrap_or(false);
         let mut ctx_sampled = false;
         let _ = ctx.visit(&mut |k: Key, v: Value| {
@@ -504,7 +504,7 @@ impl Layout for PrefixLayout {
             buf,
             "{}:{}",
             self.0,
-            record.message().unwrap_or(format_args!(""))
+            record.message().unwrap_or(Message::static_str(""))
         )
         .unwrap();
         ctx.visit(&mut |k: Key, v: Value| {

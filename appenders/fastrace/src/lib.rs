@@ -72,6 +72,7 @@ use logforth_core::error::Error;
 use logforth_core::kv::Key;
 use logforth_core::kv::Value;
 use logforth_core::kv::ValueView;
+use logforth_core::record::Message;
 use logforth_core::record::Record;
 
 /// An appender that records log events on the active local [`fastrace`] span.
@@ -101,13 +102,10 @@ impl Append for FastraceEvent {
             return Ok(());
         }
 
-        let message = match record.message() {
-            Some(message) => match message.as_str() {
-                Some(s) => Cow::Borrowed(s),
-                None => Cow::Owned(message.to_string()),
-            },
-            None => Cow::Borrowed(""),
-        };
+        let message = record
+            .message()
+            .map(Message::to_cow)
+            .unwrap_or(Cow::Borrowed(""));
 
         let mut properties = Vec::with_capacity(1 + record.attributes().len());
         properties.push((Cow::Borrowed("level"), Cow::Borrowed(record.level().name())));

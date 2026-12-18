@@ -117,7 +117,7 @@ pub use self::posix::PosixSyslogBuilder;
 
 fn format_message<'a>(
     layout: Option<&dyn Layout>,
-    record: &Record<'_>,
+    record: &Record<'a>,
     ctx: &dyn Context,
     buf: &'a mut Vec<u8>,
 ) -> Result<&'a [u8], Error> {

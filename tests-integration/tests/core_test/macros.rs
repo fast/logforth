@@ -98,38 +98,32 @@ fn all_macro_levels_and_argument_forms_capture_callsite_location_and_fields() {
     let events = sink.events();
     assert_eq!(events.len(), 7);
 
-    events[0].record.with(|r| {
-        assert_eq!(r.level(), Level::Trace);
-        assert_eq!(r.message().unwrap().to_string(), "trace 1");
-        assert_eq!(r.module_path_static(), Some(module_path!()));
-        assert_eq!(r.file_static(), Some(file!()));
-        assert_eq!(r.line(), Some(expected_line));
-        assert!(r.column().is_some());
-        assert!(r.attributes().is_empty());
-    });
+    let r = events[0].record.as_record();
+    assert_eq!(r.level(), Level::Trace);
+    assert_eq!(r.message().unwrap().to_string(), "trace 1");
+    assert_eq!(r.module_path_static(), Some(module_path!()));
+    assert_eq!(r.file_static(), Some(file!()));
+    assert_eq!(r.line(), Some(expected_line));
+    assert!(r.column().is_some());
+    assert!(r.attributes().is_empty());
 
-    assert_eq!(events[2].message_static, None);
-    events[2].record.with(|r| {
-        assert_eq!(r.level(), Level::Info);
-        assert!(r.message().is_none());
-        let (k, v) = r.attributes().iter().next().unwrap();
-        assert_eq!(k.to_static_str(), Some("id"));
-        assert_eq!(v.to_i64(), Some(20));
-    });
+    let r = events[2].record.as_record();
+    assert_eq!(r.level(), Level::Info);
+    assert!(r.message().is_none());
+    let (k, v) = r.attributes().iter().next().unwrap();
+    assert_eq!(k.to_static_str(), Some("id"));
+    assert_eq!(v.to_i64(), Some(20));
 
-    assert_eq!(events[3].message_static, Some(""));
-    events[3].record.with(|r| assert!(r.message().is_some()));
+    assert_eq!(events[3].record.as_record().message_static(), Some(""));
 
-    events[5].record.with(|r| {
-        assert_eq!(r.level(), Level::Fatal);
-        assert_eq!(r.message().unwrap().to_string(), "fatal event");
-        assert_eq!(r.attributes().get("fatal").unwrap().to_bool(), Some(true));
-    });
+    let r = events[5].record.as_record();
+    assert_eq!(r.level(), Level::Fatal);
+    assert_eq!(r.message().unwrap().to_string(), "fatal event");
+    assert_eq!(r.attributes().get("fatal").unwrap().to_bool(), Some(true));
 
-    events[6].record.with(|r| {
-        assert_eq!(r.level(), Level::Info3);
-        assert_eq!(r.attributes().get("custom").unwrap().to_i64(), Some(3));
-    });
+    let r = events[6].record.as_record();
+    assert_eq!(r.level(), Level::Info3);
+    assert_eq!(r.attributes().get("custom").unwrap().to_i64(), Some(3));
 }
 
 #[test]
@@ -158,26 +152,26 @@ fn macro_captures_string_provenance_and_mixed_expressions() {
         ]
     );
 
-    sink.events()[0].record.with(|r| {
-        let fields = r.attributes();
-        for (key, expected) in [("literal", "lit"), ("raw", "raw"), ("constant", CONST_STR)] {
-            assert_eq!(fields.get(key).unwrap().to_static_str(), Some(expected));
-        }
-        let local = fields.get("borrowed").unwrap();
-        assert_eq!(local.to_str(), Some("local"));
-        assert_eq!(local.to_static_str(), None);
-        for (key, expected) in [
-            ("neg", -5),
-            ("neg_sum", -6),
-            ("minus_one", -1),
-            ("min_i8", -128),
-            ("block", 3),
-        ] {
-            assert_eq!(fields.get(key).unwrap().to_i64(), Some(expected));
-        }
-        assert_eq!(fields.get("bytes").unwrap().to_bytes(), Some(&b"hi"[..]));
-        assert_eq!(fields.get("bool").unwrap().to_bool(), Some(true));
-    });
+    let events = sink.events();
+    let r = events[0].record.as_record();
+    let fields = r.attributes();
+    for (key, expected) in [("literal", "lit"), ("raw", "raw"), ("constant", CONST_STR)] {
+        assert_eq!(fields.get(key).unwrap().to_static_str(), Some(expected));
+    }
+    let local = fields.get("borrowed").unwrap();
+    assert_eq!(local.to_str(), Some("local"));
+    assert_eq!(local.to_static_str(), None);
+    for (key, expected) in [
+        ("neg", -5),
+        ("neg_sum", -6),
+        ("minus_one", -1),
+        ("min_i8", -128),
+        ("block", 3),
+    ] {
+        assert_eq!(fields.get(key).unwrap().to_i64(), Some(expected));
+    }
+    assert_eq!(fields.get("bytes").unwrap().to_bytes(), Some(&b"hi"[..]));
+    assert_eq!(fields.get("bool").unwrap().to_bool(), Some(true));
 }
 
 #[test]
@@ -198,12 +192,12 @@ fn macro_borrows_mutable_references_during_capture() {
         *v += 1;
     }
 
-    sink.events()[0].record.with(|r| {
-        let kvs = r.attributes();
-        assert_eq!(kvs.get("count").unwrap().to_u64(), Some(7));
-        assert_eq!(kvs.get("label").unwrap().to_str(), Some("before"));
-        assert_eq!(kvs.get("optional").unwrap().to_u64(), Some(11));
-    });
+    let events = sink.events();
+    let r = events[0].record.as_record();
+    let kvs = r.attributes();
+    assert_eq!(kvs.get("count").unwrap().to_u64(), Some(7));
+    assert_eq!(kvs.get("label").unwrap().to_str(), Some("before"));
+    assert_eq!(kvs.get("optional").unwrap().to_u64(), Some(11));
 }
 
 #[test]
@@ -345,27 +339,25 @@ fn macro_borrows_non_copy_locals_releases_level_guards_and_respects_hygiene() {
 
     let events = sink.events();
     assert_eq!(events.len(), 3);
-    events[0].record.with(|r| {
-        assert_eq!(r.message().unwrap().to_string(), "9 owned unlocked=true");
-        let kvs = r.attributes();
-        assert_eq!(kvs.get("owned_str").unwrap().to_str(), Some("owned"));
-        assert_eq!(kvs.get("cow_bytes").unwrap().to_bytes(), Some(&b"cb"[..]));
-        assert_eq!(kvs.get("port_nz").unwrap().to_u64(), Some(8443));
-        assert_eq!(kvs.get("custom").unwrap().to_str(), Some("custom"));
-        assert_eq!(kvs.get("custom_copy").unwrap().to_u64(), Some(42));
-        assert_eq!(kvs.get("opt_string").unwrap().to_str(), Some("opt_str"));
-        assert!(kvs.get("none_str").unwrap().is_none());
-        assert_eq!(
-            kvs.get("static_val").unwrap().to_static_str(),
-            Some("static_provenance")
-        );
-        assert_eq!(kvs.get("display_err").unwrap().to_string(), "boom");
-    });
-    events[2].record.with(|r| {
-        assert_eq!(r.message().unwrap().to_string(), "no prelude kv");
-        assert_eq!(r.attributes().get("k").unwrap().to_i64(), Some(1));
-        assert_eq!(r.attributes().get("s").unwrap().to_str(), Some("ok"));
-    });
+    let r = events[0].record.as_record();
+    assert_eq!(r.message().unwrap().to_string(), "9 owned unlocked=true");
+    let kvs = r.attributes();
+    assert_eq!(kvs.get("owned_str").unwrap().to_str(), Some("owned"));
+    assert_eq!(kvs.get("cow_bytes").unwrap().to_bytes(), Some(&b"cb"[..]));
+    assert_eq!(kvs.get("port_nz").unwrap().to_u64(), Some(8443));
+    assert_eq!(kvs.get("custom").unwrap().to_str(), Some("custom"));
+    assert_eq!(kvs.get("custom_copy").unwrap().to_u64(), Some(42));
+    assert_eq!(kvs.get("opt_string").unwrap().to_str(), Some("opt_str"));
+    assert!(kvs.get("none_str").unwrap().is_none());
+    assert_eq!(
+        kvs.get("static_val").unwrap().to_static_str(),
+        Some("static_provenance")
+    );
+    assert_eq!(kvs.get("display_err").unwrap().to_string(), "boom");
+    let r = events[2].record.as_record();
+    assert_eq!(r.message().unwrap().to_string(), "no prelude kv");
+    assert_eq!(r.attributes().get("k").unwrap().to_i64(), Some(1));
+    assert_eq!(r.attributes().get("s").unwrap().to_str(), Some("ok"));
 }
 
 #[test]
@@ -383,16 +375,14 @@ fn macro_releases_logger_guard_after_cloning_and_accepts_a_direct_guard() {
     logforth_core::info!(mutex_logger.lock().unwrap(), "direct guard");
 
     let events = sink.events();
-    events[0].record.with(|r| {
-        assert_eq!(
-            r.attributes().get("unlocked").unwrap().to_bool(),
-            Some(true)
-        );
-        assert_eq!(r.message().unwrap().to_string(), "unlocked=true");
-    });
-    events[1].record.with(|r| {
-        assert_eq!(r.message().unwrap().to_string(), "direct guard");
-    });
+    let r = events[0].record.as_record();
+    assert_eq!(
+        r.attributes().get("unlocked").unwrap().to_bool(),
+        Some(true)
+    );
+    assert_eq!(r.message().unwrap().to_string(), "unlocked=true");
+    let r = events[1].record.as_record();
+    assert_eq!(r.message().unwrap().to_string(), "direct guard");
 }
 
 #[test]
@@ -417,14 +407,14 @@ fn macro_accepts_non_sync_and_non_send_kv_adapters() {
         ]
     );
 
-    sink.events()[0].record.with(|r| {
-        let fields = r.attributes();
-        assert_eq!(fields.get("user").unwrap().to_str(), Some("user-42"));
-        assert_eq!(fields.get("error").unwrap().to_str(), Some("oops"));
-        assert_eq!(fields.get("name").unwrap().to_str(), Some("\"local\""));
-        assert_eq!(fields.get("length").unwrap().to_u64(), Some(5));
-        assert_eq!(fields.get("count").unwrap().to_u64(), Some(7));
-    });
+    let events = sink.events();
+    let r = events[0].record.as_record();
+    let fields = r.attributes();
+    assert_eq!(fields.get("user").unwrap().to_str(), Some("user-42"));
+    assert_eq!(fields.get("error").unwrap().to_str(), Some("oops"));
+    assert_eq!(fields.get("name").unwrap().to_str(), Some("\"local\""));
+    assert_eq!(fields.get("length").unwrap().to_u64(), Some(5));
+    assert_eq!(fields.get("count").unwrap().to_u64(), Some(7));
 }
 
 #[test]
@@ -473,19 +463,15 @@ fn async_logging_remains_send_when_no_field_is_held_across_await() {
 
     let events = sink.events();
     assert_eq!(events.len(), 4);
-    events[0].record.with(|r| {
-        assert_eq!(r.message().unwrap().to_string(), "unlocked=true");
-        assert_eq!(r.attributes().get("count").unwrap().to_u64(), Some(5));
-        assert_eq!(r.attributes().get("step").unwrap().to_str(), Some("one"));
-        assert_eq!(r.attributes().get("err").unwrap().to_string(), "async_err");
-    });
-    events[1].record.with(|r| {
-        assert_eq!(r.message().unwrap().to_string(), "completed ok");
-    });
-    events[2].record.with(|r| {
-        assert_eq!(r.attributes().get("next").unwrap().to_u64(), Some(2));
-    });
-    events[3].record.with(|r| {
-        assert_eq!(r.message().unwrap().to_string(), "completed ok");
-    });
+    let r = events[0].record.as_record();
+    assert_eq!(r.message().unwrap().to_string(), "unlocked=true");
+    assert_eq!(r.attributes().get("count").unwrap().to_u64(), Some(5));
+    assert_eq!(r.attributes().get("step").unwrap().to_str(), Some("one"));
+    assert_eq!(r.attributes().get("err").unwrap().to_string(), "async_err");
+    let r = events[1].record.as_record();
+    assert_eq!(r.message().unwrap().to_string(), "completed ok");
+    let r = events[2].record.as_record();
+    assert_eq!(r.attributes().get("next").unwrap().to_u64(), Some(2));
+    let r = events[3].record.as_record();
+    assert_eq!(r.message().unwrap().to_string(), "completed ok");
 }
