@@ -84,9 +84,9 @@ use serde::ser::SerializeMap;
 ///
 /// # Structured Fields
 ///
-/// [`Record::attributes`] are serialized under `attributes`, and
-/// [`Context`] entries are serialized under `context`. Each object is omitted when empty,
-/// keeping user keys separate from top-level fields.
+/// [`Record::attributes`] are serialized under `attributes`, and [`Context`] entries are
+/// serialized under `context`. Each object is omitted when empty, keeping user keys
+/// separate from top-level fields.
 ///
 /// Each object keeps the last occurrence of each key at its original position. For example,
 /// `x=1, y=2, x=3` produces `{"y":2,"x":3}`. This applies independently to `attributes`,
