@@ -90,6 +90,17 @@ use logforth_logfmt::Encoder;
 ///   emitted unquoted except for the literal string `"null"`.
 /// - `module` and `position` are omitted automatically when unset on [`Record`].
 ///
+/// # Field order and repeated keys
+///
+/// The layout writes the built-in fields first, then [`Context`] entries in visit order,
+/// then [`Record::attributes`] in insertion order. It emits every pair, including repeated
+/// keys. For example, a context field `tenant=default` and an attribute `tenant=acme` produce
+/// `tenant=default tenant=acme`. A reader may keep the first value, the last value, or both.
+///
+/// Choose keys that stay distinct after encoding and avoid the built-in names `timestamp`,
+/// `level`, `module`, `position`, and `message`. For example, `le vel` encodes as `level`.
+/// Use a custom [`Layout`] if the output must contain unique keys.
+///
 /// # Timestamps
 ///
 /// [`LogfmtLayout::precision`] defaults to `6` for microseconds, and [`LogfmtLayout::timezone`]

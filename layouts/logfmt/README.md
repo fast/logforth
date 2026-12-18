@@ -48,6 +48,12 @@ timestamp=2025-03-31T21:04:28.991239+08:00 level=INFO module=app::http position=
 
 [`TimeZone`]: https://docs.rs/jiff/1.1.0/jiff/tz/struct.TimeZone.html
 
+## Field order and repeated keys
+
+`LogfmtLayout` writes the built-in fields first, then context entries in visit order, then record attributes in insertion order. It emits every pair. For example, if the context sets `tenant=default` and a record sets `tenant=acme`, the line contains `tenant=default tenant=acme`. Readers may keep the first value, the last value, or both.
+
+Use distinct keys across sources and avoid the built-in names `timestamp`, `level`, `module`, `position`, and `message`. Key encoding removes whitespace, control characters, `=`, and `"`, so even `le vel` collides with `level`. Use a custom `Layout` if your output requires unique keys.
+
 ## Documentation
 
 - [Rust API documentation](https://docs.rs/logforth-layout-logfmt/0.7.0/logforth_layout_logfmt/)
