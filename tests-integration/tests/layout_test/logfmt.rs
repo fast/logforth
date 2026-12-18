@@ -23,6 +23,7 @@ use logforth::layout::logfmt::LogfmtLayout;
 use logforth::layout::logfmt::jiff::tz;
 use logforth::layout::logfmt::jiff::tz::TimeZone;
 use logforth::record::Level;
+use logforth::record::Message;
 use logforth::record::RecordBuilder;
 use tests_integration::FailingContext;
 use tests_integration::format_record;
@@ -36,7 +37,7 @@ fn logfmt_layout_formats_timestamps_precisions_and_location_omission() {
         .file_static("src/server/http.rs")
         .line(Some(42))
         .column(Some(7))
-        .message(format_args!("ready"))
+        .message(Message::static_str("ready"))
         .build();
 
     let offset_utc = LogfmtLayout::new().timezone(TimeZone::UTC);
@@ -82,7 +83,7 @@ fn logfmt_layout_formats_timestamps_precisions_and_location_omission() {
         format_record(&zulu, &bare, &()),
         "timestamp=2023-11-14T22:13:20.123456Z level=INFO",
     );
-    let empty = bare.to_builder().message(format_args!("")).build();
+    let empty = bare.to_builder().message(Message::static_str("")).build();
     assert_eq!(
         format_record(&zulu, &empty, &()),
         "timestamp=2023-11-14T22:13:20.123456Z level=INFO message=",
@@ -122,7 +123,7 @@ fn logfmt_layout_maps_record_values_and_context() {
             .file_static("src/my worker.rs")
             .line(Some(99))
             .attributes(kvs.as_slice())
-            .message(format_args!("failed"))
+            .message(Message::static_str("failed"))
             .build(),
         &ctx,
     );
@@ -144,7 +145,7 @@ fn logfmt_layout_rejects_empty_keys_and_surfaces_timestamp_and_context_errors() 
     let kvs = [(Key::new(" = "), Value::u64(1))];
     let record = RecordBuilder::new(ts)
         .attributes(kvs.as_slice())
-        .message(format_args!("msg"))
+        .message(Message::static_str("msg"))
         .build();
     assert!(layout.format(&record, &(), &mut buf).is_err());
     assert!(buf.starts_with(b"untouched"));
@@ -152,13 +153,15 @@ fn logfmt_layout_rejects_empty_keys_and_surfaces_timestamp_and_context_errors() 
 
     let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);
     let bad_ts_record = RecordBuilder::new(out_of_range)
-        .message(format_args!("overflow"))
+        .message(Message::static_str("overflow"))
         .build();
     assert!(layout.format(&bad_ts_record, &(), &mut buf).is_err());
     assert!(buf.starts_with(b"untouched"));
     buf.truncate(b"untouched".len());
 
-    let valid_record = RecordBuilder::new(ts).message(format_args!("ok")).build();
+    let valid_record = RecordBuilder::new(ts)
+        .message(Message::static_str("ok"))
+        .build();
     assert!(
         layout
             .format(

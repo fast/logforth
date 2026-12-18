@@ -24,6 +24,7 @@ use logforth::layout::text::anstyle::AnsiColor;
 use logforth::layout::text::jiff::tz;
 use logforth::layout::text::jiff::tz::TimeZone;
 use logforth::record::Level;
+use logforth::record::Message;
 use logforth::record::RecordBuilder;
 use tests_integration::FailingContext;
 use tests_integration::format_record;
@@ -36,7 +37,7 @@ fn text_layout_omits_separator_only_for_unset_messages() {
     let ctx = ContextFields::new([("env", "prod")]);
     let empty = "";
     let message = format_args!("{empty}");
-    let present = base.to_builder().message(message).build();
+    let present = base.to_builder().message(Message::from(message)).build();
     for (record, separator) in [(base, ""), (present, " ")] {
         assert_eq!(
             format_record(&no_ts, &record, &()),
@@ -72,7 +73,7 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
         .line(Some(42))
         .column(Some(7))
         .attributes(kvs.as_slice())
-        .message(format_args!("server started"))
+        .message(Message::static_str("server started"))
         .build();
 
     // `timezone(TimeZone::UTC)` emits `+00:00`, whereas `utc()` emits `Z`, and the last call wins.
@@ -146,7 +147,7 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
 
     let unset_location = RecordBuilder::new(ts)
         .level(Level::Info)
-        .message(format_args!("server started"))
+        .message(Message::static_str("server started"))
         .build();
     assert_eq!(
         format_record(&base_offset_utc, &unset_location, &()),
@@ -171,7 +172,9 @@ fn text_layout_colors_levels_by_severity_band() {
         .info_color(AnsiColor::Cyan)
         .debug_color(AnsiColor::Magenta)
         .trace_color(AnsiColor::Blue);
-    let message = RecordBuilder::now().message(format_args!("msg")).build();
+    let message = RecordBuilder::now()
+        .message(Message::static_str("msg"))
+        .build();
     for plain in [&layout, &custom, &custom.clone().color(true).color(false)] {
         assert_eq!(format_record(plain, &message, &()), "  INFO msg");
     }
@@ -199,7 +202,7 @@ fn text_layout_colors_levels_by_severity_band() {
 fn text_layout_surfaces_out_of_range_timestamp_and_context_errors_without_panicking() {
     let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);
     let bad_ts_record = RecordBuilder::new(out_of_range)
-        .message(format_args!("overflow"))
+        .message(Message::static_str("overflow"))
         .build();
 
     let layout = TextLayout::new().timezone(TimeZone::UTC);
@@ -218,7 +221,7 @@ fn text_layout_surfaces_out_of_range_timestamp_and_context_errors_without_panick
     );
 
     let valid_record = RecordBuilder::new(SystemTime::UNIX_EPOCH)
-        .message(format_args!("ok"))
+        .message(Message::static_str("ok"))
         .build();
     let ctx_err = layout
         .format(

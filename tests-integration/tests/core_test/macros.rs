@@ -35,6 +35,7 @@ use logforth_core::kv::LogValue;
 use logforth_core::kv::Value;
 use logforth_core::kv::ValueOwned;
 use logforth_core::record::Level;
+use logforth_core::record::Message;
 use tests_integration::RecordingAppender;
 
 #[no_implicit_prelude]
@@ -114,7 +115,14 @@ fn all_macro_levels_and_argument_forms_capture_callsite_location_and_fields() {
     assert_eq!(k.to_static_str(), Some("id"));
     assert_eq!(v.to_i64(), Some(20));
 
-    assert_eq!(events[3].record.as_record().message_static(), Some(""));
+    assert_eq!(
+        events[3]
+            .record
+            .as_record()
+            .message()
+            .and_then(Message::to_static_str),
+        Some("")
+    );
 
     let r = events[5].record.as_record();
     assert_eq!(r.level(), Level::Fatal);

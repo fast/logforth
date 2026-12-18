@@ -161,7 +161,7 @@ fn journald_maps_severity_bands_and_encodes_envelope_and_multiline_messages() {
         (None, None),
         (Some(Message::static_str("")), Some(b"".as_slice())),
     ] {
-        let record = RecordBuilder::now().optional_message(message).build();
+        let record = RecordBuilder::now().message(message).build();
         appender.append(&record, &()).unwrap();
         let fields = parse_journal_entry(&recv_record_datagram(&listener));
         assert_eq!(find_field(&fields, "MESSAGE"), expected);
@@ -170,7 +170,7 @@ fn journald_maps_severity_bands_and_encodes_envelope_and_multiline_messages() {
     // Bare record without source location or syslog identifier omits optional fields.
     let bare = RecordBuilder::now()
         .level(Level::Info)
-        .message(format_args!("line one\nline two"))
+        .message(Message::static_str("line one\nline two"))
         .build();
     appender.append(&bare, &()).unwrap();
     let bare_fields = parse_journal_entry(&recv_record_datagram(&listener));
@@ -197,7 +197,7 @@ fn journald_maps_severity_bands_and_encodes_envelope_and_multiline_messages() {
                 .file_static("src/engine.rs")
                 .module_path_static("app::engine")
                 .line(Some(128))
-                .message(format_args!("boom {code}"))
+                .message(Message::from(format_args!("boom {code}")))
                 .build(),
             &(),
         )
@@ -231,7 +231,7 @@ fn journald_maps_severity_bands_and_encodes_envelope_and_multiline_messages() {
     ] {
         let rec = RecordBuilder::now()
             .level(level)
-            .message(format_args!("lvl"))
+            .message(Message::static_str("lvl"))
             .build();
         appender.append(&rec, &()).unwrap();
         let parsed = parse_journal_entry(&recv_record_datagram(&listener));
@@ -283,7 +283,7 @@ fn journald_sanitizes_field_names_preserves_binary_bytes_and_emits_multi_value_f
     let record = RecordBuilder::now()
         .level(Level::Info)
         .attributes(&kvs[..])
-        .message(format_args!("structured"))
+        .message(Message::static_str("structured"))
         .build();
     appender.append(&record, &ctx).unwrap();
 

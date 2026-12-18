@@ -44,6 +44,7 @@ use logforth_core::kv::ValueDisplay;
 use logforth_core::kv::ValueOwned;
 use logforth_core::kv::ValueView;
 use logforth_core::record::Level;
+use logforth_core::record::Message;
 use logforth_core::record::Record;
 use logforth_core::record::RecordBuilder;
 use serde::Serialize;
@@ -489,7 +490,7 @@ impl Filter for RejectDrop {
     }
 
     fn filter(&self, record: &Record, _: &dyn Context) -> FilterResult {
-        if record.message_static() == Some("drop") {
+        if record.message().and_then(Message::to_static_str) == Some("drop") {
             FilterResult::Reject
         } else {
             FilterResult::Neutral

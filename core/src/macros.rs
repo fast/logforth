@@ -79,7 +79,7 @@ pub mod __private {
             .line(Some(loc.line))
             .column(Some(loc.column))
             .attributes(kvs)
-            .optional_message(message.map(Message::from))
+            .message(message.map(Message::from))
             .build();
         logger.log(&record);
     }

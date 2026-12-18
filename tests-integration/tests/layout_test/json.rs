@@ -28,6 +28,7 @@ use logforth::layout::json::JsonLayout;
 use logforth::layout::json::jiff::tz;
 use logforth::layout::json::jiff::tz::TimeZone;
 use logforth::record::Level;
+use logforth::record::Message;
 use logforth::record::RecordBuilder;
 use tests_integration::FailingContext;
 use tests_integration::format_record;
@@ -41,7 +42,7 @@ fn json_layout_formats_timestamps_precisions_and_location_omission() {
         .file_static("src/server/http.rs")
         .line(Some(42))
         .column(None)
-        .message(format_args!("ready"))
+        .message(Message::static_str("ready"))
         .build();
 
     let offset_utc = JsonLayout::new().timezone(TimeZone::UTC);
@@ -87,7 +88,7 @@ fn json_layout_formats_timestamps_precisions_and_location_omission() {
         format_record(&zulu, &bare, &()),
         r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO"}"#,
     );
-    let empty = bare.to_builder().message(format_args!("")).build();
+    let empty = bare.to_builder().message(Message::static_str("")).build();
     assert_eq!(
         format_record(&zulu, &empty, &()),
         r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO","message":""}"#,
@@ -125,7 +126,9 @@ fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
             .file_static("src/worker.rs")
             .line(Some(99))
             .attributes(kvs.as_slice())
-            .message(format_args!("handled \"req\" {req_id}\nnext"))
+            .message(Message::from(format_args!(
+                "handled \"req\" {req_id}\nnext"
+            )))
             .build(),
         &ctx,
     );
@@ -159,14 +162,16 @@ fn json_layout_surfaces_errors() {
 
     let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);
     let bad_ts_record = RecordBuilder::new(out_of_range)
-        .message(format_args!("overflow"))
+        .message(Message::static_str("overflow"))
         .build();
     let mut buf = b"untouched".to_vec();
     assert!(layout.format(&bad_ts_record, &(), &mut buf).is_err());
     assert!(buf.starts_with(b"untouched"));
     buf.truncate(b"untouched".len());
 
-    let valid_record = RecordBuilder::new(ts).message(format_args!("ok")).build();
+    let valid_record = RecordBuilder::new(ts)
+        .message(Message::static_str("ok"))
+        .build();
     let ctx_err = layout
         .format(
             &valid_record,

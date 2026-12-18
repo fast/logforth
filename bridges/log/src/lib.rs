@@ -84,6 +84,7 @@ use logforth_core::error::Error;
 use logforth_core::kv::Key;
 use logforth_core::kv::Value;
 use logforth_core::record::Level;
+use logforth_core::record::Message;
 use logforth_core::record::RecordBuilder;
 
 /// Adapter to use a [`Logger`] instance as a `log` crate logger.
@@ -156,7 +157,10 @@ impl LogBridge {
             return;
         }
 
-        let mut builder = RecordBuilder::now().level(level).line(record.line());
+        let mut builder = RecordBuilder::now()
+            .level(level)
+            .line(record.line())
+            .message(Message::from(*record.args()));
 
         let target = record.target();
         builder = if target.is_empty() {
@@ -171,9 +175,6 @@ impl LogBridge {
         } else {
             builder.file(record.file())
         };
-
-        // message
-        builder = builder.message(*record.args());
 
         let collector = kv::KvCollector::collect(record.key_values());
         let owned_keys = collector.owned_keys;

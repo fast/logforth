@@ -142,13 +142,16 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
         .line(Some(77))
         .column(Some(12))
         .attributes(kvs.as_slice())
-        .message(format_args!("static message"))
+        .message(Message::from(format_args!("static message")))
         .build();
 
     assert_eq!(static_record.module_path_static(), Some("app::net"));
     assert_eq!(static_record.file_static(), Some("src/net/listener.rs"));
     assert_eq!(static_record.filename(), Some("listener.rs"));
-    assert_eq!(static_record.message_static(), Some("static message"));
+    assert_eq!(
+        static_record.message().and_then(Message::to_static_str),
+        Some("static message")
+    );
 
     let expected_snapshot = snapshot_record(&static_record);
     let owned = static_record.to_owned();
@@ -167,7 +170,10 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
             .to_static_str(),
         None
     );
-    assert_eq!(reprojected.message_static(), Some("static message"));
+    assert_eq!(
+        reprojected.message().and_then(Message::to_static_str),
+        Some("static message")
+    );
     assert_eq!(
         reprojected.message().unwrap().as_str(),
         Some("static message")
@@ -180,14 +186,14 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
     let check_rebuilt = |rebuilt: &Record<'_>| {
         assert_eq!(rebuilt.module_path_static(), None);
         assert_eq!(rebuilt.file_static(), None);
-        assert_eq!(rebuilt.message_static(), None);
+        assert_eq!(rebuilt.message().and_then(Message::to_static_str), None);
 
         let rebuilt_snapshot = snapshot_record(rebuilt);
         let owned = rebuilt.to_owned();
         let reprojected = owned.as_record();
         assert_eq!(reprojected.module_path_static(), None);
         assert_eq!(reprojected.file_static(), None);
-        assert_eq!(reprojected.message_static(), None);
+        assert_eq!(reprojected.message().and_then(Message::to_static_str), None);
         assert_eq!(
             reprojected.message().unwrap().as_str(),
             Some("bound to 127.0.0.1")
@@ -201,7 +207,7 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
             .file(Some(&dynamic_file))
             .line(None)
             .column(None)
-            .message(format_args!("bound to {dynamic_host}"))
+            .message(Message::from(format_args!("bound to {dynamic_host}")))
             .build(),
     );
 
@@ -210,7 +216,7 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
         let temp = static_record
             .to_builder()
             .file(Some(&dynamic_file))
-            .message(format_args!(""))
+            .message(Message::static_str(""))
             .build();
         (temp.filename(), temp.attributes())
     };
@@ -221,7 +227,10 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
     let default_record = RecordBuilder::now().build();
     assert_eq!(default_record.filename(), None);
     assert!(default_record.message().is_none());
-    assert_eq!(default_record.message_static(), None);
+    assert_eq!(
+        default_record.message().and_then(Message::to_static_str),
+        None
+    );
     let owned = default_record.to_owned();
     let reprojected = owned.as_record();
     assert!(reprojected.filename().is_none());
@@ -237,9 +246,9 @@ fn inspecting_a_message_defers_formatting_until_capture() {
     let phase = Cell::new("queued");
     let current = kv::lazy(|| phase.get());
     let args = format_args!("job {current}");
-    let record = RecordBuilder::now().message(args).build();
+    let record = RecordBuilder::now().message(Message::from(args)).build();
     assert_eq!(record.message().unwrap().as_str(), None);
-    assert_eq!(record.message_static(), None);
+    assert_eq!(record.message().and_then(Message::to_static_str), None);
 
     phase.set("running");
     let snapshot = record.to_owned();
@@ -254,26 +263,17 @@ fn forwarded_messages_preserve_borrows_until_the_snapshot() {
         .message(Message::static_str("ready"))
         .build();
     let text = String::from("worker started");
-    let borrowed = RecordBuilder::now().message(text.as_str()).build();
-    let forwarded = base
-        .to_builder()
-        .optional_message(borrowed.message())
-        .build();
+    let borrowed = RecordBuilder::now().message(Message::str(&text)).build();
+    let forwarded = base.to_builder().message(borrowed.message()).build();
     assert_eq!(forwarded.message().unwrap().as_str(), Some(text.as_str()));
-    assert_eq!(forwarded.message_static(), None);
+    assert_eq!(forwarded.message().and_then(Message::to_static_str), None);
 
     let snapshot = forwarded.to_owned();
     drop(text);
     let message = snapshot.as_record().message().unwrap();
     assert_eq!(message.as_str(), Some("worker started"));
     assert_eq!(message.to_static_str(), None);
-    assert!(
-        base.to_builder()
-            .optional_message(None)
-            .build()
-            .message()
-            .is_none()
-    );
+    assert!(base.to_builder().message(None).build().message().is_none());
 }
 
 #[test]
@@ -304,7 +304,7 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
             .line(Some(42))
             .column(Some(7))
             .attributes(kvs.as_slice())
-            .message(format_args!("listening on {host}"))
+            .message(Message::from(format_args!("listening on {host}")))
             .build(),
     );
 
@@ -315,7 +315,7 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
     let base = RecordBuilder::new(SystemTime::UNIX_EPOCH).build();
     let empty = "";
     let message = format_args!("{empty}");
-    let present = base.to_builder().message(message).build();
+    let present = base.to_builder().message(Message::from(message)).build();
     assert_eq!(
         present.to_owned().as_record().message().unwrap().as_str(),
         Some("")
@@ -342,7 +342,7 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
     // location metadata is omitted cleanly without `: :0` placeholders.
     let pre_epoch = RecordBuilder::new(SystemTime::UNIX_EPOCH - Duration::from_micros(42))
         .level(Level::Error)
-        .message(format_args!("clock skew"))
+        .message(Message::static_str("clock skew"))
         .build();
     let mut pre_epoch_buf = Vec::new();
     layout
@@ -393,13 +393,13 @@ fn testing_appender_handles_lossy_utf8_and_propagates_layout_errors() {
     logger.log(
         &RecordBuilder::now()
             .level(Level::Info)
-            .message(format_args!("captured-by-test-harness"))
+            .message(Message::static_str("captured-by-test-harness"))
             .build(),
     );
     logger.log(
         &RecordBuilder::now()
             .level(Level::Error)
-            .message(format_args!("triggers-layout-error"))
+            .message(Message::static_str("triggers-layout-error"))
             .build(),
     );
 

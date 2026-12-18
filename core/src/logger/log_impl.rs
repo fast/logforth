@@ -85,14 +85,9 @@ impl Logger {
     ///
     /// ```
     /// use logforth_core::Logger;
-    /// use logforth_core::record::RecordBuilder;
     ///
     /// const NOOP: Logger = Logger::noop();
-    /// NOOP.log(
-    ///     &RecordBuilder::now()
-    ///         .message(format_args!("ignored"))
-    ///         .build(),
-    /// );
+    /// logforth_core::info!(NOOP, "ignored");
     /// ```
     pub const fn noop() -> Self {
         Self { state: None }

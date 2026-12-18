@@ -57,7 +57,7 @@ fn noop_and_empty_loggers_do_not_dispatch_records() {
 
     let record = RecordBuilder::now()
         .level(Level::Fatal4)
-        .message(format_args!("ignored"))
+        .message(Message::static_str("ignored"))
         .build();
 
     for logger in [
@@ -93,11 +93,11 @@ fn logger_level_mask_intersects_pipeline_filters_and_appenders() {
 
     let debug = RecordBuilder::now()
         .level(Level::Debug)
-        .message(format_args!("rejected-debug"))
+        .message(Message::static_str("rejected-debug"))
         .build();
     let error = RecordBuilder::now()
         .level(Level::Error)
-        .message(format_args!("accepted-error"))
+        .message(Message::static_str("accepted-error"))
         .build();
     logger.log(&debug);
     logger.log(&error);
@@ -191,19 +191,19 @@ fn builder_method_order_is_commutative_while_preserving_chain_order() {
     logger.log(
         &RecordBuilder::now()
             .level(Level::Debug)
-            .message(format_args!("dropped-debug"))
+            .message(Message::static_str("dropped-debug"))
             .build(),
     );
     logger.log(
         &RecordBuilder::now()
             .level(Level::Warn)
-            .message(format_args!("dropped-warn"))
+            .message(Message::static_str("dropped-warn"))
             .build(),
     );
     logger.log(
         &RecordBuilder::now()
             .level(Level::Info)
-            .message(format_args!("accepted-info"))
+            .message(Message::static_str("accepted-info"))
             .build(),
     );
 
@@ -385,7 +385,7 @@ fn level_bitmask_prunes_disabled_calls_while_promotion_filters_override_downstre
         logger.log(
             &RecordBuilder::now()
                 .level(level)
-                .message(format_args!("{msg}"))
+                .message(Message::str(msg))
                 .build(),
         );
     }
@@ -399,7 +399,7 @@ fn level_bitmask_prunes_disabled_calls_while_promotion_filters_override_downstre
         &RecordBuilder::now()
             .level(Level::Debug)
             .attributes(sampled_kv.as_slice())
-            .message(format_args!("sampled-debug"))
+            .message(Message::static_str("sampled-debug"))
             .build(),
     );
     assert_eq!(counting.calls(), 0);
@@ -407,7 +407,7 @@ fn level_bitmask_prunes_disabled_calls_while_promotion_filters_override_downstre
 
     let debug = RecordBuilder::now()
         .level(Level::Debug)
-        .message(format_args!("scoped-debug"))
+        .message(Message::static_str("scoped-debug"))
         .build();
     {
         let _scope = ThreadLocalContext::scope([("sampled", true)]);
@@ -420,13 +420,13 @@ fn level_bitmask_prunes_disabled_calls_while_promotion_filters_override_downstre
     logger.log(
         &RecordBuilder::now()
             .level(Level::Info)
-            .message(format_args!("info-msg"))
+            .message(Message::static_str("info-msg"))
             .build(),
     );
     logger.log(
         &RecordBuilder::now()
             .level(Level::Error)
-            .message(format_args!("error-msg"))
+            .message(Message::static_str("error-msg"))
             .build(),
     );
 
@@ -455,7 +455,7 @@ fn error_routing_isolates_failing_appenders_across_branches() {
         .build();
 
     let record = RecordBuilder::now()
-        .message(format_args!("event-1"))
+        .message(Message::static_str("event-1"))
         .build();
     logger.log(&record);
 
@@ -545,7 +545,7 @@ fn pointer_forwarding_covers_box_arc_and_static_across_all_five_traits() {
         .append(FailingAppender::new("sink error"))
         .build();
     for msg in ["keep", "drop-box"] {
-        box_logger.log(&RecordBuilder::now().message(format_args!("{msg}")).build());
+        box_logger.log(&RecordBuilder::now().message(Message::str(msg)).build());
     }
     assert_eq!(boxed_records.lines(), ["box:keep origin=box"]);
     assert_eq!(errors.errors().len(), 1);
@@ -568,7 +568,7 @@ fn pointer_forwarding_covers_box_arc_and_static_across_all_five_traits() {
         .build();
 
     for msg in ["keep", "drop-arc", "drop-static"] {
-        logger.log(&RecordBuilder::now().message(format_args!("{msg}")).build());
+        logger.log(&RecordBuilder::now().message(Message::str(msg)).build());
     }
 
     assert_eq!(

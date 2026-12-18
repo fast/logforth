@@ -36,6 +36,7 @@ use logforth::error::Error;
 use logforth::filter::LevelFilter;
 use logforth::record::Level;
 use logforth::record::LevelMask;
+use logforth::record::Message;
 use logforth::record::Record;
 use logforth::record::RecordBuilder;
 use tests_integration::FailingAppender;
@@ -76,7 +77,11 @@ fn async_appender_preserves_callsite_context_fans_out_in_order_and_flushes_on_dr
     let events = first_sink.events();
     assert_eq!(events.len(), 2);
     assert_eq!(
-        events[0].record.as_record().message_static(),
+        events[0]
+            .record
+            .as_record()
+            .message()
+            .and_then(Message::to_static_str),
         Some("accepted connection")
     );
     assert_eq!(
@@ -240,9 +245,7 @@ fn async_appender_drains_all_accepted_records_during_concurrent_shutdown() {
 
 fn append_message(appender: &Async, message: &str) -> Result<(), Error> {
     appender.append(
-        &RecordBuilder::now()
-            .message(format_args!("{message}"))
-            .build(),
+        &RecordBuilder::now().message(Message::str(message)).build(),
         &(),
     )
 }
@@ -374,7 +377,9 @@ fn async_appender_isolates_worker_errors_and_panics_and_surfaces_callsite_contex
     assert!(
         async_append
             .append(
-                &RecordBuilder::now().message(format_args!("skip")).build(),
+                &RecordBuilder::now()
+                    .message(Message::static_str("skip"))
+                    .build(),
                 &FailingContext::new("callsite context failure"),
             )
             .is_err()
