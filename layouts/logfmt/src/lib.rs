@@ -95,7 +95,11 @@ use logforth_logfmt::Encoder;
 /// The layout writes the built-in fields first, then [`Context`] entries in visit order,
 /// then [`Record::attributes`] in insertion order. It emits every pair, including repeated
 /// keys. For example, a context field `tenant=default` and an attribute `tenant=acme` produce
-/// `tenant=default tenant=acme`. A reader may keep the first value, the last value, or both.
+/// `tenant=default tenant=acme`.
+///
+/// Handling of repeated keys is implementation-dependent. Logforth's
+/// [`Decoder`][logforth_logfmt::Decoder] yields both pairs in order. Other readers may keep
+/// only the first or last value.
 ///
 /// Choose keys that stay distinct after encoding and avoid the built-in names `timestamp`,
 /// `level`, `module`, `position`, and `message`. For example, `le vel` encodes as `level`.
