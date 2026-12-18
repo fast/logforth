@@ -59,6 +59,7 @@ use logforth_core::kv::Fields;
 use logforth_core::kv::Key;
 use logforth_core::kv::Value;
 use logforth_core::layout::Layout;
+use logforth_core::record::Message;
 use logforth_core::record::Record;
 use serde::Serialize;
 
@@ -209,7 +210,7 @@ struct RecordLine<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     column: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    message: Option<std::fmt::Arguments<'a>>,
+    message: Option<Message<'a>>,
     #[serde(skip_serializing_if = "Fields::is_empty")]
     attributes: Fields<'a>,
 }

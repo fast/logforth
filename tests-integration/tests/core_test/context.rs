@@ -29,6 +29,7 @@ use logforth_core::error::Error;
 use logforth_core::kv::Key;
 use logforth_core::kv::Value;
 use logforth_core::kv::Visitor;
+use logforth_core::record::Message;
 use logforth_core::record::Record;
 use logforth_core::record::RecordBuilder;
 use tests_integration::FailingContext;
@@ -69,7 +70,10 @@ struct ScopedDecorator<A> {
 impl<A: Append> Append for ScopedDecorator<A> {
     fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
         let dynamic_key = String::from("request_id");
-        let dynamic_val = format!("req-{}", record.message().unwrap_or(format_args!("")));
+        let dynamic_val = format!(
+            "req-{}",
+            record.message().unwrap_or(Message::static_str(""))
+        );
         let extra = ScopedContext {
             key: &dynamic_key,
             value: &dynamic_val,

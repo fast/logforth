@@ -87,13 +87,12 @@ fn async_promotion_preserves_thread_and_task_local_context_and_serde_kv() {
         ("task".to_owned(), "query".to_owned()),
     ];
     assert_eq!(events[0].context, context);
-    events[0].record.with(|record| {
-        assert_eq!(record.message().unwrap().to_string(), "batch 3");
-        let fields = record.attributes();
-        assert_eq!(fields.get("ready").unwrap().to_bool(), Some(true));
-        let batch = fields.get("batch").unwrap().to_map().unwrap();
-        assert_eq!(batch.get("count").unwrap().to_u64(), Some(3));
-    });
+    let record = events[0].record.as_record();
+    assert_eq!(record.message().unwrap().to_string(), "batch 3");
+    let fields = record.attributes();
+    assert_eq!(fields.get("ready").unwrap().to_bool(), Some(true));
+    let batch = fields.get("batch").unwrap().to_map().unwrap();
+    assert_eq!(batch.get("count").unwrap().to_u64(), Some(3));
 }
 
 #[test]

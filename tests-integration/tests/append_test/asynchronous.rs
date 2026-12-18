@@ -76,6 +76,10 @@ fn async_appender_preserves_callsite_context_fans_out_in_order_and_flushes_on_dr
     let events = first_sink.events();
     assert_eq!(events.len(), 2);
     assert_eq!(
+        events[0].record.as_record().message_static(),
+        Some("accepted connection")
+    );
+    assert_eq!(
         events[0].context,
         vec![
             ("req_id".to_owned(), "req-1".to_owned()),

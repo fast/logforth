@@ -238,11 +238,7 @@ impl Append for OpenTelemetryLog {
                 log_record.set_body(body);
             }
         } else if let Some(message) = record.message() {
-            if let Some(s) = message.as_str() {
-                log_record.set_body(AnyValue::from(s));
-            } else {
-                log_record.set_body(AnyValue::from(message.to_string()));
-            }
+            log_record.set_body(AnyValue::from(message.to_cow()));
         }
 
         let trace_context = extract_trace_context(ctx)?;

@@ -107,12 +107,12 @@ fn bridge_maps_target_to_module_path_and_preserves_file_and_line() {
             .target(&target)
             .build(),
     );
-    appender.events()[0].record.with(|r| {
-        assert_eq!(r.module_path_static(), Some("app"));
-        assert_eq!(r.file_static(), Some("src/main.rs"));
-        assert_eq!(r.line(), Some(42));
-        assert!(r.attributes().is_empty());
-    });
+    let events = appender.events();
+    let r = events[0].record.as_record();
+    assert_eq!(r.module_path_static(), Some("app"));
+    assert_eq!(r.file_static(), Some("src/main.rs"));
+    assert_eq!(r.line(), Some(42));
+    assert!(r.attributes().is_empty());
 
     let module = String::from("my_app::query");
     let file = String::from("src/query.rs");
@@ -141,20 +141,19 @@ fn bridge_maps_target_to_module_path_and_preserves_file_and_line() {
         bridge.log(&record.build());
         let events = appender.events();
         assert_eq!(events.len(), before + 1);
-        events[before].record.with(|r| {
-            assert_eq!(r.module_path(), expected_target);
-            assert_eq!(r.module_path_static(), None);
-            assert_eq!(r.file(), Some(file.as_str()));
-            assert_eq!(r.file_static(), None);
-            assert_eq!(r.line(), Some(8));
-            let mut pairs = r.attributes().iter().map(|(k, v)| (k.as_str(), v.to_str()));
-            if extra {
-                for (key, value) in fields {
-                    assert_eq!(pairs.next(), Some((key, Some(value))));
-                }
+        let r = events[before].record.as_record();
+        assert_eq!(r.module_path(), expected_target);
+        assert_eq!(r.module_path_static(), None);
+        assert_eq!(r.file(), Some(file.as_str()));
+        assert_eq!(r.file_static(), None);
+        assert_eq!(r.line(), Some(8));
+        let mut pairs = r.attributes().iter().map(|(k, v)| (k.as_str(), v.to_str()));
+        if extra {
+            for (key, value) in fields {
+                assert_eq!(pairs.next(), Some((key, Some(value))));
             }
-            assert_eq!(pairs.next(), None);
-        });
+        }
+        assert_eq!(pairs.next(), None);
     }
 
     let mut quiet = log::Record::builder();
@@ -171,9 +170,7 @@ fn bridge_maps_target_to_module_path_and_preserves_file_and_line() {
     bridge.log(&quiet.level(log::Level::Warn).build());
     let events = appender.events();
     assert_eq!(events.len(), before + 1);
-    events[before]
-        .record
-        .with(|r| assert_eq!(r.level(), Level::Warn));
+    assert_eq!(events[before].record.as_record().level(), Level::Warn);
 }
 
 #[test]
@@ -227,39 +224,39 @@ fn structured_kv_primitives_borrowed_strings_and_serde_trees() {
             .build(),
     );
 
-    appender.events()[0].record.with(|r| {
-        let fields = r.attributes();
-        let field = |name: &str| fields.get(name).unwrap();
-        assert!(field("null").is_none());
-        assert_eq!(field("flag").to_bool(), Some(true));
-        assert!(matches!(field("unsigned").view(), ValueView::U64(u64::MAX)));
-        assert!(matches!(field("signed").view(), ValueView::I64(-9)));
-        assert_eq!(field("wide_unsigned").to_u128(), Some(u128::MAX));
-        assert_eq!(field("wide_signed").to_i128(), Some(i128::MIN));
-        assert_eq!(field("float").to_f64(), Some(1.25));
-        assert_eq!(field("character").to_char(), Some('界'));
-        assert_eq!(field("borrowed").to_str(), Some("string"));
-        assert_eq!(field("dynamic").to_str(), Some("string value"));
-        let key = |name: &str| {
-            fields
-                .iter()
-                .map(|(k, _)| k)
-                .find(|k| k.as_str() == name)
-                .unwrap()
-        };
-        assert_eq!(key("borrowed").to_static_str(), Some("borrowed"));
-        assert_eq!(key("dynamic").to_static_str(), None);
-        assert_eq!(field("debug").to_str(), Some(r#"["x"]"#));
-        assert_eq!(field("display").to_str(), Some("job 7"));
-        assert_eq!(field("error").to_str(), Some("offline"));
-        let tree = field("tree").to_map().unwrap();
-        assert_eq!(tree.get("bytes").unwrap().to_bytes(), Some(&[0, 255][..]));
-        let groups = tree.get("groups").unwrap().to_map().unwrap();
-        let jobs = groups.get("jobs").unwrap().to_list().unwrap();
-        assert_eq!(jobs.len(), 1);
-        let state = jobs.iter().next().unwrap().to_map().unwrap();
-        assert_eq!(state.get("Ready").unwrap().to_i64(), Some(7));
-    });
+    let events = appender.events();
+    let r = events[0].record.as_record();
+    let fields = r.attributes();
+    let field = |name: &str| fields.get(name).unwrap();
+    assert!(field("null").is_none());
+    assert_eq!(field("flag").to_bool(), Some(true));
+    assert!(matches!(field("unsigned").view(), ValueView::U64(u64::MAX)));
+    assert!(matches!(field("signed").view(), ValueView::I64(-9)));
+    assert_eq!(field("wide_unsigned").to_u128(), Some(u128::MAX));
+    assert_eq!(field("wide_signed").to_i128(), Some(i128::MIN));
+    assert_eq!(field("float").to_f64(), Some(1.25));
+    assert_eq!(field("character").to_char(), Some('界'));
+    assert_eq!(field("borrowed").to_str(), Some("string"));
+    assert_eq!(field("dynamic").to_str(), Some("string value"));
+    let key = |name: &str| {
+        fields
+            .iter()
+            .map(|(k, _)| k)
+            .find(|k| k.as_str() == name)
+            .unwrap()
+    };
+    assert_eq!(key("borrowed").to_static_str(), Some("borrowed"));
+    assert_eq!(key("dynamic").to_static_str(), None);
+    assert_eq!(field("debug").to_str(), Some(r#"["x"]"#));
+    assert_eq!(field("display").to_str(), Some("job 7"));
+    assert_eq!(field("error").to_str(), Some("offline"));
+    let tree = field("tree").to_map().unwrap();
+    assert_eq!(tree.get("bytes").unwrap().to_bytes(), Some(&[0, 255][..]));
+    let groups = tree.get("groups").unwrap().to_map().unwrap();
+    let jobs = groups.get("jobs").unwrap().to_list().unwrap();
+    assert_eq!(jobs.len(), 1);
+    let state = jobs.iter().next().unwrap().to_map().unwrap();
+    assert_eq!(state.get("Ready").unwrap().to_i64(), Some(7));
 }
 
 #[test]
@@ -290,12 +287,12 @@ fn dynamic_key_and_serialized_string_survive_the_source() {
             })
             .build(),
     );
-    appender.events()[0].record.with(|r| {
-        assert_eq!(
-            r.attributes().get("active_job").unwrap().to_str(),
-            Some("job 42")
-        );
-    });
+    let events = appender.events();
+    let r = events[0].record.as_record();
+    assert_eq!(
+        r.attributes().get("active_job").unwrap().to_str(),
+        Some("job 42")
+    );
 }
 
 #[test]
@@ -324,22 +321,22 @@ fn fallible_kv_source_and_failing_serde_never_panic() {
             .key_values(&PartialSource)
             .build(),
     );
-    appender.events()[0].record.with(|r| {
-        let fields = r.attributes();
-        assert_eq!(r.module_path(), Some("audit"));
-        assert_eq!(fields.get("first").unwrap().to_u64(), Some(7));
-    });
+    let events = appender.events();
+    let r = events[0].record.as_record();
+    let fields = r.attributes();
+    assert_eq!(r.module_path(), Some("audit"));
+    assert_eq!(fields.get("first").unwrap().to_u64(), Some(7));
 
     bridge.log(
         &log::Record::builder()
             .key_values(&[("failure", Value::from_serde(&FailingSerialize))])
             .build(),
     );
-    appender.events()[1].record.with(|r| {
-        let failure = r.attributes().get("failure").unwrap().to_str().unwrap();
-        assert!(failure.starts_with("<serde error:"));
-        assert!(failure.contains("cannot serialize"));
-    });
+    let events = appender.events();
+    let r = events[1].record.as_record();
+    let failure = r.attributes().get("failure").unwrap().to_str().unwrap();
+    assert!(failure.starts_with("<serde error:"));
+    assert!(failure.contains("cannot serialize"));
 }
 
 #[test]

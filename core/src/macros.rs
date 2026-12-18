@@ -21,6 +21,7 @@ pub mod __private {
     use crate::kv::LogValue;
     use crate::kv::Value;
     use crate::record::Level;
+    use crate::record::Message;
     use crate::record::RecordBuilder;
 
     #[derive(Debug, Clone, Copy)]
@@ -78,7 +79,7 @@ pub mod __private {
             .line(Some(loc.line))
             .column(Some(loc.column))
             .attributes(kvs)
-            .message(message)
+            .optional_message(message.map(Message::from))
             .build();
         logger.log(&record);
     }

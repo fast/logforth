@@ -23,6 +23,7 @@ use logforth::context::ContextFields;
 use logforth::kv::Key;
 use logforth::kv::Value;
 use logforth::record::Level;
+use logforth::record::Message;
 use logforth::record::RecordBuilder;
 use tempfile::TempDir;
 use tests_integration::RecordingErrorSink;
@@ -156,8 +157,11 @@ fn journald_maps_severity_bands_and_encodes_envelope_and_multiline_messages() {
         .unwrap()
         .with_syslog_identifier("");
 
-    for (message, expected) in [(None, None), (Some(format_args!("")), Some(b"".as_slice()))] {
-        let record = RecordBuilder::now().message(message).build();
+    for (message, expected) in [
+        (None, None),
+        (Some(Message::static_str("")), Some(b"".as_slice())),
+    ] {
+        let record = RecordBuilder::now().optional_message(message).build();
         appender.append(&record, &()).unwrap();
         let fields = parse_journal_entry(&recv_record_datagram(&listener));
         assert_eq!(find_field(&fields, "MESSAGE"), expected);
