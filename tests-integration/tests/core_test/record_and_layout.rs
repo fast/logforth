@@ -56,7 +56,7 @@ fn snapshot_record(record: &Record<'_>) -> RecordSnapshot {
         column: record.column(),
         message: record.message().map(|message| message.to_string()),
         kvs: record
-            .key_values()
+            .attributes()
             .iter()
             .map(|(k, v)| (k.as_str().to_owned(), v.to_string()))
             .collect(),
@@ -138,7 +138,7 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
         .file_static("src/net/listener.rs")
         .line(Some(77))
         .column(Some(12))
-        .key_values(kvs.as_slice())
+        .attributes(kvs.as_slice())
         .message(format_args!("static message"))
         .build();
 
@@ -152,12 +152,12 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
         assert_eq!(reprojected.module_path_static(), Some("app::net"));
         assert_eq!(reprojected.file_static(), Some("src/net/listener.rs"));
         assert_eq!(
-            reprojected.key_values().get("env").unwrap().to_static_str(),
+            reprojected.attributes().get("env").unwrap().to_static_str(),
             Some("prod")
         );
         assert_eq!(
             reprojected
-                .key_values()
+                .attributes()
                 .get("host")
                 .unwrap()
                 .to_static_str(),
@@ -195,14 +195,14 @@ fn record_owned_round_trip_preserves_metadata_provenance_and_structured_fields()
             .build(),
     );
 
-    // `filename` and `key_values` borrow from `'a` rather than from `&Record`.
+    // `filename` and `attributes` borrow from `'a` rather than from `&Record`.
     let (borrowed_filename, borrowed_kvs) = {
         let temp = static_record
             .to_builder()
             .file(Some(&dynamic_file))
             .message(format_args!(""))
             .build();
-        (temp.filename(), temp.key_values())
+        (temp.filename(), temp.attributes())
     };
     assert_eq!(borrowed_filename, Some("worker.rs"));
     assert_eq!(borrowed_kvs.get("port").unwrap().to_u64(), Some(8080));
@@ -249,7 +249,7 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
             .file_static("src/server/http.rs")
             .line(Some(42))
             .column(Some(7))
-            .key_values(kvs.as_slice())
+            .attributes(kvs.as_slice())
             .message(format_args!("listening on {host}"))
             .build(),
     );
@@ -271,7 +271,7 @@ fn plain_text_layout_appends_to_existing_buffer_and_handles_pre_epoch_and_errors
         assert_eq!(buf, expected.as_bytes());
 
         buf.clear();
-        let record = record.to_builder().key_values(&kvs[..1]).build();
+        let record = record.to_builder().attributes(&kvs[..1]).build();
         layout.format(&record, &ctx, &mut buf).unwrap();
         assert_eq!(buf, format!("{expected} port=8080 env=prod").as_bytes());
     }

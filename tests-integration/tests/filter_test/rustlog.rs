@@ -298,7 +298,7 @@ fn prefixes_use_module_path_and_ignore_application_target_fields() {
             let record = RecordBuilder::now()
                 .level(level)
                 .module_path(module)
-                .key_values(&fields)
+                .attributes(&fields)
                 .build();
             assert_eq!(filter.filter(&record, &()), expected);
         }

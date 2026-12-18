@@ -121,7 +121,7 @@ fn logfmt_layout_maps_record_values_and_context() {
             .module_path_static("app::worker")
             .file_static("src/my worker.rs")
             .line(Some(99))
-            .key_values(kvs.as_slice())
+            .attributes(kvs.as_slice())
             .message(format_args!("failed"))
             .build(),
         &ctx,
@@ -143,7 +143,7 @@ fn logfmt_layout_rejects_empty_keys_and_surfaces_timestamp_and_context_errors() 
     let mut buf = b"untouched".to_vec();
     let kvs = [(Key::new(" = "), Value::u64(1))];
     let record = RecordBuilder::new(ts)
-        .key_values(kvs.as_slice())
+        .attributes(kvs.as_slice())
         .message(format_args!("msg"))
         .build();
     assert!(layout.format(&record, &(), &mut buf).is_err());

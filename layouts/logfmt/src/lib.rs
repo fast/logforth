@@ -28,7 +28,7 @@
 //!   [`Record::column`], defaulting an unset line or column to `0` (omitted when the filename is
 //!   unset);
 //! - `message`: [`Record::message`], omitted when `None`;
-//! - [`Context`] entries and [`Record::key_values`].
+//! - [`Context`] entries and [`Record::attributes`].
 //!
 //! [`jiff`] is re-exported at the crate root so callers can configure [`TimeZone`] without adding a
 //! separate dependency.
@@ -99,7 +99,7 @@ use logforth_logfmt::Encoder;
 ///
 /// [`Layout::format`] returns an [`Error`] if [`Record::time`] falls outside [`jiff::Timestamp`]'s
 /// representable range, if a structured key is empty after stripping invalid characters, if a
-/// structured value's formatting implementation fails, or if visiting [`Record::key_values`] or
+/// structured value's formatting implementation fails, or if visiting [`Record::attributes`] or
 /// [`Context`] returns an error.
 ///
 /// # Examples
@@ -225,7 +225,7 @@ impl Layout for LogfmtLayout {
 
         let mut visit = |key: Key, value: Value| encode_kv(&mut enc, key.as_str(), value);
         ctx.visit(&mut visit)?;
-        record.key_values().visit(&mut visit)
+        record.attributes().visit(&mut visit)
     }
 }
 
@@ -239,7 +239,7 @@ fn encode_error(key: &str, err: EncodeError) -> Error {
 fn encode_kv(enc: &mut Encoder<'_>, key: &str, value: Value<'_>) -> Result<(), Error> {
     match value.view() {
         ValueView::None => enc.encode_null(key),
-        ValueView::BorrowedStr(s) | ValueView::StaticStr(s) => enc.encode_str(key, s),
+        ValueView::Str(s) => enc.encode_str(key, s.as_str()),
         ValueView::Char(c) => enc.encode_str(key, c.encode_utf8(&mut [0; 4])),
         other => enc.encode(key, other),
     }

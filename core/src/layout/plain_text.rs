@@ -31,7 +31,7 @@ use crate::record::Record;
 ///
 /// Timestamps are rendered as signed nanoseconds relative to [`SystemTime::UNIX_EPOCH`], followed
 /// by the right-aligned 6-character severity name, module path, source location, message,
-/// [`Record::key_values`], and [`Context`] entries. The source location is
+/// [`Record::attributes`], and [`Context`] entries. The source location is
 /// `filename:line:column` when [`Record::filename`] is set, defaulting an unset line or column to
 /// `0`. The location is omitted when the filename is unset.
 ///
@@ -113,7 +113,7 @@ impl Layout for PlainTextLayout {
             write!(writer, " {message}").map_err(make_error)?;
         }
 
-        record.key_values().visit(&mut writer)?;
+        record.attributes().visit(&mut writer)?;
         ctx.visit(&mut writer)
     }
 }

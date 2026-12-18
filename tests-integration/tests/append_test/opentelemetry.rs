@@ -288,7 +288,7 @@ fn opentelemetry_attribute_collisions_across_sources() {
     let record = RecordBuilder::now()
         .line(Some(1))
         .column(Some(2))
-        .key_values(&fields[..])
+        .attributes(&fields[..])
         .build();
 
     appender().append(&record, &ctx).unwrap();
@@ -320,7 +320,7 @@ fn opentelemetry_attribute_collisions_across_sources() {
         fields.push((KeyOwned::new(format!("extra_{i}")), ValueOwned::from(i)));
     }
     fields.push((KeyOwned::new("code.line.number"), ValueOwned::from(31i64)));
-    let record = record.to_builder().key_values(&fields[..]).build();
+    let record = record.to_builder().attributes(&fields[..]).build();
     appender().append(&record, &ctx).unwrap();
 
     let logs = exporter.get_emitted_logs().unwrap();
@@ -376,7 +376,7 @@ fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_inv
         let _guard = root.set_local_parent();
         let span_id = SpanContext::current_local_parent().unwrap().span_id;
         for range in [0..0, 0..1, 0..4, 2..3, 3..4] {
-            let record = bare.to_builder().key_values(&kvs[range.clone()]).build();
+            let record = bare.to_builder().attributes(&kvs[range.clone()]).build();
             let log = emit(&record, &fastrace);
             let context = log.trace_context().unwrap();
             assert_eq!(context.trace_id, TraceId::from(raw_trace_id));
@@ -386,7 +386,7 @@ fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_inv
         }
     }
 
-    let complete = bare.to_builder().key_values(&kvs[..]).build();
+    let complete = bare.to_builder().attributes(&kvs[..]).build();
     let log = emit(&complete, &fastrace);
     assert!(log.trace_context().is_none());
     assert_eq!(attrs_vec(&log), attributes);

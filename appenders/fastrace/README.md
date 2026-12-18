@@ -46,7 +46,7 @@ When `SpanContext::current_local_parent()` returns a sampled span context (`samp
 | :------------------ | :----------------------------------------------------------------------------------------------------- |
 | `name`              | Formatted `Record::message()` (empty string when unset).                                               |
 | `timestamp_unix_ns` | Recorded natively by `fastrace` when the event is added to the span.                                   |
-| `properties`        | `("level", record.level().name())`, followed by active `Context` fields and `Record::key_values()`. |
+| `properties`        | `("level", record.level().name())`, followed by active `Context` fields and `Record::attributes()`. |
 
 Otherwise (no sampled local parent span, or `fastrace/enable` off), the record is skipped.
 

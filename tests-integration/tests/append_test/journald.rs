@@ -278,7 +278,7 @@ fn journald_sanitizes_field_names_preserves_binary_bytes_and_emits_multi_value_f
     ];
     let record = RecordBuilder::now()
         .level(Level::Info)
-        .key_values(&kvs[..])
+        .attributes(&kvs[..])
         .message(format_args!("structured"))
         .build();
     appender.append(&record, &ctx).unwrap();

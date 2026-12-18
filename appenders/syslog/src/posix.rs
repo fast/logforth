@@ -32,7 +32,7 @@ use crate::log_level_to_syslog_severity;
 /// records the time of the `syslog(3)` call.
 ///
 /// Without [`PosixSyslogBuilder::layout`], the body contains only [`Record::message`]. It omits
-/// [`Record::key_values`], [`Context`] entries, and source location.
+/// [`Record::attributes`], [`Context`] entries, and source location.
 #[derive(Debug, Default)]
 pub struct PosixSyslog {
     facility: Option<Facility>,

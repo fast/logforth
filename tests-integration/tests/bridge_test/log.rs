@@ -111,7 +111,7 @@ fn bridge_maps_target_to_module_path_and_preserves_file_and_line() {
         assert_eq!(r.module_path_static(), Some("app"));
         assert_eq!(r.file_static(), Some("src/main.rs"));
         assert_eq!(r.line(), Some(42));
-        assert!(r.key_values().is_empty());
+        assert!(r.attributes().is_empty());
     });
 
     let module = String::from("my_app::query");
@@ -147,7 +147,7 @@ fn bridge_maps_target_to_module_path_and_preserves_file_and_line() {
             assert_eq!(r.file(), Some(file.as_str()));
             assert_eq!(r.file_static(), None);
             assert_eq!(r.line(), Some(8));
-            let mut pairs = r.key_values().iter().map(|(k, v)| (k.as_str(), v.to_str()));
+            let mut pairs = r.attributes().iter().map(|(k, v)| (k.as_str(), v.to_str()));
             if extra {
                 for (key, value) in fields {
                     assert_eq!(pairs.next(), Some((key, Some(value))));
@@ -228,7 +228,7 @@ fn structured_kv_primitives_borrowed_strings_and_serde_trees() {
     );
 
     appender.events()[0].record.with(|r| {
-        let fields = r.key_values();
+        let fields = r.attributes();
         let field = |name: &str| fields.get(name).unwrap();
         assert!(field("null").is_none());
         assert_eq!(field("flag").to_bool(), Some(true));
@@ -292,7 +292,7 @@ fn dynamic_key_and_serialized_string_survive_the_source() {
     );
     appender.events()[0].record.with(|r| {
         assert_eq!(
-            r.key_values().get("active_job").unwrap().to_str(),
+            r.attributes().get("active_job").unwrap().to_str(),
             Some("job 42")
         );
     });
@@ -325,7 +325,7 @@ fn fallible_kv_source_and_failing_serde_never_panic() {
             .build(),
     );
     appender.events()[0].record.with(|r| {
-        let fields = r.key_values();
+        let fields = r.attributes();
         assert_eq!(r.module_path(), Some("audit"));
         assert_eq!(fields.get("first").unwrap().to_u64(), Some(7));
     });
@@ -336,7 +336,7 @@ fn fallible_kv_source_and_failing_serde_never_panic() {
             .build(),
     );
     appender.events()[1].record.with(|r| {
-        let failure = r.key_values().get("failure").unwrap().to_str().unwrap();
+        let failure = r.attributes().get("failure").unwrap().to_str().unwrap();
         assert!(failure.starts_with("<serde error:"));
         assert!(failure.contains("cannot serialize"));
     });

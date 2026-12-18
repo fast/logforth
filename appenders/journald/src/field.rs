@@ -90,9 +90,7 @@ impl PutAsFieldValue for std::fmt::Arguments<'_> {
 impl PutAsFieldValue for Value<'_> {
     fn put_field_value(self, buffer: &mut Vec<u8>) {
         match self.view() {
-            ValueView::BorrowedStr(s) | ValueView::StaticStr(s) => {
-                buffer.extend_from_slice(s.as_bytes());
-            }
+            ValueView::Str(s) => buffer.extend_from_slice(s.as_str().as_bytes()),
             ValueView::Bytes(bytes) => {
                 buffer.extend_from_slice(bytes);
             }

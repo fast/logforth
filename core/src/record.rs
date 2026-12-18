@@ -27,11 +27,11 @@ use std::time::SystemTime;
 
 use crate::error::Error;
 use crate::kv;
-use crate::kv::KeyValues;
+use crate::kv::Fields;
 use crate::str::RefStr;
 
 /// A borrowed log event carrying timestamp, severity, source location, an optional formatted
-/// message, and structured key-values.
+/// message, and structured attributes.
 #[derive(Clone, Debug)]
 pub struct Record<'a> {
     // the event timestamp
@@ -44,11 +44,8 @@ pub struct Record<'a> {
     line: Option<u32>,
     column: Option<u32>,
 
-    // the message
     message: Option<fmt::Arguments<'a>>,
-
-    // structural logging
-    kvs: KeyValues<'a>,
+    attributes: Fields<'a>,
 }
 
 impl<'a> Record<'a> {
@@ -127,9 +124,10 @@ impl<'a> Record<'a> {
         }
     }
 
-    /// Returns the structured key-value pairs attached to this record.
-    pub const fn key_values(&self) -> KeyValues<'a> {
-        self.kvs
+    /// Returns the fields attached to this record, separate from the logger's
+    /// [context][crate::context::Context].
+    pub const fn attributes(&self) -> Fields<'a> {
+        self.attributes
     }
 
     /// Creates a [`RecordBuilder`] initialized with a copy of this record's fields.
@@ -143,7 +141,7 @@ impl<'a> Record<'a> {
                 line: self.line,
                 column: self.column,
                 message: self.message,
-                kvs: self.kvs,
+                attributes: self.attributes,
             },
         }
     }
@@ -164,8 +162,8 @@ impl<'a> Record<'a> {
                 Some(s) => Cow::Borrowed(s),
                 None => Cow::Owned(message.to_string()),
             }),
-            kvs: self
-                .kvs
+            attributes: self
+                .attributes
                 .iter()
                 .map(|(k, v)| (k.to_owned(), v.to_owned()))
                 .collect(),
@@ -177,7 +175,7 @@ impl<'a> Record<'a> {
 ///
 /// Start with [`RecordBuilder::now`] for the current time or [`RecordBuilder::new`] for
 /// a supplied timestamp. Both default to [`Level::Info`] with no source location, message,
-/// or application key-values.
+/// or attributes.
 #[derive(Debug)]
 pub struct RecordBuilder<'a> {
     record: Record<'a>,
@@ -195,7 +193,7 @@ impl<'a> RecordBuilder<'a> {
                 line: None,
                 column: None,
                 message: None,
-                kvs: KeyValues::empty(),
+                attributes: Fields::empty(),
             },
         }
     }
@@ -265,9 +263,9 @@ impl<'a> RecordBuilder<'a> {
         self
     }
 
-    /// Sets [`Record::key_values`].
-    pub fn key_values(mut self, kvs: impl Into<KeyValues<'a>>) -> Self {
-        self.record.kvs = kvs.into();
+    /// Sets [`Record::attributes`].
+    pub fn attributes(mut self, attributes: impl Into<Fields<'a>>) -> Self {
+        self.record.attributes = attributes.into();
         self
     }
 
@@ -290,11 +288,8 @@ pub struct RecordOwned {
     line: Option<u32>,
     column: Option<u32>,
 
-    // the message
     message: Option<Cow<'static, str>>,
-
-    // structural logging
-    kvs: Vec<(kv::KeyOwned, kv::ValueOwned)>,
+    attributes: Vec<(kv::KeyOwned, kv::ValueOwned)>,
 }
 
 impl RecordOwned {
@@ -309,7 +304,7 @@ impl RecordOwned {
             line: self.line,
             column: self.column,
             message: None,
-            kvs: KeyValues::from(self.kvs.as_slice()),
+            attributes: Fields::from(&self.attributes),
         };
         match &self.message {
             Some(message) => {

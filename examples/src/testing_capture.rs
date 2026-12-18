@@ -59,7 +59,7 @@ impl Append for CapturedLogs {
             Ok(())
         };
         ctx.visit(&mut capture)?;
-        record.key_values().visit(&mut capture)?;
+        record.attributes().visit(&mut capture)?;
         let captured = CapturedRecord {
             level: record.level(),
             message: record.message().map(|message| message.to_string()),

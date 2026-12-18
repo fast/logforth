@@ -27,7 +27,6 @@ use logforth::error::Error;
 use logforth::kv;
 use logforth::kv::Key;
 use logforth::kv::KeyOwned;
-use logforth::kv::KeyValues;
 use logforth::kv::Value;
 use logforth::kv::ValueOwned;
 use logforth::kv::ValueView;
@@ -76,14 +75,14 @@ fn redact_value(value: Value<'_>) -> ValueOwned {
     match value.view() {
         ValueView::Map(map) => ValueOwned::map(map.iter().map(|(k, v)| redact_field(k, v))),
         ValueView::List(list) => ValueOwned::list(list.iter().map(redact_value)),
-        value => value.to_owned(),
+        _ => value.to_owned(),
     }
 }
 
 impl Layout for RedactingJsonLayout {
     fn format(&self, record: &Record, ctx: &dyn Context, buf: &mut Vec<u8>) -> Result<(), Error> {
-        let redacted_kvs: Vec<_> = record
-            .key_values()
+        let attributes: Vec<_> = record
+            .attributes()
             .iter()
             .map(|(k, v)| redact_field(k, v))
             .collect();
@@ -92,10 +91,7 @@ impl Layout for RedactingJsonLayout {
             redacted_fields.push(redact_field(key, value));
             Ok(())
         })?;
-        let redacted_record = record
-            .to_builder()
-            .key_values(KeyValues::from(redacted_kvs.as_slice()))
-            .build();
+        let redacted_record = record.to_builder().attributes(&attributes).build();
         let ctx = ContextFields::new(redacted_fields);
         self.inner.format(&redacted_record, &ctx, buf)
     }

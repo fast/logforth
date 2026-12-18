@@ -160,7 +160,7 @@ fn derived_handles_inherit_ordered_context_and_isolate_siblings() {
     assert_eq!(events[2].context, inherited);
     events[0].record.with(|record| {
         assert_eq!(
-            record.key_values().get("request").and_then(|v| v.to_str()),
+            record.attributes().get("request").and_then(|v| v.to_str()),
             Some("callsite")
         );
     });
@@ -268,7 +268,7 @@ impl Filter for SampledDebugPromoter {
         }
 
         let record_sampled = record
-            .key_values()
+            .attributes()
             .get("sampled")
             .and_then(|v| v.to_bool())
             .unwrap_or(false);
@@ -398,7 +398,7 @@ fn level_bitmask_prunes_disabled_calls_while_promotion_filters_override_downstre
     logger.log(
         &RecordBuilder::now()
             .level(Level::Debug)
-            .key_values(sampled_kv.as_slice())
+            .attributes(sampled_kv.as_slice())
             .message(format_args!("sampled-debug"))
             .build(),
     );

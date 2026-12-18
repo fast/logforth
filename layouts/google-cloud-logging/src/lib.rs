@@ -31,8 +31,8 @@
 //!   [`Context`] when [`GoogleCloudLoggingLayout::trace_project_id`] is configured;
 //! - `logging.googleapis.com/sourceLocation`: `file`, `line`, and `function`
 //!   ([`Record::module_path`]), omitted when all three are unset;
-//! - all remaining structured entries from [`Context`] and [`Record::key_values`] flattened at the
-//!   top level (ingested by Cloud Logging under `jsonPayload`), with [`Record::key_values`] taking
+//! - all remaining structured entries from [`Context`] and [`Record::attributes`] flattened at the
+//!   top level (ingested by Cloud Logging under `jsonPayload`), with [`Record::attributes`] taking
 //!   precedence over colliding [`Context`] keys.
 //!
 //! [Google Cloud Structured Logging]: https://cloud.google.com/logging/docs/structured-logging
@@ -103,10 +103,10 @@ const KEY_TRACE_FLAGS: &str = "trace_flags";
 /// two-digit hexadecimal `trace_flags` string becomes `logging.googleapis.com/trace_sampled`.
 /// Trace and span IDs must be non-zero ASCII hex strings of 32 and 16 digits, respectively.
 ///
-/// [`Record::key_values`] and remaining [`Context`] entries are placed in the flattened
+/// [`Record::attributes`] and remaining [`Context`] entries are placed in the flattened
 /// top-level `jsonPayload` by default, or routed to `logging.googleapis.com/labels` as JSON strings
 /// when their keys are registered via [`GoogleCloudLoggingLayout::label_keys`]. Explicit
-/// [`Record::key_values`] override colliding [`Context`] entries. Avoid reusing special
+/// [`Record::attributes`] override colliding [`Context`] entries. Avoid reusing special
 /// top-level keys (`severity`, `timestamp`, `message`, or `logging.googleapis.com/*`) for custom
 /// payload fields.
 ///
@@ -207,8 +207,7 @@ const fn level_to_gcp_severity(level: Level) -> &'static str {
 
 fn value_to_cow_str(value: Value<'_>) -> Cow<'static, str> {
     match value.view() {
-        ValueView::StaticStr(s) => Cow::Borrowed(s),
-        ValueView::BorrowedStr(s) => Cow::Owned(s.to_owned()),
+        ValueView::Str(s) => s.to_cow(),
         other => Cow::Owned(other.to_string()),
     }
 }
@@ -325,7 +324,7 @@ impl Layout for GoogleCloudLoggingLayout {
             Ok(())
         })?;
 
-        for (key, value) in record.key_values() {
+        for (key, value) in record.attributes() {
             route(key, value);
         }
 
