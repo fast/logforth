@@ -70,6 +70,8 @@ Logforth's 24 `Level` variants map to syslog/journal priority numbers following 
 
 `systemd-journald` restricts client field names to ASCII `A`..=`Z`, `0`..=`9`, and `_`, reserves leading `_` names for daemon-trusted fields (such as `_PID` and `_SYSTEMD_UNIT`), and caps names at 64 bytes. Structured and extra field keys are sanitized automatically: empty keys become `EMPTY`; ASCII lowercase letters are uppercased and disallowed characters become `_`; leading `_` or `0`..=`9` characters are prefixed with `ESCAPED_` (for example, `_pid` becomes `ESCAPED__PID` and `http.method` becomes `HTTP_METHOD`); and names are truncated to 64 bytes.
 
+`Journald` reserves the seven metadata names in the field mapping above, even when a record omits a field. If an attribute, context key, or extra field matches one after sanitization, it gets the `ESCAPED_` prefix. For example, `message` becomes `ESCAPED_MESSAGE` and `code.file` becomes `ESCAPED_CODE_FILE`. The appender writes attributes, context, then extra fields and keeps all values when several keys produce the same custom name.
+
 ## Operational notes
 
 - **Platform support**: `logforth-append-journald` exposes `Journald` on `cfg(unix)` targets and compiles as an empty crate on non-Unix targets (such as Windows) for cross-platform workspace builds.
