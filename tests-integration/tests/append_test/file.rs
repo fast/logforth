@@ -47,7 +47,9 @@ impl Layout for MessageLayout {
 
 fn append_str(appender: &impl Append, text: &str) -> Result<(), Error> {
     appender.append(
-        &RecordBuilder::now().message(Message::str(text)).build(),
+        &RecordBuilder::now()
+            .message(Message::borrowed(text))
+            .build(),
         &(),
     )
 }

@@ -86,7 +86,7 @@ fn syslog_udp_formats_rfc3164_and_rfc5424_across_severity_bands() {
             .append(
                 &RecordBuilder::new(UNIX_EPOCH)
                     .level(level)
-                    .message(Message::static_str("lvl-msg"))
+                    .message(Message::new("lvl-msg"))
                     .build(),
                 &(),
             )
@@ -116,7 +116,7 @@ fn syslog_udp_formats_rfc3164_and_rfc5424_across_severity_bands() {
             .append(
                 &RecordBuilder::new(UNIX_EPOCH + Duration::from_micros(123456))
                     .level(Level::Info)
-                    .message(Message::static_str("rfc5424-body"))
+                    .message(Message::new("rfc5424-body"))
                     .build(),
                 &(),
             )
@@ -269,7 +269,7 @@ fn tls_delivers_octet_counted_rfc5424_records_and_wraps_handshake_errors() {
         .build();
     let record = RecordBuilder::new(UNIX_EPOCH)
         .level(Level::Info)
-        .message(Message::static_str("audit\ncomplete"))
+        .message(Message::new("audit\ncomplete"))
         .build();
     let msg = "<134>1 1970-01-01T00:00:00.000000Z node-1 billing 777 - - audit\ncomplete";
     let expected = format!("{} {msg}", msg.len());

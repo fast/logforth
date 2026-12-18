@@ -44,7 +44,9 @@ use crate::str::RefStr;
 ///
 /// let status = 202;
 /// let args = format_args!("accepted {status}");
-/// let record = RecordBuilder::now().message(Message::from(args)).build();
+/// let record = RecordBuilder::now()
+///     .message(Message::from_args(args))
+///     .build();
 /// let snapshot = record.to_owned();
 /// let message = snapshot.as_record().message().unwrap();
 /// assert_eq!(message.as_str(), Some("accepted 202"));
@@ -58,15 +60,22 @@ enum MessageState<'a> {
     Arguments(fmt::Arguments<'a>),
 }
 
+impl Message<'static> {
+    /// Borrows static text that owned snapshots can retain without copying.
+    pub const fn new(s: &'static str) -> Self {
+        Self(MessageState::Str(RefStr::Static(s)))
+    }
+}
+
 impl<'a> Message<'a> {
-    /// Borrows text for the lifetime of the record.
-    pub const fn str(s: &'a str) -> Self {
+    /// Borrows text for the lifetime of the record. Owned snapshots copy the text.
+    pub const fn borrowed(s: &'a str) -> Self {
         Self(MessageState::Str(RefStr::Borrowed(s)))
     }
 
-    /// Borrows text that an owned snapshot can retain without copying.
-    pub const fn static_str(s: &'static str) -> Self {
-        Self(MessageState::Str(RefStr::Static(s)))
+    /// Defers formatting the arguments produced by [`format_args!`].
+    pub const fn from_args(args: fmt::Arguments<'a>) -> Self {
+        Self(MessageState::Arguments(args))
     }
 
     /// Returns the text if available without formatting.
@@ -98,12 +107,6 @@ impl<'a> Message<'a> {
                 None => Cow::Owned(args.to_string()),
             },
         }
-    }
-}
-
-impl<'a> From<fmt::Arguments<'a>> for Message<'a> {
-    fn from(args: fmt::Arguments<'a>) -> Self {
-        Self(MessageState::Arguments(args))
     }
 }
 
@@ -302,8 +305,8 @@ impl<'a> RecordBuilder<'a> {
 
     /// Sets the message, forwards an optional [`Record::message`], or clears it with `None`.
     ///
-    /// Use [`Message::str`] for borrowed text, [`Message::static_str`] to retain a static
-    /// borrow across snapshots, or `Message::from(format_args!(...))` for deferred formatting.
+    /// Use [`Message::new`] for static text, [`Message::borrowed`] for borrowed text, or
+    /// [`Message::from_args`] for deferred formatting.
     pub fn message(mut self, message: impl Into<Option<Message<'a>>>) -> Self {
         self.record.message = message.into();
         self

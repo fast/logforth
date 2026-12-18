@@ -85,14 +85,14 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
         .file_static("src/billing.rs")
         .line(Some(42))
         .column(Some(7))
-        .message(Message::static_str("invoice generated"))
+        .message(Message::new("invoice generated"))
         .build();
     appender.append(&custom_record, &()).unwrap();
 
     for level in Level::ALL {
         let bare = RecordBuilder::now()
             .level(level)
-            .message(Message::static_str("lvl"))
+            .message(Message::new("lvl"))
             .build();
         appender.append(&bare, &()).unwrap();
     }
@@ -102,7 +102,7 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
     appender
         .append(
             &RecordBuilder::now()
-                .message(Message::from(format_args!("{empty}")))
+                .message(Message::from_args(format_args!("{empty}")))
                 .build(),
             &(),
         )
@@ -483,7 +483,7 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
     )
     .with_make_body(OmitBody);
     let record = RecordBuilder::now()
-        .message(Message::static_str("omitted"))
+        .message(Message::new("omitted"))
         .build();
     appender.append(&record, &()).unwrap();
     provider.force_flush().unwrap();

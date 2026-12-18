@@ -42,7 +42,7 @@ fn json_layout_formats_timestamps_precisions_and_location_omission() {
         .file_static("src/server/http.rs")
         .line(Some(42))
         .column(None)
-        .message(Message::static_str("ready"))
+        .message(Message::new("ready"))
         .build();
 
     let offset = JsonLayout::new().timezone(TimeZone::UTC);
@@ -74,7 +74,7 @@ fn json_layout_formats_timestamps_precisions_and_location_omission() {
         .timezone(tz::offset(-5).to_time_zone())
         .precision(9);
     let bare = RecordBuilder::new(ts).build();
-    let empty = bare.to_builder().message(Message::static_str("")).build();
+    let empty = bare.to_builder().message(Message::new("")).build();
     for (layout, record, expected) in [
         (
             utc.precision(0),
@@ -124,7 +124,7 @@ fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
             .file_static("src/worker.rs")
             .line(Some(99))
             .attributes(kvs.as_slice())
-            .message(Message::from(format_args!(
+            .message(Message::from_args(format_args!(
                 "handled \"req\" {req_id}\nnext"
             )))
             .build(),
@@ -160,16 +160,14 @@ fn json_layout_surfaces_errors() {
 
     let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);
     let bad_ts_record = RecordBuilder::new(out_of_range)
-        .message(Message::static_str("overflow"))
+        .message(Message::new("overflow"))
         .build();
     let mut buf = b"untouched".to_vec();
     assert!(layout.format(&bad_ts_record, &(), &mut buf).is_err());
     assert!(buf.starts_with(b"untouched"));
     buf.truncate(b"untouched".len());
 
-    let valid_record = RecordBuilder::new(ts)
-        .message(Message::static_str("ok"))
-        .build();
+    let valid_record = RecordBuilder::new(ts).message(Message::new("ok")).build();
     let ctx_err = layout
         .format(
             &valid_record,

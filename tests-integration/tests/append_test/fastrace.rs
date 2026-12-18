@@ -135,9 +135,7 @@ fn fastrace_event_skips_untraced_and_unsampled_logs_and_propagates_sampled_visit
     let _ = global_spans();
     let appender = FastraceEvent::new();
     let probe = FailingContext::new("context failure");
-    let record = RecordBuilder::now()
-        .message(Message::static_str("event"))
-        .build();
+    let record = RecordBuilder::now().message(Message::new("event")).build();
     appender.append(&record, &probe).unwrap();
 
     let unsampled_trace = TraceId(0x1002);

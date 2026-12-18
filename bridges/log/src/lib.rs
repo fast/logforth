@@ -160,7 +160,7 @@ impl LogBridge {
         let mut builder = RecordBuilder::now()
             .level(level)
             .line(record.line())
-            .message(Message::from(*record.args()));
+            .message(Message::from_args(*record.args()));
 
         let target = record.target();
         builder = if target.is_empty() {

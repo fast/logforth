@@ -80,7 +80,9 @@ fn snapshots_keep_static_borrows_and_capture_local_text() {
         let file = String::from("src/server/http.rs");
         let text = String::from("listening");
         let attrs = [(Key::new("port"), Value::u64(8080))];
-        let source = RecordBuilder::now().message(Message::str(&text)).build();
+        let source = RecordBuilder::now()
+            .message(Message::borrowed(&text))
+            .build();
         let base = RecordBuilder::now()
             .module_path_static("app::http")
             .file_static("src/main.rs")
@@ -111,8 +113,8 @@ fn snapshots_keep_static_borrows_and_capture_local_text() {
 #[test]
 fn static_messages_remain_borrowable_before_and_after_capture() {
     for message in [
-        Message::static_str("ready"),
-        Message::from(format_args!("ready")),
+        Message::new("ready"),
+        Message::from_args(format_args!("ready")),
     ] {
         assert_eq!(message.as_str(), Some("ready"));
         assert_eq!(message.to_static_str(), Some("ready"));
@@ -132,7 +134,9 @@ fn inspecting_a_message_defers_formatting_until_capture() {
     let phase = Cell::new("queued");
     let current = kv::lazy(|| phase.get());
     let args = format_args!("job {current}");
-    let record = RecordBuilder::now().message(Message::from(args)).build();
+    let record = RecordBuilder::now()
+        .message(Message::from_args(args))
+        .build();
     let message = record.message().unwrap();
     assert_eq!(message.as_str(), None);
     assert_eq!(message.to_static_str(), None);
@@ -162,7 +166,7 @@ fn plain_text_preserves_the_buffer_and_renders_snapshots_like_live_records() {
         .line(Some(42))
         .column(Some(7))
         .attributes(&attrs)
-        .message(Message::from(args))
+        .message(Message::from_args(args))
         .build();
     let snapshot = record.to_owned();
     for record in [&record, &snapshot.as_record()] {
@@ -180,7 +184,7 @@ fn plain_text_preserves_the_buffer_and_renders_snapshots_like_live_records() {
 #[test]
 fn clearing_an_empty_message_removes_its_separator() {
     let empty = RecordBuilder::new(SystemTime::UNIX_EPOCH)
-        .message(Message::static_str(""))
+        .message(Message::new(""))
         .build();
     let cleared = empty.to_builder().message(None).build();
     let layout = PlainTextLayout::default();
