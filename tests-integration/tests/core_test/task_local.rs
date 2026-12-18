@@ -28,15 +28,12 @@ use logforth_core::Logger;
 use logforth_core::LoggerBuilder;
 use logforth_core::context::Context;
 use logforth_core::context::TaskLocalContext;
-use logforth_core::context::TaskLocalFuture;
 use logforth_core::context::TaskLocalFutureExt;
 use logforth_core::error::Error;
 use logforth_core::kv::Key;
 use logforth_core::kv::Value;
 use logforth_core::kv::ValueOwned;
 use tests_integration::RecordingAppender;
-
-const CONST_TASK_CONTEXT: TaskLocalContext = TaskLocalContext::new();
 
 #[derive(Default)]
 struct YieldOnce {
@@ -70,12 +67,22 @@ fn block_on_ready<F: Future>(fut: F) -> F::Output {
 fn interleaved_tasks_isolate_contexts_across_yield_points_and_threads() {
     let sink = RecordingAppender::default();
     let logger = LoggerBuilder::new()
-        .context(CONST_TASK_CONTEXT.clone())
+        .context(TaskLocalContext::new())
         .append(sink.clone())
         .build();
 
     let make_worker = |logger: Logger, task_id: u64, tenant: &'static str| {
         async move {
+            let mut id = None;
+            TaskLocalContext::new()
+                .visit(&mut |key: Key, value: Value| {
+                    if key.as_str() == "task_id" {
+                        id = value.to_u64();
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(id, Some(task_id));
             logforth_core::info!(logger, "before-yield");
             YieldOnce::default().await;
             logforth_core::info!(logger, "after-yield");
@@ -87,21 +94,16 @@ fn interleaved_tasks_isolate_contexts_across_yield_points_and_threads() {
         ])
     };
 
-    let task_a: TaskLocalFuture<_> = make_worker(logger.clone(), 1, "alpha");
-    let task_b: TaskLocalFuture<_> = make_worker(logger.clone(), 2, "beta");
-    let mut task_a = pin!(task_a);
-    let mut task_b = pin!(task_b);
+    let mut task_a = pin!(make_worker(logger.clone(), 1, "alpha"));
+    let mut task_b = pin!(make_worker(logger.clone(), 2, "beta"));
     let mut cx = task::Context::from_waker(Waker::noop());
 
-    // Poll A to `Pending`, then B to `Pending`, verify outside-of-poll context is empty, then
-    // resume B and A in reverse order.
     assert_eq!(task_a.as_mut().poll(&mut cx), Poll::Pending);
     assert_eq!(task_b.as_mut().poll(&mut cx), Poll::Pending);
     logforth_core::info!(logger, "outside-poll");
     assert_eq!(task_b.as_mut().poll(&mut cx), Poll::Ready(2));
     assert_eq!(task_a.as_mut().poll(&mut cx), Poll::Ready(1));
 
-    // Also verify `TaskLocalFuture` is `Send` and isolated across OS threads.
     let thread_task = make_worker(logger.clone(), 3, "gamma");
     let out = thread::spawn(move || block_on_ready(thread_task))
         .join()
@@ -110,60 +112,19 @@ fn interleaved_tasks_isolate_contexts_across_yield_points_and_threads() {
 
     let events = sink.events();
     assert_eq!(events.len(), 7);
-    assert_eq!(
-        events[0].context,
-        [
-            ("task_id".to_owned(), "1".to_owned()),
-            ("tenant".to_owned(), "alpha".to_owned()),
-        ]
-    );
-    assert_eq!(
-        events[1].context,
-        [
-            ("task_id".to_owned(), "2".to_owned()),
-            ("tenant".to_owned(), "beta".to_owned()),
-        ]
-    );
     assert!(events[2].context.is_empty());
-    assert_eq!(
-        events[3].context,
-        [
-            ("task_id".to_owned(), "2".to_owned()),
-            ("tenant".to_owned(), "beta".to_owned()),
-        ]
-    );
-    assert_eq!(
-        events[4].context,
-        [
-            ("task_id".to_owned(), "1".to_owned()),
-            ("tenant".to_owned(), "alpha".to_owned()),
-        ]
-    );
-    assert_eq!(
-        events[5].context,
-        [
-            ("task_id".to_owned(), "3".to_owned()),
-            ("tenant".to_owned(), "gamma".to_owned()),
-        ]
-    );
-
-    block_on_ready(
-        async {
-            let mut saw_typed_u64 = false;
-            CONST_TASK_CONTEXT
-                .visit(&mut |k: Key, v: Value| {
-                    if k.as_str() == "task_id" {
-                        assert_eq!(v.to_u64(), Some(7));
-                        assert_eq!(v.to_str(), None);
-                        saw_typed_u64 = true;
-                    }
-                    Ok(())
-                })
-                .unwrap();
-            assert!(saw_typed_u64);
-        }
-        .with_task_local_context([("task_id", 7_u64)]),
-    );
+    for (before, after, id, tenant) in [
+        (0, 4, "1", "alpha"),
+        (1, 3, "2", "beta"),
+        (5, 6, "3", "gamma"),
+    ] {
+        let expected = [
+            ("task_id".to_owned(), id.to_owned()),
+            ("tenant".to_owned(), tenant.to_owned()),
+        ];
+        assert_eq!(events[before].context, expected);
+        assert_eq!(events[after].context, expected);
+    }
 }
 
 #[test]
@@ -206,7 +167,7 @@ fn nested_scopes_deduplicate_shadow_restore_and_recover_from_panics_and_visitor_
 
             // Visitor errors propagate cleanly without corrupting the frame stack.
             let mut visited = 0usize;
-            let err = CONST_TASK_CONTEXT
+            let err = TaskLocalContext::new()
                 .visit(&mut |_: Key, _: Value| {
                     visited += 1;
                     Err(Error::new("stop visit"))

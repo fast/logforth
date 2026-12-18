@@ -1,4 +1,4 @@
 changes = [
-  { category = "fix", text = "`Record::message_static` now preserves static messages across owned snapshots and delivery through `Async`." },
+  { category = "fix", text = "Static messages now retain their static borrow across owned snapshots and delivery through `Async`." },
 ]
 crates = ["logforth-core", "logforth-append-async"]

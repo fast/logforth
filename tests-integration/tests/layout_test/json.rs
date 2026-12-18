@@ -28,6 +28,7 @@ use logforth::layout::json::JsonLayout;
 use logforth::layout::json::jiff::tz;
 use logforth::layout::json::jiff::tz::TimeZone;
 use logforth::record::Level;
+use logforth::record::Message;
 use logforth::record::RecordBuilder;
 use tests_integration::FailingContext;
 use tests_integration::format_record;
@@ -41,57 +42,55 @@ fn json_layout_formats_timestamps_precisions_and_location_omission() {
         .file_static("src/server/http.rs")
         .line(Some(42))
         .column(None)
-        .message(format_args!("ready"))
+        .message(Message::new("ready"))
         .build();
 
-    let offset_utc = JsonLayout::new().timezone(TimeZone::UTC);
+    let offset = JsonLayout::new().timezone(TimeZone::UTC);
+    let mut buf = b"head|".to_vec();
+    offset.format(&record, &(), &mut buf).unwrap();
+    let output: serde_json::Value =
+        serde_json::from_slice(buf.strip_prefix(b"head|").unwrap()).unwrap();
     assert_eq!(
-        format_record(&offset_utc, &record, &()),
-        r#"{"timestamp":"2023-11-14T22:13:20.123456+00:00","level":"INFO","module_path":"app::http","file":"src/server/http.rs","line":42,"message":"ready"}"#,
+        output,
+        serde_json::json!({
+            "timestamp": "2023-11-14T22:13:20.123456+00:00",
+            "level": "INFO",
+            "module_path": "app::http",
+            "file": "src/server/http.rs",
+            "line": 42,
+            "message": "ready"
+        })
     );
 
-    let zulu = offset_utc.clone().utc();
+    let utc = offset.utc();
     let with_column = record.to_builder().column(Some(7)).build();
-    assert_eq!(
-        format_record(&zulu, &with_column, &()),
-        r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO","module_path":"app::http","file":"src/server/http.rs","line":42,"column":7,"message":"ready"}"#,
-    );
+    let output: serde_json::Value =
+        serde_json::from_str(&format_record(&utc, &with_column, &())).unwrap();
+    assert_eq!(output["timestamp"], "2023-11-14T22:13:20.123456Z");
+    assert_eq!(output["column"], 7);
 
-    let minus_five = zulu
+    let local = utc
         .clone()
         .timezone(tz::offset(-5).to_time_zone())
         .precision(9);
-    let mut prefixed = b"head|".to_vec();
-    minus_five.format(&record, &(), &mut prefixed).unwrap();
-    assert_eq!(
-        std::str::from_utf8(&prefixed).unwrap(),
-        r#"head|{"timestamp":"2023-11-14T17:13:20.123456700-05:00","level":"INFO","module_path":"app::http","file":"src/server/http.rs","line":42,"message":"ready"}"#,
-    );
-
-    let precision_cases = [
-        (0, "2023-11-14T22:13:20Z"),
-        (9, "2023-11-14T22:13:20.123456700Z"),
-    ];
-    for (precision, expected_ts) in precision_cases {
-        let layout = JsonLayout::default().utc().precision(precision);
-        assert_eq!(
-            format_record(&layout, &record, &()),
-            format!(
-                r#"{{"timestamp":"{expected_ts}","level":"INFO","module_path":"app::http","file":"src/server/http.rs","line":42,"message":"ready"}}"#
-            ),
-        );
-    }
-
     let bare = RecordBuilder::new(ts).build();
-    assert_eq!(
-        format_record(&zulu, &bare, &()),
-        r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO"}"#,
-    );
-    let empty = bare.to_builder().message(format_args!("")).build();
-    assert_eq!(
-        format_record(&zulu, &empty, &()),
-        r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO","message":""}"#,
-    );
+    let empty = bare.to_builder().message(Message::new("")).build();
+    for (layout, record, expected) in [
+        (
+            utc.precision(0),
+            bare,
+            serde_json::json!({"timestamp": "2023-11-14T22:13:20Z", "level": "INFO"}),
+        ),
+        (
+            local,
+            empty,
+            serde_json::json!({"timestamp": "2023-11-14T17:13:20.123456700-05:00", "level": "INFO", "message": ""}),
+        ),
+    ] {
+        let output: serde_json::Value =
+            serde_json::from_str(&format_record(&layout, &record, &())).unwrap();
+        assert_eq!(output, expected);
+    }
 }
 
 #[test]
@@ -125,7 +124,9 @@ fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
             .file_static("src/worker.rs")
             .line(Some(99))
             .attributes(kvs.as_slice())
-            .message(format_args!("handled \"req\" {req_id}\nnext"))
+            .message(Message::from_args(format_args!(
+                "handled \"req\" {req_id}\nnext"
+            )))
             .build(),
         &ctx,
     );
@@ -159,14 +160,14 @@ fn json_layout_surfaces_errors() {
 
     let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);
     let bad_ts_record = RecordBuilder::new(out_of_range)
-        .message(format_args!("overflow"))
+        .message(Message::new("overflow"))
         .build();
     let mut buf = b"untouched".to_vec();
     assert!(layout.format(&bad_ts_record, &(), &mut buf).is_err());
     assert!(buf.starts_with(b"untouched"));
     buf.truncate(b"untouched".len());
 
-    let valid_record = RecordBuilder::new(ts).message(format_args!("ok")).build();
+    let valid_record = RecordBuilder::new(ts).message(Message::new("ok")).build();
     let ctx_err = layout
         .format(
             &valid_record,

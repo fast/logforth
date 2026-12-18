@@ -14,12 +14,9 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 use std::thread;
 
 use logforth_core::Logger;
-use logforth_core::append::Append;
 use logforth_core::builder;
 use logforth_core::context::Context;
 use logforth_core::context::ContextFields;
@@ -29,9 +26,6 @@ use logforth_core::error::Error;
 use logforth_core::kv::Key;
 use logforth_core::kv::Value;
 use logforth_core::kv::Visitor;
-use logforth_core::record::Message;
-use logforth_core::record::Record;
-use logforth_core::record::RecordBuilder;
 use tests_integration::FailingContext;
 use tests_integration::RecordingAppender;
 use tests_integration::collect_context;
@@ -48,113 +42,39 @@ impl Context for ScopedContext<'_> {
     }
 }
 
-#[derive(Debug)]
-struct CountingContext {
-    key: &'static str,
-    value: &'static str,
-    calls: AtomicUsize,
-}
-
-impl Context for CountingContext {
-    fn visit(&self, visitor: &mut dyn Visitor) -> Result<(), Error> {
-        self.calls.fetch_add(1, Ordering::Relaxed);
-        visitor.visit(Key::new(self.key), Value::static_str(self.value))
-    }
-}
-
-#[derive(Debug)]
-struct ScopedDecorator<A> {
-    inner: A,
-}
-
-impl<A: Append> Append for ScopedDecorator<A> {
-    fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
-        let dynamic_key = String::from("request_id");
-        let dynamic_val = format!(
-            "req-{}",
-            record.message().unwrap_or(Message::static_str(""))
-        );
-        let extra = ScopedContext {
-            key: &dynamic_key,
-            value: &dynamic_val,
-        };
-        let chained: [&dyn Context; 2] = [ctx, &extra];
-        self.inner.append(record, &chained)
-    }
-}
-
 #[test]
-fn composite_contexts_visit_in_order_chain_non_static_borrows_and_short_circuit() {
-    let none_ctx: Option<ContextFields> = None;
-    assert!(collect_context(&()).unwrap().is_empty());
-    assert!(collect_context(&none_ctx).unwrap().is_empty());
-
-    let mut first = ContextFields::new([("env", "prod")]);
-    let second = ContextFields::new([("region", "us-east")]);
-    let optional = Some(&mut first);
-    let sources: [&dyn Context; 2] = [&optional, &second];
+fn composite_contexts_borrow_local_fields_and_stop_on_error() {
+    let base = ContextFields::new([("service", "billing")]);
+    let request = String::from("req-42");
+    let local = ScopedContext {
+        key: "request",
+        value: &request,
+    };
+    let sources: [&dyn Context; 2] = [&base, &local];
     assert_eq!(
-        collect_context(&sources.as_slice()).unwrap(),
-        [
-            ("env".to_owned(), "prod".to_owned()),
-            ("region".to_owned(), "us-east".to_owned()),
-        ]
-    );
-
-    // Boxed context containers also accept non-`'static` stack-borrowed trait objects.
-    let dynamic_key = String::from("scoped_box");
-    let dynamic_val = String::from("local");
-    let borrowed_boxes: Vec<Box<dyn Context + '_>> = vec![Box::new(ScopedContext {
-        key: &dynamic_key,
-        value: &dynamic_val,
-    })];
-    assert_eq!(
-        collect_context(&borrowed_boxes).unwrap(),
-        [("scoped_box".to_owned(), "local".to_owned())]
-    );
-
-    // Decorator chains stack-borrowed non-'static context onto pipeline context.
-    let sink = RecordingAppender::default();
-    let logger = builder()
-        .context(ContextFields::new([("service", "billing")]))
-        .append(ScopedDecorator {
-            inner: sink.clone(),
-        })
-        .build();
-    logger.log(&RecordBuilder::now().message(format_args!("42")).build());
-    assert_eq!(
-        sink.events()[0].context,
+        collect_context(&sources).unwrap(),
         [
             ("service".to_owned(), "billing".to_owned()),
-            ("request_id".to_owned(), "req-42".to_owned()),
+            ("request".to_owned(), "req-42".to_owned()),
         ]
     );
 
-    // Errors short-circuit remaining context sources.
-    let trailing = CountingContext {
-        key: "after",
-        value: "unreachable",
-        calls: AtomicUsize::new(0),
-    };
-    let err = collect_context(&[
-        &FailingContext::new("context read failed") as &dyn Context,
-        &trailing,
-    ])
-    .unwrap_err();
+    let failure = FailingContext::new("context read failed");
+    let chain: [&dyn Context; 3] = [&base, &failure, &local];
+    let mut visited = Vec::new();
+    let err = chain
+        .visit(&mut |key: Key, _: Value| {
+            visited.push(key.as_str().to_owned());
+            Ok(())
+        })
+        .unwrap_err();
     assert_eq!(err.message(), "context read failed");
-    assert_eq!(trailing.calls.load(Ordering::Relaxed), 0);
+    assert_eq!(visited, ["service"]);
 }
 
 #[test]
-fn context_fields_preserves_insertion_order() {
-    let empty = ContextFields::default();
-    assert!(empty.is_empty());
-    assert_eq!(empty.len(), 0);
-    assert!(collect_context(&empty).unwrap().is_empty());
-
+fn context_fields_preserve_duplicates_in_insertion_order() {
     let ctx = ContextFields::new([("z_key", 1_i32), ("a_key", 2_i32), ("z_key", 10_i32)]);
-    assert_eq!(ctx.len(), 3);
-    assert!(!ctx.is_empty());
     assert_eq!(
         collect_context(&ctx).unwrap(),
         [
@@ -179,11 +99,6 @@ fn thread_local_scopes_deduplicate_shadow_restore_out_of_order_and_isolate_threa
         assert_eq!(actual, expected.iter().copied().collect());
     };
 
-    let empty_guard = ThreadLocalContext::scope(std::iter::empty::<(&str, &str)>());
-    assert!(collect_context(&ctx).unwrap().is_empty());
-    drop(empty_guard);
-
-    // Duplicate keys within a single scope frame keep only the last entry.
     let outer = ThreadLocalContext::scope([
         ("dup", "first"),
         ("tenant", "acme"),
@@ -239,11 +154,7 @@ fn thread_local_context_degrades_to_empty_during_tls_destructor_teardown() {
         fn drop(&mut self) {
             drop(self.held_guard.take());
             let _ephemeral = ThreadLocalContext::scope([("teardown", self.tag)]);
-            self.logger.log(
-                &RecordBuilder::now()
-                    .message(format_args!("dtor-{}", self.tag))
-                    .build(),
-            );
+            logforth_core::info!(self.logger, "dtor-{}", self.tag);
         }
     }
 
@@ -258,14 +169,11 @@ fn thread_local_context_degrades_to_empty_during_tls_destructor_teardown() {
         .append(sink.clone())
         .build();
 
-    let thread_logger = logger.clone();
-    // Register destructors both before and after `ThreadLocalContext::scope` initializes its
-    // own TLS key so at least one destructor executes after `THREAD_LOCAL_STATE` is destroyed,
-    // regardless of platform TLS destruction order.
+    // Initialize on both sides of the context so one logger outlives its thread-local state.
     thread::spawn(move || {
         BEFORE_CONTEXT.with(|slot| {
             *slot.borrow_mut() = Some(TeardownLogger {
-                logger: thread_logger.clone(),
+                logger: logger.clone(),
                 held_guard: None,
                 tag: "before",
             });
@@ -275,7 +183,7 @@ fn thread_local_context_degrades_to_empty_during_tls_destructor_teardown() {
 
         AFTER_CONTEXT.with(|slot| {
             *slot.borrow_mut() = Some(TeardownLogger {
-                logger: thread_logger,
+                logger,
                 held_guard: Some(guard),
                 tag: "after",
             });

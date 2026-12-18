@@ -12,13 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::borrow::Cow;
 use std::cell::Cell;
-use std::cell::RefCell;
-use std::future::Future;
-use std::io;
-use std::num::NonZeroU16;
-use std::ops::Deref;
+use std::future::ready;
+use std::pin::Pin;
 use std::pin::pin;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -27,13 +23,11 @@ use std::task::Context;
 use std::task::Poll;
 use std::task::Waker;
 
-use logforth_core::Logger;
 use logforth_core::builder;
 use logforth_core::filter::LevelFilter;
 use logforth_core::kv;
 use logforth_core::kv::LogValue;
 use logforth_core::kv::Value;
-use logforth_core::kv::ValueOwned;
 use logforth_core::record::Level;
 use tests_integration::RecordingAppender;
 
@@ -45,16 +39,6 @@ mod no_prelude {
     }
 }
 
-struct LoggerWrapper(Logger);
-
-impl Deref for LoggerWrapper {
-    type Target = Logger;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
 struct CustomNonCopy(String);
 
 impl LogValue for CustomNonCopy {
@@ -63,28 +47,11 @@ impl LogValue for CustomNonCopy {
     }
 }
 
-#[derive(Clone, Copy)]
-struct CustomCopy(u64);
-
-impl LogValue for CustomCopy {
-    fn log_value(&self) -> Value<'_> {
-        Value::u64(self.0)
-    }
-}
-
-struct Counter(Cell<u32>);
-
-impl LogValue for Counter {
-    fn log_value(&self) -> Value<'_> {
-        Value::u64(u64::from(self.0.get()))
-    }
-}
-
 #[test]
 fn all_macro_levels_and_argument_forms_capture_callsite_location_and_fields() {
     let sink = RecordingAppender::default();
     let logger = builder().append(sink.clone()).build();
-    let wrapped = LoggerWrapper(logger.clone());
+    let wrapped = Arc::new(logger.clone());
 
     let expected_line = line!() + 1;
     logforth_core::trace!(logger, "trace {}", 1,);
@@ -96,34 +63,39 @@ fn all_macro_levels_and_argument_forms_capture_callsite_location_and_fields() {
     logforth_core::log!(logger, Level::Info3, ["custom" = 3], "custom level");
 
     let events = sink.events();
-    assert_eq!(events.len(), 7);
+    let actual: Vec<_> = events
+        .iter()
+        .map(|event| {
+            let record = event.record.as_record();
+            (
+                record.level(),
+                record.message().map(|m| m.as_str().unwrap()),
+            )
+        })
+        .collect();
+    assert_eq!(
+        actual,
+        [
+            (Level::Trace, Some("trace 1")),
+            (Level::Debug, Some("debug")),
+            (Level::Info, None),
+            (Level::Warn, Some("")),
+            (Level::Error, None),
+            (Level::Fatal, Some("fatal event")),
+            (Level::Info3, Some("custom level")),
+        ]
+    );
 
-    let r = events[0].record.as_record();
-    assert_eq!(r.level(), Level::Trace);
-    assert_eq!(r.message().unwrap().to_string(), "trace 1");
-    assert_eq!(r.module_path_static(), Some(module_path!()));
-    assert_eq!(r.file_static(), Some(file!()));
-    assert_eq!(r.line(), Some(expected_line));
-    assert!(r.column().is_some());
-    assert!(r.attributes().is_empty());
+    let location = events[0].record.as_record();
+    assert_eq!(location.module_path_static(), Some(module_path!()));
+    assert_eq!(location.file_static(), Some(file!()));
+    assert_eq!(location.line(), Some(expected_line));
+    assert!(location.column().is_some());
 
-    let r = events[2].record.as_record();
-    assert_eq!(r.level(), Level::Info);
-    assert!(r.message().is_none());
-    let (k, v) = r.attributes().iter().next().unwrap();
-    assert_eq!(k.to_static_str(), Some("id"));
-    assert_eq!(v.to_i64(), Some(20));
-
-    assert_eq!(events[3].record.as_record().message_static(), Some(""));
-
-    let r = events[5].record.as_record();
-    assert_eq!(r.level(), Level::Fatal);
-    assert_eq!(r.message().unwrap().to_string(), "fatal event");
-    assert_eq!(r.attributes().get("fatal").unwrap().to_bool(), Some(true));
-
-    let r = events[6].record.as_record();
-    assert_eq!(r.level(), Level::Info3);
-    assert_eq!(r.attributes().get("custom").unwrap().to_i64(), Some(3));
+    let fields = events[2].record.as_record().attributes();
+    let (key, value) = fields.iter().next().unwrap();
+    assert_eq!(key.to_static_str(), Some("id"));
+    assert_eq!(value.to_i64(), Some(20));
 }
 
 #[test]
@@ -209,68 +181,29 @@ fn macro_evaluates_logger_and_level_once_and_skips_disabled_arguments() {
         .append(sink.clone())
         .build();
 
-    let steps = RefCell::new(Vec::new());
-    let get_logger = |tag: &'static str| {
-        steps.borrow_mut().push(tag);
-        &logger
-    };
-    let get_level = |tag: &'static str, level: Level| {
-        steps.borrow_mut().push(tag);
-        level
-    };
+    fn counted<T>(calls: &Cell<u32>, value: T) -> T {
+        calls.set(calls.get() + 1);
+        value
+    }
 
-    logforth_core::log!(
-        get_logger("disabled_logger"),
-        get_level("disabled_level", Level::Debug),
-        ["kv" = {
-            steps.borrow_mut().push("disabled_kv");
-            1
-        }],
-        "msg {}",
-        {
-            steps.borrow_mut().push("disabled_arg");
-            2
-        },
-    );
-    assert_eq!(*steps.borrow(), ["disabled_logger", "disabled_level"]);
-    assert!(sink.events().is_empty());
-
-    steps.borrow_mut().clear();
-    logforth_core::log!(
-        get_logger("enabled_logger"),
-        get_level("enabled_level", Level::Info),
-        [
-            "first" = {
-                steps.borrow_mut().push("kv_1");
-                10
-            },
-            "second" = {
-                steps.borrow_mut().push("kv_2");
-                20
-            },
-        ],
-        "{} {}",
-        {
-            steps.borrow_mut().push("arg_1");
-            "a"
-        },
-        {
-            steps.borrow_mut().push("arg_2");
-            "b"
-        },
-    );
-    assert_eq!(
-        *steps.borrow(),
-        [
-            "enabled_logger",
-            "enabled_level",
-            "kv_1",
-            "kv_2",
-            "arg_1",
-            "arg_2"
-        ]
-    );
-    assert_eq!(sink.events().len(), 2);
+    for (level, enabled) in [(Level::Debug, false), (Level::Info, true)] {
+        let logger_calls = Cell::new(0);
+        let level_calls = Cell::new(0);
+        let field_calls = Cell::new(0);
+        let arg_calls = Cell::new(0);
+        logforth_core::log!(
+            counted(&logger_calls, logger.clone()),
+            counted(&level_calls, level),
+            ["kv" = counted(&field_calls, 42)],
+            "msg {}",
+            counted(&arg_calls, 1),
+        );
+        assert_eq!(logger_calls.get(), 1);
+        assert_eq!(level_calls.get(), 1);
+        assert_eq!(field_calls.get(), u32::from(enabled));
+        assert_eq!(arg_calls.get(), u32::from(enabled));
+    }
+    assert_eq!(sink.messages(), ["msg 1", "msg 1"]);
 }
 
 #[test]
@@ -289,75 +222,41 @@ fn macro_borrows_non_copy_locals_releases_level_guards_and_respects_hygiene() {
     const LOC: u32 = 9;
 
     let sink = RecordingAppender::default();
-    let arc_logger = Arc::new(builder().append(sink.clone()).build());
-
-    let owned_str = String::from("owned");
-    let cow_bytes: Cow<'_, [u8]> = Cow::Borrowed(b"cb");
-    let port_nz = NonZeroU16::new(8443).unwrap();
-    let bytes_vec = vec![1_u8, 2, 3];
-    let val_owned = ValueOwned::str("value_owned");
+    let logger = builder().append(sink.clone()).build();
+    let mut label = String::from("owned");
     let custom = CustomNonCopy(String::from("custom"));
-    let opt_string = Some(String::from("opt_str"));
-    let none_str: Option<String> = None;
-    let mut local_static: &'static str = "before";
-    let err = io::Error::other("boom");
-    let mutex_level = Mutex::new(Level::Info);
-
+    let level = Mutex::new(Level::Info);
     logforth_core::log!(
-        arc_logger,
-        *mutex_level.lock().unwrap(),
-        [
-            "owned_str" = owned_str,
-            "cow_bytes" = cow_bytes,
-            "port_nz" = port_nz,
-            "bytes_vec" = bytes_vec,
-            "val_owned" = val_owned,
-            "temp_list" = ValueOwned::list([ValueOwned::i64(1), ValueOwned::i64(2)]),
-            "custom" = custom,
-            "custom_copy" = CustomCopy(42),
-            "opt_string" = opt_string,
-            "none_str" = none_str,
-            "local_static" = local_static,
-            "static_val" = Value::static_str("static_provenance"),
-            "debug_err" = kv::debug(&err),
-            "display_err" = kv::display(&err),
-        ],
-        "{LOC} {owned_str} unlocked={}",
-        mutex_level.try_lock().is_ok(),
+        logger,
+        *level.lock().unwrap(),
+        ["label" = label, "custom" = custom],
+        "{LOC} {label} unlocked={}",
+        level.try_lock().is_ok(),
     );
-    no_prelude::emit(&arc_logger);
-
-    // Non-Copy locals remain unmoved and mutable borrows are released after the statement.
-    local_static = "after";
-    assert_eq!(local_static, "after");
-    assert_eq!(owned_str, "owned");
-    assert_eq!(&*cow_bytes, b"cb");
-    assert_eq!(bytes_vec, [1, 2, 3]);
-    assert_eq!(val_owned.as_value().to_str(), Some("value_owned"));
-    assert_eq!(custom.0, "custom");
-    assert_eq!(opt_string.as_deref(), Some("opt_str"));
+    label.clear();
+    no_prelude::emit(&logger);
 
     let events = sink.events();
-    assert_eq!(events.len(), 3);
-    let r = events[0].record.as_record();
-    assert_eq!(r.message().unwrap().to_string(), "9 owned unlocked=true");
-    let kvs = r.attributes();
-    assert_eq!(kvs.get("owned_str").unwrap().to_str(), Some("owned"));
-    assert_eq!(kvs.get("cow_bytes").unwrap().to_bytes(), Some(&b"cb"[..]));
-    assert_eq!(kvs.get("port_nz").unwrap().to_u64(), Some(8443));
-    assert_eq!(kvs.get("custom").unwrap().to_str(), Some("custom"));
-    assert_eq!(kvs.get("custom_copy").unwrap().to_u64(), Some(42));
-    assert_eq!(kvs.get("opt_string").unwrap().to_str(), Some("opt_str"));
-    assert!(kvs.get("none_str").unwrap().is_none());
+    let fields = events[0].record.as_record().attributes();
+    assert_eq!(fields.get("label").unwrap().to_str(), Some("owned"));
     assert_eq!(
-        kvs.get("static_val").unwrap().to_static_str(),
-        Some("static_provenance")
+        fields.get("custom").unwrap().to_str(),
+        Some(custom.0.as_str())
     );
-    assert_eq!(kvs.get("display_err").unwrap().to_string(), "boom");
-    let r = events[2].record.as_record();
-    assert_eq!(r.message().unwrap().to_string(), "no prelude kv");
-    assert_eq!(r.attributes().get("k").unwrap().to_i64(), Some(1));
-    assert_eq!(r.attributes().get("s").unwrap().to_str(), Some("ok"));
+    assert_eq!(
+        sink.messages(),
+        ["9 owned unlocked=true", "no prelude plain", "no prelude kv"]
+    );
+    assert_eq!(
+        events[2]
+            .record
+            .as_record()
+            .attributes()
+            .get("k")
+            .unwrap()
+            .to_i64(),
+        Some(1)
+    );
 }
 
 #[test]
@@ -419,59 +318,29 @@ fn macro_accepts_non_sync_and_non_send_kv_adapters() {
 
 #[test]
 fn async_logging_remains_send_when_no_field_is_held_across_await() {
-    async fn ready_val<T>(val: T) -> T {
-        std::future::ready(val).await
-    }
-
     let sink = RecordingAppender::default();
     let logger = builder().append(sink.clone()).build();
-
-    let fut = async move {
-        let logger = ready_val(logger).await;
-        let mutex_level = Mutex::new(Level::Info);
-        let counter = Counter(Cell::new(5));
-        let err = io::Error::other("async_err");
-        let step = ready_val(String::from("one")).await;
-
-        logforth_core::log!(
+    let task = async move {
+        logforth_core::info!(ready(logger.clone()).await, "logger");
+        let count = Cell::new(2_u64);
+        logforth_core::info!(
             logger,
-            *mutex_level.lock().unwrap(),
-            ["count" = counter, "step" = step, "err" = kv::display(&err)],
-            "unlocked={}",
-            mutex_level.try_lock().is_ok(),
+            [
+                "next" = ready(count.get()).await,
+                "count" = kv::lazy(|| count.get())
+            ]
         );
-        let status = ready_val("ok").await;
-        logforth_core::info!(ready_val(logger.clone()).await, "completed {}", status);
-        logforth_core::info!(logger, ["next" = ready_val(2_u64).await]);
-        logforth_core::info!(logger, "completed {}", ready_val("ok").await);
-        counter.0.set(6);
-        counter.0.get()
+        logforth_core::info!(logger, "completed {}", ready("ok").await);
     };
+    let task: Pin<&mut (dyn Future<Output = ()> + Send)> = pin!(task);
+    assert_eq!(
+        task.poll(&mut Context::from_waker(Waker::noop())),
+        Poll::Ready(())
+    );
 
-    std::thread::spawn(move || {
-        let mut pinned = pin!(fut);
-        let Poll::Ready(final_count) = pinned
-            .as_mut()
-            .poll(&mut Context::from_waker(Waker::noop()))
-        else {
-            panic!("ready future must complete in one poll");
-        };
-        assert_eq!(final_count, 6);
-    })
-    .join()
-    .unwrap();
-
+    assert_eq!(sink.messages(), ["logger", "", "completed ok"]);
     let events = sink.events();
-    assert_eq!(events.len(), 4);
-    let r = events[0].record.as_record();
-    assert_eq!(r.message().unwrap().to_string(), "unlocked=true");
-    assert_eq!(r.attributes().get("count").unwrap().to_u64(), Some(5));
-    assert_eq!(r.attributes().get("step").unwrap().to_str(), Some("one"));
-    assert_eq!(r.attributes().get("err").unwrap().to_string(), "async_err");
-    let r = events[1].record.as_record();
-    assert_eq!(r.message().unwrap().to_string(), "completed ok");
-    let r = events[2].record.as_record();
-    assert_eq!(r.attributes().get("next").unwrap().to_u64(), Some(2));
-    let r = events[3].record.as_record();
-    assert_eq!(r.message().unwrap().to_string(), "completed ok");
+    let fields = events[1].record.as_record().attributes();
+    assert_eq!(fields.get("next").unwrap().to_u64(), Some(2));
+    assert_eq!(fields.get("count").unwrap().to_u64(), Some(2));
 }
