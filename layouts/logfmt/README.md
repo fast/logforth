@@ -48,6 +48,27 @@ timestamp=2025-03-31T21:04:28.991239+08:00 level=INFO module=app::http position=
 
 [`TimeZone`]: https://docs.rs/jiff/1.1.0/jiff/tz/struct.TimeZone.html
 
+## Field order and repeated keys
+
+`LogfmtLayout` writes the built-in fields first, then context entries in visit order, then record attributes in insertion order. It emits every pair. For example, if the context sets `tenant=default` and a record sets `tenant=acme`, the line contains `tenant=default tenant=acme`.
+
+How readers handle repeated keys is implementation-dependent. Field order alone cannot guarantee that a record attribute overrides a context entry.
+
+| Reader                                  | Result for `tenant=default tenant=acme`                      |
+| :-------------------------------------- | :----------------------------------------------------------- |
+| [Logforth `Decoder`][decoder]           | Yields both pairs in order.                                  |
+| [Grafana Loki][loki] (`\| logfmt`)      | Keeps the first extracted value, `default`.                  |
+| [Grafana Alloy][alloy] (`stage.logfmt`) | Keeps the last value, `acme`, when mapped to the same field. |
+| [Vector VRL][vrl] (`parse_logfmt`)      | Returns an [array][values], `["default", "acme"]`.           |
+
+[decoder]: https://docs.rs/logforth-logfmt/0.2.0/logforth_logfmt/struct.Decoder.html
+[loki]: https://grafana.com/docs/loki/latest/query/log_queries/#parser-expression
+[alloy]: https://github.com/grafana/alloy/blob/cf7134e1f803181155fea9dd3a640f389f241538/internal/component/loki/process/stages/logfmt.go#L99-L110
+[vrl]: https://github.com/vectordotdev/vrl/blob/fef9da4883f016ce9a5fa93d575bfc6eb8130237/src/stdlib/parse_logfmt.rs#L82-L96
+[values]: https://vector.dev/docs/reference/vrl/functions/#parse_key_value
+
+Use distinct keys across sources and avoid the built-in names `timestamp`, `level`, `module`, `position`, and `message`. Key encoding removes whitespace, control characters, `=`, and `"`, so even `le vel` collides with `level`. Use a custom `Layout` if your output requires unique keys.
+
 ## Documentation
 
 - [Rust API documentation](https://docs.rs/logforth-layout-logfmt/0.7.0/logforth_layout_logfmt/)
