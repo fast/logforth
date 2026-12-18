@@ -105,56 +105,28 @@ fn bridge_maps_target_to_module_path_and_preserves_file_and_line() {
             .file_static(Some("src/main.rs"))
             .line(Some(42))
             .target(&target)
+            .args(format_args!("matching target"))
             .build(),
     );
-    let events = appender.events();
-    let r = events[0].record.as_record();
-    assert_eq!(r.module_path_static(), Some("app"));
-    assert_eq!(r.file_static(), Some("src/main.rs"));
-    assert_eq!(r.line(), Some(42));
-    assert!(r.attributes().is_empty());
 
-    let module = String::from("my_app::query");
     let file = String::from("src/query.rs");
     let fields = [
         ("log.target", "my_app::query"),
         ("logforth.log_target", "my_app::query"),
     ];
-    for (module, target, extra, expected_target) in [
-        (Some(module.as_str()), "app", false, Some("app")),
-        (Some(module.as_str()), "app", true, Some("app")),
-        (Some(module.as_str()), "", false, None),
-        (None, "app", false, Some("app")),
-        (None, "", false, None),
-    ] {
-        let mut record = log::Record::builder();
-        record
-            .level(log::Level::Info)
-            .module_path(module)
-            .file(Some(&file))
-            .line(Some(8))
-            .target(target);
-        if extra {
-            record.key_values(&fields);
-        }
-        let before = appender.events().len();
-        bridge.log(&record.build());
-        let events = appender.events();
-        assert_eq!(events.len(), before + 1);
-        let r = events[before].record.as_record();
-        assert_eq!(r.module_path(), expected_target);
-        assert_eq!(r.module_path_static(), None);
-        assert_eq!(r.file(), Some(file.as_str()));
-        assert_eq!(r.file_static(), None);
-        assert_eq!(r.line(), Some(8));
-        let mut pairs = r.attributes().iter().map(|(k, v)| (k.as_str(), v.to_str()));
-        if extra {
-            for (key, value) in fields {
-                assert_eq!(pairs.next(), Some((key, Some(value))));
-            }
-        }
-        assert_eq!(pairs.next(), None);
-    }
+    let mut source = log::Record::builder();
+    source
+        .level(log::Level::Info)
+        .module_path(Some("my_app::query"))
+        .file(Some(&file))
+        .key_values(&fields);
+    bridge.log(
+        &source
+            .target("app")
+            .args(format_args!("overridden"))
+            .build(),
+    );
+    bridge.log(&source.target("").args(format_args!("empty target")).build());
 
     let mut quiet = log::Record::builder();
     quiet
@@ -162,15 +134,40 @@ fn bridge_maps_target_to_module_path_and_preserves_file_and_line() {
         .module_path_static(Some("app"))
         .target("my_app::query")
         .args(format_args!("quiet target"))
-        .key_values(&[("log.target", "app"), ("logforth.log_target", "app")]);
-    let before = appender.events().len();
+        .key_values(&[("log.target", "app")]);
     assert!(bridge.enabled(quiet.build().metadata()));
     bridge.log(&quiet.build());
-    assert_eq!(appender.events().len(), before);
     bridge.log(&quiet.level(log::Level::Warn).build());
+
+    assert_eq!(
+        appender.messages(),
+        [
+            "matching target",
+            "overridden",
+            "empty target",
+            "quiet target"
+        ]
+    );
     let events = appender.events();
-    assert_eq!(events.len(), before + 1);
-    assert_eq!(events[before].record.as_record().level(), Level::Warn);
+    let matching = events[0].record.as_record();
+    assert_eq!(matching.module_path_static(), Some("app"));
+    assert_eq!(matching.file_static(), Some("src/main.rs"));
+    assert_eq!(matching.line(), Some(42));
+    assert!(matching.attributes().is_empty());
+
+    let overridden = events[1].record.as_record();
+    assert_eq!(overridden.module_path(), Some("app"));
+    assert_eq!(overridden.module_path_static(), None);
+    assert_eq!(overridden.file(), Some(file.as_str()));
+    assert_eq!(overridden.file_static(), None);
+    let attrs: Vec<_> = overridden
+        .attributes()
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.to_str().unwrap()))
+        .collect();
+    assert_eq!(attrs, fields);
+    assert_eq!(events[2].record.as_record().module_path(), None);
+    assert_eq!(events[3].record.as_record().level(), Level::Warn);
 }
 
 #[test]

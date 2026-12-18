@@ -29,6 +29,7 @@ use logforth::filter::rustlog::RustLogFilterBuilder;
 use logforth::kv::Key;
 use logforth::kv::Value;
 use logforth::record::Level;
+use logforth::record::Message;
 use logforth::record::Record;
 use logforth::record::RecordBuilder;
 use tests_integration::RecordingAppender;
@@ -189,7 +190,7 @@ fn longest_prefix_wins_and_subtree_overrides_narrow_or_widen_parent_rules() {
             &RecordBuilder::now()
                 .level(level)
                 .module_path(Some(module))
-                .message(format_args!("{module}:{level}"))
+                .message(Message::from_args(format_args!("{module}:{level}")))
                 .build(),
         );
     }
@@ -251,7 +252,7 @@ fn prunes_disabled_levels_and_preserves_downstream_filters() {
         &RecordBuilder::now()
             .level(Level::Debug)
             .module_path_static("app::sub")
-            .message(format_args!("pruned"))
+            .message(Message::new("pruned"))
             .build(),
     );
     assert_eq!(downstream.calls.load(Ordering::Relaxed), 0);
@@ -261,14 +262,14 @@ fn prunes_disabled_levels_and_preserves_downstream_filters() {
         &RecordBuilder::now()
             .level(Level::Error)
             .module_path_static("unmatched")
-            .message(format_args!("reject-downstream"))
+            .message(Message::new("reject-downstream"))
             .build(),
     );
     logger.log(
         &RecordBuilder::now()
             .level(Level::Error)
             .module_path_static("unmatched")
-            .message(format_args!("keep-downstream"))
+            .message(Message::new("keep-downstream"))
             .build(),
     );
 

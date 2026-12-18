@@ -1,6 +1,7 @@
 changes = [
   { category = "breaking", text = "`Record::message` now returns `Option<Message<'a>>`. Use `Display` to render any message, `as_str()` to borrow available text, or `to_static_str()` when a static borrow is required." },
-  { category = "breaking", text = "`RecordBuilder::message` now accepts format arguments, borrowed text, or a `Message`. Replace `.message(None)` with `.optional_message(None)` and forward optional arguments with `.optional_message(args.map(Message::from))`." },
+  { category = "breaking", text = "Replace `record.message_static()` with `record.message().and_then(Message::to_static_str)`." },
+  { category = "breaking", text = "`RecordBuilder::message` now accepts a `Message` or `Option<Message>`. Pass `Message::from_args(args)` for format arguments or `args.map(Message::from_args)` for optional arguments. Use `Message::new` for static text or `Message::borrowed` for borrowed text." },
   { category = "breaking", text = "Replace `RecordOwned::with` with `RecordOwned::as_record` to borrow a record directly from its snapshot." },
 ]
 crates = ["logforth-core"]

@@ -44,15 +44,12 @@ use crate::str::RefStr;
 ///
 /// let status = 202;
 /// let args = format_args!("accepted {status}");
-/// let record = RecordBuilder::now().message(args).build();
+/// let record = RecordBuilder::now()
+///     .message(Message::from_args(args))
+///     .build();
 /// let snapshot = record.to_owned();
 /// let message = snapshot.as_record().message().unwrap();
 /// assert_eq!(message.as_str(), Some("accepted 202"));
-///
-/// let ready = RecordBuilder::now()
-///     .message(Message::static_str("ready"))
-///     .build();
-/// assert_eq!(ready.to_owned().as_record().message_static(), Some("ready"));
 /// ```
 #[derive(Clone, Copy)]
 pub struct Message<'a>(MessageState<'a>);
@@ -63,15 +60,22 @@ enum MessageState<'a> {
     Arguments(fmt::Arguments<'a>),
 }
 
+impl Message<'static> {
+    /// Borrows static text that owned snapshots can retain without copying.
+    pub const fn new(s: &'static str) -> Self {
+        Self(MessageState::Str(RefStr::Static(s)))
+    }
+}
+
 impl<'a> Message<'a> {
-    /// Borrows text for the lifetime of the record.
-    pub const fn str(s: &'a str) -> Self {
+    /// Borrows text for the lifetime of the record. Owned snapshots copy the text.
+    pub const fn borrowed(s: &'a str) -> Self {
         Self(MessageState::Str(RefStr::Borrowed(s)))
     }
 
-    /// Borrows text that an owned snapshot can retain without copying.
-    pub const fn static_str(s: &'static str) -> Self {
-        Self(MessageState::Str(RefStr::Static(s)))
+    /// Defers formatting the arguments produced by [`format_args!`].
+    pub const fn from_args(args: fmt::Arguments<'a>) -> Self {
+        Self(MessageState::Arguments(args))
     }
 
     /// Returns the text if available without formatting.
@@ -102,21 +106,6 @@ impl<'a> Message<'a> {
                 Some(s) => Cow::Borrowed(s),
                 None => Cow::Owned(args.to_string()),
             },
-        }
-    }
-}
-
-impl<'a> From<&'a str> for Message<'a> {
-    fn from(s: &'a str) -> Self {
-        Self::str(s)
-    }
-}
-
-impl<'a> From<fmt::Arguments<'a>> for Message<'a> {
-    fn from(args: fmt::Arguments<'a>) -> Self {
-        match args.as_str() {
-            Some(s) => Self::static_str(s),
-            None => Self(MessageState::Arguments(args)),
         }
     }
 }
@@ -232,14 +221,6 @@ impl<'a> Record<'a> {
         self.message
     }
 
-    /// Returns the message body if present and available as a static string.
-    pub const fn message_static(&self) -> Option<&'static str> {
-        match self.message {
-            Some(message) => message.to_static_str(),
-            None => None,
-        }
-    }
-
     /// Returns the fields attached to this record, separate from the logger's
     /// [context][crate::context::Context].
     pub const fn attributes(&self) -> Fields<'a> {
@@ -322,17 +303,12 @@ impl<'a> RecordBuilder<'a> {
         self
     }
 
-    /// Sets [`Record::message`] from [`format_args!`], a borrowed `&str`, or a [`Message`].
+    /// Sets the message, forwards an optional [`Record::message`], or clears it with `None`.
     ///
-    /// Passing `&str` borrows the text for this record. Use [`Message::static_str`] to
-    /// preserve a static borrow across owned snapshots.
-    pub fn message(self, message: impl Into<Message<'a>>) -> Self {
-        self.optional_message(Some(message.into()))
-    }
-
-    /// Forwards an optional [`Record::message`] or clears it with `None`.
-    pub const fn optional_message(mut self, message: Option<Message<'a>>) -> Self {
-        self.record.message = message;
+    /// Use [`Message::new`] for static text, [`Message::borrowed`] for borrowed text, or
+    /// [`Message::from_args`] for deferred formatting.
+    pub fn message(mut self, message: impl Into<Option<Message<'a>>>) -> Self {
+        self.record.message = message.into();
         self
     }
 
