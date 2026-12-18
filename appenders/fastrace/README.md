@@ -50,8 +50,6 @@ When `SpanContext::current_local_parent()` returns a sampled span context (`samp
 
 Otherwise (no sampled local parent span, or `fastrace/enable` off), the record is skipped.
 
-`FastraceEvent` reserves `level` for severity and skips context entries and attributes named exactly `level`. Other keys may repeat. Use distinct keys when exporting to [OTLP](https://opentelemetry.io/docs/specs/otel/common/#attribute-collections), which requires unique event attribute keys.
-
 Operational notes:
 
 - **Scope `FastraceContext` to stream appenders**: Attach `FastraceEvent` directly to the pipeline (or wrap it with `append::Filtered`) to record logs as span events inside traces, and wrap stream/file appenders (such as `Stderr` or `File`) with `append::WithContext` and [`logforth-context-fastrace`](https://crates.io/crates/logforth-context-fastrace) (`FastraceContext`) so log lines carry `trace_id` and `span_id` without duplicating those IDs onto the span events themselves.

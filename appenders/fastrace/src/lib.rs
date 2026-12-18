@@ -23,8 +23,7 @@
 //! - Event timestamp: recorded natively by `fastrace` in
 //!   [`EventRecord::timestamp_unix_ns`](fastrace::collector::EventRecord::timestamp_unix_ns);
 //! - Event properties: `("level", record.level().name())` comes first, followed by active
-//!   [`Context`] entries and [`Record::attributes`] in order, formatted as strings. Entries named
-//!   exactly `level` are skipped. Other repeated keys are preserved.
+//!   [`Context`] entries and [`Record::attributes`] in order, formatted as strings.
 //!
 //! [`FastraceEvent::append`] only records events when the current thread has a sampled local parent
 //! span (`sampled == true`) and the `fastrace/enable` Cargo feature is active in the final binary.
@@ -112,9 +111,7 @@ impl Append for FastraceEvent {
         properties.push((Cow::Borrowed("level"), Cow::Borrowed(record.level().name())));
 
         let mut collect = |key: Key, value: Value| {
-            if key.as_str() != "level" {
-                properties.push((key.to_cow(), format_value(value.view())));
-            }
+            properties.push((key.to_cow(), format_value(value.view())));
             Ok(())
         };
         ctx.visit(&mut collect)?;
