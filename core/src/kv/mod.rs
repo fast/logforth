@@ -140,7 +140,7 @@ pub struct Key<'a>(RefStr<'a>);
 
 impl fmt::Display for Key<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.0, f)
+        fmt::Display::fmt(self.as_str(), f)
     }
 }
 
@@ -180,17 +180,17 @@ impl<'a> Key<'a> {
 
     /// Returns the underlying key string slice.
     pub const fn as_str(&self) -> &'a str {
-        self.0.get()
+        self.0.as_str()
     }
 
     /// Returns the key string if it was captured as a static string.
-    pub const fn to_static_str(&self) -> Option<&'static str> {
-        self.0.get_static()
+    pub const fn to_static_str(self) -> Option<&'static str> {
+        self.0.to_static_str()
     }
 
     /// Borrows a static key string or copies a non-static one.
-    pub fn to_cow(&self) -> Cow<'static, str> {
-        self.0.into_cow_static()
+    pub fn to_cow(self) -> Cow<'static, str> {
+        self.0.to_cow()
     }
 
     /// Converts this borrowed key into an owned [`KeyOwned`], preserving `'static` provenance when
@@ -314,17 +314,17 @@ pub struct ValueStr<'a>(RefStr<'a>);
 impl<'a> ValueStr<'a> {
     /// Returns the string slice borrowed from the original value.
     pub const fn as_str(&self) -> &'a str {
-        self.0.get()
+        self.0.as_str()
     }
 
     /// Returns the string if it was captured with a `'static` lifetime.
-    pub const fn to_static_str(&self) -> Option<&'static str> {
-        self.0.get_static()
+    pub const fn to_static_str(self) -> Option<&'static str> {
+        self.0.to_static_str()
     }
 
     /// Borrows a static string or copies a non-static one.
-    pub fn to_cow(&self) -> Cow<'static, str> {
-        self.0.into_cow_static()
+    pub fn to_cow(self) -> Cow<'static, str> {
+        self.0.to_cow()
     }
 }
 
@@ -618,7 +618,7 @@ impl<'a> Value<'a> {
     }
 
     /// Returns this value as a `bool` if it is [`ValueView::Bool`].
-    pub fn to_bool(&self) -> Option<bool> {
+    pub fn to_bool(self) -> Option<bool> {
         if let ValueView::Bool(b) = self.view() {
             Some(b)
         } else {
@@ -627,7 +627,7 @@ impl<'a> Value<'a> {
     }
 
     /// Returns this value as an `i64` if it is an integer within `i64::MIN..=i64::MAX`.
-    pub fn to_i64(&self) -> Option<i64> {
+    pub fn to_i64(self) -> Option<i64> {
         match self.view() {
             ValueView::I64(i) => Some(i),
             ValueView::U64(u) if u <= i64::MAX as u64 => Some(u as i64),
@@ -638,7 +638,7 @@ impl<'a> Value<'a> {
     }
 
     /// Returns this value as a `u64` if it is a non-negative integer within `0..=u64::MAX`.
-    pub fn to_u64(&self) -> Option<u64> {
+    pub fn to_u64(self) -> Option<u64> {
         match self.view() {
             ValueView::U64(u) => Some(u),
             ValueView::I64(i) if i >= 0 => Some(i as u64),
@@ -651,7 +651,7 @@ impl<'a> Value<'a> {
     /// Returns this value as an `f64` if it is [`ValueView::F64`].
     ///
     /// Integer variants are not coerced to `f64`.
-    pub fn to_f64(&self) -> Option<f64> {
+    pub fn to_f64(self) -> Option<f64> {
         if let ValueView::F64(f) = self.view() {
             Some(f)
         } else {
@@ -660,7 +660,7 @@ impl<'a> Value<'a> {
     }
 
     /// Returns this value as an `i128` if it is an integer within `i128::MIN..=i128::MAX`.
-    pub fn to_i128(&self) -> Option<i128> {
+    pub fn to_i128(self) -> Option<i128> {
         match self.view() {
             ValueView::I128(i) => Some(i),
             ValueView::I64(i) => Some(i as i128),
@@ -671,7 +671,7 @@ impl<'a> Value<'a> {
     }
 
     /// Returns this value as a `u128` if it is a non-negative integer within `0..=u128::MAX`.
-    pub fn to_u128(&self) -> Option<u128> {
+    pub fn to_u128(self) -> Option<u128> {
         match self.view() {
             ValueView::U128(u) => Some(u),
             ValueView::U64(u) => Some(u as u128),
@@ -682,7 +682,7 @@ impl<'a> Value<'a> {
     }
 
     /// Returns this value as a `char` if it is [`ValueView::Char`].
-    pub fn to_char(&self) -> Option<char> {
+    pub fn to_char(self) -> Option<char> {
         if let ValueView::Char(c) = self.view() {
             Some(c)
         } else {
@@ -691,22 +691,22 @@ impl<'a> Value<'a> {
     }
 
     /// Returns the string slice if this value is a [`ValueView::Str`].
-    pub fn to_str(&self) -> Option<&'a str> {
+    pub fn to_str(self) -> Option<&'a str> {
         Some(self.string()?.as_str())
     }
 
     /// Returns the string if this value retains a `'static` borrow.
-    pub fn to_static_str(&self) -> Option<&'static str> {
+    pub fn to_static_str(self) -> Option<&'static str> {
         self.string()?.to_static_str()
     }
 
     /// Returns a string value as a [`Cow`], borrowing static strings and copying other strings.
-    pub fn to_cow(&self) -> Option<Cow<'static, str>> {
-        Some(self.string()?.to_cow())
+    pub fn to_cow(self) -> Option<Cow<'static, str>> {
+        self.string().map(ValueStr::to_cow)
     }
 
     /// Returns this value as a byte slice if it is [`ValueView::Bytes`].
-    pub fn to_bytes(&self) -> Option<&'a [u8]> {
+    pub fn to_bytes(self) -> Option<&'a [u8]> {
         if let ValueView::Bytes(b) = self.view() {
             Some(b)
         } else {
@@ -715,7 +715,7 @@ impl<'a> Value<'a> {
     }
 
     /// Returns this value as a [`ValueDisplay`] if it is [`ValueView::Display`].
-    pub fn to_display(&self) -> Option<ValueDisplay<&'a dyn fmt::Display>> {
+    pub fn to_display(self) -> Option<ValueDisplay<&'a dyn fmt::Display>> {
         if let ValueView::Display(d) = self.view() {
             Some(d)
         } else {
@@ -724,7 +724,7 @@ impl<'a> Value<'a> {
     }
 
     /// Returns the elements of a [`ValueView::List`].
-    pub fn to_list(&self) -> Option<Values<'a>> {
+    pub fn to_list(self) -> Option<Values<'a>> {
         if let ValueView::List(l) = self.view() {
             Some(l)
         } else {
@@ -733,7 +733,7 @@ impl<'a> Value<'a> {
     }
 
     /// Returns the fields of a [`ValueView::Map`].
-    pub fn to_map(&self) -> Option<Fields<'a>> {
+    pub fn to_map(self) -> Option<Fields<'a>> {
         if let ValueView::Map(m) = self.view() {
             Some(m)
         } else {
@@ -742,7 +742,7 @@ impl<'a> Value<'a> {
     }
 
     /// Returns this value as a [`ValueDebug`] if it is [`ValueView::Debug`].
-    pub fn to_debug(&self) -> Option<ValueDebug<&'a dyn fmt::Debug>> {
+    pub fn to_debug(self) -> Option<ValueDebug<&'a dyn fmt::Debug>> {
         if let ValueView::Debug(d) = self.view() {
             Some(d)
         } else {
@@ -1525,7 +1525,7 @@ impl serde::Serialize for ValueView<'_> {
 /// let http = record.attributes().get("http").unwrap().to_map().unwrap();
 /// let flat = record.to_builder().attributes(http).build();
 /// assert_eq!(
-///     flat.attributes().get("method").unwrap().to_str(),
+///     flat.attributes().get("method").and_then(Value::to_str),
 ///     Some("GET")
 /// );
 /// ```

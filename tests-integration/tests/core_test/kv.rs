@@ -622,7 +622,7 @@ fn serde_captures_structured_trees_and_degrades_gracefully_on_failure() {
     let borrowed = values.as_ref().map(kv::serde);
     for field in [owned.log_value(), borrowed.log_value()] {
         let list = field.to_list().unwrap();
-        assert!(list.iter().map(|v| v.to_u64()).eq([Some(1), Some(2)]));
+        assert!(list.iter().map(Value::to_u64).eq([Some(1), Some(2)]));
     }
 
     let payload = ComplexPayload {

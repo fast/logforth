@@ -160,7 +160,7 @@ fn derived_handles_inherit_ordered_context_and_isolate_siblings() {
     assert_eq!(events[2].context, inherited);
     events[0].record.with(|record| {
         assert_eq!(
-            record.attributes().get("request").and_then(|v| v.to_str()),
+            record.attributes().get("request").and_then(Value::to_str),
             Some("callsite")
         );
     });
@@ -270,7 +270,7 @@ impl Filter for SampledDebugPromoter {
         let record_sampled = record
             .attributes()
             .get("sampled")
-            .and_then(|v| v.to_bool())
+            .and_then(Value::to_bool)
             .unwrap_or(false);
         let mut ctx_sampled = false;
         let _ = ctx.visit(&mut |k: Key, v: Value| {

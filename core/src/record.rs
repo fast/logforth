@@ -64,7 +64,7 @@ impl<'a> Record<'a> {
     /// path; bridges may map a logical routing path here.
     pub const fn module_path(&self) -> Option<&'a str> {
         match self.module_path {
-            Some(s) => Some(s.get()),
+            Some(s) => Some(s.as_str()),
             None => None,
         }
     }
@@ -72,7 +72,7 @@ impl<'a> Record<'a> {
     /// Returns the module path if it was supplied with `'static` provenance.
     pub const fn module_path_static(&self) -> Option<&'static str> {
         match self.module_path {
-            Some(s) => s.get_static(),
+            Some(s) => s.to_static_str(),
             None => None,
         }
     }
@@ -80,7 +80,7 @@ impl<'a> Record<'a> {
     /// Returns the source file path where the record was emitted, if set.
     pub const fn file(&self) -> Option<&'a str> {
         match self.file {
-            Some(s) => Some(s.get()),
+            Some(s) => Some(s.as_str()),
             None => None,
         }
     }
@@ -88,7 +88,7 @@ impl<'a> Record<'a> {
     /// Returns the source file path if it was supplied with `'static` provenance.
     pub const fn file_static(&self) -> Option<&'static str> {
         match self.file {
-            Some(s) => s.get_static(),
+            Some(s) => s.to_static_str(),
             None => None,
         }
     }
@@ -154,8 +154,8 @@ impl<'a> Record<'a> {
         RecordOwned {
             time: self.time,
             level: self.level,
-            module_path: self.module_path.map(|m| m.into_cow_static()),
-            file: self.file.map(|f| f.into_cow_static()),
+            module_path: self.module_path.map(RefStr::to_cow),
+            file: self.file.map(RefStr::to_cow),
             line: self.line,
             column: self.column,
             message: self.message.map(|message| match message.as_str() {
