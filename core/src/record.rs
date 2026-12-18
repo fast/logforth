@@ -81,7 +81,7 @@ impl<'a> Message<'a> {
     pub const fn as_str(&self) -> Option<&'a str> {
         match self.0 {
             MessageState::Str(s) => Some(s.as_str()),
-            MessageState::Arguments(_) => None,
+            MessageState::Arguments(s) => s.as_str(),
         }
     }
 
@@ -89,7 +89,7 @@ impl<'a> Message<'a> {
     pub const fn to_static_str(self) -> Option<&'static str> {
         match self.0 {
             MessageState::Str(s) => s.to_static_str(),
-            MessageState::Arguments(_) => None,
+            MessageState::Arguments(s) => s.as_str(),
         }
     }
 
@@ -98,7 +98,10 @@ impl<'a> Message<'a> {
     pub fn to_cow(self) -> Cow<'static, str> {
         match self.0 {
             MessageState::Str(s) => s.to_cow(),
-            MessageState::Arguments(args) => Cow::Owned(args.to_string()),
+            MessageState::Arguments(args) => match args.as_str() {
+                Some(s) => Cow::Borrowed(s),
+                None => Cow::Owned(args.to_string()),
+            },
         }
     }
 }
