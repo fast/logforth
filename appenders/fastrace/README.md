@@ -50,7 +50,7 @@ When `SpanContext::current_local_parent()` returns a sampled span context (`samp
 
 Otherwise (no sampled local parent span, or `fastrace/enable` off), the record is skipped.
 
-The `level` property always carries the record severity. Context entries and attributes named `level` become `fields.level`. Matching is case-sensitive, so `Level` keeps its name. All values are preserved in order, including any existing `fields.level` properties.
+`FastraceEvent` reserves `level` for severity and skips context entries and attributes named exactly `level`. Other keys may repeat. Use distinct keys when exporting to [OTLP](https://opentelemetry.io/docs/specs/otel/common/#attribute-collections), which requires unique event attribute keys.
 
 Operational notes:
 
