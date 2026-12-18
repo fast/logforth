@@ -156,6 +156,9 @@ fn validate_socket_path(path: &Path) -> Result<(), Error> {
 ///    `0`..=`9`, and `_` is replaced with `_`.
 /// 3. Keys starting with `_` or `0`..=`9` after sanitization are prefixed with `ESCAPED_`.
 /// 4. Field names are truncated to 64 bytes.
+/// 5. Names matching any field listed under "Standard fields" above get the `ESCAPED_` prefix, even
+///    when the corresponding metadata is absent. For example, `code.file` becomes
+///    `ESCAPED_CODE_FILE`. An existing `ESCAPED_CODE_FILE` produces another value under that name.
 ///
 /// [`journal_field_valid`]: https://github.com/systemd/systemd/blob/v256.7/src/libsystemd/sd-journal/journal-file.c#L1703
 #[derive(Debug)]
@@ -232,10 +235,8 @@ impl Journald {
 
     /// Appends a static custom journal field to every log entry, in registration order.
     ///
-    /// `name` is sanitized using the key-mangling rules documented on [`Journald`]. Avoid reusing
-    /// standard journal fields such as `MESSAGE` or `PRIORITY`; although journald permits multiple
-    /// values per field, tools such as `journalctl` typically display only the first `MESSAGE` or
-    /// turn repeated keys into JSON arrays.
+    /// `name` follows the key-mangling rules documented on [`Journald`]. For example,
+    /// `message` becomes `ESCAPED_MESSAGE`.
     ///
     /// `value` may contain arbitrary bytes, including newlines.
     pub fn with_extra_field<K: AsRef<str>, V: AsRef<[u8]>>(mut self, name: K, value: V) -> Self {

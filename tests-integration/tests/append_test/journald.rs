@@ -250,18 +250,21 @@ fn journald_sanitizes_field_names_preserves_binary_bytes_and_emits_multi_value_f
         .unwrap()
         .with_extra_field("service.role", "api")
         .with_extra_fields([
+            ("code.file", &b"billing.sql"[..]),
+            ("escaped.message", &b"from-extra"[..]),
             ("multiline_extra", &b"first\nsecond"[..]),
             ("_trusted", &b"escaped-extra"[..]),
         ]);
 
-    let ctx = ContextFields::new([("env", "from-context"), ("region", "ap-east-1")]);
+    let ctx = ContextFields::new([("MESSAGE", "from-context"), ("region", "ap-east-1")]);
 
     let long_ascii_key = "a".repeat(80);
     let long_escaped_key = format!("_{}", "b".repeat(80));
     let binary_payload: &[u8] = b"\x00\n\xff";
 
     let kvs = [
-        (Key::new("env"), Value::static_str("from-record")),
+        (Key::new("message"), Value::static_str("from-record")),
+        (Key::new("priority"), Value::u64(42)),
         (Key::new(""), Value::static_str("empty-key")),
         (Key::new("_pid"), Value::u64(99)),
         (Key::new("1st_key"), Value::bool(true)),
@@ -286,12 +289,22 @@ fn journald_sanitizes_field_names_preserves_binary_bytes_and_emits_multi_value_f
 
     let fields = parse_journal_entry(&recv_record_datagram(&listener));
 
-    let env_values: Vec<&[u8]> = fields
-        .iter()
-        .filter(|(k, _)| k == "ENV")
-        .map(|(_, v)| v.as_slice())
-        .collect();
-    assert_eq!(env_values, vec![&b"from-record"[..], &b"from-context"[..]]);
+    let values = |name: &str| {
+        fields
+            .iter()
+            .filter(|(k, _)| k == name)
+            .map(|(_, v)| v.as_slice())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(values("MESSAGE"), [b"structured"]);
+    assert_eq!(values("PRIORITY"), [b"6"]);
+    assert_eq!(
+        values("ESCAPED_MESSAGE"),
+        [b"from-record".as_slice(), b"from-context", b"from-extra"]
+    );
+    assert_eq!(values("ESCAPED_PRIORITY"), [b"42"]);
+    assert_eq!(find_field(&fields, "CODE_FILE"), None);
+    assert_eq!(values("ESCAPED_CODE_FILE"), [b"billing.sql"]);
     assert_eq!(find_field(&fields, "REGION"), Some(&b"ap-east-1"[..]));
 
     // Key sanitization rules.

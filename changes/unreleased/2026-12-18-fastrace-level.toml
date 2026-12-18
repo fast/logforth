@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "`FastraceEvent` now reserves `level` for the record severity. Read context and attribute values named `level` from `fields.level`." },
+]
+crates = ["logforth-append-fastrace"]

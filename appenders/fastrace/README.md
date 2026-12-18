@@ -50,6 +50,8 @@ When `SpanContext::current_local_parent()` returns a sampled span context (`samp
 
 Otherwise (no sampled local parent span, or `fastrace/enable` off), the record is skipped.
 
+The `level` property always carries the record severity. Context entries and attributes named `level` become `fields.level`. Matching is case-sensitive, so `Level` keeps its name. All values are preserved in order, including any existing `fields.level` properties.
+
 Operational notes:
 
 - **Scope `FastraceContext` to stream appenders**: Attach `FastraceEvent` directly to the pipeline (or wrap it with `append::Filtered`) to record logs as span events inside traces, and wrap stream/file appenders (such as `Stderr` or `File`) with `append::WithContext` and [`logforth-context-fastrace`](https://crates.io/crates/logforth-context-fastrace) (`FastraceContext`) so log lines carry `trace_id` and `span_id` without duplicating those IDs onto the span events themselves.
