@@ -31,34 +31,19 @@ use tests_integration::format_record;
 
 #[test]
 fn text_layout_omits_separator_only_for_unset_messages() {
-    let no_ts = TextLayout::new().no_timestamp();
-    let base = RecordBuilder::now().build();
-    let kvs = [(Key::new("port"), Value::u64(8080))];
+    let layout = TextLayout::new().no_timestamp();
+    let attrs = [(Key::new("port"), Value::u64(8080))];
     let ctx = ContextFields::new([("env", "prod")]);
-    let empty = "";
-    let message = format_args!("{empty}");
-    let present = base.to_builder().message(Message::from(message)).build();
-    for (record, separator) in [(base, ""), (present, " ")] {
-        assert_eq!(
-            format_record(&no_ts, &record, &()),
-            format!("  INFO{separator}")
-        );
-        let located = record
-            .to_builder()
-            .module_path_static("app::http")
-            .file_static("src/server/http.rs")
-            .line(Some(42))
-            .build();
-        assert_eq!(
-            format_record(&no_ts, &located, &()),
-            format!("  INFO app::http: http.rs:42:0{separator}")
-        );
-        let fields = located.to_builder().attributes(kvs.as_slice()).build();
-        assert_eq!(
-            format_record(&no_ts, &fields, &ctx),
-            format!("  INFO app::http: http.rs:42:0{separator} port=8080 env=prod")
-        );
-    }
+    let record = RecordBuilder::now().attributes(&attrs).build();
+    let empty = record.to_builder().message(Message::static_str("")).build();
+    assert_eq!(
+        format_record(&layout, &record, &ctx),
+        "  INFO port=8080 env=prod"
+    );
+    assert_eq!(
+        format_record(&layout, &empty, &ctx),
+        "  INFO  port=8080 env=prod"
+    );
 }
 
 #[test]

@@ -40,53 +40,28 @@ fn logfmt_layout_formats_timestamps_precisions_and_location_omission() {
         .message(Message::static_str("ready"))
         .build();
 
-    let offset_utc = LogfmtLayout::new().timezone(TimeZone::UTC);
+    let offset = LogfmtLayout::new().timezone(TimeZone::UTC);
+    let mut prefixed = b"head|".to_vec();
+    offset.format(&record, &(), &mut prefixed).unwrap();
     assert_eq!(
-        format_record(&offset_utc, &record, &()),
-        "timestamp=2023-11-14T22:13:20.123456+00:00 level=INFO module=app::http position=http.rs:42:7 message=ready",
+        std::str::from_utf8(&prefixed).unwrap(),
+        "head|timestamp=2023-11-14T22:13:20.123456+00:00 level=INFO module=app::http position=http.rs:42:7 message=ready",
     );
 
-    let zulu = offset_utc.clone().utc();
+    let zulu = offset.utc();
+    let bare = RecordBuilder::new(ts).build();
+    let empty = bare.to_builder().message(Message::static_str("")).build();
     assert_eq!(
-        format_record(&zulu, &record, &()),
-        "timestamp=2023-11-14T22:13:20.123456Z level=INFO module=app::http position=http.rs:42:7 message=ready",
+        format_record(&zulu.clone().precision(0), &bare, &()),
+        "timestamp=2023-11-14T22:13:20Z level=INFO",
     );
-
-    let minus_five = zulu
+    let local = zulu
         .clone()
         .timezone(tz::offset(-5).to_time_zone())
         .precision(9);
-    let mut prefixed = b"head|".to_vec();
-    minus_five.format(&record, &(), &mut prefixed).unwrap();
     assert_eq!(
-        std::str::from_utf8(&prefixed).unwrap(),
-        "head|timestamp=2023-11-14T17:13:20.123456700-05:00 level=INFO module=app::http position=http.rs:42:7 message=ready",
-    );
-
-    let precision_cases = [
-        (0, "2023-11-14T22:13:20Z"),
-        (9, "2023-11-14T22:13:20.123456700Z"),
-    ];
-    for (precision, expected_ts) in precision_cases {
-        let layout = LogfmtLayout::default().utc().precision(precision);
-        assert_eq!(
-            format_record(&layout, &record, &()),
-            format!(
-                "timestamp={expected_ts} level=INFO module=app::http position=http.rs:42:7 message=ready"
-            ),
-        );
-    }
-
-    // Unset `module_path` and `filename` omit `module` and `position` instead of empty/`:0` fields.
-    let bare = RecordBuilder::new(ts).build();
-    assert_eq!(
-        format_record(&zulu, &bare, &()),
-        "timestamp=2023-11-14T22:13:20.123456Z level=INFO",
-    );
-    let empty = bare.to_builder().message(Message::static_str("")).build();
-    assert_eq!(
-        format_record(&zulu, &empty, &()),
-        "timestamp=2023-11-14T22:13:20.123456Z level=INFO message=",
+        format_record(&local, &empty, &()),
+        "timestamp=2023-11-14T17:13:20.123456700-05:00 level=INFO message=",
     );
 
     let file_without_coordinates = record

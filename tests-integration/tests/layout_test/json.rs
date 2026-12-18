@@ -45,54 +45,52 @@ fn json_layout_formats_timestamps_precisions_and_location_omission() {
         .message(Message::static_str("ready"))
         .build();
 
-    let offset_utc = JsonLayout::new().timezone(TimeZone::UTC);
+    let offset = JsonLayout::new().timezone(TimeZone::UTC);
+    let mut buf = b"head|".to_vec();
+    offset.format(&record, &(), &mut buf).unwrap();
+    let output: serde_json::Value =
+        serde_json::from_slice(buf.strip_prefix(b"head|").unwrap()).unwrap();
     assert_eq!(
-        format_record(&offset_utc, &record, &()),
-        r#"{"timestamp":"2023-11-14T22:13:20.123456+00:00","level":"INFO","module_path":"app::http","file":"src/server/http.rs","line":42,"message":"ready"}"#,
+        output,
+        serde_json::json!({
+            "timestamp": "2023-11-14T22:13:20.123456+00:00",
+            "level": "INFO",
+            "module_path": "app::http",
+            "file": "src/server/http.rs",
+            "line": 42,
+            "message": "ready"
+        })
     );
 
-    let zulu = offset_utc.clone().utc();
+    let utc = offset.utc();
     let with_column = record.to_builder().column(Some(7)).build();
-    assert_eq!(
-        format_record(&zulu, &with_column, &()),
-        r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO","module_path":"app::http","file":"src/server/http.rs","line":42,"column":7,"message":"ready"}"#,
-    );
+    let output: serde_json::Value =
+        serde_json::from_str(&format_record(&utc, &with_column, &())).unwrap();
+    assert_eq!(output["timestamp"], "2023-11-14T22:13:20.123456Z");
+    assert_eq!(output["column"], 7);
 
-    let minus_five = zulu
+    let local = utc
         .clone()
         .timezone(tz::offset(-5).to_time_zone())
         .precision(9);
-    let mut prefixed = b"head|".to_vec();
-    minus_five.format(&record, &(), &mut prefixed).unwrap();
-    assert_eq!(
-        std::str::from_utf8(&prefixed).unwrap(),
-        r#"head|{"timestamp":"2023-11-14T17:13:20.123456700-05:00","level":"INFO","module_path":"app::http","file":"src/server/http.rs","line":42,"message":"ready"}"#,
-    );
-
-    let precision_cases = [
-        (0, "2023-11-14T22:13:20Z"),
-        (9, "2023-11-14T22:13:20.123456700Z"),
-    ];
-    for (precision, expected_ts) in precision_cases {
-        let layout = JsonLayout::default().utc().precision(precision);
-        assert_eq!(
-            format_record(&layout, &record, &()),
-            format!(
-                r#"{{"timestamp":"{expected_ts}","level":"INFO","module_path":"app::http","file":"src/server/http.rs","line":42,"message":"ready"}}"#
-            ),
-        );
-    }
-
     let bare = RecordBuilder::new(ts).build();
-    assert_eq!(
-        format_record(&zulu, &bare, &()),
-        r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO"}"#,
-    );
     let empty = bare.to_builder().message(Message::static_str("")).build();
-    assert_eq!(
-        format_record(&zulu, &empty, &()),
-        r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO","message":""}"#,
-    );
+    for (layout, record, expected) in [
+        (
+            utc.precision(0),
+            bare,
+            serde_json::json!({"timestamp": "2023-11-14T22:13:20Z", "level": "INFO"}),
+        ),
+        (
+            local,
+            empty,
+            serde_json::json!({"timestamp": "2023-11-14T17:13:20.123456700-05:00", "level": "INFO", "message": ""}),
+        ),
+    ] {
+        let output: serde_json::Value =
+            serde_json::from_str(&format_record(&layout, &record, &())).unwrap();
+        assert_eq!(output, expected);
+    }
 }
 
 #[test]

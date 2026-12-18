@@ -494,10 +494,9 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
     let Some(AnyValue::Bytes(bytes)) = logs[0].record.body() else {
         panic!("expected AnyValue::Bytes from MakeBodyLayout");
     };
-    let text = std::str::from_utf8(bytes).unwrap();
-    assert!(text.starts_with('{') && text.ends_with('}'));
-    assert!(text.contains("\"message\":\"json body line\""));
-    assert!(text.contains("\"port\":8080"));
+    let body: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+    assert_eq!(body["message"], "json body line");
+    assert_eq!(body["attributes"]["port"], 8080);
 
     let fail_exporter = InMemoryLogExporter::default();
     let provider = SdkLoggerProvider::builder()
