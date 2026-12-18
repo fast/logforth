@@ -86,6 +86,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
+      msrv: ${{ steps.metadata.outputs.msrv }}
       rust-versions: ${{ steps.metadata.outputs.rust-versions }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -96,6 +97,7 @@ jobs:
         run: |
           msrv=$(yq -er '.workspace.package.rust-version' Cargo.toml)
           versions=$(jq -cn --arg msrv "$msrv" '[$msrv, "stable"]')
+          echo "msrv=$msrv" >> "$GITHUB_OUTPUT"
           echo "rust-versions=$versions" >> "$GITHUB_OUTPUT"
 
   test:
@@ -124,6 +126,10 @@ jobs:
           cache-bin: "false"
       - name: Run tests
         run: cargo x test --no-capture
+        shell: bash
+      - name: Run macro diagnostic UI tests
+        if: matrix.os == 'ubuntu-24.04' && matrix.rust-version == needs.msrv.outputs.msrv
+        run: cargo test -p tests-integration --test macro_ui_test -- --ignored
         shell: bash
 
   miri:
