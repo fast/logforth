@@ -91,7 +91,13 @@ fn fastrace_event_records_messages_structured_fields_and_nested_spans_on_flush()
 
         {
             let _child = LocalSpan::enter_with_local_parent("child-op");
-            logforth::warn!(logger, ["code" = 429u64], "retry attempt {}", 2);
+            let _scope = ThreadLocalContext::scope([("level", "account"), ("Level", "gold")]);
+            logforth::warn!(
+                logger,
+                ["level" = 3u64, "tenant" = "retail"],
+                "retry attempt {}",
+                2
+            );
         }
     }
 
@@ -125,7 +131,8 @@ fn fastrace_event_records_messages_structured_fields_and_nested_spans_on_flush()
         vec![
             (Cow::Borrowed("level"), Cow::Borrowed("WARN")),
             (Cow::Borrowed("tenant"), Cow::Borrowed("acme")),
-            (Cow::Borrowed("code"), Cow::Borrowed("429")),
+            (Cow::Borrowed("Level"), Cow::Borrowed("gold")),
+            (Cow::Borrowed("tenant"), Cow::Borrowed("retail")),
         ]
     );
 }
