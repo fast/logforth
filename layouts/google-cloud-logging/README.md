@@ -54,7 +54,13 @@ Logforth's 24 OpenTelemetry-aligned `Level` variants map to canonical Google Clo
 | `Fatal3` (`23`)                | `ALERT`                 |
 | `Fatal4` (`24`)                | `EMERGENCY`             |
 
-Explicit record key-values override colliding context entries. Because unselected payload fields are flattened into the top-level JSON object, avoid reusing Google Cloud special keys such as `severity`, `timestamp`, `message`, or `logging.googleapis.com/*` for application payload fields.
+## Field precedence
+
+Each JSON object has unique keys. Payload fields and labels each keep the last value for a key and are sorted by key. Record attributes take precedence over context entries.
+
+Metadata emitted by the layout takes precedence over matching top-level fields. For example, `severity` always comes from the record level. Use `label_keys(["severity"])` to keep an application value under `logging.googleapis.com/labels`. A supplied `logging.googleapis.com/trace` passes through unless the layout generates a trace for that record.
+
+Nested objects keep the last occurrence of each key in its original position. This applies independently to each object in an array. Array elements keep their order and multiplicity.
 
 ## Documentation
 

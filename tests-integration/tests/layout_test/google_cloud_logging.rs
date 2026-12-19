@@ -144,6 +144,68 @@ fn gcl_layout_routes_traces_stringifies_labels_overrides_context_and_preserves_1
 }
 
 #[test]
+fn gcl_layout_gives_emitted_metadata_precedence_over_matching_payload_keys() {
+    let trace = "projects/demo/traces/fedcba9876543210fedcba9876543210";
+    let ctx = ContextFields::new([
+        ("message", "fallback"),
+        ("logging.googleapis.com/trace", trace),
+        ("logging.googleapis.com/insertId", "request-1"),
+        ("trace_id", "0123456789abcdef0123456789abcdef"),
+    ]);
+    let fields = [
+        (Key::new("timestamp"), Value::u64(1)),
+        (Key::new("logging.googleapis.com/labels"), Value::none()),
+        (Key::new("severity"), Value::static_str("business")),
+    ];
+    let record = RecordBuilder::new(SystemTime::UNIX_EPOCH)
+        .attributes(&fields)
+        .build();
+    let layout = GoogleCloudLoggingLayout::new().label_keys(["severity"]);
+    let raw = format_record(&layout, &record, &ctx);
+    let payload: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(payload["message"], "fallback");
+    assert_eq!(payload["logging.googleapis.com/trace"], trace);
+
+    let layout = layout.trace_project_id("demo");
+    let record = record.to_builder().message(Message::new("ready")).build();
+    assert_eq!(
+        format_record(&layout, &record, &ctx),
+        concat!(
+            r#"{"logging.googleapis.com/insertId":"request-1","#,
+            r#""severity":"INFO","timestamp":"1970-01-01T00:00:00Z","message":"ready","#,
+            r#""logging.googleapis.com/labels":{"severity":"business"},"#,
+            r#""logging.googleapis.com/trace":"projects/demo/traces/0123456789abcdef0123456789abcdef"}"#,
+        ),
+    );
+}
+
+#[test]
+fn gcl_layout_keeps_the_last_occurrence_in_each_nested_object() {
+    let nested = [
+        (Key::new("id"), Value::u64(1)),
+        (Key::new("severity"), Value::u64(2)),
+        (Key::borrowed("id"), Value::none()),
+    ];
+    let items = [Value::map(&nested), Value::map(&nested)];
+    let ctx = ContextFields::new([("items", Value::list(&items).to_owned())]);
+    let fields = [
+        (Key::new("severity"), Value::static_str("payload")),
+        (Key::new("data"), Value::map(&nested)),
+    ];
+    let record = RecordBuilder::new(SystemTime::UNIX_EPOCH)
+        .attributes(&fields)
+        .build();
+    assert_eq!(
+        format_record(&GoogleCloudLoggingLayout::new(), &record, &ctx),
+        concat!(
+            r#"{"data":{"severity":2,"id":null},"#,
+            r#""items":[{"severity":2,"id":null},{"severity":2,"id":null}],"#,
+            r#""severity":"INFO","timestamp":"1970-01-01T00:00:00Z"}"#,
+        ),
+    );
+}
+
+#[test]
 fn gcl_layout_extracts_trace_fields_only_from_context() {
     let layout = GoogleCloudLoggingLayout::new().trace_project_id("demo");
     let ids = ContextFields::new([
