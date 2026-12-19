@@ -143,6 +143,47 @@ fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
     );
 }
 
+#[test]
+fn json_layout_resolves_repeated_keys_within_each_object() {
+    let nested = [
+        (Key::new("x"), Value::u64(1)),
+        (Key::new("y"), Value::u64(2)),
+        (Key::borrowed("x"), Value::none()),
+    ];
+    let list = [Value::map(&nested)];
+    let fields = [
+        (Key::new("id"), Value::u64(1)),
+        (Key::new("items"), Value::list(&list)),
+        (Key::new("id"), Value::u64(2)),
+    ];
+    let record = RecordBuilder::new(SystemTime::UNIX_EPOCH)
+        .attributes(&fields)
+        .build();
+    let ctx = [
+        ContextFields::new([("id", 3), ("ID", 4)]),
+        ContextFields::new([("details", Value::map(&nested).to_owned())]),
+        ContextFields::new([("id", 5), ("id", 6)]),
+    ];
+    let layout = JsonLayout::new().utc().precision(0);
+
+    assert_eq!(
+        format_record(&layout, &record, &ctx),
+        concat!(
+            r#"{"timestamp":"1970-01-01T00:00:00Z","level":"INFO","#,
+            r#""attributes":{"items":[{"y":2,"x":null}],"id":2},"#,
+            r#""context":{"ID":4,"details":{"y":2,"x":null},"id":6}}"#,
+        ),
+    );
+    assert_eq!(
+        format_record(&layout.allow_duplicate_keys(), &record, &ctx),
+        concat!(
+            r#"{"timestamp":"1970-01-01T00:00:00Z","level":"INFO","#,
+            r#""attributes":{"id":1,"items":[{"x":1,"y":2,"x":null}],"id":2},"#,
+            r#""context":{"id":3,"ID":4,"details":{"x":1,"y":2,"x":null},"id":5,"id":6}}"#,
+        ),
+    );
+}
+
 #[derive(Debug)]
 struct PartialFailingContext;
 
