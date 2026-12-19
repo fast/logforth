@@ -164,6 +164,7 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 | Contexts  | [`ContextFields`]                                                     | *built-in*                       | Attach owned context fields such as service name or version.                     |
 |           | [`ThreadLocalContext`]                                                | *built-in*                       | Attach scoped context fields on the current thread.                              |
 |           | [`TaskLocalContext`]                                                  | *built-in*                       | Attach scoped context fields to an async `Future`.                               |
+|           | [`BaggageContext`]                                                    | `context-baggage`                | Read selected string fields from the current request baggage.                    |
 |           | [`FastraceContext`]                                                   | `context-fastrace`               | Attach trace and span IDs from active [`fastrace`] spans.                        |
 | Errors    | [`Error`], [`ErrorSink`], [`StderrErrorSink`], [`BlackHoleErrorSink`] | *built-in*                       | Route internal operational errors to stderr or a silent no-op sink.              |
 | Bridges   | [`starter_log`]                                                       | `starter-log`                    | Quick-start presets for installing Logforth as the global [`log`] backend.       |
@@ -195,6 +196,7 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 [`ContextFields`]: https://docs.rs/logforth/0.33.0/logforth/context/struct.ContextFields.html
 [`ThreadLocalContext`]: https://docs.rs/logforth/0.33.0/logforth/context/struct.ThreadLocalContext.html
 [`TaskLocalContext`]: https://docs.rs/logforth/0.33.0/logforth/context/struct.TaskLocalContext.html
+[`BaggageContext`]: contexts/baggage/README.md
 [`FastraceContext`]: https://docs.rs/logforth/0.33.0/logforth/context/fastrace/struct.FastraceContext.html
 [`Error`]: https://docs.rs/logforth/0.33.0/logforth/error/struct.Error.html
 [`StderrErrorSink`]: https://docs.rs/logforth/0.33.0/logforth/error/struct.StderrErrorSink.html

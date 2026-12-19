@@ -58,6 +58,8 @@ A logging failure should leave the application and other outputs able to continu
 
 Libraries can accept an injected logger and default to a no-op handle. Applications that use a global logging facade can connect it to an explicit channel through a bridge. Preserve the source's routing identity and structured values, and leave admission decisions to the pipeline.
 
+When importing request baggage, select the keys safe to log and preserve their values as strings. Keep local counters and flags typed. Take trace identifiers from the active trace.
+
 ## Appendix: Key-Value Naming Conventions
 
 ### Well-Known Shared Keys
