@@ -196,3 +196,83 @@ fn thread_local_context_degrades_to_empty_during_tls_destructor_teardown() {
     messages.sort();
     assert_eq!(messages, ["dtor-after", "dtor-before"]);
 }
+
+#[test]
+fn thread_local_scopes_preserve_order_and_shadowing_across_dedup_threshold() {
+    let ctx = ThreadLocalContext::new();
+
+    for total_entries in [16usize, 17, 200] {
+        // Build nested frames totaling `total_entries` with both within-frame duplicates,
+        // cross-frame shadowing, and interleaved empty frames.
+        let mut frame1 = vec![
+            ("z_shared".to_owned(), "outer".to_owned()),
+            ("in_frame_dup".to_owned(), "first".to_owned()),
+            ("a_outer".to_owned(), "v0".to_owned()),
+            ("in_frame_dup".to_owned(), "second".to_owned()),
+        ];
+        let mut frame2 = vec![
+            ("z_shared".to_owned(), "mid".to_owned()),
+            ("m_mid".to_owned(), "v1".to_owned()),
+        ];
+        let mut frame3 = vec![
+            ("z_shared".to_owned(), "inner".to_owned()),
+            ("b_inner".to_owned(), "v2".to_owned()),
+        ];
+
+        let remaining = total_entries - (frame1.len() + frame2.len() + frame3.len());
+        for i in 0..remaining {
+            let pair = (format!("k_{i:03}"), format!("val_{i}"));
+            match i % 3 {
+                0 => frame1.push(pair),
+                1 => frame2.push(pair),
+                _ => frame3.push(pair),
+            }
+        }
+
+        let mut expected = Vec::new();
+        expected.push(("a_outer".to_owned(), "v0".to_owned()));
+        expected.push(("in_frame_dup".to_owned(), "second".to_owned()));
+        for i in (0..remaining).filter(|i| i % 3 == 0) {
+            expected.push((format!("k_{i:03}"), format!("val_{i}")));
+        }
+        expected.push(("m_mid".to_owned(), "v1".to_owned()));
+        for i in (0..remaining).filter(|i| i % 3 == 1) {
+            expected.push((format!("k_{i:03}"), format!("val_{i}")));
+        }
+        expected.push(("z_shared".to_owned(), "inner".to_owned()));
+        expected.push(("b_inner".to_owned(), "v2".to_owned()));
+        for i in (0..remaining).filter(|i| i % 3 == 2) {
+            expected.push((format!("k_{i:03}"), format!("val_{i}")));
+        }
+
+        let _empty0 = ThreadLocalContext::scope(std::iter::empty::<(&str, &str)>());
+        let _g1 = ThreadLocalContext::scope(frame1);
+        let _empty1 = ThreadLocalContext::scope(std::iter::empty::<(&str, &str)>());
+        let _g2 = ThreadLocalContext::scope(frame2);
+        let _g3 = ThreadLocalContext::scope(frame3);
+        let _empty2 = ThreadLocalContext::scope(std::iter::empty::<(&str, &str)>());
+
+        assert_eq!(
+            collect_context(&ctx).unwrap(),
+            expected,
+            "exact outer-to-inner order mismatch for total_entries={total_entries}"
+        );
+
+        // Visitor errors short-circuit without altering active frames.
+        let mut visited = Vec::new();
+        let err = ctx
+            .visit(&mut |k: Key, v: Value| {
+                visited.push((k.as_str().to_owned(), v.to_string()));
+                if visited.len() == 2 {
+                    return Err(Error::new("stop at second"));
+                }
+                Ok(())
+            })
+            .unwrap_err();
+        assert_eq!(err.message(), "stop at second");
+        assert_eq!(visited, expected[..2]);
+        assert_eq!(collect_context(&ctx).unwrap(), expected);
+    }
+
+    assert!(collect_context(&ctx).unwrap().is_empty());
+}
