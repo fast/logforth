@@ -302,24 +302,16 @@ impl Serialize for JsonValue<'_> {
 // A context can lend values for just one visitor call. Compare the encoded keys in the
 // output buffer so we can visit once without cloning the values.
 fn deduplicate_context(buf: &mut Vec<u8>, keys: &[Range<usize>]) {
-    let mut skip = shadowed_indices(keys.iter().map(|key| &buf[key.clone()]))
-        .into_iter()
-        .peekable();
-    let Some(first) = skip.next() else {
-        return;
-    };
-    // Copy the comma after each surviving entry. The last entry always survives.
-    let mut write = keys[first].start;
-    for i in first + 1..keys.len() {
-        if skip.next_if_eq(&i).is_some() {
-            continue;
-        }
-        let start = keys[i].start;
-        let end = keys.get(i + 1).map_or(buf.len(), |key| key.start);
-        buf.copy_within(start..end, write);
-        write += end - start;
+    let skip = shadowed_indices(keys.iter().map(|key| &buf[key.clone()]));
+    let mut removed = 0;
+    for (n, &i) in skip.iter().enumerate() {
+        // The last entry always survives. Move the run up to the next skipped key.
+        let start = keys[i + 1].start;
+        let end = skip.get(n + 1).map_or(buf.len(), |&j| keys[j].start);
+        removed += start - keys[i].start;
+        buf.copy_within(start..end, start - removed);
     }
-    buf.truncate(write);
+    buf.truncate(buf.len() - removed);
 }
 
 impl Layout for JsonLayout {
