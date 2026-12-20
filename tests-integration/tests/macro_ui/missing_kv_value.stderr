@@ -1,0 +1,12 @@
+error: no rules expected `]`
+  --> tests/macro_ui/missing_kv_value.rs:17:5
+   |
+17 |     logforth_core::info!(logger, ["k"], "msg");
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no rules expected this token in macro call
+   |
+note: while trying to match `=`
+  --> $WORKSPACE/core/src/macros.rs
+   |
+   |     (@call $logger:expr, $level:expr, $loc:expr, [$($key:literal = $value:expr),* $(,)?], $message:expr) => {
+   |                                                                  ^
+   = note: this error originates in the macro `$crate::log` which comes from the expansion of the macro `logforth_core::info` (in Nightly builds, run with -Z macro-backtrace for more info)
