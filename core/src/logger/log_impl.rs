@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::fmt;
 use std::sync::Arc;
 
 use crate::append::Append;
@@ -30,25 +31,30 @@ use crate::record::Record;
 ///
 /// Clones share the pipeline and context. Derive a handle with additional context using
 /// [`Self::with_fields`] or [`Self::with_context`].
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct Logger {
     state: Option<Arc<LoggerState>>,
 }
 
-#[derive(Debug)]
+impl fmt::Debug for Logger {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Logger")
+            .field("level_mask", &self.level_mask())
+            .finish()
+    }
+}
+
 struct LoggerState {
     level_mask: LevelMask,
     pipeline: Arc<Pipeline>,
     contexts: Vec<Arc<dyn Context>>,
 }
 
-#[derive(Debug)]
 struct AppendEntry {
     level_mask: LevelMask,
     append: Box<dyn Append>,
 }
 
-#[derive(Debug)]
 struct Pipeline {
     filters: Vec<Box<dyn Filter>>,
     appends: Vec<AppendEntry>,
@@ -79,14 +85,9 @@ impl Logger {
     ///
     /// ```
     /// use logforth_core::Logger;
-    /// use logforth_core::record::RecordBuilder;
     ///
     /// const NOOP: Logger = Logger::noop();
-    /// NOOP.log(
-    ///     &RecordBuilder::new()
-    ///         .message(format_args!("ignored"))
-    ///         .build(),
-    /// );
+    /// logforth_core::info!(NOOP, "ignored");
     /// ```
     pub const fn noop() -> Self {
         Self { state: None }
@@ -102,19 +103,26 @@ impl Logger {
             return Self::noop();
         }
 
-        let mut entries = Vec::with_capacity(appends.len());
-        let mut appends_mask = LevelMask::EMPTY;
-        for append in appends {
-            let level_mask = append.level_mask();
-            if level_mask.is_empty() {
-                continue;
-            }
-            appends_mask |= level_mask;
-            entries.push(AppendEntry { level_mask, append });
+        let filter_mask = filter_chain_mask(&filters);
+        if filter_mask.is_empty() {
+            return Self::noop();
         }
 
-        let level_mask = filter_chain_mask(&filters).intersection(appends_mask);
-        if entries.is_empty() || level_mask.is_empty() {
+        let mut entries = Vec::with_capacity(appends.len());
+        let mut level_mask = LevelMask::EMPTY;
+        for append in appends {
+            let entry_mask = filter_mask.intersection(append.level_mask());
+            if entry_mask.is_empty() {
+                continue;
+            }
+            level_mask |= entry_mask;
+            entries.push(AppendEntry {
+                level_mask: entry_mask,
+                append,
+            });
+        }
+
+        if entries.is_empty() {
             return Self::noop();
         }
 

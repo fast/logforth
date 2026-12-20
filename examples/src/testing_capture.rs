@@ -26,11 +26,10 @@ use std::sync::Mutex;
 use logforth::Logger;
 use logforth::append::Append;
 use logforth::context::Context;
-use logforth::context::ContextFields;
 use logforth::error::Error;
-use logforth::kv::KeyView;
+use logforth::kv::Key;
+use logforth::kv::Value;
 use logforth::kv::ValueOwned;
-use logforth::kv::ValueView;
 use logforth::record::Level;
 use logforth::record::Record;
 
@@ -55,12 +54,12 @@ impl CapturedLogs {
 impl Append for CapturedLogs {
     fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
         let mut fields = BTreeMap::new();
-        let mut capture = |key: KeyView, value: ValueView| {
+        let mut capture = |key: Key, value: Value| {
             fields.insert(key.as_str().to_owned(), value.to_owned());
             Ok(())
         };
         ctx.visit(&mut capture)?;
-        record.key_values().visit(&mut capture)?;
+        record.attributes().visit(&mut capture)?;
         let captured = CapturedRecord {
             level: record.level(),
             message: record.message().map(|message| message.to_string()),
@@ -93,10 +92,7 @@ fn reconcile_invoice(logger: &Logger, invoice_id: &str, amount_cents: i64, retry
 fn main() {
     let captured = CapturedLogs::default();
     let logger = logforth::builder()
-        .context(ContextFields::new([
-            ("service", "billing"),
-            ("env", "staging"),
-        ]))
+        .fields([("service", "billing"), ("env", "staging")])
         .append(captured.clone())
         .build();
     reconcile_invoice(&logger, "inv-42", 12500, 2);
@@ -109,15 +105,24 @@ fn main() {
         started.message.as_deref(),
         Some("Reconciling invoice inv-42")
     );
-    assert_eq!(started.fields["invoice_id"].view().to_str(), Some("inv-42"));
-    assert_eq!(started.fields["amount_cents"].view().to_i64(), Some(12500));
-    assert_eq!(started.fields["service"].view().to_str(), Some("billing"));
-    assert_eq!(started.fields["env"].view().to_str(), Some("staging"));
+    assert_eq!(
+        started.fields["invoice_id"].as_value().to_str(),
+        Some("inv-42")
+    );
+    assert_eq!(
+        started.fields["amount_cents"].as_value().to_i64(),
+        Some(12500)
+    );
+    assert_eq!(
+        started.fields["service"].as_value().to_str(),
+        Some("billing")
+    );
+    assert_eq!(started.fields["env"].as_value().to_str(), Some("staging"));
 
     let retry = &records[1];
     assert_eq!(retry.level, Level::Warn);
     assert_eq!(retry.message.as_deref(), Some("Routing retry 2 to canary"));
-    assert_eq!(retry.fields["retry_count"].view().to_u64(), Some(2));
-    assert_eq!(retry.fields["env"].view().to_str(), Some("canary"));
+    assert_eq!(retry.fields["retry_count"].as_value().to_u64(), Some(2));
+    assert_eq!(retry.fields["env"].as_value().to_str(), Some("canary"));
     println!("Verified {} invoice reconciliation records.", records.len());
 }

@@ -23,6 +23,7 @@ use logforth::context::ContextFields;
 use logforth::kv::Key;
 use logforth::kv::Value;
 use logforth::record::Level;
+use logforth::record::Message;
 use logforth::record::RecordBuilder;
 use tempfile::TempDir;
 use tests_integration::RecordingErrorSink;
@@ -156,17 +157,17 @@ fn journald_maps_severity_bands_and_encodes_envelope_and_multiline_messages() {
         .unwrap()
         .with_syslog_identifier("");
 
-    for (message, expected) in [(None, None), (Some(format_args!("")), Some(b"".as_slice()))] {
-        let record = RecordBuilder::new().message(message).build();
+    for (message, expected) in [(None, None), (Some(Message::new("")), Some(b"".as_slice()))] {
+        let record = RecordBuilder::now().message(message).build();
         appender.append(&record, &()).unwrap();
         let fields = parse_journal_entry(&recv_record_datagram(&listener));
         assert_eq!(find_field(&fields, "MESSAGE"), expected);
     }
 
     // Bare record without source location or syslog identifier omits optional fields.
-    let bare = RecordBuilder::new()
+    let bare = RecordBuilder::now()
         .level(Level::Info)
-        .message(format_args!("line one\nline two"))
+        .message(Message::new("line one\nline two"))
         .build();
     appender.append(&bare, &()).unwrap();
     let bare_fields = parse_journal_entry(&recv_record_datagram(&listener));
@@ -188,12 +189,12 @@ fn journald_maps_severity_bands_and_encodes_envelope_and_multiline_messages() {
     let code = 42;
     appender
         .append(
-            &RecordBuilder::new()
+            &RecordBuilder::now()
                 .level(Level::Error)
                 .file_static("src/engine.rs")
                 .module_path_static("app::engine")
                 .line(Some(128))
-                .message(format_args!("boom {code}"))
+                .message(Message::from_args(format_args!("boom {code}")))
                 .build(),
             &(),
         )
@@ -225,9 +226,9 @@ fn journald_maps_severity_bands_and_encodes_envelope_and_multiline_messages() {
         (Level::Error3, b"1"),
         (Level::Fatal2, b"0"),
     ] {
-        let rec = RecordBuilder::new()
+        let rec = RecordBuilder::now()
             .level(level)
-            .message(format_args!("lvl"))
+            .message(Message::new("lvl"))
             .build();
         appender.append(&rec, &()).unwrap();
         let parsed = parse_journal_entry(&recv_record_datagram(&listener));
@@ -249,18 +250,21 @@ fn journald_sanitizes_field_names_preserves_binary_bytes_and_emits_multi_value_f
         .unwrap()
         .with_extra_field("service.role", "api")
         .with_extra_fields([
+            ("code.file", &b"billing.sql"[..]),
+            ("escaped.message", &b"from-extra"[..]),
             ("multiline_extra", &b"first\nsecond"[..]),
             ("_trusted", &b"escaped-extra"[..]),
         ]);
 
-    let ctx = ContextFields::new([("env", "from-context"), ("region", "ap-east-1")]);
+    let ctx = ContextFields::new([("MESSAGE", "from-context"), ("region", "ap-east-1")]);
 
     let long_ascii_key = "a".repeat(80);
     let long_escaped_key = format!("_{}", "b".repeat(80));
     let binary_payload: &[u8] = b"\x00\n\xff";
 
     let kvs = [
-        (Key::new("env"), Value::static_str("from-record")),
+        (Key::new("message"), Value::static_str("from-record")),
+        (Key::new("priority"), Value::u64(42)),
         (Key::new(""), Value::static_str("empty-key")),
         (Key::new("_pid"), Value::u64(99)),
         (Key::new("1st_key"), Value::bool(true)),
@@ -276,21 +280,31 @@ fn journald_sanitizes_field_names_preserves_binary_bytes_and_emits_multi_value_f
         ),
         (Key::new("raw_blob"), Value::bytes(binary_payload)),
     ];
-    let record = RecordBuilder::new()
+    let record = RecordBuilder::now()
         .level(Level::Info)
-        .key_values(&kvs[..])
-        .message(format_args!("structured"))
+        .attributes(&kvs[..])
+        .message(Message::new("structured"))
         .build();
     appender.append(&record, &ctx).unwrap();
 
     let fields = parse_journal_entry(&recv_record_datagram(&listener));
 
-    let env_values: Vec<&[u8]> = fields
-        .iter()
-        .filter(|(k, _)| k == "ENV")
-        .map(|(_, v)| v.as_slice())
-        .collect();
-    assert_eq!(env_values, vec![&b"from-record"[..], &b"from-context"[..]]);
+    let values = |name: &str| {
+        fields
+            .iter()
+            .filter(|(k, _)| k == name)
+            .map(|(_, v)| v.as_slice())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(values("MESSAGE"), [b"structured"]);
+    assert_eq!(values("PRIORITY"), [b"6"]);
+    assert_eq!(
+        values("ESCAPED_MESSAGE"),
+        [b"from-record".as_slice(), b"from-context", b"from-extra"]
+    );
+    assert_eq!(values("ESCAPED_PRIORITY"), [b"42"]);
+    assert_eq!(find_field(&fields, "CODE_FILE"), None);
+    assert_eq!(values("ESCAPED_CODE_FILE"), [b"billing.sql"]);
     assert_eq!(find_field(&fields, "REGION"), Some(&b"ap-east-1"[..]));
 
     // Key sanitization rules.

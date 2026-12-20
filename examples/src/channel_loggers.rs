@@ -22,7 +22,6 @@ use std::sync::Arc;
 
 use logforth::Logger;
 use logforth::append::Stdout;
-use logforth::context::ContextFields;
 use logforth::filter::LevelFilter;
 use logforth::layout::text::TextLayout;
 use logforth::record::Level;
@@ -90,7 +89,7 @@ fn main() {
     let channel_logger = |channel: &'static str, level: Level| -> Logger {
         logforth::builder()
             .filter(LevelFilter::MoreSevereEqual(level))
-            .context(ContextFields::new([("channel", channel)]))
+            .fields([("channel", channel)])
             .append(Arc::clone(&appender))
             .build()
     };

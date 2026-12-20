@@ -28,7 +28,7 @@
 //!   [`Record::column`], defaulting an unset line or column to `0` (omitted when the filename is
 //!   unset);
 //! - `message`: [`Record::message`], omitted when `None`;
-//! - [`Context`] entries and [`Record::key_values`].
+//! - [`Context`] entries and [`Record::attributes`].
 //!
 //! [`jiff`] is re-exported at the crate root so callers can configure [`TimeZone`] without adding a
 //! separate dependency.
@@ -55,7 +55,8 @@ use jiff::fmt::temporal::DateTimePrinter;
 use jiff::tz::TimeZone;
 use logforth_core::context::Context;
 use logforth_core::error::Error;
-use logforth_core::kv::KeyView;
+use logforth_core::kv::Key;
+use logforth_core::kv::Value;
 use logforth_core::kv::ValueView;
 use logforth_core::layout::Layout;
 use logforth_core::record::Record;
@@ -89,6 +90,21 @@ use logforth_logfmt::Encoder;
 ///   emitted unquoted except for the literal string `"null"`.
 /// - `module` and `position` are omitted automatically when unset on [`Record`].
 ///
+/// # Field order and repeated keys
+///
+/// The layout writes the built-in fields first, then [`Context`] entries in visit order,
+/// then [`Record::attributes`] in insertion order. It emits every pair, including repeated
+/// keys. For example, a context field `tenant=default` and an attribute `tenant=acme` produce
+/// `tenant=default tenant=acme`.
+///
+/// Handling of repeated keys is implementation-dependent. Logforth's
+/// [`Decoder`][logforth_logfmt::Decoder] yields both pairs in order. Other readers may keep
+/// only the first or last value.
+///
+/// Choose keys that stay distinct after encoding and avoid the built-in names `timestamp`,
+/// `level`, `module`, `position`, and `message`. For example, `le vel` encodes as `level`.
+/// Use a custom [`Layout`] if the output must contain unique keys.
+///
 /// # Timestamps
 ///
 /// [`LogfmtLayout::precision`] defaults to `6` for microseconds, and [`LogfmtLayout::timezone`]
@@ -98,7 +114,7 @@ use logforth_logfmt::Encoder;
 ///
 /// [`Layout::format`] returns an [`Error`] if [`Record::time`] falls outside [`jiff::Timestamp`]'s
 /// representable range, if a structured key is empty after stripping invalid characters, if a
-/// structured value's formatting implementation fails, or if visiting [`Record::key_values`] or
+/// structured value's formatting implementation fails, or if visiting [`Record::attributes`] or
 /// [`Context`] returns an error.
 ///
 /// # Examples
@@ -222,9 +238,9 @@ impl Layout for LogfmtLayout {
             }
         }
 
-        let mut visit = |key: KeyView, value: ValueView| encode_kv(&mut enc, key.as_str(), value);
+        let mut visit = |key: Key, value: Value| encode_kv(&mut enc, key.as_str(), value);
         ctx.visit(&mut visit)?;
-        record.key_values().visit(&mut visit)
+        record.attributes().visit(&mut visit)
     }
 }
 
@@ -235,12 +251,12 @@ fn encode_error(key: &str, err: EncodeError) -> Error {
     }
 }
 
-fn encode_kv(enc: &mut Encoder<'_>, key: &str, value: ValueView<'_>) -> Result<(), Error> {
-    match value {
+fn encode_kv(enc: &mut Encoder<'_>, key: &str, value: Value<'_>) -> Result<(), Error> {
+    match value.view() {
         ValueView::None => enc.encode_null(key),
-        ValueView::BorrowedStr(s) | ValueView::StaticStr(s) => enc.encode_str(key, s),
+        ValueView::Str(s) => enc.encode_str(key, s.as_str()),
         ValueView::Char(c) => enc.encode_str(key, c.encode_utf8(&mut [0; 4])),
-        _ => enc.encode(key, value),
+        other => enc.encode(key, other),
     }
     .map_err(|err| encode_error(key, err))
 }

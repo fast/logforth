@@ -46,6 +46,7 @@ use logforth::kv::Value;
 use logforth::kv::ValueOwned;
 use logforth::layout::json::JsonLayout;
 use logforth::record::Level;
+use logforth::record::Message;
 use logforth::record::Record;
 use logforth::record::RecordBuilder;
 use opentelemetry_sdk::Resource;
@@ -78,31 +79,30 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
     let historical_time = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let before = SystemTime::now();
 
-    let custom_record = RecordBuilder::new()
-        .time(historical_time)
+    let custom_record = RecordBuilder::new(historical_time)
         .level(Level::Info3)
         .module_path_static("app::billing")
         .file_static("src/billing.rs")
         .line(Some(42))
         .column(Some(7))
-        .message(format_args!("invoice generated"))
+        .message(Message::new("invoice generated"))
         .build();
     appender.append(&custom_record, &()).unwrap();
 
     for level in Level::ALL {
-        let bare = RecordBuilder::new()
+        let bare = RecordBuilder::now()
             .level(level)
-            .message(format_args!("lvl"))
+            .message(Message::new("lvl"))
             .build();
         appender.append(&bare, &()).unwrap();
     }
 
-    appender.append(&RecordBuilder::new().build(), &()).unwrap();
+    appender.append(&RecordBuilder::now().build(), &()).unwrap();
     let empty = "";
     appender
         .append(
-            &RecordBuilder::new()
-                .message(format_args!("{empty}"))
+            &RecordBuilder::now()
+                .message(Message::from_args(format_args!("{empty}")))
                 .build(),
             &(),
         )
@@ -286,10 +286,10 @@ fn opentelemetry_attribute_collisions_across_sources() {
         (kv::Key::new("code.line.number"), Value::i64(30)),
         (kv::Key::new("code.line.number"), Value::i64(31)),
     ];
-    let record = RecordBuilder::new()
+    let record = RecordBuilder::now()
         .line(Some(1))
         .column(Some(2))
-        .key_values(&fields[..])
+        .attributes(&fields[..])
         .build();
 
     appender().append(&record, &ctx).unwrap();
@@ -321,7 +321,7 @@ fn opentelemetry_attribute_collisions_across_sources() {
         fields.push((KeyOwned::new(format!("extra_{i}")), ValueOwned::from(i)));
     }
     fields.push((KeyOwned::new("code.line.number"), ValueOwned::from(31i64)));
-    let record = record.to_builder().key_values(&fields[..]).build();
+    let record = record.to_builder().attributes(&fields[..]).build();
     appender().append(&record, &ctx).unwrap();
 
     let logs = exporter.get_emitted_logs().unwrap();
@@ -363,7 +363,7 @@ fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_inv
         ("trace_flags".to_owned(), AnyValue::from("00")),
         ("trace_sampled".to_owned(), AnyValue::Boolean(true)),
     ];
-    let bare = RecordBuilder::new().build();
+    let bare = RecordBuilder::now().build();
     let fastrace = FastraceContext::new();
     let raw_trace_id = 0x0af7_6519_16cd_43dd_8448_eb21_1c80_319cu128;
     for (sampled, flags) in [
@@ -377,7 +377,7 @@ fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_inv
         let _guard = root.set_local_parent();
         let span_id = SpanContext::current_local_parent().unwrap().span_id;
         for range in [0..0, 0..1, 0..4, 2..3, 3..4] {
-            let record = bare.to_builder().key_values(&kvs[range.clone()]).build();
+            let record = bare.to_builder().attributes(&kvs[range.clone()]).build();
             let log = emit(&record, &fastrace);
             let context = log.trace_context().unwrap();
             assert_eq!(context.trace_id, TraceId::from(raw_trace_id));
@@ -387,7 +387,7 @@ fn opentelemetry_appender_extracts_trace_context_and_preserves_incomplete_or_inv
         }
     }
 
-    let complete = bare.to_builder().key_values(&kvs[..]).build();
+    let complete = bare.to_builder().attributes(&kvs[..]).build();
     let log = emit(&complete, &fastrace);
     assert!(log.trace_context().is_none());
     assert_eq!(attrs_vec(&log), attributes);
@@ -482,8 +482,8 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
         provider.clone(),
     )
     .with_make_body(OmitBody);
-    let record = RecordBuilder::new()
-        .message(format_args!("omitted"))
+    let record = RecordBuilder::now()
+        .message(Message::new("omitted"))
         .build();
     appender.append(&record, &()).unwrap();
     provider.force_flush().unwrap();
@@ -494,10 +494,9 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
     let Some(AnyValue::Bytes(bytes)) = logs[0].record.body() else {
         panic!("expected AnyValue::Bytes from MakeBodyLayout");
     };
-    let text = std::str::from_utf8(bytes).unwrap();
-    assert!(text.starts_with('{') && text.ends_with('}'));
-    assert!(text.contains("\"message\":\"json body line\""));
-    assert!(text.contains("\"port\":8080"));
+    let body: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+    assert_eq!(body["message"], "json body line");
+    assert_eq!(body["attributes"]["port"], 8080);
 
     let fail_exporter = InMemoryLogExporter::default();
     let provider = SdkLoggerProvider::builder()
@@ -509,7 +508,7 @@ fn opentelemetry_appender_supports_make_body_layout_and_surfaces_body_errors() {
     )
     .with_make_body(FailingBody);
     let err = fail_appender
-        .append(&RecordBuilder::new().build(), &())
+        .append(&RecordBuilder::now().build(), &())
         .unwrap_err();
     assert_eq!(err.message(), "body encoding failure");
     provider.force_flush().unwrap();

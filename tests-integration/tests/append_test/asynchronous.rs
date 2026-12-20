@@ -17,14 +17,12 @@ use std::panic::panic_any;
 use std::sync::Arc;
 use std::sync::Barrier;
 use std::sync::Mutex;
-use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::thread;
 
-use logforth::Logger;
 use logforth::LoggerBuilder;
 use logforth::append::Append;
 use logforth::append::Filtered;
@@ -36,6 +34,7 @@ use logforth::error::Error;
 use logforth::filter::LevelFilter;
 use logforth::record::Level;
 use logforth::record::LevelMask;
+use logforth::record::Message;
 use logforth::record::Record;
 use logforth::record::RecordBuilder;
 use tests_integration::FailingAppender;
@@ -54,56 +53,46 @@ fn async_appender_preserves_callsite_context_fans_out_in_order_and_flushes_on_dr
         .build()
         .unwrap();
 
-    static LOGGER: OnceLock<Logger> = OnceLock::new();
-    let logger = LOGGER.get_or_init(|| {
-        LoggerBuilder::new()
-            .context(ThreadLocalContext::new())
-            .append(async_append)
-            .build()
-    });
-
+    let logger = LoggerBuilder::new()
+        .context(ThreadLocalContext::new())
+        .append(async_append)
+        .build();
     {
         let _outer = ThreadLocalContext::scope([("req_id", "req-1"), ("stage", "ingress")]);
-        logforth::info!(logger, ["seq" = 1u64], "accepted connection");
-        {
-            let _inner = ThreadLocalContext::scope([("stage", "handler")]);
-            logforth::info!(logger, ["seq" = 2u64], "completed request");
-        }
+        logforth::info!(logger, "accepted connection");
+        let _inner = ThreadLocalContext::scope([("stage", "handler")]);
+        let job = String::from("request");
+        logforth::info!(logger, "completed {job}");
     }
 
     guard.flush().unwrap();
-
     let events = first_sink.events();
     assert_eq!(events.len(), 2);
-    assert_eq!(
-        events[0].context,
-        vec![
-            ("req_id".to_owned(), "req-1".to_owned()),
-            ("stage".to_owned(), "ingress".to_owned()),
-        ],
-    );
-    assert_eq!(
-        events[1].context,
-        vec![
-            ("req_id".to_owned(), "req-1".to_owned()),
-            ("stage".to_owned(), "handler".to_owned()),
-        ],
-    );
+    let message = events[0].record.as_record().message().unwrap();
+    assert_eq!(message.to_static_str(), Some("accepted connection"));
+    for (event, stage) in events.iter().zip(["ingress", "handler"]) {
+        assert_eq!(
+            event.context,
+            [
+                ("req_id".to_owned(), "req-1".to_owned()),
+                ("stage".to_owned(), stage.to_owned()),
+            ]
+        );
+    }
     assert_eq!(
         second_sink.messages(),
-        vec!["accepted connection", "completed request"],
+        ["accepted connection", "completed request"]
     );
 
-    logforth::info!(logger, ["seq" = 3u64], "closing listener");
+    logforth::info!(logger, "closing listener");
     drop(guard);
-
     assert_eq!(
         second_sink.messages(),
-        vec![
+        [
             "accepted connection",
             "completed request",
             "closing listener"
-        ],
+        ]
     );
 }
 
@@ -149,7 +138,7 @@ fn async_mask_prunes_before_enqueue_and_before_each_worker_append() {
     }
     async_append
         .append(
-            &RecordBuilder::new().level(Level::Debug).build(),
+            &RecordBuilder::now().level(Level::Debug).build(),
             &FailingContext::new("unexpected snapshot"),
         )
         .unwrap();
@@ -236,23 +225,23 @@ fn async_appender_drains_all_accepted_records_during_concurrent_shutdown() {
 
 fn append_message(appender: &Async, message: &str) -> Result<(), Error> {
     appender.append(
-        &RecordBuilder::new()
-            .message(format_args!("{message}"))
+        &RecordBuilder::now()
+            .message(Message::borrowed(message))
             .build(),
         &(),
     )
 }
 
+struct ReleaseOnDrop<'a>(&'a Barrier);
+
+impl Drop for ReleaseOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.wait();
+    }
+}
+
 #[test]
 fn async_appender_blocks_flush_and_sheds_load_under_drop_incoming() {
-    struct ReleaseOnDrop<'a>(&'a Barrier);
-
-    impl Drop for ReleaseOnDrop<'_> {
-        fn drop(&mut self) {
-            self.0.wait();
-        }
-    }
-
     let (entered_append_tx, entered_append_rx) = mpsc::channel();
     let append_gate = Arc::new(Barrier::new(2));
     let seen = Arc::new(Mutex::new(Vec::new()));
@@ -269,23 +258,14 @@ fn async_appender_blocks_flush_and_sheds_load_under_drop_incoming() {
         .build()
         .unwrap();
 
-    let emit = |msg: &'static str| {
-        async_append
-            .append(
-                &RecordBuilder::new().message(format_args!("{msg}")).build(),
-                &(),
-            )
-            .unwrap();
-    };
-
     // Record 1 enters `GatedAppender::append`, freeing the single bounded queue slot.
-    emit("first");
+    append_message(&async_append, "first").unwrap();
     entered_append_rx.recv().unwrap();
     let release = ReleaseOnDrop(&append_gate);
 
     // Record 2 fills the 1-slot queue; record 3 overflows and is dropped without error.
-    emit("second");
-    emit("dropped");
+    append_message(&async_append, "second").unwrap();
+    append_message(&async_append, "dropped").unwrap();
 
     let started = Barrier::new(2);
     let seen_after_flush = thread::scope(|scope| {
@@ -321,6 +301,7 @@ fn async_appender_drains_blocked_producer_on_shutdown_without_deadlock() {
 
     append_message(&appender, "first").unwrap();
     entered_append_rx.recv().unwrap();
+    let release = ReleaseOnDrop(&append_gate);
     append_message(&appender, "second").unwrap();
 
     let started = Barrier::new(2);
@@ -330,7 +311,7 @@ fn async_appender_drains_blocked_producer_on_shutdown_without_deadlock() {
             append_message(&appender, "third")
         });
         started.wait();
-        append_gate.wait();
+        drop(release);
         drop(guard);
         producer.join().unwrap()
     });
@@ -378,7 +359,7 @@ fn async_appender_isolates_worker_errors_and_panics_and_surfaces_callsite_contex
     assert!(
         async_append
             .append(
-                &RecordBuilder::new().message(format_args!("skip")).build(),
+                &RecordBuilder::now().message(Message::new("skip")).build(),
                 &FailingContext::new("callsite context failure"),
             )
             .is_err()

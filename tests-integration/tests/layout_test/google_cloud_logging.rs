@@ -12,16 +12,20 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::cell::Cell;
 use std::time::Duration;
 use std::time::SystemTime;
 
 use logforth::context::Context;
 use logforth::context::ContextFields;
+use logforth::kv;
 use logforth::kv::Key;
+use logforth::kv::LogValue;
 use logforth::kv::Value;
 use logforth::layout::Layout;
 use logforth::layout::google_cloud_logging::GoogleCloudLoggingLayout;
 use logforth::record::Level;
+use logforth::record::Message;
 use logforth::record::RecordBuilder;
 use serde_json::json;
 use tests_integration::FailingContext;
@@ -43,10 +47,9 @@ fn gcl_layout_maps_severity_bands_omits_empty_source_location_and_preserves_pref
         (Level::Fatal3, "ALERT"),
         (Level::Fatal4, "EMERGENCY"),
     ] {
-        let record = RecordBuilder::new()
-            .time(ts)
+        let record = RecordBuilder::new(ts)
             .level(level)
-            .message(format_args!("event"))
+            .message(Message::new("event"))
             .build();
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&format_record(&layout, &record, &()))
@@ -55,19 +58,18 @@ fn gcl_layout_maps_severity_bands_omits_empty_source_location_and_preserves_pref
         );
     }
 
-    let bare = RecordBuilder::new().time(ts).build();
-    let empty = bare.to_builder().message(format_args!("")).build();
+    let bare = RecordBuilder::new(ts).build();
+    let empty = bare.to_builder().message(Message::new("")).build();
     for (record, expected) in [(bare, None), (empty, Some(json!("")))] {
         let value: serde_json::Value =
             serde_json::from_str(&format_record(&layout, &record, &())).unwrap();
         assert_eq!(value.get("message"), expected.as_ref());
     }
 
-    let partial_location = RecordBuilder::new()
-        .time(ts)
+    let partial_location = RecordBuilder::new(ts)
         .level(Level::Info)
         .file_static("src/lib.rs")
-        .message(format_args!("partial"))
+        .message(Message::new("partial"))
         .build();
     let mut prefixed = b"head|".to_vec();
     layout
@@ -114,14 +116,13 @@ fn gcl_layout_routes_traces_stringifies_labels_overrides_context_and_preserves_1
         (Key::new("list"), Value::list(&nested_list)),
         (Key::new("map"), Value::map(&nested_map)),
     ];
-    let record = RecordBuilder::new()
-        .time(ts)
+    let record = RecordBuilder::new(ts)
         .level(Level::Warn)
         .module_path_static("app::worker")
         .file_static("src/worker.rs")
         .line(Some(88))
-        .key_values(kvs.as_slice())
-        .message(format_args!("job delayed"))
+        .attributes(kvs.as_slice())
+        .message(Message::new("job delayed"))
         .build();
 
     let with_trace = GoogleCloudLoggingLayout::new()
@@ -146,6 +147,79 @@ fn gcl_layout_routes_traces_stringifies_labels_overrides_context_and_preserves_1
 }
 
 #[test]
+fn gcl_layout_gives_emitted_metadata_precedence_over_matching_payload_keys() {
+    let trace = "projects/demo/traces/fedcba9876543210fedcba9876543210";
+    let ctx = ContextFields::new([
+        ("message", "fallback"),
+        ("logging.googleapis.com/trace", trace),
+        ("logging.googleapis.com/insertId", "request-1"),
+        ("trace_id", "0123456789abcdef0123456789abcdef"),
+        ("zone", "us-west1-a"),
+    ]);
+    let fields = [
+        (Key::new("timestamp"), Value::u64(1)),
+        (Key::new("logging.googleapis.com/labels"), Value::none()),
+        (Key::new("severity"), Value::static_str("business")),
+        (Key::new("zone"), Value::static_str("us-east1-b")),
+    ];
+    let record = RecordBuilder::new(SystemTime::UNIX_EPOCH)
+        .attributes(&fields)
+        .build();
+    let layout = GoogleCloudLoggingLayout::new().label_keys(["severity", "zone"]);
+    let raw = format_record(&layout, &record, &ctx);
+    let payload: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(payload["message"], "fallback");
+    assert_eq!(payload["logging.googleapis.com/trace"], trace);
+
+    let layout = layout.trace_project_id("demo");
+    let record = record.to_builder().message(Message::new("ready")).build();
+    assert_eq!(
+        format_record(&layout, &record, &ctx),
+        concat!(
+            r#"{"logging.googleapis.com/insertId":"request-1","#,
+            r#""severity":"INFO","timestamp":"1970-01-01T00:00:00Z","message":"ready","#,
+            r#""logging.googleapis.com/labels":{"severity":"business","zone":"us-east1-b"},"#,
+            r#""logging.googleapis.com/trace":"projects/demo/traces/0123456789abcdef0123456789abcdef"}"#,
+        ),
+    );
+}
+
+#[test]
+fn gcl_layout_keeps_the_last_occurrence_without_reading_shadowed_attributes() {
+    let evaluated = Cell::new(false);
+    let shadowed = kv::lazy(|| {
+        evaluated.set(true);
+        0_u64
+    });
+    let nested = [
+        (Key::new("id"), Value::u64(1)),
+        (Key::new("severity"), Value::u64(2)),
+        (Key::borrowed("id"), Value::none()),
+    ];
+    let items = [Value::map(&nested), Value::map(&nested)];
+    let ctx = ContextFields::new([("items", Value::list(&items).to_owned())]);
+    let mut data = vec![(Key::new("id"), shadowed.log_value()); 20];
+    data.extend(nested);
+    let fields = [
+        (Key::new("data"), shadowed.log_value()),
+        (Key::new("severity"), Value::static_str("payload")),
+        (Key::new("data"), Value::map(&data)),
+    ];
+    let record = RecordBuilder::new(SystemTime::UNIX_EPOCH)
+        .attributes(&fields)
+        .build();
+    assert_eq!(
+        format_record(&GoogleCloudLoggingLayout::new(), &record, &ctx),
+        concat!(
+            r#"{"data":{"severity":2,"id":null},"#,
+            r#""items":[{"severity":2,"id":null},{"severity":2,"id":null}],"#,
+            r#""severity":"INFO","timestamp":"1970-01-01T00:00:00Z"}"#,
+        ),
+    );
+    assert!(!evaluated.get());
+}
+
+#[test]
 fn gcl_layout_extracts_trace_fields_only_from_context() {
     let layout = GoogleCloudLoggingLayout::new().trace_project_id("demo");
     let ids = ContextFields::new([
@@ -161,11 +235,10 @@ fn gcl_layout_extracts_trace_fields_only_from_context() {
         ),
         (Key::new("trace_flags"), Value::static_str("00")),
     ];
-    let record = RecordBuilder::new()
-        .time(SystemTime::UNIX_EPOCH)
+    let record = RecordBuilder::new(SystemTime::UNIX_EPOCH)
         .level(Level::Info)
-        .message(format_args!("event"))
-        .key_values(&kvs[..])
+        .message(Message::new("event"))
+        .attributes(&kvs[..])
         .build();
     let labeled = layout.label_keys(["trace_id", "span_id", "trace_flags"]);
     let raw = format_record(&labeled, &record, &());
@@ -188,10 +261,9 @@ fn gcl_layout_extracts_trace_fields_only_from_context() {
 #[test]
 fn gcl_layout_routes_context_fields_after_invalid_id_overrides() {
     let layout = GoogleCloudLoggingLayout::new().trace_project_id("demo");
-    let record = RecordBuilder::new()
-        .time(SystemTime::UNIX_EPOCH)
+    let record = RecordBuilder::new(SystemTime::UNIX_EPOCH)
         .level(Level::Info)
-        .message(format_args!("event"))
+        .message(Message::new("event"))
         .build();
     let ids = ContextFields::new([
         ("trace_id", "0123456789abcdef0123456789abcdef"),
@@ -229,12 +301,71 @@ fn gcl_layout_routes_context_fields_after_invalid_id_overrides() {
 }
 
 #[test]
+fn gcl_layout_uses_the_last_trace_id_and_preserves_unpromoted_fields() {
+    let layout = GoogleCloudLoggingLayout::new()
+        .trace_project_id("demo")
+        .label_keys(["trace_id", "trace_flags"]);
+    let record = RecordBuilder::new(SystemTime::UNIX_EPOCH)
+        .level(Level::Info)
+        .build();
+    let fields = ContextFields::new([("span_id", "00112233445566AF"), ("trace_flags", "03")]);
+    let valid = ContextFields::new([("trace_id", "0123456789abcdef0123456789abcdef")]);
+    let invalid = ContextFields::new([("trace_id", "invalid")]);
+    let ctx: [&dyn Context; 4] = [&fields, &valid, &invalid, &valid];
+
+    for (count, mut expected) in [
+        (
+            1,
+            json!({"span_id": "00112233445566AF", "logging.googleapis.com/labels": {"trace_flags": "03"}}),
+        ),
+        (
+            3,
+            json!({"span_id": "00112233445566AF", "logging.googleapis.com/labels": {"trace_id": "invalid", "trace_flags": "03"}}),
+        ),
+        (
+            4,
+            json!({
+                "logging.googleapis.com/trace": "projects/demo/traces/0123456789abcdef0123456789abcdef",
+                "logging.googleapis.com/spanId": "00112233445566AF",
+                "logging.googleapis.com/trace_sampled": true
+            }),
+        ),
+    ] {
+        let raw = format_record(&layout, &record, &&ctx[..count]);
+        expected["severity"] = json!("INFO");
+        expected["timestamp"] = json!("1970-01-01T00:00:00Z");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&raw).unwrap(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn gcl_layout_stringifies_context_and_record_labels() {
+    let layout = GoogleCloudLoggingLayout::new().label_keys(["attempt", "missing", "pair"]);
+    let ctx = ContextFields::new([("attempt", 3)]);
+    let kvs = [
+        (Key::new("missing"), Value::none()),
+        (Key::new("pair"), Value::debug(&(1, 2))),
+    ];
+    let record = RecordBuilder::new(SystemTime::UNIX_EPOCH)
+        .attributes(&kvs[..])
+        .build();
+    let raw = format_record(&layout, &record, &ctx);
+    let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(
+        value["logging.googleapis.com/labels"],
+        json!({"attempt": "3", "missing": "<none>", "pair": "(1, 2)"})
+    );
+}
+
+#[test]
 fn gcl_layout_surfaces_errors() {
     let layout = GoogleCloudLoggingLayout::new();
     let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);
-    let bad_ts_record = RecordBuilder::new()
-        .time(out_of_range)
-        .message(format_args!("overflow"))
+    let bad_ts_record = RecordBuilder::new(out_of_range)
+        .message(Message::new("overflow"))
         .build();
 
     let mut buf = b"untouched".to_vec();
@@ -242,9 +373,8 @@ fn gcl_layout_surfaces_errors() {
     assert!(buf.starts_with(b"untouched"));
     buf.truncate(b"untouched".len());
 
-    let valid_record = RecordBuilder::new()
-        .time(SystemTime::UNIX_EPOCH)
-        .message(format_args!("ok"))
+    let valid_record = RecordBuilder::new(SystemTime::UNIX_EPOCH)
+        .message(Message::new("ok"))
         .build();
     let ctx_err = layout
         .format(

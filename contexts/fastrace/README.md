@@ -1,6 +1,6 @@
 # Logforth Fastrace Context
 
-`logforth-context-fastrace` provides [`FastraceContext`](https://docs.rs/logforth-context-fastrace/0.7.0/logforth_context_fastrace/struct.FastraceContext.html), implementing `Context` by reading the active thread-local [`fastrace`](https://crates.io/crates/fastrace) span context.
+`logforth-context-fastrace` provides [`FastraceContext`](https://docs.rs/logforth-context-fastrace/0.8.0/logforth_context_fastrace/struct.FastraceContext.html), implementing `Context` by reading the active thread-local [`fastrace`](https://crates.io/crates/fastrace) span context.
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `context-fastrace` feature. Depend on `logforth-context-fastrace` directly when composing split `logforth-*` crates onto `logforth-core`.
 
@@ -46,8 +46,8 @@ When no local parent span is active (or when `fastrace/enable` is disabled), zer
 
 ## Documentation
 
-- [Rust API documentation](https://docs.rs/logforth-context-fastrace/0.7.0/logforth_context_fastrace/)
-- [Logforth facade crate](https://docs.rs/logforth/0.33.0/logforth/)
+- [Rust API documentation](https://docs.rs/logforth-context-fastrace/0.8.0/logforth_context_fastrace/)
+- [Logforth facade crate](https://docs.rs/logforth/0.34.0/logforth/)
 
 ## License
 

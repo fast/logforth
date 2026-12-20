@@ -1,6 +1,6 @@
 # Logforth Fastrace Appender
 
-`logforth-append-fastrace` provides [`FastraceEvent`](https://docs.rs/logforth-append-fastrace/0.7.0/logforth_append_fastrace/struct.FastraceEvent.html), implementing `Append` by attaching log records as timeline events on the active thread-local [`fastrace`](https://crates.io/crates/fastrace) span.
+`logforth-append-fastrace` provides [`FastraceEvent`](https://docs.rs/logforth-append-fastrace/0.8.0/logforth_append_fastrace/struct.FastraceEvent.html), implementing `Append` by attaching log records as timeline events on the active thread-local [`fastrace`](https://crates.io/crates/fastrace) span.
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-fastrace` feature (exposed under `logforth::append::fastrace`). Depend on `logforth-append-fastrace` directly when composing split `logforth-*` crates onto `logforth-core`.
 
@@ -46,9 +46,11 @@ When `SpanContext::current_local_parent()` returns a sampled span context (`samp
 | :------------------ | :----------------------------------------------------------------------------------------------------- |
 | `name`              | Formatted `Record::message()` (empty string when unset).                                               |
 | `timestamp_unix_ns` | Recorded natively by `fastrace` when the event is added to the span.                                   |
-| `properties`        | `("level", record.level().name())`, followed by active `Context` fields and `Record::key_values()`. |
+| `properties`        | `("level", record.level().name())`, followed by active `Context` fields and `Record::attributes()`. |
 
 Otherwise (no sampled local parent span, or `fastrace/enable` off), the record is skipped.
+
+`FastraceEvent` reserves `level` for severity and skips context entries and attributes named exactly `level`. Other keys may repeat. Use distinct keys when exporting to [OTLP](https://opentelemetry.io/docs/specs/otel/common/#attribute-collections), which requires unique event attribute keys.
 
 Operational notes:
 
@@ -58,8 +60,8 @@ Operational notes:
 
 ## Documentation
 
-- [Rust API documentation](https://docs.rs/logforth-append-fastrace/0.7.0/logforth_append_fastrace/)
-- [Logforth facade crate](https://docs.rs/logforth/0.33.0/logforth/)
+- [Rust API documentation](https://docs.rs/logforth-append-fastrace/0.8.0/logforth_append_fastrace/)
+- [Logforth facade crate](https://docs.rs/logforth/0.34.0/logforth/)
 
 ## License
 

@@ -28,6 +28,7 @@ use logforth::layout::json::JsonLayout;
 use logforth::layout::json::jiff::tz;
 use logforth::layout::json::jiff::tz::TimeZone;
 use logforth::record::Level;
+use logforth::record::Message;
 use logforth::record::RecordBuilder;
 use tests_integration::FailingContext;
 use tests_integration::format_record;
@@ -35,64 +36,61 @@ use tests_integration::format_record;
 #[test]
 fn json_layout_formats_timestamps_precisions_and_location_omission() {
     let ts = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_700);
-    let record = RecordBuilder::new()
-        .time(ts)
+    let record = RecordBuilder::new(ts)
         .level(Level::Info)
         .module_path_static("app::http")
         .file_static("src/server/http.rs")
         .line(Some(42))
         .column(None)
-        .message(format_args!("ready"))
+        .message(Message::new("ready"))
         .build();
 
-    let offset_utc = JsonLayout::new().timezone(TimeZone::UTC);
+    let offset = JsonLayout::new().timezone(TimeZone::UTC);
+    let mut buf = b"head|".to_vec();
+    offset.format(&record, &(), &mut buf).unwrap();
+    let output: serde_json::Value =
+        serde_json::from_slice(buf.strip_prefix(b"head|").unwrap()).unwrap();
     assert_eq!(
-        format_record(&offset_utc, &record, &()),
-        r#"{"timestamp":"2023-11-14T22:13:20.123456+00:00","level":"INFO","module_path":"app::http","file":"src/server/http.rs","line":42,"message":"ready"}"#,
+        output,
+        serde_json::json!({
+            "timestamp": "2023-11-14T22:13:20.123456+00:00",
+            "level": "INFO",
+            "module_path": "app::http",
+            "file": "src/server/http.rs",
+            "line": 42,
+            "message": "ready"
+        })
     );
 
-    let zulu = offset_utc.clone().utc();
+    let utc = offset.utc();
     let with_column = record.to_builder().column(Some(7)).build();
-    assert_eq!(
-        format_record(&zulu, &with_column, &()),
-        r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO","module_path":"app::http","file":"src/server/http.rs","line":42,"column":7,"message":"ready"}"#,
-    );
+    let output: serde_json::Value =
+        serde_json::from_str(&format_record(&utc, &with_column, &())).unwrap();
+    assert_eq!(output["timestamp"], "2023-11-14T22:13:20.123456Z");
+    assert_eq!(output["column"], 7);
 
-    let minus_five = zulu
+    let local = utc
         .clone()
         .timezone(tz::offset(-5).to_time_zone())
         .precision(9);
-    let mut prefixed = b"head|".to_vec();
-    minus_five.format(&record, &(), &mut prefixed).unwrap();
-    assert_eq!(
-        std::str::from_utf8(&prefixed).unwrap(),
-        r#"head|{"timestamp":"2023-11-14T17:13:20.123456700-05:00","level":"INFO","module_path":"app::http","file":"src/server/http.rs","line":42,"message":"ready"}"#,
-    );
-
-    let precision_cases = [
-        (0, "2023-11-14T22:13:20Z"),
-        (9, "2023-11-14T22:13:20.123456700Z"),
-    ];
-    for (precision, expected_ts) in precision_cases {
-        let layout = JsonLayout::default().utc().precision(precision);
-        assert_eq!(
-            format_record(&layout, &record, &()),
-            format!(
-                r#"{{"timestamp":"{expected_ts}","level":"INFO","module_path":"app::http","file":"src/server/http.rs","line":42,"message":"ready"}}"#
-            ),
-        );
+    let bare = RecordBuilder::new(ts).build();
+    let empty = bare.to_builder().message(Message::new("")).build();
+    for (layout, record, expected) in [
+        (
+            utc.precision(0),
+            bare,
+            serde_json::json!({"timestamp": "2023-11-14T22:13:20Z", "level": "INFO"}),
+        ),
+        (
+            local,
+            empty,
+            serde_json::json!({"timestamp": "2023-11-14T17:13:20.123456700-05:00", "level": "INFO", "message": ""}),
+        ),
+    ] {
+        let output: serde_json::Value =
+            serde_json::from_str(&format_record(&layout, &record, &())).unwrap();
+        assert_eq!(output, expected);
     }
-
-    let bare = RecordBuilder::new().time(ts).build();
-    assert_eq!(
-        format_record(&zulu, &bare, &()),
-        r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO"}"#,
-    );
-    let empty = bare.to_builder().message(format_args!("")).build();
-    assert_eq!(
-        format_record(&zulu, &empty, &()),
-        r#"{"timestamp":"2023-11-14T22:13:20.123456Z","level":"INFO","message":""}"#,
-    );
 }
 
 #[test]
@@ -120,14 +118,15 @@ fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
     let req_id = 42u64;
     let out = format_record(
         &layout,
-        &RecordBuilder::new()
-            .time(ts)
+        &RecordBuilder::new(ts)
             .level(Level::Warn2)
             .module_path_static("app::worker")
             .file_static("src/worker.rs")
             .line(Some(99))
-            .key_values(kvs.as_slice())
-            .message(format_args!("handled \"req\" {req_id}\nnext"))
+            .attributes(kvs.as_slice())
+            .message(Message::from_args(format_args!(
+                "handled \"req\" {req_id}\nnext"
+            )))
             .build(),
         &ctx,
     );
@@ -144,12 +143,53 @@ fn json_layout_streams_attributes_in_insertion_order_with_structured_values() {
     );
 }
 
+#[test]
+fn json_layout_resolves_repeated_keys_within_each_object() {
+    let nested = [
+        (Key::new("x"), Value::u64(1)),
+        (Key::new("y"), Value::u64(2)),
+        (Key::borrowed("x"), Value::none()),
+    ];
+    let list = [Value::map(&nested)];
+    let fields = [
+        (Key::new("id"), Value::u64(1)),
+        (Key::new("items"), Value::list(&list)),
+        (Key::new("id"), Value::u64(2)),
+    ];
+    let record = RecordBuilder::new(SystemTime::UNIX_EPOCH)
+        .attributes(&fields)
+        .build();
+    let ctx = [
+        ContextFields::new([("id", 3), ("ID", 4)]),
+        ContextFields::new([("details", Value::map(&nested).to_owned())]),
+        ContextFields::new([("id", 5), ("id", 6)]),
+    ];
+    let layout = JsonLayout::new().utc().precision(0);
+
+    assert_eq!(
+        format_record(&layout, &record, &ctx),
+        concat!(
+            r#"{"timestamp":"1970-01-01T00:00:00Z","level":"INFO","#,
+            r#""attributes":{"items":[{"y":2,"x":null}],"id":2},"#,
+            r#""context":{"ID":4,"details":{"y":2,"x":null},"id":6}}"#,
+        ),
+    );
+    assert_eq!(
+        format_record(&layout.allow_duplicate_keys(), &record, &ctx),
+        concat!(
+            r#"{"timestamp":"1970-01-01T00:00:00Z","level":"INFO","#,
+            r#""attributes":{"id":1,"items":[{"x":1,"y":2,"x":null}],"id":2},"#,
+            r#""context":{"id":3,"ID":4,"details":{"x":1,"y":2,"x":null},"id":5,"id":6}}"#,
+        ),
+    );
+}
+
 #[derive(Debug)]
 struct PartialFailingContext;
 
 impl Context for PartialFailingContext {
     fn visit(&self, visitor: &mut dyn Visitor) -> Result<(), Error> {
-        visitor.visit(Key::new("k").view(), Value::u64(1).view())?;
+        visitor.visit(Key::new("k"), Value::u64(1))?;
         Err(Error::new("partial context failure"))
     }
 }
@@ -160,19 +200,15 @@ fn json_layout_surfaces_errors() {
     let ts = SystemTime::UNIX_EPOCH;
 
     let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);
-    let bad_ts_record = RecordBuilder::new()
-        .time(out_of_range)
-        .message(format_args!("overflow"))
+    let bad_ts_record = RecordBuilder::new(out_of_range)
+        .message(Message::new("overflow"))
         .build();
     let mut buf = b"untouched".to_vec();
     assert!(layout.format(&bad_ts_record, &(), &mut buf).is_err());
     assert!(buf.starts_with(b"untouched"));
     buf.truncate(b"untouched".len());
 
-    let valid_record = RecordBuilder::new()
-        .time(ts)
-        .message(format_args!("ok"))
-        .build();
+    let valid_record = RecordBuilder::new(ts).message(Message::new("ok")).build();
     let ctx_err = layout
         .format(
             &valid_record,

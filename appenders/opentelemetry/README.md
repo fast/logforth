@@ -1,6 +1,6 @@
 # Logforth OpenTelemetry Appender
 
-`logforth-append-opentelemetry` provides [`OpenTelemetryLog`](https://docs.rs/logforth-append-opentelemetry/0.7.0/logforth_append_opentelemetry/struct.OpenTelemetryLog.html), an `Append` implementation that exports structured [`opentelemetry`](https://crates.io/crates/opentelemetry) log records through an `opentelemetry_sdk::logs::SdkLoggerProvider`.
+`logforth-append-opentelemetry` provides [`OpenTelemetryLog`](https://docs.rs/logforth-append-opentelemetry/0.8.0/logforth_append_opentelemetry/struct.OpenTelemetryLog.html), an `Append` implementation that exports structured [`opentelemetry`](https://crates.io/crates/opentelemetry) log records through an `opentelemetry_sdk::logs::SdkLoggerProvider`.
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-opentelemetry` feature (exposed under `logforth::append::opentelemetry`). Depend on `logforth-append-opentelemetry` directly when composing split `logforth-*` crates onto `logforth-core`.
 
@@ -58,7 +58,7 @@ Each `Record` is projected onto an `opentelemetry_sdk::logs::SdkLogRecord`:
 | `severity_number` / `text` | 1-to-1 mapping across all 24 `Level` variants (`Trace`..=`Fatal4` -> `Severity::Trace`..=`Severity::Fatal4`) and `Level::name()`.                                   |
 | `body`                     | `AnyValue::String` from `Record::message()` (omitted when unset), or custom `AnyValue` via `MakeBody` (such as `MakeBodyLayout`).                                   |
 | `trace_context`            | Extracted from `Context` `("trace_id", "span_id")` (32- and 16-digit non-zero hex) and optional 2-digit hex `"trace_flags"`.                                     |
-| `attributes`               | Present `code.module.name` (`module_path`), `code.file.path`, `code.line.number`, `code.column.number`, remaining `Context` entries, and `Record::key_values()`. |
+| `attributes`               | Present `code.module.name` (`module_path`), `code.file.path`, `code.line.number`, `code.column.number`, remaining `Context` entries, and `Record::attributes()`. |
 
 | `OpenTelemetryLog` method   | Effect                                                                                                   |
 | :-------------------------- | :------------------------------------------------------------------------------------------------------- |
@@ -66,7 +66,7 @@ Each `Record` is projected onto an `opentelemetry_sdk::logs::SdkLogRecord`:
 | `with_make_body(make_body)` | Overrides how `SdkLogRecord` bodies (`AnyValue`) are constructed via a custom `MakeBody` implementation. |
 | `allow_duplicate_keys()`    | Forwards attributes in source location, context, then record order without deduplicating keys.           |
 
-By default, `OpenTelemetryLog` enforces unique top-level attribute keys per the [OpenTelemetry attribute collection specification](https://opentelemetry.io/docs/specs/otel/common/#attribute-collections): explicit `Record::key_values()` override colliding `Context` entries, `Context` entries override `code.*` source location attributes, and the last entry wins within each source while preserving relative order. Enable `allow_duplicate_keys()` only when your processor or backend accepts repeated keys.
+By default, `OpenTelemetryLog` enforces unique top-level attribute keys per the [OpenTelemetry attribute collection specification](https://opentelemetry.io/docs/specs/otel/common/#attribute-collections): explicit `Record::attributes()` override colliding `Context` entries, `Context` entries override `code.*` source location attributes, and the last entry wins within each source while preserving relative order. Enable `allow_duplicate_keys()` only when your processor or backend accepts repeated keys.
 
 `opentelemetry` and `opentelemetry_sdk` are re-exported at `logforth_append_opentelemetry::{opentelemetry, opentelemetry_sdk}` so callers do not need direct Cargo dependencies solely to name SDK traits or types.
 
@@ -80,8 +80,8 @@ By default, `OpenTelemetryLog` enforces unique top-level attribute keys per the 
 
 ## Documentation
 
-- [Rust API documentation](https://docs.rs/logforth-append-opentelemetry/0.7.0/logforth_append_opentelemetry/)
-- [Logforth facade crate](https://docs.rs/logforth/0.33.0/logforth/)
+- [Rust API documentation](https://docs.rs/logforth-append-opentelemetry/0.8.0/logforth_append_opentelemetry/)
+- [Logforth facade crate](https://docs.rs/logforth/0.34.0/logforth/)
 
 ## License
 

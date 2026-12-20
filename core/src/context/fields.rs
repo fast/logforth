@@ -61,7 +61,7 @@ impl ContextFields {
 impl Context for ContextFields {
     fn visit(&self, visitor: &mut dyn Visitor) -> Result<(), Error> {
         for (key, value) in &self.kvs {
-            visitor.visit(key.view(), value.view())?;
+            visitor.visit(key.as_key(), value.as_value())?;
         }
         Ok(())
     }

@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::process::Command;
-
 use logforth::Logger;
 use logforth::context::Context;
 use logforth::error::Error;
@@ -25,6 +23,7 @@ use logforth::record::Record;
 use logforth::starter_log;
 use logforth::starter_log::LogStarterExt;
 use tests_integration::RecordingErrorSink;
+use tests_integration::run_test_in_subprocess;
 
 #[test]
 fn starter_log_custom_layout_filter_and_error_sink_wiring() {
@@ -63,13 +62,9 @@ fn in_child(test: &str, rust_log: &str, check: impl FnOnce()) {
     if std::env::var(CHILD).as_deref() == Ok(test) {
         check();
     } else {
-        let status = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", test])
-            .env(CHILD, test)
-            .env("RUST_LOG", rust_log)
-            .status()
-            .unwrap();
-        assert!(status.success(), "{test} exited with {status}");
+        run_test_in_subprocess(test, |cmd| {
+            cmd.env(CHILD, test).env("RUST_LOG", rust_log);
+        });
     }
 }
 
@@ -137,27 +132,25 @@ fn child_starter_log_colors_piped_streams() {
         (None, Some("1"), true, Some("plain")),
         (Some("1"), None, false, Some("colored")),
     ] {
-        let mut command = Command::new(std::env::current_exe().unwrap());
-        command
-            .args(["--exact", TEST, "--nocapture"])
-            .env(CHILD, TEST)
-            .env("RUST_LOG", "error")
-            .env_remove("NO_COLOR")
-            .env_remove("CLICOLOR_FORCE")
-            .env_remove("LOGFORTH_TEST_LAYOUT");
-        if let Some(mode) = explicit {
-            command.env("LOGFORTH_TEST_LAYOUT", mode);
-        }
-        if let Some(value) = no_color {
-            command.env("NO_COLOR", value);
-        }
-        if let Some(value) = force {
-            command.env("CLICOLOR_FORCE", value);
-        }
-        let output = command.output().unwrap();
+        let output = run_test_in_subprocess(TEST, |command| {
+            command
+                .env(CHILD, TEST)
+                .env("RUST_LOG", "error")
+                .env_remove("NO_COLOR")
+                .env_remove("CLICOLOR_FORCE")
+                .env_remove("LOGFORTH_TEST_LAYOUT");
+            if let Some(mode) = explicit {
+                command.env("LOGFORTH_TEST_LAYOUT", mode);
+            }
+            if let Some(value) = no_color {
+                command.env("NO_COLOR", value);
+            }
+            if let Some(value) = force {
+                command.env("CLICOLOR_FORCE", value);
+            }
+        });
         let stdout = String::from_utf8(output.stdout).unwrap();
         let stderr = String::from_utf8(output.stderr).unwrap();
-        assert!(output.status.success(), "{stdout}\n{stderr}");
         for (name, stream) in [
             ("stdout", &stdout),
             ("stderr", &stderr),

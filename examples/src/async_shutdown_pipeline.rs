@@ -31,7 +31,6 @@ mod logging {
     use logforth::append::asynchronous::Async;
     use logforth::append::asynchronous::AsyncBuilder;
     use logforth::append::asynchronous::AsyncGuard;
-    use logforth::context::ContextFields;
     use logforth::error::Error;
     use logforth::filter::Filter;
     use logforth::filter::LevelFilter;
@@ -72,9 +71,8 @@ mod logging {
             json_appender: &Async,
             alert_appender: &Arc<Stderr>,
         ) -> Logger {
-            let context = ContextFields::new([("service", "warehouse"), ("channel", channel)]);
             logforth::builder()
-                .context(context)
+                .fields([("service", "warehouse"), ("channel", channel)])
                 .append(Filtered::new(json_appender.clone()).filter(json_filter))
                 .append(
                     Filtered::new(alert_appender.clone())

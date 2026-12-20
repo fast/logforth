@@ -23,7 +23,8 @@
 //! - Event timestamp: recorded natively by `fastrace` in
 //!   [`EventRecord::timestamp_unix_ns`](fastrace::collector::EventRecord::timestamp_unix_ns);
 //! - Event properties: `("level", record.level().name())` comes first, followed by active
-//!   [`Context`] entries and [`Record::key_values`] in order, formatted as strings.
+//!   [`Context`] entries and [`Record::attributes`] in order, formatted as strings. Entries named
+//!   exactly `level` are skipped. Other repeated keys are preserved.
 //!
 //! [`FastraceEvent::append`] only records events when the current thread has a sampled local parent
 //! span (`sampled == true`) and the `fastrace/enable` Cargo feature is active in the final binary.
@@ -69,8 +70,10 @@ use fastrace::local::LocalSpan;
 use logforth_core::append::Append;
 use logforth_core::context::Context;
 use logforth_core::error::Error;
-use logforth_core::kv::KeyView;
+use logforth_core::kv::Key;
+use logforth_core::kv::Value;
 use logforth_core::kv::ValueView;
+use logforth_core::record::Message;
 use logforth_core::record::Record;
 
 /// An appender that records log events on the active local [`fastrace`] span.
@@ -100,30 +103,34 @@ impl Append for FastraceEvent {
             return Ok(());
         }
 
-        let message = match record.message() {
-            Some(message) => match message.as_str() {
-                Some(s) => Cow::Borrowed(s),
-                None => Cow::Owned(message.to_string()),
-            },
-            None => Cow::Borrowed(""),
-        };
+        let message = record
+            .message()
+            .map(Message::to_cow)
+            .unwrap_or(Cow::Borrowed(""));
 
-        let mut properties = Vec::with_capacity(1 + record.key_values().len());
+        let mut properties = Vec::with_capacity(1 + record.attributes().len());
         properties.push((Cow::Borrowed("level"), Cow::Borrowed(record.level().name())));
 
-        let mut collect = |key: KeyView, value: ValueView| {
-            let k = key.to_cow();
-            let v = match value.to_static_str() {
-                Some(s) => Cow::Borrowed(s),
-                None => Cow::Owned(value.to_string()),
-            };
-            properties.push((k, v));
+        let mut collect = |key: Key, value: Value| {
+            if key.as_str() != "level" {
+                properties.push((key.to_cow(), format_value(value.view())));
+            }
             Ok(())
         };
         ctx.visit(&mut collect)?;
-        record.key_values().visit(&mut collect)?;
+        record.attributes().visit(&mut collect)?;
 
         LocalSpan::add_event(Event::new(message).with_properties(|| properties));
         Ok(())
+    }
+}
+
+fn format_value(value: ValueView<'_>) -> Cow<'static, str> {
+    match value {
+        ValueView::Str(s) => s.to_cow(),
+        ValueView::Bool(true) => Cow::Borrowed("true"),
+        ValueView::Bool(false) => Cow::Borrowed("false"),
+        ValueView::None => Cow::Borrowed("<none>"),
+        other => Cow::Owned(other.to_string()),
     }
 }

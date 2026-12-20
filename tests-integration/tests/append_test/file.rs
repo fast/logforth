@@ -28,6 +28,7 @@ use logforth::append::file::jiff::tz::TimeZone;
 use logforth::context::Context;
 use logforth::error::Error;
 use logforth::layout::Layout;
+use logforth::record::Message;
 use logforth::record::Record;
 use logforth::record::RecordBuilder;
 use tempfile::tempdir;
@@ -46,7 +47,9 @@ impl Layout for MessageLayout {
 
 fn append_str(appender: &impl Append, text: &str) -> Result<(), Error> {
     appender.append(
-        &RecordBuilder::new().message(format_args!("{text}")).build(),
+        &RecordBuilder::now()
+            .message(Message::borrowed(text))
+            .build(),
         &(),
     )
 }

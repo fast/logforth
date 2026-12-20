@@ -16,9 +16,12 @@
 
 use std::io::Write as _;
 
+use logforth_core::kv::Value;
 use logforth_core::kv::ValueView;
+use logforth_core::record::Message;
 
 const MAX_FIELD_NAME_LEN: usize = 64;
+const ESCAPE_PREFIX: &[u8] = b"ESCAPED_";
 
 pub enum FieldName<'a> {
     WellFormed(&'a str),
@@ -44,11 +47,12 @@ fn write_escaped_key(key: &str, buffer: &mut Vec<u8>) {
         return;
     };
 
+    let start = buffer.len();
     let first = sanitize_key_char(first_char);
     let mut remaining = MAX_FIELD_NAME_LEN;
     if matches!(first, b'_' | b'0'..=b'9') {
-        buffer.extend_from_slice(b"ESCAPED_");
-        remaining -= b"ESCAPED_".len();
+        buffer.extend_from_slice(ESCAPE_PREFIX);
+        remaining -= ESCAPE_PREFIX.len();
     }
 
     buffer.push(first);
@@ -56,6 +60,21 @@ fn write_escaped_key(key: &str, buffer: &mut Vec<u8>) {
 
     for c in chars.take(remaining) {
         buffer.push(sanitize_key_char(c));
+    }
+
+    // A key such as "code.file" can match a reserved name only after sanitization.
+    if matches!(
+        &buffer[start..],
+        b"PRIORITY"
+            | b"MESSAGE"
+            | b"SYSLOG_PID"
+            | b"SYSLOG_IDENTIFIER"
+            | b"CODE_FILE"
+            | b"CODE_MODULE"
+            | b"CODE_LINE"
+    ) {
+        buffer.extend_from_slice(ESCAPE_PREFIX);
+        buffer[start..].rotate_right(ESCAPE_PREFIX.len());
     }
 }
 
@@ -76,7 +95,7 @@ impl PutAsFieldValue for &[u8] {
     }
 }
 
-impl PutAsFieldValue for std::fmt::Arguments<'_> {
+impl PutAsFieldValue for Message<'_> {
     fn put_field_value(self, buffer: &mut Vec<u8>) {
         if let Some(s) = self.as_str() {
             buffer.extend_from_slice(s.as_bytes());
@@ -86,12 +105,10 @@ impl PutAsFieldValue for std::fmt::Arguments<'_> {
     }
 }
 
-impl PutAsFieldValue for ValueView<'_> {
+impl PutAsFieldValue for Value<'_> {
     fn put_field_value(self, buffer: &mut Vec<u8>) {
-        match self {
-            ValueView::BorrowedStr(s) | ValueView::StaticStr(s) => {
-                buffer.extend_from_slice(s.as_bytes());
-            }
+        match self.view() {
+            ValueView::Str(s) => buffer.extend_from_slice(s.as_str().as_bytes()),
             ValueView::Bytes(bytes) => {
                 buffer.extend_from_slice(bytes);
             }

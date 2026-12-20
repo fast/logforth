@@ -119,7 +119,7 @@ impl Append for Async {
         }
 
         let mut entries = Vec::new();
-        ctx.visit(&mut |key: kv::KeyView, value: kv::ValueView| {
+        ctx.visit(&mut |key: kv::Key, value: kv::Value| {
             entries.push((key.to_owned(), value.to_owned()));
             Ok(())
         })?;
@@ -406,17 +406,16 @@ fn run_worker(
         match task {
             Task::Log(log_task) => {
                 let LogTask { record, ctx } = *log_task;
-                record.with(|record| {
-                    for entry in &appends {
-                        if !entry.level_mask.contains(record.level()) {
-                            continue;
-                        }
-                        if let Err(err) = catch_panic(|| entry.append.append(&record, &ctx)) {
-                            let err = Error::new("failed to append record").with_source(err);
-                            error_sink.sink(&err);
-                        }
+                let record = record.as_record();
+                for entry in &appends {
+                    if !entry.level_mask.contains(record.level()) {
+                        continue;
                     }
-                });
+                    if let Err(err) = catch_panic(|| entry.append.append(&record, &ctx)) {
+                        let err = Error::new("failed to append record").with_source(err);
+                        error_sink.sink(&err);
+                    }
+                }
             }
             Task::Flush { done } => {
                 let _ = done.send(());

@@ -27,10 +27,10 @@ impl ValueOwned {
     /// A serialization failure returns the string `"<serde error: {message}>"` instead of
     /// panicking.
     ///
-    /// Non-string map keys use the [`ValueView`][crate::kv::ValueView] `Display` representation.
+    /// Non-string map keys use the [`Value`][crate::kv::Value] `Display` representation.
     /// For example, `1` becomes `"1"` and `None` becomes `"<none>"`. This conversion is lossy and
     /// can collide with string keys of the same spelling.
-    /// [`MapValue::get`][crate::kv::MapValue::get] returns the value of the last matching entry.
+    /// [`Fields::get`][crate::kv::Fields::get] returns the value of the last matching entry.
     pub fn from_serde(value: &(impl serde::Serialize + ?Sized)) -> Self {
         Self::try_from_serde(value)
             .unwrap_or_else(|err| Self::str(format!("<serde error: {}>", err.message())))
@@ -38,10 +38,10 @@ impl ValueOwned {
 
     /// Immediately serializes the borrowed value into a [`ValueOwned`] snapshot.
     ///
-    /// Non-string map keys use the [`ValueView`][crate::kv::ValueView] `Display` representation.
+    /// Non-string map keys use the [`Value`][crate::kv::Value] `Display` representation.
     /// For example, `1` becomes `"1"` and `None` becomes `"<none>"`. This conversion is lossy and
     /// can collide with string keys of the same spelling.
-    /// [`MapValue::get`][crate::kv::MapValue::get] returns the value of the last matching entry.
+    /// [`Fields::get`][crate::kv::Fields::get] returns the value of the last matching entry.
     ///
     /// # Errors
     ///
@@ -53,7 +53,7 @@ impl ValueOwned {
     /// use logforth_core::kv::ValueOwned;
     ///
     /// let snapshot = ValueOwned::try_from_serde("ready").unwrap();
-    /// assert_eq!(snapshot.view().to_str(), Some("ready"));
+    /// assert_eq!(snapshot.as_value().to_str(), Some("ready"));
     /// ```
     pub fn try_from_serde(value: &(impl serde::Serialize + ?Sized)) -> Result<Self, Error> {
         value.serialize(ValueSerializer).map_err(|err| err.0)
@@ -63,15 +63,15 @@ impl ValueOwned {
 /// Defers serialization of a [`serde::Serialize`](::serde::Serialize) value until first access.
 ///
 /// Pass `value` directly or `&value` to borrow it without moving it. The result implements
-/// [`LogValue`][crate::kv::LogValue] when `T: Send`, including `&U` when `U: Sync`.
+/// [`LogValue`][crate::kv::LogValue].
 ///
 /// The first dereference or display serializes the value through [`ValueOwned::from_serde`].
 /// Serialization errors yield the string `"<serde error: {message}>"`. For an eager snapshot,
 /// use [`ValueOwned::from_serde`] or [`ValueOwned::try_from_serde`].
 ///
-/// Non-string map keys use the [`ValueView`][crate::kv::ValueView] `Display` representation. For
+/// Non-string map keys use the [`Value`][crate::kv::Value] `Display` representation. For
 /// example, `1` becomes `"1"` and `None` becomes `"<none>"`. This conversion is lossy and can
-/// collide with string keys of the same spelling. [`MapValue::get`][crate::kv::MapValue::get]
+/// collide with string keys of the same spelling. [`Fields::get`][crate::kv::Fields::get]
 /// returns the value of the last matching entry.
 ///
 /// # Examples
@@ -402,7 +402,7 @@ impl serde::ser::SerializeMap for ValueSerializeMap {
     fn serialize_key<T: serde::Serialize + ?Sized>(&mut self, key: &T) -> Result<(), Self::Error> {
         let key = match key.serialize(ValueSerializer)?.0 {
             ValueOwnedState::Str(s) => KeyOwned(s),
-            other => KeyOwned::new(ValueOwned(other).view().to_string()),
+            other => KeyOwned::new(ValueOwned(other).to_string()),
         };
         self.key = Some(key);
         Ok(())

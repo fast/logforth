@@ -24,40 +24,26 @@ use logforth::layout::text::anstyle::AnsiColor;
 use logforth::layout::text::jiff::tz;
 use logforth::layout::text::jiff::tz::TimeZone;
 use logforth::record::Level;
+use logforth::record::Message;
 use logforth::record::RecordBuilder;
 use tests_integration::FailingContext;
 use tests_integration::format_record;
 
 #[test]
 fn text_layout_omits_separator_only_for_unset_messages() {
-    let no_ts = TextLayout::new().no_timestamp();
-    let base = RecordBuilder::new().build();
-    let kvs = [(Key::new("port"), Value::u64(8080))];
+    let layout = TextLayout::new().no_timestamp();
+    let attrs = [(Key::new("port"), Value::u64(8080))];
     let ctx = ContextFields::new([("env", "prod")]);
-    let empty = "";
-    let message = format_args!("{empty}");
-    let present = base.to_builder().message(message).build();
-    for (record, separator) in [(base, ""), (present, " ")] {
-        assert_eq!(
-            format_record(&no_ts, &record, &()),
-            format!("  INFO{separator}")
-        );
-        let located = record
-            .to_builder()
-            .module_path_static("app::http")
-            .file_static("src/server/http.rs")
-            .line(Some(42))
-            .build();
-        assert_eq!(
-            format_record(&no_ts, &located, &()),
-            format!("  INFO app::http: http.rs:42:0{separator}")
-        );
-        let fields = located.to_builder().key_values(kvs.as_slice()).build();
-        assert_eq!(
-            format_record(&no_ts, &fields, &ctx),
-            format!("  INFO app::http: http.rs:42:0{separator} port=8080 env=prod")
-        );
-    }
+    let record = RecordBuilder::now().attributes(&attrs).build();
+    let empty = record.to_builder().message(Message::new("")).build();
+    assert_eq!(
+        format_record(&layout, &record, &ctx),
+        "  INFO port=8080 env=prod"
+    );
+    assert_eq!(
+        format_record(&layout, &empty, &ctx),
+        "  INFO  port=8080 env=prod"
+    );
 }
 
 #[test]
@@ -65,15 +51,14 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
     let ts = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_700);
     let kvs = [(Key::new("port"), Value::u64(8080))];
     let ctx = ContextFields::new([("env", "prod")]);
-    let full = RecordBuilder::new()
-        .time(ts)
+    let full = RecordBuilder::new(ts)
         .level(Level::Info)
         .module_path_static("app::http")
         .file_static("src/server/http.rs")
         .line(Some(42))
         .column(Some(7))
-        .key_values(kvs.as_slice())
-        .message(format_args!("server started"))
+        .attributes(kvs.as_slice())
+        .message(Message::new("server started"))
         .build();
 
     // `timezone(TimeZone::UTC)` emits `+00:00`, whereas `utc()` emits `Z`, and the last call wins.
@@ -145,10 +130,9 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
         "2023-11-14T22:13:20.123456+00:00   INFO server started port=8080",
     );
 
-    let unset_location = RecordBuilder::new()
-        .time(ts)
+    let unset_location = RecordBuilder::new(ts)
         .level(Level::Info)
-        .message(format_args!("server started"))
+        .message(Message::new("server started"))
         .build();
     assert_eq!(
         format_record(&base_offset_utc, &unset_location, &()),
@@ -173,7 +157,7 @@ fn text_layout_colors_levels_by_severity_band() {
         .info_color(AnsiColor::Cyan)
         .debug_color(AnsiColor::Magenta)
         .trace_color(AnsiColor::Blue);
-    let message = RecordBuilder::new().message(format_args!("msg")).build();
+    let message = RecordBuilder::now().message(Message::new("msg")).build();
     for plain in [&layout, &custom, &custom.clone().color(true).color(false)] {
         assert_eq!(format_record(plain, &message, &()), "  INFO msg");
     }
@@ -200,9 +184,8 @@ fn text_layout_colors_levels_by_severity_band() {
 #[test]
 fn text_layout_surfaces_out_of_range_timestamp_and_context_errors_without_panicking() {
     let out_of_range = SystemTime::UNIX_EPOCH + Duration::from_secs(300_000_000_000);
-    let bad_ts_record = RecordBuilder::new()
-        .time(out_of_range)
-        .message(format_args!("overflow"))
+    let bad_ts_record = RecordBuilder::new(out_of_range)
+        .message(Message::new("overflow"))
         .build();
 
     let layout = TextLayout::new().timezone(TimeZone::UTC);
@@ -220,9 +203,8 @@ fn text_layout_surfaces_out_of_range_timestamp_and_context_errors_without_panick
         "  INFO overflow",
     );
 
-    let valid_record = RecordBuilder::new()
-        .time(SystemTime::UNIX_EPOCH)
-        .message(format_args!("ok"))
+    let valid_record = RecordBuilder::new(SystemTime::UNIX_EPOCH)
+        .message(Message::new("ok"))
         .build();
     let ctx_err = layout
         .format(

@@ -7,5 +7,5 @@ error: no rules expected `key`
 note: while trying to match `]`
   --> $WORKSPACE/core/src/macros.rs
    |
-   |     (@fields [$($key:literal = $value:expr),* $(,)?]) => {
-   |                                                    ^
+   |     (@call $logger:expr, $level:expr, $loc:expr, [], $message:expr) => {
+   |                                                   ^

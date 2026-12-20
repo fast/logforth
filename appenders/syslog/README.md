@@ -1,6 +1,6 @@
 # Logforth Syslog Appender
 
-`logforth-append-syslog` provides `Append` implementations backed by [`logforth-syslog`](https://crates.io/crates/logforth-syslog): [`SocketSyslog`](https://docs.rs/logforth-append-syslog/0.7.0/logforth_append_syslog/struct.SocketSyslog.html) for [RFC 3164](https://datatracker.ietf.org/doc/html/rfc3164) and [RFC 5424](https://datatracker.ietf.org/doc/html/rfc5424) messages over UDP, TCP, TCP+TLS ([RFC 5425](https://datatracker.ietf.org/doc/html/rfc5425)), and Unix domain sockets, and [`PosixSyslog`](https://docs.rs/logforth-append-syslog/0.7.0/logforth_append_syslog/struct.PosixSyslog.html) (`cfg(unix)`) for POSIX `<syslog.h>` (`syslog(3)`) via `libc`.
+`logforth-append-syslog` provides `Append` implementations backed by [`logforth-syslog`](https://crates.io/crates/logforth-syslog): [`SocketSyslog`](https://docs.rs/logforth-append-syslog/0.8.0/logforth_append_syslog/struct.SocketSyslog.html) for [RFC 3164](https://datatracker.ietf.org/doc/html/rfc3164) and [RFC 5424](https://datatracker.ietf.org/doc/html/rfc5424) messages over UDP, TCP, TCP+TLS ([RFC 5425](https://datatracker.ietf.org/doc/html/rfc5425)), and Unix domain sockets, and [`PosixSyslog`](https://docs.rs/logforth-append-syslog/0.8.0/logforth_append_syslog/struct.PosixSyslog.html) (`cfg(unix)`) for POSIX `<syslog.h>` (`syslog(3)`) via `libc`.
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-syslog` feature (exposed under `logforth::append::syslog`). Depend on `logforth-append-syslog` directly when composing split `logforth-*` crates onto `logforth-core`.
 
@@ -135,7 +135,7 @@ fn build_native_tls_syslog(connector: TlsConnector) -> Result<SocketSyslog, logf
 ## Message format, POSIX syslog, and severity mapping
 
 - **Syslog header**: `SocketSyslog` builds the RFC 3164 or RFC 5424 header from `Record::time()` and `SyslogHeader` (in `SyslogFormat::Rfc5424`, `MSGID` and `STRUCTURED-DATA` are emitted as `-`). `PosixSyslog` (`cfg(unix)`) lets `syslog(3)` add `<PRI>`, timestamp, ident, and pid, configured via `posix_openlog`. When wrapped in `Async`, `PosixSyslog`'s timestamp is the time of the `syslog(3)` call rather than `Record::time()`.
-- **Message-only default**: Without `SocketSyslogBuilder::layout` or `PosixSyslogBuilder::layout`, both `SocketSyslog` and `PosixSyslog` emit only `Record::message()` as the message body (`MSG`); `Record::key_values()`, `Context` entries, and source location metadata (`module_path`, `file`, `line`, `column`) are omitted.
+- **Message-only default**: Without `SocketSyslogBuilder::layout` or `PosixSyslogBuilder::layout`, both `SocketSyslog` and `PosixSyslog` emit only `Record::message()` as the message body (`MSG`); `Record::attributes()`, `Context` entries, and source location metadata (`module_path`, `file`, `line`, `column`) are omitted.
 - **Configuring a `Layout`**: Attach `.layout(...)` when structured fields or source locations should be rendered into `MSG`, such as `JsonLayout::new()`, `LogfmtLayout::new()`, or `TextLayout::new().no_timestamp()`. Disabling `TextLayout`'s timestamp avoids duplicating the syslog header timestamp, while its uncolored default avoids writing terminal escape sequences to syslog.
 
 Each `Level` maps to one of the 8 syslog severities following the OpenTelemetry severity mapping:
@@ -153,9 +153,9 @@ Each `Level` maps to one of the 8 syslog severities following the OpenTelemetry 
 
 ## Documentation
 
-- [Rust API documentation](https://docs.rs/logforth-append-syslog/0.7.0/logforth_append_syslog/)
+- [Rust API documentation](https://docs.rs/logforth-append-syslog/0.8.0/logforth_append_syslog/)
 - [`logforth-syslog`](https://docs.rs/logforth-syslog/0.3.0/logforth_syslog/)
-- [Logforth facade crate](https://docs.rs/logforth/0.33.0/logforth/)
+- [Logforth facade crate](https://docs.rs/logforth/0.34.0/logforth/)
 
 ## License
 

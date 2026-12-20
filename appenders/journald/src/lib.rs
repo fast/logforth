@@ -58,8 +58,8 @@ use std::path::PathBuf;
 use logforth_core::append::Append;
 use logforth_core::context::Context;
 use logforth_core::error::Error;
-use logforth_core::kv::KeyView;
-use logforth_core::kv::ValueView;
+use logforth_core::kv::Key;
+use logforth_core::kv::Value;
 use logforth_core::record::Level;
 use logforth_core::record::Record;
 
@@ -140,9 +140,10 @@ fn validate_socket_path(path: &Path) -> Result<(), Error> {
 ///
 /// ## Structured fields and key mangling
 ///
-/// [`Record::key_values`], active [`Context`] entries, and global extra fields registered via
+/// [`Record::attributes`], active [`Context`] entries, and global extra fields registered via
 /// [`Journald::with_extra_field`] or [`Journald::with_extra_fields`] are emitted in that order as
-/// structured journal fields. Repeated field names produce multiple values. [`ValueView::Bytes`]
+/// structured journal fields. Repeated field names produce multiple values.
+/// [`ValueView::Bytes`][logforth_core::kv::ValueView::Bytes]
 /// values are written as raw binary payloads; all other values are formatted via
 /// [`Display`](std::fmt::Display).
 ///
@@ -155,6 +156,9 @@ fn validate_socket_path(path: &Path) -> Result<(), Error> {
 ///    `0`..=`9`, and `_` is replaced with `_`.
 /// 3. Keys starting with `_` or `0`..=`9` after sanitization are prefixed with `ESCAPED_`.
 /// 4. Field names are truncated to 64 bytes.
+/// 5. Names matching any field listed under "Standard fields" above get the `ESCAPED_` prefix, even
+///    when the corresponding metadata is absent. For example, `code.file` becomes
+///    `ESCAPED_CODE_FILE`. An existing `ESCAPED_CODE_FILE` produces another value under that name.
 ///
 /// [`journal_field_valid`]: https://github.com/systemd/systemd/blob/v256.7/src/libsystemd/sd-journal/journal-file.c#L1703
 #[derive(Debug)]
@@ -231,10 +235,8 @@ impl Journald {
 
     /// Appends a static custom journal field to every log entry, in registration order.
     ///
-    /// `name` is sanitized using the key-mangling rules documented on [`Journald`]. Avoid reusing
-    /// standard journal fields such as `MESSAGE` or `PRIORITY`; although journald permits multiple
-    /// values per field, tools such as `journalctl` typically display only the first `MESSAGE` or
-    /// turn repeated keys into JSON arrays.
+    /// `name` follows the key-mangling rules documented on [`Journald`]. For example,
+    /// `message` becomes `ESCAPED_MESSAGE`.
     ///
     /// `value` may contain arbitrary bytes, including newlines.
     pub fn with_extra_field<K: AsRef<str>, V: AsRef<[u8]>>(mut self, name: K, value: V) -> Self {
@@ -281,26 +283,24 @@ impl Journald {
         &self.syslog_identifier
     }
 
-    fn send_payload(&self, payload: &[u8]) -> Result<usize, Error> {
-        self.socket
-            .send_to(payload, &self.socket_path)
-            .or_else(|err| {
-                if Some(libc::EMSGSIZE) == err.raw_os_error() {
-                    self.send_large_payload(payload)
-                } else {
-                    Err(Error::new("failed to send entry to journald").with_source(err))
-                }
-            })
+    fn send_payload(&self, payload: &[u8]) -> Result<(), Error> {
+        match self.socket.send_to(payload, &self.socket_path) {
+            Ok(_) => Ok(()),
+            Err(err) if Some(libc::EMSGSIZE) == err.raw_os_error() => {
+                self.send_large_payload(payload)
+            }
+            Err(err) => Err(Error::new("failed to send entry to journald").with_source(err)),
+        }
     }
 
     #[cfg(all(unix, not(target_os = "linux")))]
-    fn send_large_payload(&self, _payload: &[u8]) -> Result<usize, Error> {
+    fn send_large_payload(&self, _payload: &[u8]) -> Result<(), Error> {
         Err(Error::new("entry exceeds the journald datagram size limit"))
     }
 
     /// Send large payloads to journald via a sealed `memfd`.
     #[cfg(target_os = "linux")]
-    fn send_large_payload(&self, payload: &[u8]) -> Result<usize, Error> {
+    fn send_large_payload(&self, payload: &[u8]) -> Result<(), Error> {
         memfd::send_large_payload(&self.socket, &self.socket_path, payload)
             .map_err(|err| Error::new("failed to send large entry to journald").with_source(err))
     }
@@ -367,19 +367,16 @@ impl Append for Journald {
             writeln!(&mut buffer, "CODE_LINE={line}").unwrap();
         }
 
-        record
-            .key_values()
-            .visit(&mut |key: KeyView, value: ValueView| {
-                put_field_length_encoded(&mut buffer, FieldName::WriteEscaped(key.as_str()), value);
-                Ok(())
-            })?;
-        ctx.visit(&mut |key: KeyView, value: ValueView| {
+        record.attributes().visit(&mut |key: Key, value: Value| {
+            put_field_length_encoded(&mut buffer, FieldName::WriteEscaped(key.as_str()), value);
+            Ok(())
+        })?;
+        ctx.visit(&mut |key: Key, value: Value| {
             put_field_length_encoded(&mut buffer, FieldName::WriteEscaped(key.as_str()), value);
             Ok(())
         })?;
 
         buffer.extend_from_slice(&self.extra_fields);
-        self.send_payload(&buffer)?;
-        Ok(())
+        self.send_payload(&buffer)
     }
 }

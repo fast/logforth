@@ -1,6 +1,6 @@
 # Logforth Journald Appender
 
-`logforth-append-journald` provides [`Journald`](https://docs.rs/logforth-append-journald/0.7.0/logforth_append_journald/struct.Journald.html), an `Append` implementation for Unix systems that writes structured log entries directly to `systemd-journald` over its [native Unix datagram protocol](https://systemd.io/JOURNAL_NATIVE_PROTOCOL/) without linking `libsystemd`.
+`logforth-append-journald` provides [`Journald`](https://docs.rs/logforth-append-journald/0.8.0/logforth_append_journald/struct.Journald.html), an `Append` implementation for Unix systems that writes structured log entries directly to `systemd-journald` over its [native Unix datagram protocol](https://systemd.io/JOURNAL_NATIVE_PROTOCOL/) without linking `libsystemd`.
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `append-journald` feature (exposed on Unix targets under `logforth::append::journald`). Depend on `logforth-append-journald` directly when composing split `logforth-*` crates onto `logforth-core`.
 
@@ -45,7 +45,7 @@ Inspect structured fields with `journalctl -t my-service -o verbose` or `journal
 | `SYSLOG_IDENTIFIER`       | Defaults to the current executable file name; override via `with_syslog_identifier(...)` or pass `""` to omit.                             |
 | `CODE_FILE` / `CODE_LINE` | `Record::file()` and `Record::line()`, emitted when present.                                                                               |
 | `CODE_MODULE`             | `Record::module_path()`, emitted when present.                                                                                             |
-| `<STRUCTURED_KEY>`        | Sanitized `Record::key_values()`, active `Context` entries, and `with_extra_field` / `with_extra_fields` entries (`Bytes` stay binary).    |
+| `<STRUCTURED_KEY>`        | Sanitized `Record::attributes()`, active `Context` entries, and `with_extra_field` / `with_extra_fields` entries (`Bytes` stay binary).    |
 
 | `Journald` method            | Effect                                                                                 |
 | :--------------------------- | :------------------------------------------------------------------------------------- |
@@ -70,6 +70,8 @@ Logforth's 24 `Level` variants map to syslog/journal priority numbers following 
 
 `systemd-journald` restricts client field names to ASCII `A`..=`Z`, `0`..=`9`, and `_`, reserves leading `_` names for daemon-trusted fields (such as `_PID` and `_SYSTEMD_UNIT`), and caps names at 64 bytes. Structured and extra field keys are sanitized automatically: empty keys become `EMPTY`; ASCII lowercase letters are uppercased and disallowed characters become `_`; leading `_` or `0`..=`9` characters are prefixed with `ESCAPED_` (for example, `_pid` becomes `ESCAPED__PID` and `http.method` becomes `HTTP_METHOD`); and names are truncated to 64 bytes.
 
+`Journald` reserves the seven metadata names in the field mapping above, even when a record omits a field. If an attribute, context key, or extra field matches one after sanitization, it gets the `ESCAPED_` prefix. For example, `message` becomes `ESCAPED_MESSAGE` and `code.file` becomes `ESCAPED_CODE_FILE`. The appender writes attributes, context, then extra fields and keeps all values when several keys produce the same custom name.
+
 ## Operational notes
 
 - **Platform support**: `logforth-append-journald` exposes `Journald` on `cfg(unix)` targets and compiles as an empty crate on non-Unix targets (such as Windows) for cross-platform workspace builds.
@@ -78,8 +80,8 @@ Logforth's 24 `Level` variants map to syslog/journal priority numbers following 
 
 ## Documentation
 
-- [Rust API documentation](https://docs.rs/logforth-append-journald/0.7.0/logforth_append_journald/)
-- [Logforth facade crate](https://docs.rs/logforth/0.33.0/logforth/)
+- [Rust API documentation](https://docs.rs/logforth-append-journald/0.8.0/logforth_append_journald/)
+- [Logforth facade crate](https://docs.rs/logforth/0.34.0/logforth/)
 
 ## License
 

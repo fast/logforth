@@ -47,13 +47,13 @@
 //! Without [`SocketSyslogBuilder::layout`] or `PosixSyslogBuilder::layout`, both appenders emit
 //! only [`Record::message`](logforth_core::record::Record::message) as the message body (`MSG`).
 //! An unset message produces an empty `MSG`. They omit
-//! [`Record::key_values`](logforth_core::record::Record::key_values),
-//! [`Context`](logforth_core::context::Context) entries, and source location. Configure
+//! [`Record::attributes`](logforth_core::record::Record::attributes),
+//! [`Context`] entries, and source location. Configure
 //! `.layout(...)` with `JsonLayout::new()` or `LogfmtLayout::new()` for structured output. To
 //! include those fields in uncolored text without repeating the header timestamp, use
 //! `TextLayout::new().no_timestamp()`.
 //!
-//! Each [`Level`](logforth_core::record::Level) maps to a [`Severity`] and numeric code.
+//! Each [`Level`] maps to a [`Severity`] and numeric code.
 //!
 //! | `Level`                            | Syslog severity | Code |
 //! | :--------------------------------- | :-------------- | :--- |
@@ -81,6 +81,14 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+use std::io::Write as _;
+
+use logforth_core::context::Context;
+use logforth_core::error::Error;
+use logforth_core::layout::Layout;
+use logforth_core::record::Level;
+use logforth_core::record::Record;
+
 pub extern crate jiff;
 
 pub use logforth_syslog::Facility;
@@ -106,3 +114,44 @@ mod posix;
 pub use self::posix::PosixSyslog;
 #[cfg(unix)]
 pub use self::posix::PosixSyslogBuilder;
+
+fn format_message<'a>(
+    layout: Option<&dyn Layout>,
+    record: &Record<'a>,
+    ctx: &dyn Context,
+    buf: &'a mut Vec<u8>,
+) -> Result<&'a [u8], Error> {
+    if let Some(layout) = layout {
+        layout.format(record, ctx, buf)?;
+    } else if let Some(message) = record.message() {
+        if let Some(s) = message.as_str() {
+            return Ok(s.as_bytes());
+        }
+        write!(buf, "{message}")
+            .map_err(|err| Error::new("failed to format syslog message").with_source(err))?;
+    } else {
+        return Ok(b"");
+    }
+    Ok(buf.as_slice())
+}
+
+// @see https://opentelemetry.io/docs/specs/otel/logs/data-model-appendix/#appendix-b-severitynumber-example-mappings
+fn log_level_to_syslog_severity(level: Level) -> Severity {
+    match level {
+        Level::Fatal | Level::Fatal2 | Level::Fatal3 | Level::Fatal4 => Severity::Emergency,
+        Level::Error3 | Level::Error4 => Severity::Alert,
+        Level::Error2 => Severity::Critical,
+        Level::Error => Severity::Error,
+        Level::Warn | Level::Warn2 | Level::Warn3 | Level::Warn4 => Severity::Warning,
+        Level::Info2 | Level::Info3 | Level::Info4 => Severity::Notice,
+        Level::Info => Severity::Informational,
+        Level::Debug
+        | Level::Debug2
+        | Level::Debug3
+        | Level::Debug4
+        | Level::Trace
+        | Level::Trace2
+        | Level::Trace3
+        | Level::Trace4 => Severity::Debug,
+    }
+}

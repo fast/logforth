@@ -7,6 +7,6 @@ error: no rules expected `]`
 note: while trying to match `=`
   --> $WORKSPACE/core/src/macros.rs
    |
-   |     (@fields [$($key:literal = $value:expr),* $(,)?]) => {
-   |                              ^
+   |     (@call $logger:expr, $level:expr, $loc:expr, [$($key:literal = $value:expr),* $(,)?], $message:expr) => {
+   |                                                                  ^
    = note: this error originates in the macro `$crate::log` which comes from the expansion of the macro `logforth_core::info` (in Nightly builds, run with -Z macro-backtrace for more info)

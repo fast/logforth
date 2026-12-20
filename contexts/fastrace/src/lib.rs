@@ -113,11 +113,11 @@ impl Context for FastraceContext {
                 str::from_utf8(&span_id).expect("hexadecimal encoding is valid UTF-8"),
             );
 
-            visitor.visit(Key::new(KEY_TRACE_ID).view(), Value::str(trace_id).view())?;
-            visitor.visit(Key::new(KEY_SPAN_ID).view(), Value::str(span_id).view())?;
+            visitor.visit(Key::new(KEY_TRACE_ID), Value::str(trace_id))?;
+            visitor.visit(Key::new(KEY_SPAN_ID), Value::str(span_id))?;
             visitor.visit(
-                Key::new(KEY_TRACE_FLAGS).view(),
-                Value::static_str(if sampled { "01" } else { "00" }).view(),
+                Key::new(KEY_TRACE_FLAGS),
+                Value::static_str(if sampled { "01" } else { "00" }),
             )?;
         }
 

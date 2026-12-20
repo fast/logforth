@@ -19,7 +19,7 @@
 //! into a Logforth pipeline.
 //!
 //! Most applications do **not** need to depend on `logforth-bridge-log` or construct [`LogBridge`]
-//! directly. Prefer the [`logforth`](https://docs.rs/logforth/0.33.0/logforth/) facade crate with
+//! directly. Prefer the [`logforth`](https://docs.rs/logforth/0.34.0/logforth/) facade crate with
 //! the `starter-log` feature. Its [`logforth::starter_log`] module provides `RUST_LOG`-driven
 //! presets (`stdout()`, `stderr()`, and `testing()`) and adds `.install()` and `.try_install()`
 //! directly to `LoggerBuilder` and `Logger`.
@@ -31,7 +31,7 @@
 //! The crate re-exports `log` at `logforth_bridge_log::log`, so callers can use
 //! [`log::LevelFilter`] and related types without adding a separate dependency.
 //!
-//! [`logforth::starter_log`]: https://docs.rs/logforth/0.33.0/logforth/starter_log/index.html
+//! [`logforth::starter_log`]: https://docs.rs/logforth/0.34.0/logforth/starter_log/index.html
 //!
 //! # Mapping semantics
 //!
@@ -82,9 +82,9 @@ pub extern crate log;
 use logforth_core::Logger;
 use logforth_core::error::Error;
 use logforth_core::kv::Key;
-use logforth_core::kv::KeyValues;
 use logforth_core::kv::Value;
 use logforth_core::record::Level;
+use logforth_core::record::Message;
 use logforth_core::record::RecordBuilder;
 
 /// Adapter to use a [`Logger`] instance as a `log` crate logger.
@@ -157,7 +157,10 @@ impl LogBridge {
             return;
         }
 
-        let mut builder = RecordBuilder::new().level(level).line(record.line());
+        let mut builder = RecordBuilder::now()
+            .level(level)
+            .line(record.line())
+            .message(Message::from_args(*record.args()));
 
         let target = record.target();
         builder = if target.is_empty() {
@@ -173,9 +176,6 @@ impl LogBridge {
             builder.file(record.file())
         };
 
-        // message
-        builder = builder.message(*record.args());
-
         let collector = kv::KvCollector::collect(record.key_values());
         let owned_keys = collector.owned_keys;
         let owned_values = collector.owned_values;
@@ -187,8 +187,7 @@ impl LogBridge {
         for (idx, value) in &owned_values {
             kvs[*idx].1 = Value::owned(value);
         }
-        builder = builder.key_values(KeyValues::from(kvs.as_slice()));
-        self.logger.log(&builder.build());
+        self.logger.log(&builder.attributes(&kvs).build());
     }
 }
 

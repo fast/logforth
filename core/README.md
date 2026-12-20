@@ -2,16 +2,16 @@
 
 `logforth-core` provides the core logging pipeline, structured [`Record`] and [`kv`] model, native logging macros, operational [`Error`] handling, and extension traits. Build pipelines with [`Logger`] and [`LoggerBuilder`], compose per-output policies with `append::Filtered` and `append::WithContext`, and extend them through [`Append`], [`Layout`], [`Filter`], [`Context`], and [`ErrorSink`].
 
-[`Logger`]: https://docs.rs/logforth-core/0.7.0/logforth_core/struct.Logger.html
-[`LoggerBuilder`]: https://docs.rs/logforth-core/0.7.0/logforth_core/struct.LoggerBuilder.html
-[`Record`]: https://docs.rs/logforth-core/0.7.0/logforth_core/record/struct.Record.html
-[`kv`]: https://docs.rs/logforth-core/0.7.0/logforth_core/kv/index.html
-[`Error`]: https://docs.rs/logforth-core/0.7.0/logforth_core/error/struct.Error.html
-[`Append`]: https://docs.rs/logforth-core/0.7.0/logforth_core/append/trait.Append.html
-[`Layout`]: https://docs.rs/logforth-core/0.7.0/logforth_core/layout/trait.Layout.html
-[`Filter`]: https://docs.rs/logforth-core/0.7.0/logforth_core/filter/trait.Filter.html
-[`Context`]: https://docs.rs/logforth-core/0.7.0/logforth_core/context/trait.Context.html
-[`ErrorSink`]: https://docs.rs/logforth-core/0.7.0/logforth_core/error/trait.ErrorSink.html
+[`Logger`]: https://docs.rs/logforth-core/0.8.0/logforth_core/struct.Logger.html
+[`LoggerBuilder`]: https://docs.rs/logforth-core/0.8.0/logforth_core/struct.LoggerBuilder.html
+[`Record`]: https://docs.rs/logforth-core/0.8.0/logforth_core/record/struct.Record.html
+[`kv`]: https://docs.rs/logforth-core/0.8.0/logforth_core/kv/index.html
+[`Error`]: https://docs.rs/logforth-core/0.8.0/logforth_core/error/struct.Error.html
+[`Append`]: https://docs.rs/logforth-core/0.8.0/logforth_core/append/trait.Append.html
+[`Layout`]: https://docs.rs/logforth-core/0.8.0/logforth_core/layout/trait.Layout.html
+[`Filter`]: https://docs.rs/logforth-core/0.8.0/logforth_core/filter/trait.Filter.html
+[`Context`]: https://docs.rs/logforth-core/0.8.0/logforth_core/context/trait.Context.html
+[`ErrorSink`]: https://docs.rs/logforth-core/0.8.0/logforth_core/error/trait.ErrorSink.html
 
 Most applications should depend on the [`logforth`](https://crates.io/crates/logforth) facade crate, which re-exports `logforth-core` and wires optional appender, layout, filter, context, and ecosystem bridge crates behind feature flags. Depend on `logforth-core` directly when implementing a custom `Append`, `Layout`, `Filter`, `Context`, or `ErrorSink`, accepting an injected `Logger` in a library, or composing split `logforth-*` crates without the facade.
 
@@ -77,12 +77,12 @@ fn build_json_logger() -> Result<Logger, Error> {
 
 `logforth-core` enables no features by default:
 
-- `serde`: adds `ValueOwned::from_serde`, `ValueOwned::try_from_serde`, and `kv::serde` to capture `serde::Serialize` values as eager `ValueOwned` snapshots or lazy key-values and message arguments, and implements `serde::Serialize` across `kv` types.
+- `serde`: adds `ValueOwned::from_serde`, `ValueOwned::try_from_serde`, and `kv::serde` to capture `serde::Serialize` values as eager `ValueOwned` snapshots or lazy key-values and message arguments, and implements `serde::Serialize` for `record::Message` and `kv` types.
 
 ## Documentation
 
-- [Rust API documentation](https://docs.rs/logforth-core/0.7.0/logforth_core/)
-- [Logforth facade crate](https://docs.rs/logforth/0.33.0/logforth/)
+- [Rust API documentation](https://docs.rs/logforth-core/0.8.0/logforth_core/)
+- [Logforth facade crate](https://docs.rs/logforth/0.34.0/logforth/)
 
 ## License
 

@@ -1,6 +1,6 @@
 # Logforth Google Cloud Logging Layout
 
-`logforth-layout-google-cloud-logging` provides [`GoogleCloudLoggingLayout`](https://docs.rs/logforth-layout-google-cloud-logging/0.7.0/logforth_layout_google_cloud_logging/struct.GoogleCloudLoggingLayout.html), implementing `Layout` as single-line JSON objects tailored for [Google Cloud Structured Logging](https://cloud.google.com/logging/docs/structured-logging).
+`logforth-layout-google-cloud-logging` provides [`GoogleCloudLoggingLayout`](https://docs.rs/logforth-layout-google-cloud-logging/0.8.0/logforth_layout_google_cloud_logging/struct.GoogleCloudLoggingLayout.html), implementing `Layout` as single-line JSON objects tailored for [Google Cloud Structured Logging](https://cloud.google.com/logging/docs/structured-logging).
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `layout-google-cloud-logging` feature. Depend on `logforth-layout-google-cloud-logging` directly when composing split `logforth-*` crates onto `logforth-core`.
 
@@ -54,12 +54,18 @@ Logforth's 24 OpenTelemetry-aligned `Level` variants map to canonical Google Clo
 | `Fatal3` (`23`)                | `ALERT`                 |
 | `Fatal4` (`24`)                | `EMERGENCY`             |
 
-Explicit record key-values override colliding context entries. Because unselected payload fields are flattened into the top-level JSON object, avoid reusing Google Cloud special keys such as `severity`, `timestamp`, `message`, or `logging.googleapis.com/*` for application payload fields.
+## Field precedence
+
+Each JSON object has unique keys. Payload fields and labels each keep the last value for a key and are sorted by key. Record attributes take precedence over context entries.
+
+Metadata emitted by the layout takes precedence over matching top-level fields. For example, `severity` always comes from the record level. Use `label_keys(["severity"])` to keep an application value under `logging.googleapis.com/labels`. A supplied `logging.googleapis.com/trace` passes through unless the layout generates a trace for that record.
+
+Nested objects keep the last occurrence of each key in its original position. This applies independently to each object in an array. Array elements keep their order and multiplicity.
 
 ## Documentation
 
-- [Rust API documentation](https://docs.rs/logforth-layout-google-cloud-logging/0.7.0/logforth_layout_google_cloud_logging/)
-- [Logforth facade crate](https://docs.rs/logforth/0.33.0/logforth/)
+- [Rust API documentation](https://docs.rs/logforth-layout-google-cloud-logging/0.8.0/logforth_layout_google_cloud_logging/)
+- [Logforth facade crate](https://docs.rs/logforth/0.34.0/logforth/)
 
 ## License
 

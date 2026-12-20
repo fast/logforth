@@ -14,10 +14,10 @@
 
 //! Structured log records and severity levels.
 //!
-//! Synchronous logging paths construct a borrowed [`Record`] via [`RecordBuilder::new`] or
-//! the native logging macros. Asynchronous boundaries promote a [`Record`] into a
-//! `'static + Send + Sync` [`RecordOwned`] via [`Record::to_owned`] and borrow it back
-//! through [`RecordOwned::with`].
+//! Synchronous logging paths construct a borrowed [`Record`] via [`RecordBuilder::now`],
+//! [`RecordBuilder::new`], or the native logging macros. Asynchronous boundaries promote a
+//! [`Record`] into a `'static + Send + Sync` [`RecordOwned`] via [`Record::to_owned`] and borrow it
+//! back through [`RecordOwned::as_record`].
 
 use std::borrow::Cow;
 use std::fmt;
@@ -27,15 +27,120 @@ use std::time::SystemTime;
 
 use crate::error::Error;
 use crate::kv;
-use crate::kv::KeyValues;
+use crate::kv::Fields;
 use crate::str::RefStr;
 
-/// A borrowed log event carrying timestamp, severity, source location, an optional formatted
-/// message, and structured key-values.
+/// The text of a log event, supplied directly or through deferred format arguments.
+///
+/// [`as_str`][Self::as_str] borrows available text without formatting. Use
+/// [`Display`][fmt::Display] to write any message or [`to_cow`][Self::to_cow] to retain its text
+/// beyond the record.
+///
+/// # Examples
+///
+/// ```
+/// use logforth_core::record::Message;
+/// use logforth_core::record::RecordBuilder;
+///
+/// let status = 202;
+/// let args = format_args!("accepted {status}");
+/// let record = RecordBuilder::now()
+///     .message(Message::from_args(args))
+///     .build();
+/// let snapshot = record.to_owned();
+/// let message = snapshot.as_record().message().unwrap();
+/// assert_eq!(message.as_str(), Some("accepted 202"));
+/// ```
+#[derive(Clone, Copy)]
+pub struct Message<'a>(MessageState<'a>);
+
+#[derive(Clone, Copy)]
+enum MessageState<'a> {
+    Str(RefStr<'a>),
+    Arguments(fmt::Arguments<'a>),
+}
+
+impl Message<'static> {
+    /// Borrows static text that owned snapshots can retain without copying.
+    pub const fn new(s: &'static str) -> Self {
+        Self(MessageState::Str(RefStr::Static(s)))
+    }
+}
+
+impl<'a> Message<'a> {
+    /// Borrows text for the lifetime of the record. Owned snapshots copy the text.
+    pub const fn borrowed(s: &'a str) -> Self {
+        Self(MessageState::Str(RefStr::Borrowed(s)))
+    }
+
+    /// Defers formatting the arguments produced by [`format_args!`].
+    pub const fn from_args(args: fmt::Arguments<'a>) -> Self {
+        Self(MessageState::Arguments(args))
+    }
+
+    /// Returns the text if available without formatting.
+    ///
+    /// For format arguments this follows [`fmt::Arguments::as_str`]. Messages borrowed
+    /// from a [`RecordOwned`] always have text, including an explicitly empty message.
+    pub const fn as_str(&self) -> Option<&'a str> {
+        match self.0 {
+            MessageState::Str(s) => Some(s.as_str()),
+            MessageState::Arguments(s) => s.as_str(),
+        }
+    }
+
+    /// Returns the text if the message retains a static borrow.
+    pub const fn to_static_str(self) -> Option<&'static str> {
+        match self.0 {
+            MessageState::Str(s) => s.to_static_str(),
+            MessageState::Arguments(s) => s.as_str(),
+        }
+    }
+
+    /// Borrows static text, copies other text, or renders deferred arguments.
+    #[inline]
+    pub fn to_cow(self) -> Cow<'static, str> {
+        match self.0 {
+            MessageState::Str(s) => s.to_cow(),
+            MessageState::Arguments(args) => match args.as_str() {
+                Some(s) => Cow::Borrowed(s),
+                None => Cow::Owned(args.to_string()),
+            },
+        }
+    }
+}
+
+impl fmt::Display for Message<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            MessageState::Str(s) => f.write_str(s.as_str()),
+            MessageState::Arguments(args) => f.write_fmt(args),
+        }
+    }
+}
+
+impl fmt::Debug for Message<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl serde::Serialize for Message<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self.as_str() {
+            Some(s) => serializer.serialize_str(s),
+            None => serializer.collect_str(self),
+        }
+    }
+}
+
+/// A borrowed log event carrying timestamp, severity, source location, an optional
+/// message, and structured attributes.
 #[derive(Clone, Debug)]
 pub struct Record<'a> {
     // the event timestamp
-    now: SystemTime,
+    time: SystemTime,
 
     // the metadata
     level: Level,
@@ -44,17 +149,15 @@ pub struct Record<'a> {
     line: Option<u32>,
     column: Option<u32>,
 
-    // the message
-    message: Option<fmt::Arguments<'a>>,
-
-    // structural logging
-    kvs: KeyValues<'a>,
+    message: Option<Message<'a>>,
+    attributes: Fields<'a>,
 }
 
 impl<'a> Record<'a> {
-    /// Returns the timestamp when the record was created (or set via [`RecordBuilder::time`]).
+    /// Returns the timestamp captured by [`RecordBuilder::now`] or supplied through
+    /// [`RecordBuilder::new`] or [`RecordBuilder::time`].
     pub const fn time(&self) -> SystemTime {
-        self.now
+        self.time
     }
 
     /// Returns the severity [`Level`] of the record.
@@ -66,7 +169,7 @@ impl<'a> Record<'a> {
     /// path; bridges may map a logical routing path here.
     pub const fn module_path(&self) -> Option<&'a str> {
         match self.module_path {
-            Some(s) => Some(s.get()),
+            Some(s) => Some(s.as_str()),
             None => None,
         }
     }
@@ -74,7 +177,7 @@ impl<'a> Record<'a> {
     /// Returns the module path if it was supplied with `'static` provenance.
     pub const fn module_path_static(&self) -> Option<&'static str> {
         match self.module_path {
-            Some(s) => s.get_static(),
+            Some(s) => s.to_static_str(),
             None => None,
         }
     }
@@ -82,7 +185,7 @@ impl<'a> Record<'a> {
     /// Returns the source file path where the record was emitted, if set.
     pub const fn file(&self) -> Option<&'a str> {
         match self.file {
-            Some(s) => Some(s.get()),
+            Some(s) => Some(s.as_str()),
             None => None,
         }
     }
@@ -90,7 +193,7 @@ impl<'a> Record<'a> {
     /// Returns the source file path if it was supplied with `'static` provenance.
     pub const fn file_static(&self) -> Option<&'static str> {
         match self.file {
-            Some(s) => s.get_static(),
+            Some(s) => s.to_static_str(),
             None => None,
         }
     }
@@ -113,36 +216,29 @@ impl<'a> Record<'a> {
         self.column
     }
 
-    /// Returns the format arguments for the optional message.
-    pub const fn message(&self) -> Option<fmt::Arguments<'a>> {
+    /// Returns the optional message. An empty message is distinct from an absent one.
+    pub const fn message(&self) -> Option<Message<'a>> {
         self.message
     }
 
-    /// Returns the message body if present and available as a static string.
-    pub const fn message_static(&self) -> Option<&'static str> {
-        match self.message {
-            Some(message) => message.as_str(),
-            None => None,
-        }
-    }
-
-    /// Returns the structured key-value pairs attached to this record.
-    pub const fn key_values(&self) -> KeyValues<'a> {
-        self.kvs
+    /// Returns the fields attached to this record, separate from the logger's
+    /// [context][crate::context::Context].
+    pub const fn attributes(&self) -> Fields<'a> {
+        self.attributes
     }
 
     /// Creates a [`RecordBuilder`] initialized with a copy of this record's fields.
     pub const fn to_builder(&self) -> RecordBuilder<'a> {
         RecordBuilder {
             record: Record {
-                now: self.now,
+                time: self.time,
                 level: self.level,
                 module_path: self.module_path,
                 file: self.file,
                 line: self.line,
                 column: self.column,
                 message: self.message,
-                kvs: self.kvs,
+                attributes: self.attributes,
             },
         }
     }
@@ -153,18 +249,15 @@ impl<'a> Record<'a> {
     /// while formatted messages and borrowed values are materialized.
     pub fn to_owned(&self) -> RecordOwned {
         RecordOwned {
-            now: self.now,
+            time: self.time,
             level: self.level,
-            module_path: self.module_path.map(|m| m.into_cow_static()),
-            file: self.file.map(|f| f.into_cow_static()),
+            module_path: self.module_path.map(RefStr::to_cow),
+            file: self.file.map(RefStr::to_cow),
             line: self.line,
             column: self.column,
-            message: self.message.map(|message| match message.as_str() {
-                Some(s) => Cow::Borrowed(s),
-                None => Cow::Owned(message.to_string()),
-            }),
-            kvs: self
-                .kvs
+            message: self.message.map(Message::to_cow),
+            attributes: self
+                .attributes
                 .iter()
                 .map(|(k, v)| (k.to_owned(), v.to_owned()))
                 .collect(),
@@ -173,96 +266,108 @@ impl<'a> Record<'a> {
 }
 
 /// A builder for constructing a [`Record`].
+///
+/// Start with [`RecordBuilder::now`] for the current time or [`RecordBuilder::new`] for
+/// a supplied timestamp. Both default to [`Level::Info`] with no source location, message,
+/// or attributes.
 #[derive(Debug)]
 pub struct RecordBuilder<'a> {
     record: Record<'a>,
 }
 
-impl Default for RecordBuilder<'_> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl<'a> RecordBuilder<'a> {
-    /// Creates a builder with the current time, [`Level::Info`], and no message, source location,
-    /// or application key-values.
-    pub fn new() -> Self {
+    /// Creates a builder with the supplied timestamp without reading the system clock.
+    pub const fn new(time: SystemTime) -> Self {
         RecordBuilder {
             record: Record {
-                now: SystemTime::now(),
+                time,
                 level: Level::Info,
                 module_path: None,
                 file: None,
                 line: None,
                 column: None,
                 message: None,
-                kvs: KeyValues::empty(),
+                attributes: Fields::empty(),
             },
         }
     }
+
+    /// Creates a builder with the current system time.
+    pub fn now() -> Self {
+        Self::new(SystemTime::now())
+    }
+
     /// Sets [`Record::time`].
-    pub fn time(mut self, time: SystemTime) -> Self {
-        self.record.now = time;
+    pub const fn time(mut self, time: SystemTime) -> Self {
+        self.record.time = time;
         self
     }
 
-    /// Sets [`Record::message`] from format arguments or clears it with `None`.
-    pub fn message(mut self, message: impl Into<Option<fmt::Arguments<'a>>>) -> Self {
+    /// Sets the message, forwards an optional [`Record::message`], or clears it with `None`.
+    ///
+    /// Use [`Message::new`] for static text, [`Message::borrowed`] for borrowed text, or
+    /// [`Message::from_args`] for deferred formatting.
+    pub fn message(mut self, message: impl Into<Option<Message<'a>>>) -> Self {
         self.record.message = message.into();
         self
     }
 
     /// Sets [`Record::level`].
-    pub fn level(mut self, level: Level) -> Self {
+    pub const fn level(mut self, level: Level) -> Self {
         self.record.level = level;
         self
     }
 
     /// Sets [`Record::module_path`] from an optional borrowed string.
-    pub fn module_path(mut self, path: Option<&'a str>) -> Self {
-        self.record.module_path = path.map(RefStr::Borrowed);
+    pub const fn module_path(mut self, path: Option<&'a str>) -> Self {
+        self.record.module_path = match path {
+            Some(path) => Some(RefStr::Borrowed(path)),
+            None => None,
+        };
         self
     }
 
     /// Sets [`Record::module_path`] from a `'static` string literal, preserving static provenance.
-    pub fn module_path_static(mut self, path: &'static str) -> Self {
+    pub const fn module_path_static(mut self, path: &'static str) -> Self {
         self.record.module_path = Some(RefStr::Static(path));
         self
     }
 
     /// Sets [`Record::file`] from an optional borrowed string.
-    pub fn file(mut self, file: Option<&'a str>) -> Self {
-        self.record.file = file.map(RefStr::Borrowed);
+    pub const fn file(mut self, file: Option<&'a str>) -> Self {
+        self.record.file = match file {
+            Some(file) => Some(RefStr::Borrowed(file)),
+            None => None,
+        };
         self
     }
 
     /// Sets [`Record::file`] from a `'static` string literal, preserving static provenance.
-    pub fn file_static(mut self, file: &'static str) -> Self {
+    pub const fn file_static(mut self, file: &'static str) -> Self {
         self.record.file = Some(RefStr::Static(file));
         self
     }
 
     /// Sets [`Record::line`].
-    pub fn line(mut self, line: Option<u32>) -> Self {
+    pub const fn line(mut self, line: Option<u32>) -> Self {
         self.record.line = line;
         self
     }
 
     /// Sets [`Record::column`].
-    pub fn column(mut self, column: Option<u32>) -> Self {
+    pub const fn column(mut self, column: Option<u32>) -> Self {
         self.record.column = column;
         self
     }
 
-    /// Sets [`Record::key_values`].
-    pub fn key_values(mut self, kvs: impl Into<KeyValues<'a>>) -> Self {
-        self.record.kvs = kvs.into();
+    /// Sets [`Record::attributes`].
+    pub fn attributes(mut self, attributes: impl Into<Fields<'a>>) -> Self {
+        self.record.attributes = attributes.into();
         self
     }
 
     /// Consumes the builder and returns the constructed [`Record`].
-    pub fn build(self) -> Record<'a> {
+    pub const fn build(self) -> Record<'a> {
         self.record
     }
 }
@@ -271,7 +376,7 @@ impl<'a> RecordBuilder<'a> {
 #[derive(Clone, Debug)]
 pub struct RecordOwned {
     // the event timestamp
-    now: SystemTime,
+    time: SystemTime,
 
     // the metadata
     level: Level,
@@ -280,34 +385,28 @@ pub struct RecordOwned {
     line: Option<u32>,
     column: Option<u32>,
 
-    // the message
     message: Option<Cow<'static, str>>,
-
-    // structural logging
-    kvs: Vec<(kv::KeyOwned, kv::ValueOwned)>,
+    attributes: Vec<(kv::KeyOwned, kv::ValueOwned)>,
 }
 
 impl RecordOwned {
-    /// Invokes `f` with a borrowed [`Record`] view over this owned snapshot and returns its
-    /// result.
-    pub fn with<R>(&self, f: impl FnOnce(Record<'_>) -> R) -> R {
-        let mut record = Record {
-            now: self.now,
+    /// Borrows this snapshot as a [`Record`] without allocating or formatting.
+    ///
+    /// Each present message has text available through [`Message::as_str`]. Static strings
+    /// keep their original lifetime and other strings borrow from this snapshot.
+    pub fn as_record(&self) -> Record<'_> {
+        Record {
+            time: self.time,
             level: self.level,
             module_path: self.module_path.as_ref().map(RefStr::from),
             file: self.file.as_ref().map(RefStr::from),
             line: self.line,
             column: self.column,
-            message: None,
-            kvs: KeyValues::from(self.kvs.as_slice()),
-        };
-        match &self.message {
-            Some(message) => {
-                let args = format_args!("{message}");
-                record.message = Some(args);
-                f(record)
-            }
-            None => f(record),
+            message: self
+                .message
+                .as_ref()
+                .map(|s| Message(MessageState::Str(RefStr::from(s)))),
+            attributes: Fields::from(&self.attributes),
         }
     }
 }

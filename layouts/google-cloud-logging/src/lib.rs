@@ -23,7 +23,7 @@
 //! - `severity`: [`Record::level`] maps to one of eight Google Cloud `LogSeverity` values: `DEBUG`,
 //!   `INFO`, `NOTICE`, `WARNING`, `ERROR`, `CRITICAL`, `ALERT`, or `EMERGENCY`;
 //! - `timestamp`: UTC RFC 3339 timestamp derived from [`Record::time`];
-//! - `message`: [`Record::message`], omitted when `None`;
+//! - `message`: [`Record::message`], when present;
 //! - `logging.googleapis.com/labels`: indexed string labels selected via
 //!   [`GoogleCloudLoggingLayout::label_keys`] (omitted when empty);
 //! - `logging.googleapis.com/trace`, `logging.googleapis.com/spanId`, and
@@ -31,9 +31,10 @@
 //!   [`Context`] when [`GoogleCloudLoggingLayout::trace_project_id`] is configured;
 //! - `logging.googleapis.com/sourceLocation`: `file`, `line`, and `function`
 //!   ([`Record::module_path`]), omitted when all three are unset;
-//! - all remaining structured entries from [`Context`] and [`Record::key_values`] flattened at the
-//!   top level (ingested by Cloud Logging under `jsonPayload`), with [`Record::key_values`] taking
-//!   precedence over colliding [`Context`] keys.
+//! - remaining [`Context`] entries and [`Record::attributes`] flattened at the top level.
+//!
+//! Each JSON object has unique keys. At the top level, metadata emitted by the layout takes
+//! precedence over record attributes, which in turn take precedence over context entries.
 //!
 //! [Google Cloud Structured Logging]: https://cloud.google.com/logging/docs/structured-logging
 //!
@@ -55,17 +56,20 @@
 //! ```
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::collections::HashSet;
 
 use logforth_core::context::Context;
 use logforth_core::error::Error;
+use logforth_core::kv::Fields;
+use logforth_core::kv::Key;
 use logforth_core::kv::KeyOwned;
-use logforth_core::kv::KeyView;
+use logforth_core::kv::Value;
 use logforth_core::kv::ValueOwned;
 use logforth_core::kv::ValueView;
 use logforth_core::layout::Layout;
 use logforth_core::record::Level;
+use logforth_core::record::Message;
 use logforth_core::record::Record;
 use serde::Serialize;
 
@@ -102,12 +106,18 @@ const KEY_TRACE_FLAGS: &str = "trace_flags";
 /// two-digit hexadecimal `trace_flags` string becomes `logging.googleapis.com/trace_sampled`.
 /// Trace and span IDs must be non-zero ASCII hex strings of 32 and 16 digits, respectively.
 ///
-/// [`Record::key_values`] and remaining [`Context`] entries are placed in the flattened
-/// top-level `jsonPayload` by default, or routed to `logging.googleapis.com/labels` as JSON strings
-/// when their keys are registered via [`GoogleCloudLoggingLayout::label_keys`]. Explicit
-/// [`Record::key_values`] override colliding [`Context`] entries. Avoid reusing special
-/// top-level keys (`severity`, `timestamp`, `message`, or `logging.googleapis.com/*`) for custom
-/// payload fields.
+/// [`GoogleCloudLoggingLayout::label_keys`] writes selected fields as strings under
+/// `logging.googleapis.com/labels`. Other fields appear at the top level.
+///
+/// # Field Precedence
+///
+/// Payload fields and labels each use the last value per key, with [`Record::attributes`] taking
+/// precedence over [`Context`]. Both groups are sorted by key. Metadata emitted by the layout
+/// overrides matching top-level fields. For example, a supplied `logging.googleapis.com/trace`
+/// passes through unless the layout generates a trace for this record.
+///
+/// Each nested object keeps the last occurrence of each key in its original position. This
+/// also applies to objects in arrays. Array elements keep their order and multiplicity.
 ///
 /// # Errors
 ///
@@ -204,15 +214,78 @@ const fn level_to_gcp_severity(level: Level) -> &'static str {
     }
 }
 
-fn value_to_cow_str(value: ValueView<'_>) -> Cow<'static, str> {
-    match value {
-        ValueView::StaticStr(s) => Cow::Borrowed(s),
-        ValueView::BorrowedStr(s) => Cow::Owned(s.to_owned()),
-        _ => Cow::Owned(value.to_string()),
+fn value_to_cow_str(value: Value<'_>) -> Cow<'static, str> {
+    match value.view() {
+        ValueView::Str(s) => s.to_cow(),
+        other => Cow::Owned(other.to_string()),
     }
 }
 
-fn valid_id(value: ValueView<'_>, digits: usize) -> Option<&str> {
+enum PayloadValue<'a> {
+    Attribute(Value<'a>),
+    Context(ValueOwned),
+}
+
+impl Serialize for PayloadValue<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let value = match self {
+            Self::Context(value) => return value.serialize(serializer),
+            Self::Attribute(value) => value,
+        };
+        match value.view() {
+            ValueView::List(list) => serializer.collect_seq(list.iter().map(Self::Attribute)),
+            ValueView::Map(fields) => serializer.collect_map(
+                unique_fields(fields).map(|(key, value)| (key, Self::Attribute(value))),
+            ),
+            other => other.serialize(serializer),
+        }
+    }
+}
+
+fn snapshot_value(value: Value<'_>) -> ValueOwned {
+    match value.view() {
+        ValueView::List(list) => ValueOwned::list(list.iter().map(snapshot_value)),
+        ValueView::Map(fields) => {
+            let mut entries = Vec::with_capacity(fields.len());
+            for (key, value) in unique_fields(fields) {
+                entries.push((key.to_owned(), snapshot_value(value)));
+            }
+            ValueOwned::map(entries)
+        }
+        _ => value.to_owned(),
+    }
+}
+
+// Small objects can look ahead without allocating. For larger objects, a reverse
+// pass finds the shadowed positions without evaluating their values.
+fn unique_fields<'a>(fields: Fields<'a>) -> impl Iterator<Item = (Key<'a>, Value<'a>)> {
+    let mut entries = fields.iter().enumerate();
+    let mut shadowed = (fields.len() > 16).then(|| {
+        let mut seen = HashSet::with_capacity(fields.len());
+        let mut indices = Vec::new();
+        for (i, (key, _)) in entries.clone().rev() {
+            if !seen.insert(key.as_str()) {
+                indices.push(i);
+            }
+        }
+        indices.into_iter().rev().peekable()
+    });
+
+    std::iter::from_fn(move || {
+        while let Some((i, (key, value))) = entries.next() {
+            let skip = match &mut shadowed {
+                Some(indices) => indices.next_if_eq(&i).is_some(),
+                None => entries.clone().any(|(_, (other, _))| other == key),
+            };
+            if !skip {
+                return Some((key, value));
+            }
+        }
+        None
+    })
+}
+
+fn valid_id(value: Value<'_>, digits: usize) -> Option<&str> {
     value.to_str().filter(|s| {
         s.len() == digits
             && s.bytes().all(|b| b.is_ascii_hexdigit())
@@ -220,18 +293,17 @@ fn valid_id(value: ValueView<'_>, digits: usize) -> Option<&str> {
     })
 }
 
-fn copy_id<const N: usize>(value: ValueView<'_>) -> Option<[u8; N]> {
+fn copy_id<const N: usize>(value: Value<'_>) -> Option<[u8; N]> {
     valid_id(value, N)?.as_bytes().try_into().ok()
 }
 
-fn parse_trace_sampled(value: ValueView<'_>) -> Option<bool> {
+fn parse_trace_sampled(value: Value<'_>) -> Option<bool> {
     let s = value.to_str()?;
     if s.len() != 2 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
-    u8::from_str_radix(s, 16)
-        .ok()
-        .map(|flags| (flags & 0x01) != 0)
+    let flags = u8::from_str_radix(s, 16).ok()?;
+    Some((flags & 0x01) != 0)
 }
 
 #[derive(Serialize)]
@@ -244,17 +316,30 @@ struct SourceLocation<'a> {
     function: Option<&'a str>,
 }
 
+fn serialize_sorted_fields<S: serde::Serializer, K: Eq + Serialize, V: Serialize>(
+    fields: &[(K, V)],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_map(
+        fields
+            .chunk_by(|a, b| a.0 == b.0)
+            .filter_map(|group| group.last())
+            .map(|(key, value)| (key, value)),
+    )
+}
+
 #[derive(Serialize)]
 struct RecordLine<'a> {
-    #[serde(flatten)]
-    extra_fields: BTreeMap<KeyOwned, ValueOwned>,
+    #[serde(flatten, serialize_with = "serialize_sorted_fields")]
+    extra_fields: Vec<(Cow<'a, str>, PayloadValue<'a>)>,
     severity: &'a str,
     timestamp: jiff::Timestamp,
     #[serde(skip_serializing_if = "Option::is_none")]
-    message: Option<std::fmt::Arguments<'a>>,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    message: Option<Message<'a>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     #[serde(rename = "logging.googleapis.com/labels")]
-    labels: BTreeMap<KeyOwned, Cow<'static, str>>,
+    #[serde(serialize_with = "serialize_sorted_fields")]
+    labels: Vec<(KeyOwned, Cow<'static, str>)>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(rename = "logging.googleapis.com/trace")]
     trace: Option<String>,
@@ -274,64 +359,31 @@ impl Layout for GoogleCloudLoggingLayout {
         let timestamp = jiff::Timestamp::try_from(record.time())
             .map_err(|err| Error::new("invalid record timestamp").with_source(err))?;
 
-        let mut labels = BTreeMap::new();
-        let mut payload_fields = BTreeMap::new();
-        let route = |key: KeyView,
-                     value: ValueView,
-                     labels: &mut BTreeMap<_, _>,
-                     payload_fields: &mut BTreeMap<_, _>| {
-            if self.label_keys.contains(key.as_str()) {
-                labels.insert(key.to_owned(), value_to_cow_str(value));
-            } else {
-                payload_fields.insert(key.to_owned(), value.to_owned());
-            }
-        };
-
         let mut ctx_trace = None;
         let mut ctx_span = None;
+        let mut trace = None;
+        let mut span_id = None;
         let mut trace_sampled = None;
-        ctx.visit(&mut |key: KeyView, value: ValueView| {
-            if self.trace_project_id.is_some() {
+        if let Some(project_id) = &self.trace_project_id {
+            ctx.visit(&mut |key: Key, value: Value| {
                 match key.as_str() {
                     KEY_TRACE_ID => ctx_trace = copy_id::<32>(value),
                     KEY_SPAN_ID => ctx_span = copy_id::<16>(value),
                     KEY_TRACE_FLAGS => trace_sampled = parse_trace_sampled(value),
                     _ => {}
                 }
-            }
-            route(key, value, &mut labels, &mut payload_fields);
-            Ok(())
-        })?;
+                Ok(())
+            })?;
 
-        let mut trace = None;
-        let mut span_id = None;
-        if let (Some(project_id), Some(id)) = (&self.trace_project_id, ctx_trace) {
-            let id = std::str::from_utf8(&id).expect("validated hex trace ID");
-            trace = Some(format!("projects/{project_id}/traces/{id}"));
-            span_id = ctx_span
-                .as_ref()
-                .map(|span| std::str::from_utf8(span).expect("validated hex span ID"));
-
-            let mut remove = |key: &str| {
-                if self.label_keys.contains(key) {
-                    labels.remove(key);
-                } else {
-                    payload_fields.remove(key);
-                }
-            };
-            remove(KEY_TRACE_ID);
-            if span_id.is_some() {
-                remove(KEY_SPAN_ID);
+            if let Some(id) = ctx_trace {
+                let id = std::str::from_utf8(&id).expect("validated hex trace ID");
+                trace = Some(format!("projects/{project_id}/traces/{id}"));
+                span_id = ctx_span
+                    .as_ref()
+                    .map(|span| std::str::from_utf8(span).expect("validated hex span ID"));
+            } else {
+                trace_sampled = None;
             }
-            if trace_sampled.is_some() {
-                remove(KEY_TRACE_FLAGS);
-            }
-        } else {
-            trace_sampled = None;
-        }
-
-        for (key, value) in record.key_values() {
-            route(key, value, &mut labels, &mut payload_fields);
         }
 
         let source_location = match (record.file(), record.line(), record.module_path()) {
@@ -342,6 +394,56 @@ impl Layout for GoogleCloudLoggingLayout {
                 function,
             }),
         };
+
+        let mut labels = Vec::new();
+        let mut payload_fields = Vec::new();
+        let mut route_to_payload = |key: Key, value: Value| {
+            if self.label_keys.contains(key.as_str()) {
+                labels.push((key.to_owned(), value_to_cow_str(value)));
+                return false;
+            }
+            match key.as_str() {
+                "severity" | "timestamp" => false,
+                "message" => record.message().is_none(),
+                "logging.googleapis.com/trace" => trace.is_none(),
+                "logging.googleapis.com/spanId" => span_id.is_none(),
+                "logging.googleapis.com/trace_sampled" => trace_sampled.is_none(),
+                "logging.googleapis.com/sourceLocation" => source_location.is_none(),
+                _ => true,
+            }
+        };
+
+        ctx.visit(&mut |key: Key, value: Value| {
+            let consumed = trace.is_some()
+                && match key.as_str() {
+                    KEY_TRACE_ID => true,
+                    KEY_SPAN_ID => span_id.is_some(),
+                    KEY_TRACE_FLAGS => trace_sampled.is_some(),
+                    _ => false,
+                };
+            if !consumed && route_to_payload(key, value) {
+                // Context borrows end when the visitor returns.
+                payload_fields.push((key.to_cow(), PayloadValue::Context(snapshot_value(value))));
+            }
+            Ok(())
+        })?;
+
+        let attributes = record.attributes();
+        payload_fields.reserve_exact(attributes.len());
+        for (key, value) in attributes {
+            if route_to_payload(key, value) {
+                payload_fields.push((Cow::Borrowed(key.as_str()), PayloadValue::Attribute(value)));
+            }
+        }
+
+        // Only after routing do we know whether the layout will emit a labels object.
+        if !labels.is_empty() {
+            payload_fields.retain(|(key, _)| key != "logging.googleapis.com/labels");
+        }
+
+        // Stable sorting preserves precedence within each key so the last entry wins.
+        payload_fields.sort_by(|a, b| a.0.cmp(&b.0));
+        labels.sort_by(|a, b| a.0.cmp(&b.0));
 
         let record_line = RecordLine {
             extra_fields: payload_fields,

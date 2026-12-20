@@ -98,7 +98,7 @@ Matching `go-logfmt`'s `Decoder` and Grafana Loki's `| logfmt --keep-empty` stag
 ## Documentation
 
 - [Rust API documentation](https://docs.rs/logforth-logfmt/0.2.0/logforth_logfmt/)
-- [`logforth-layout-logfmt`](https://docs.rs/logforth-layout-logfmt/0.7.0/logforth_layout_logfmt/) (`LogfmtLayout` integration for `logforth-core`)
+- [`logforth-layout-logfmt`](https://docs.rs/logforth-layout-logfmt/0.8.0/logforth_layout_logfmt/) (`LogfmtLayout` integration for `logforth-core`)
 
 ## License
 

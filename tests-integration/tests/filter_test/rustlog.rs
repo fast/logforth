@@ -13,7 +13,6 @@
 // limitations under the License.
 
 use std::error::Error as _;
-use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
@@ -30,14 +29,16 @@ use logforth::filter::rustlog::RustLogFilterBuilder;
 use logforth::kv::Key;
 use logforth::kv::Value;
 use logforth::record::Level;
+use logforth::record::Message;
 use logforth::record::Record;
 use logforth::record::RecordBuilder;
 use tests_integration::RecordingAppender;
+use tests_integration::run_test_in_subprocess;
 
 const EMPTY_BUILDER: RustLogFilterBuilder = RustLogFilterBuilder::new();
 
 fn accepts(filter: &RustLogFilter, level: Level, module: Option<&str>) -> bool {
-    let record = RecordBuilder::new()
+    let record = RecordBuilder::now()
         .level(level)
         .module_path(module)
         .build();
@@ -186,10 +187,10 @@ fn longest_prefix_wins_and_subtree_overrides_narrow_or_widen_parent_rules() {
 
     for (module, level) in cases {
         logger.log(
-            &RecordBuilder::new()
+            &RecordBuilder::now()
                 .level(level)
                 .module_path(Some(module))
-                .message(format_args!("{module}:{level}"))
+                .message(Message::from_args(format_args!("{module}:{level}")))
                 .build(),
         );
     }
@@ -248,27 +249,27 @@ fn prunes_disabled_levels_and_preserves_downstream_filters() {
     assert!(logger.level_mask().contains(Level::Error));
 
     logger.log(
-        &RecordBuilder::new()
+        &RecordBuilder::now()
             .level(Level::Debug)
             .module_path_static("app::sub")
-            .message(format_args!("pruned"))
+            .message(Message::new("pruned"))
             .build(),
     );
     assert_eq!(downstream.calls.load(Ordering::Relaxed), 0);
 
     // All prefixes allow Error, so the downstream filter decides which records pass.
     logger.log(
-        &RecordBuilder::new()
+        &RecordBuilder::now()
             .level(Level::Error)
             .module_path_static("unmatched")
-            .message(format_args!("reject-downstream"))
+            .message(Message::new("reject-downstream"))
             .build(),
     );
     logger.log(
-        &RecordBuilder::new()
+        &RecordBuilder::now()
             .level(Level::Error)
             .module_path_static("unmatched")
-            .message(format_args!("keep-downstream"))
+            .message(Message::new("keep-downstream"))
             .build(),
     );
 
@@ -295,10 +296,10 @@ fn prefixes_use_module_path_and_ignore_application_target_fields() {
             (Some(""), Level::Info, FilterResult::Neutral),
             (Some(""), Level::Debug, FilterResult::Reject),
         ] {
-            let record = RecordBuilder::new()
+            let record = RecordBuilder::now()
                 .level(level)
                 .module_path(module)
-                .key_values(&fields)
+                .attributes(&fields)
                 .build();
             assert_eq!(filter.filter(&record, &()), expected);
         }
@@ -362,38 +363,28 @@ fn from_env_and_from_default_env_handle_unset_set_and_non_utf8_in_isolated_subpr
         return;
     }
 
-    let exe = std::env::current_exe().unwrap();
     let test_name = "rustlog::from_env_and_from_default_env_handle_unset_set_and_non_utf8_in_isolated_subprocesses";
 
-    let status_unset = Command::new(&exe)
-        .args(["--exact", test_name, "--nocapture"])
-        .env(CHILD_MODE_ENV, "unset")
-        .env_remove(DEFAULT_FILTER_ENV)
-        .env_remove(CUSTOM_LOG_ENV)
-        .status()
-        .unwrap();
-    assert!(status_unset.success());
+    run_test_in_subprocess(test_name, |cmd| {
+        cmd.env(CHILD_MODE_ENV, "unset")
+            .env_remove(DEFAULT_FILTER_ENV)
+            .env_remove(CUSTOM_LOG_ENV);
+    });
 
-    let status_set = Command::new(&exe)
-        .args(["--exact", test_name, "--nocapture"])
-        .env(CHILD_MODE_ENV, "set")
-        .env(DEFAULT_FILTER_ENV, "my_srv=trace")
-        .env(CUSTOM_LOG_ENV, "custom_mod=info2")
-        .status()
-        .unwrap();
-    assert!(status_set.success());
+    run_test_in_subprocess(test_name, |cmd| {
+        cmd.env(CHILD_MODE_ENV, "set")
+            .env(DEFAULT_FILTER_ENV, "my_srv=trace")
+            .env(CUSTOM_LOG_ENV, "custom_mod=info2");
+    });
 
     #[cfg(unix)]
     {
         use std::ffi::OsStr;
         use std::os::unix::ffi::OsStrExt as _;
 
-        let status_non_utf8 = Command::new(&exe)
-            .args(["--exact", test_name, "--nocapture"])
-            .env(CHILD_MODE_ENV, "non_utf8")
-            .env(CUSTOM_LOG_ENV, OsStr::from_bytes(b"\xff\xfe"))
-            .status()
-            .unwrap();
-        assert!(status_non_utf8.success());
+        run_test_in_subprocess(test_name, |cmd| {
+            cmd.env(CHILD_MODE_ENV, "non_utf8")
+                .env(CUSTOM_LOG_ENV, OsStr::from_bytes(b"\xff\xfe"));
+        });
     }
 }

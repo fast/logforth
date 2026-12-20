@@ -25,7 +25,7 @@
 //! - the module path (unless unset or hidden with [`TextLayout::no_module_path`]);
 //! - the source location as `filename:line:column`, defaulting an unset line or column to `0`
 //!   (omitted when the filename is unset or [`TextLayout::no_file`] is set);
-//! - the message, followed by [`Record::key_values`] and [`Context`] entries as `key=value` pairs.
+//! - the message, followed by [`Record::attributes`] and [`Context`] entries as `key=value` pairs.
 //!
 //! When [`Record::message`] is `None`, the message is omitted. A present message is written
 //! verbatim after a single space, even if it formats to an empty string.
@@ -65,8 +65,8 @@ use jiff::fmt::temporal::DateTimePrinter;
 use jiff::tz::TimeZone;
 use logforth_core::context::Context;
 use logforth_core::error::Error;
-use logforth_core::kv::KeyView;
-use logforth_core::kv::ValueView;
+use logforth_core::kv::Key;
+use logforth_core::kv::Value;
 use logforth_core::kv::Visitor;
 use logforth_core::layout::Layout;
 use logforth_core::record::Level;
@@ -316,7 +316,7 @@ impl Layout for TextLayout {
         }
 
         impl Visitor for FmtBuf<'_> {
-            fn visit(&mut self, key: KeyView, value: ValueView) -> Result<(), Error> {
+            fn visit(&mut self, key: Key, value: Value) -> Result<(), Error> {
                 write!(self, " {key}={value}").map_err(make_error)
             }
         }
@@ -348,7 +348,7 @@ impl Layout for TextLayout {
             write!(writer, " {message}").map_err(make_error)?;
         }
 
-        record.key_values().visit(&mut writer)?;
+        record.attributes().visit(&mut writer)?;
         ctx.visit(&mut writer)
     }
 }

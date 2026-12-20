@@ -38,6 +38,7 @@ use logforth::error::Error;
 use logforth::layout::Layout;
 use logforth::layout::json::JsonLayout;
 use logforth::record::Level;
+use logforth::record::Message;
 use logforth::record::Record;
 use logforth::record::RecordBuilder;
 
@@ -83,10 +84,9 @@ fn syslog_udp_formats_rfc3164_and_rfc5424_across_severity_bands() {
         let pri = (16 << 3) | code;
         appender
             .append(
-                &RecordBuilder::new()
-                    .time(UNIX_EPOCH)
+                &RecordBuilder::new(UNIX_EPOCH)
                     .level(level)
-                    .message(format_args!("lvl-msg"))
+                    .message(Message::new("lvl-msg"))
                     .build(),
                 &(),
             )
@@ -114,10 +114,9 @@ fn syslog_udp_formats_rfc3164_and_rfc5424_across_severity_bands() {
             .build();
         appender
             .append(
-                &RecordBuilder::new()
-                    .time(UNIX_EPOCH + Duration::from_micros(123456))
+                &RecordBuilder::new(UNIX_EPOCH + Duration::from_micros(123456))
                     .level(Level::Info)
-                    .message(format_args!("rfc5424-body"))
+                    .message(Message::new("rfc5424-body"))
                     .build(),
                 &(),
             )
@@ -238,7 +237,7 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_propagates_layout_error
             .format(format)
             .layout(InvalidUtf8)
             .build();
-        appender.append(&RecordBuilder::new().build(), &()).unwrap();
+        appender.append(&RecordBuilder::now().build(), &()).unwrap();
         drop(appender);
         let (mut receiver, _) = listener.accept().unwrap();
         receiver.set_read_timeout(TIMEOUT).unwrap();
@@ -253,7 +252,7 @@ fn syslog_tcp_streams_custom_layouts_flushes_on_drop_and_propagates_layout_error
         .build();
     assert_eq!(
         failing
-            .append(&RecordBuilder::new().build(), &())
+            .append(&RecordBuilder::now().build(), &())
             .unwrap_err()
             .message(),
         "layout failure"
@@ -268,10 +267,9 @@ fn tls_delivers_octet_counted_rfc5424_records_and_wraps_handshake_errors() {
         .unwrap()
         .header(billing_header())
         .build();
-    let record = RecordBuilder::new()
-        .time(UNIX_EPOCH)
+    let record = RecordBuilder::new(UNIX_EPOCH)
         .level(Level::Info)
-        .message(format_args!("audit\ncomplete"))
+        .message(Message::new("audit\ncomplete"))
         .build();
     let msg = "<134>1 1970-01-01T00:00:00.000000Z node-1 billing 777 - - audit\ncomplete";
     let expected = format!("{} {msg}", msg.len());
@@ -356,20 +354,17 @@ mod unix {
         use logforth::append::syslog::PosixSyslogOptions;
         use logforth::append::syslog::posix_closelog;
         use logforth::append::syslog::posix_openlog;
+        use tests_integration::run_test_in_subprocess;
 
         const CHILD: &str = "LOGFORTH_POSIX_APPENDER_TEST_CHILD";
         if std::env::var_os(CHILD).is_none() {
-            let output = std::process::Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "syslog::unix::posix_syslog_dispatches_default_and_configured_appenders",
-                    "--nocapture",
-                ])
-                .env(CHILD, "1")
-                .output()
-                .unwrap();
+            let output = run_test_in_subprocess(
+                "syslog::unix::posix_syslog_dispatches_default_and_configured_appenders",
+                |cmd| {
+                    cmd.env(CHILD, "1");
+                },
+            );
             let stderr = String::from_utf8_lossy(&output.stderr);
-            assert!(output.status.success(), "{stderr}");
             assert!(
                 stderr.lines().any(|line| line.ends_with("worker ready")),
                 "{stderr}"
