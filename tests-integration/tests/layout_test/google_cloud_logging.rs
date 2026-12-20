@@ -154,16 +154,18 @@ fn gcl_layout_gives_emitted_metadata_precedence_over_matching_payload_keys() {
         ("logging.googleapis.com/trace", trace),
         ("logging.googleapis.com/insertId", "request-1"),
         ("trace_id", "0123456789abcdef0123456789abcdef"),
+        ("zone", "us-west1-a"),
     ]);
     let fields = [
         (Key::new("timestamp"), Value::u64(1)),
         (Key::new("logging.googleapis.com/labels"), Value::none()),
         (Key::new("severity"), Value::static_str("business")),
+        (Key::new("zone"), Value::static_str("us-east1-b")),
     ];
     let record = RecordBuilder::new(SystemTime::UNIX_EPOCH)
         .attributes(&fields)
         .build();
-    let layout = GoogleCloudLoggingLayout::new().label_keys(["severity"]);
+    let layout = GoogleCloudLoggingLayout::new().label_keys(["severity", "zone"]);
     let raw = format_record(&layout, &record, &ctx);
     let payload: serde_json::Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(payload["message"], "fallback");
@@ -176,7 +178,7 @@ fn gcl_layout_gives_emitted_metadata_precedence_over_matching_payload_keys() {
         concat!(
             r#"{"logging.googleapis.com/insertId":"request-1","#,
             r#""severity":"INFO","timestamp":"1970-01-01T00:00:00Z","message":"ready","#,
-            r#""logging.googleapis.com/labels":{"severity":"business"},"#,
+            r#""logging.googleapis.com/labels":{"severity":"business","zone":"us-east1-b"},"#,
             r#""logging.googleapis.com/trace":"projects/demo/traces/0123456789abcdef0123456789abcdef"}"#,
         ),
     );
