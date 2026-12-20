@@ -1,4 +1,0 @@
-changes = [
-  { category = "breaking", text = "Remove `kv::KeyView` and `Key::view`. Use `Key` directly. `kv::Visitor` and `kv::Fields` now pass `(Key, Value)` pairs and `kv::Values` yields `Value` without evaluating lazy fields. Call `is_none` and typed `to_*` accessors on `Value`. Use `Value::view()` for pattern matching. Replace `KeyOwned::view` and `ValueOwned::view` with `KeyOwned::as_key` and `ValueOwned::as_value`." },
-]
-crates = ["logforth-core"]

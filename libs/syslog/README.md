@@ -135,7 +135,7 @@ fn connect_native_tls(connector: TlsConnector) -> io::Result<TcpTlsSender> {
 ## Documentation
 
 - [Rust API documentation](https://docs.rs/logforth-syslog/0.3.0/logforth_syslog/)
-- [`logforth-append-syslog`](https://docs.rs/logforth-append-syslog/0.7.0/logforth_append_syslog/) (`Append` integration for `logforth-core`)
+- [`logforth-append-syslog`](https://docs.rs/logforth-append-syslog/0.8.0/logforth_append_syslog/) (`Append` integration for `logforth-core`)
 
 ## License
 

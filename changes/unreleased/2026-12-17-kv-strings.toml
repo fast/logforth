@@ -1,8 +1,0 @@
-changes = [
-  { category = "breaking", text = "Replace `ValueView::BorrowedStr` and `ValueView::StaticStr` with `ValueView::Str(s)`. Use `s.as_str()` for the text, `s.to_static_str()` for a retained static borrow, or `s.to_cow()` to copy only non-static strings." },
-  { category = "breaking", text = "Replace `value.view().to_owned()` with `value.to_owned()` to capture a `ValueOwned` snapshot. Calling `to_owned()` on a view now returns a copy of the `ValueView`. The conversion from `ValueView` to `ValueOwned` has been removed." },
-  { category = "feature", text = "Add `LogValue` and conversion to `Value` for `ValueStr` so extracted strings retain static borrows when logged again." },
-  { category = "feature", text = "Add `Value::to_cow` to borrow static strings or copy other strings into a `Cow<'static, str>`." },
-  { category = "feature", text = "Add conversions from `KeyOwned` into `Cow<'static, str>` and `String` that reuse owned storage." },
-]
-crates = ["logforth-core"]

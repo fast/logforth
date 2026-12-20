@@ -1,6 +1,26 @@
 # Structured changelog archive for Logforth (after `v0.31.0`).
 # Browse with `cargo x changelog`; updated by `cargo x release prepare` (do not edit by hand).
 
+[logforth."0.34.0"]
+
+[logforth."0.34.0".deps]
+logforth-append-async = "0.8.0"
+logforth-append-fastrace = "0.8.0"
+logforth-append-file = "0.8.0"
+logforth-append-journald = "0.8.0"
+logforth-append-opentelemetry = "0.8.0"
+logforth-append-syslog = "0.8.0"
+logforth-bridge-log = "0.8.0"
+logforth-context-fastrace = "0.8.0"
+logforth-core = "0.8.0"
+logforth-filter-rustlog = "0.8.0"
+logforth-layout-google-cloud-logging = "0.8.0"
+logforth-layout-json = "0.8.0"
+logforth-layout-logfmt = "0.8.0"
+logforth-layout-text = "0.8.0"
+logforth-logfmt = "0.2.0"
+logforth-syslog = "0.3.0"
+
 [logforth."0.33.0"]
 changes = [
   { category = "breaking", text = "Remove the `DispatchBuilder` re-export from the crate root; configure pipelines directly on `LoggerBuilder` and compose per-appender filters or contexts with `append::Filtered` and `append::WithContext`." },
@@ -54,6 +74,12 @@ logforth-layout-text = "0.6.0"
 logforth-logfmt = "0.1.0"
 logforth-syslog = "0.1.1"
 
+[logforth-append-async."0.8.0"]
+changes = [
+  { category = "fix", text = "Static messages now retain their static borrow across owned snapshots and delivery through `Async`." },
+]
+deps = { logforth-core = "0.8.0" }
+
 [logforth-append-async."0.7.0"]
 changes = [
   { category = "performance", text = "Implement `Append::level_mask` on `Async` by unioning inner appender masks, skipping record snapshotting and queueing at disabled levels and pruning excluded inner appenders on the worker thread." },
@@ -69,6 +95,12 @@ changes = [
 date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
+[logforth-append-fastrace."0.8.0"]
+changes = [
+  { category = "breaking", text = "`FastraceEvent` now skips context entries and attributes named `level` to reserve that key for severity. Rename conflicting application fields." },
+]
+deps = { logforth-core = "0.8.0" }
+
 [logforth-append-fastrace."0.7.0"]
 changes = [
   { category = "breaking", text = "`FastraceEvent` now emits active `Context` entries before `Record::key_values()` on span event properties, matching the context-then-record ordering of other flat outputs." },
@@ -82,6 +114,9 @@ changes = [
 ]
 date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
+
+[logforth-append-file."0.8.0"]
+deps = { logforth-core = "0.8.0" }
 
 [logforth-append-file."0.7.0"]
 changes = [
@@ -98,6 +133,12 @@ changes = [
 date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
+[logforth-append-journald."0.8.0"]
+changes = [
+  { category = "breaking", text = "`Journald` now prefixes custom fields that match its metadata names after sanitization with `ESCAPED_`. Read those values under the prefixed names, such as `ESCAPED_MESSAGE` and `ESCAPED_CODE_FILE`." },
+]
+deps = { logforth-core = "0.8.0" }
+
 [logforth-append-journald."0.7.0"]
 changes = [
   { category = "breaking", text = 'Omit the `message` / `MESSAGE` field when `Record::message` is `None` while preserving explicit empty messages (`Some("")`).' },
@@ -111,6 +152,9 @@ changes = [
 ]
 date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
+
+[logforth-append-opentelemetry."0.8.0"]
+deps = { logforth-core = "0.8.0" }
 
 [logforth-append-opentelemetry."0.7.0"]
 changes = [
@@ -129,6 +173,9 @@ changes = [
 ]
 date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
+
+[logforth-append-syslog."0.8.0"]
+deps = { logforth-core = "0.8.0", logforth-syslog = "0.3.0" }
 
 [logforth-append-syslog."0.7.0"]
 changes = [
@@ -151,6 +198,9 @@ changes = [
 date = "2026-12-08"
 deps = { logforth-core = "0.6.0", logforth-syslog = "0.1.1" }
 
+[logforth-bridge-log."0.8.0"]
+deps = { logforth-core = "0.8.0" }
+
 [logforth-bridge-log."0.7.0"]
 changes = [
   { category = "breaking", text = """Map `log::Record::target()` directly onto `Record::module_path()` (preserving `'static` provenance when equal to `module_path_static()` and mapping empty targets to `None`) instead of emitting a synthetic `"logforth.log_target"` key-value field.""" },
@@ -165,12 +215,42 @@ changes = [
 date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
+[logforth-context-fastrace."0.8.0"]
+deps = { logforth-core = "0.8.0" }
+
 [logforth-context-fastrace."0.7.0"]
 changes = [
   { category = "feature", text = "Initial release of `logforth-context-fastrace` (`FastraceContext`), replacing `logforth-diagnostic-fastrace`." },
 ]
 date = "2026-12-14"
 deps = { logforth-core = "0.7.0" }
+
+[logforth-core."0.8.0"]
+changes = [
+  { category = "breaking", text = "Replace `RecordBuilder::new()` and `RecordBuilder::default()` with `RecordBuilder::now()` to read the system clock. Use `RecordBuilder::new(time)` to supply a `SystemTime`. The explicit constructor, scalar and metadata setters, and `build` are now `const fn`." },
+  { category = "breaking", text = '`kv::Value` is no longer `Send` or `Sync`. In a `Send` future, move `.await` out of macros with fields. For example, write `let status = fetch().await;` before `info!(logger, ["route" = route], "status {status}")`.' },
+  { category = "breaking", text = "Remove `kv::DebugValue` and `kv::DisplayValue` in favor of `kv::ValueDebug<&dyn fmt::Debug>` and `kv::ValueDisplay<&dyn fmt::Display>`, updating `ValueView::{Debug, Display}` and `Value::{to_debug, to_display}` accordingly." },
+  { category = "breaking", text = "Remove `kv::KeyView` and `Key::view`. Use `Key` directly. `kv::Visitor` and `kv::Fields` now pass `(Key, Value)` pairs and `kv::Values` yields `Value` without evaluating lazy fields. Call `is_none` and typed `to_*` accessors on `Value`. Use `Value::view()` for pattern matching. Replace `KeyOwned::view` and `ValueOwned::view` with `KeyOwned::as_key` and `ValueOwned::as_value`." },
+  { category = "breaking", text = "Rename `Record::key_values` and `RecordBuilder::key_values` to `attributes`." },
+  { category = "breaking", text = "Replace `kv::KeyValues` and `kv::MapValue` with `kv::Fields` and rename `kv::ListValue` to `kv::Values`. Use `FieldsIter` and `ValuesIter` for their iterators." },
+  { category = "breaking", text = "Replace `ValueView::BorrowedStr` and `ValueView::StaticStr` with `ValueView::Str(s)`. Use `s.as_str()` for the text, `s.to_static_str()` for a retained static borrow, or `s.to_cow()` to copy only non-static strings." },
+  { category = "breaking", text = "Replace `value.view().to_owned()` with `value.to_owned()` to capture a `ValueOwned` snapshot. Calling `to_owned()` on a view now returns a copy of the `ValueView`. The conversion from `ValueView` to `ValueOwned` has been removed." },
+  { category = "breaking", text = "`Record::message` now returns `Option<Message<'a>>`. Use `Display` to render any message, `as_str()` to borrow available text, or `to_static_str()` when a static borrow is required." },
+  { category = "breaking", text = "Replace `record.message_static()` with `record.message().and_then(Message::to_static_str)`." },
+  { category = "breaking", text = "`RecordBuilder::message` now accepts a `Message` or `Option<Message>`. Pass `Message::from_args(args)` for format arguments or `args.map(Message::from_args)` for optional arguments. Use `Message::new` for static text or `Message::borrowed` for borrowed text." },
+  { category = "breaking", text = "Replace `RecordOwned::with` with `RecordOwned::as_record`. For example, `snapshot.with(|record| logger.log(&record))` becomes `logger.log(&snapshot.as_record())`." },
+  { category = "feature", text = "Add `LogValue` and conversions to `Value` for `Fields` and `Values` so extracted containers can be logged directly." },
+  { category = "feature", text = "Add `LogValue` for slices, arrays, and vectors of `ValueOwned` or `(KeyOwned, ValueOwned)`." },
+  { category = "feature", text = "Add reverse iteration and exact remaining lengths to field and list iterators." },
+  { category = "feature", text = "Add `LogValue` and conversion to `Value` for `ValueStr` so extracted strings retain static borrows when logged again." },
+  { category = "feature", text = "Add `Value::to_cow` to borrow static strings or copy other strings into a `Cow<'static, str>`." },
+  { category = "feature", text = "Add conversions from `KeyOwned` into `Cow<'static, str>` and `String` that reuse owned storage." },
+  { category = "improvement", text = "Make `Logger`'s `Debug` implementation opaque so formatting a `Logger` does not leak bound context fields or internal pipeline state." },
+  { category = "improvement", text = "Allow `kv::debug` and `kv::display` fields to borrow values that lack `Sync`, and `kv::lazy` fields to capture values that lack `Send`. The corresponding `Value::{debug, display, lazy_owned}` constructors also drop their `Sync` bounds." },
+  { category = "improvement", text = "Allow `Fields` to borrow slices, arrays, and vectors with independent key and value lifetimes." },
+  { category = "performance", text = "Mark `Logger::level_mask` `#[inline]` so disabled-level checks and `Logger::noop()` callsites inline and fold away across crate boundaries without LTO." },
+  { category = "fix", text = "Static messages now retain their static borrow across owned snapshots and delivery through `Async`." },
+]
 
 [logforth-core."0.7.0"]
 changes = [
@@ -219,6 +299,9 @@ deps = { logforth-core = "0.6.0" }
 date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
+[logforth-filter-rustlog."0.8.0"]
+deps = { logforth-core = "0.8.0" }
+
 [logforth-filter-rustlog."0.7.0"]
 changes = [
   { category = "breaking", text = 'Match prefix directives solely against `Record::module_path()` and stop reading `"logforth.log_target"` from `Record::key_values()`.' },
@@ -229,6 +312,15 @@ deps = { logforth-core = "0.7.0" }
 [logforth-filter-rustlog."0.6.0"]
 date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
+
+[logforth-layout-google-cloud-logging."0.8.0"]
+changes = [
+  { category = "breaking", text = "`GoogleCloudLoggingLayout` now gives emitted metadata precedence over matching top-level payload fields. Rename conflicting fields or route them to labels with `label_keys`." },
+  { category = "breaking", text = "`GoogleCloudLoggingLayout` now keeps only the last occurrence of each key in nested payload objects, including objects in arrays." },
+  { category = "performance", text = "Avoid cloning record payload keys and values when formatting with `GoogleCloudLoggingLayout`." },
+  { category = "performance", text = "Speed up `GoogleCloudLoggingLayout` for records with a few distinct payload fields or labels." },
+]
+deps = { logforth-core = "0.8.0" }
 
 [logforth-layout-google-cloud-logging."0.7.0"]
 changes = [
@@ -245,6 +337,12 @@ changes = [
 date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
+[logforth-layout-json."0.8.0"]
+changes = [
+  { category = "breaking", text = "`JsonLayout` now keeps only the last occurrence of each key in each JSON object, including nested objects. Use `JsonLayout::allow_duplicate_keys()` to restore the previous output." },
+]
+deps = { logforth-core = "0.8.0" }
+
 [logforth-layout-json."0.7.0"]
 changes = [
   { category = "breaking", text = 'Omit the `message` / `MESSAGE` field when `Record::message` is `None` while preserving explicit empty messages (`Some("")`).' },
@@ -258,6 +356,9 @@ changes = [
 ]
 date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
+
+[logforth-layout-logfmt."0.8.0"]
+deps = { logforth-core = "0.8.0", logforth-logfmt = "0.2.0" }
 
 [logforth-layout-logfmt."0.7.0"]
 changes = [
@@ -273,6 +374,9 @@ changes = [
 ]
 date = "2026-12-08"
 deps = { logforth-core = "0.6.0", logforth-logfmt = "0.1.0" }
+
+[logforth-layout-text."0.8.0"]
+deps = { logforth-core = "0.8.0" }
 
 [logforth-layout-text."0.7.0"]
 changes = [

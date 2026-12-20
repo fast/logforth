@@ -1,4 +1,0 @@
-changes = [
-  { category = "breaking", text = "`Journald` now prefixes custom fields that match its metadata names after sanitization with `ESCAPED_`. Read those values under the prefixed names, such as `ESCAPED_MESSAGE` and `ESCAPED_CODE_FILE`." },
-]
-crates = ["logforth-append-journald"]

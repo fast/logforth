@@ -1,4 +1,0 @@
-changes = [
-  { category = "breaking", text = "Replace `RecordBuilder::new()` and `RecordBuilder::default()` with `RecordBuilder::now()` to read the system clock. Use `RecordBuilder::new(time)` to supply a `SystemTime`. The explicit constructor, scalar and metadata setters, and `build` are now `const fn`." },
-]
-crates = ["logforth-core"]
