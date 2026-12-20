@@ -23,7 +23,7 @@
 //! - `severity`: [`Record::level`] maps to one of eight Google Cloud `LogSeverity` values: `DEBUG`,
 //!   `INFO`, `NOTICE`, `WARNING`, `ERROR`, `CRITICAL`, `ALERT`, or `EMERGENCY`;
 //! - `timestamp`: UTC RFC 3339 timestamp derived from [`Record::time`];
-//! - `message`: [`Record::message`], omitted when `None`;
+//! - `message`: [`Record::message`], when present;
 //! - `logging.googleapis.com/labels`: indexed string labels selected via
 //!   [`GoogleCloudLoggingLayout::label_keys`] (omitted when empty);
 //! - `logging.googleapis.com/trace`, `logging.googleapis.com/spanId`, and
@@ -31,9 +31,10 @@
 //!   [`Context`] when [`GoogleCloudLoggingLayout::trace_project_id`] is configured;
 //! - `logging.googleapis.com/sourceLocation`: `file`, `line`, and `function`
 //!   ([`Record::module_path`]), omitted when all three are unset;
-//! - all remaining structured entries from [`Context`] and [`Record::attributes`] flattened at the
-//!   top level (ingested by Cloud Logging under `jsonPayload`), with [`Record::attributes`] taking
-//!   precedence over colliding [`Context`] keys.
+//! - remaining [`Context`] entries and [`Record::attributes`] flattened at the top level.
+//!
+//! Each JSON object has unique keys. At the top level, metadata emitted by the layout takes
+//! precedence over record attributes, which in turn take precedence over context entries.
 //!
 //! [Google Cloud Structured Logging]: https://cloud.google.com/logging/docs/structured-logging
 //!
@@ -57,6 +58,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::collections::HashSet;
 
 use logforth_core::context::Context;
 use logforth_core::error::Error;
@@ -104,12 +106,18 @@ const KEY_TRACE_FLAGS: &str = "trace_flags";
 /// two-digit hexadecimal `trace_flags` string becomes `logging.googleapis.com/trace_sampled`.
 /// Trace and span IDs must be non-zero ASCII hex strings of 32 and 16 digits, respectively.
 ///
-/// [`Record::attributes`] and remaining [`Context`] entries are placed in the flattened
-/// top-level `jsonPayload` by default, or routed to `logging.googleapis.com/labels` as JSON strings
-/// when their keys are registered via [`GoogleCloudLoggingLayout::label_keys`]. Explicit
-/// [`Record::attributes`] override colliding [`Context`] entries. Avoid reusing special
-/// top-level keys (`severity`, `timestamp`, `message`, or `logging.googleapis.com/*`) for custom
-/// payload fields.
+/// [`GoogleCloudLoggingLayout::label_keys`] writes selected fields as strings under
+/// `logging.googleapis.com/labels`. Other fields appear at the top level.
+///
+/// # Field Precedence
+///
+/// Payload fields and labels each use the last value per key, with [`Record::attributes`] taking
+/// precedence over [`Context`]. Both groups are sorted by key. Metadata emitted by the layout
+/// overrides matching top-level fields. For example, a supplied `logging.googleapis.com/trace`
+/// passes through unless the layout generates a trace for this record.
+///
+/// Each nested object keeps the last occurrence of each key in its original position. This
+/// also applies to objects in arrays. Array elements keep their order and multiplicity.
 ///
 /// # Errors
 ///
@@ -213,6 +221,30 @@ fn value_to_cow_str(value: Value<'_>) -> Cow<'static, str> {
     }
 }
 
+fn payload_value(value: Value<'_>) -> ValueOwned {
+    match value.view() {
+        ValueView::List(values) => ValueOwned::list(values.iter().map(payload_value)),
+        ValueView::Map(fields) => {
+            // Scan from the end to skip shadowed values before copying them. Small
+            // objects can use the retained entries themselves for key lookup.
+            let mut entries: Vec<(KeyOwned, ValueOwned)> = Vec::with_capacity(fields.len());
+            let mut seen = (fields.len() > 16).then(|| HashSet::with_capacity(fields.len()));
+            for (key, value) in fields.iter().rev() {
+                let keep = match &mut seen {
+                    Some(keys) => keys.insert(key),
+                    None => !entries.iter().any(|(k, _)| k.as_str() == key.as_str()),
+                };
+                if keep {
+                    entries.push((key.to_owned(), payload_value(value)));
+                }
+            }
+            entries.reverse();
+            ValueOwned::map(entries)
+        }
+        _ => value.to_owned(),
+    }
+}
+
 fn valid_id(value: Value<'_>, digits: usize) -> Option<&str> {
     value.to_str().filter(|s| {
         s.len() == digits
@@ -301,13 +333,33 @@ impl Layout for GoogleCloudLoggingLayout {
             }
         }
 
+        let source_location = match (record.file(), record.line(), record.module_path()) {
+            (None, None, None) => None,
+            (file, line, function) => Some(SourceLocation {
+                file,
+                line,
+                function,
+            }),
+        };
+
         let mut labels = BTreeMap::new();
         let mut payload_fields = BTreeMap::new();
         let mut route = |key: Key, value: Value| {
             if self.label_keys.contains(key.as_str()) {
                 labels.insert(key.to_owned(), value_to_cow_str(value));
-            } else {
-                payload_fields.insert(key.to_owned(), value.to_owned());
+                return;
+            }
+            let conflict = match key.as_str() {
+                "severity" | "timestamp" => true,
+                "message" => record.message().is_some(),
+                "logging.googleapis.com/trace" => trace.is_some(),
+                "logging.googleapis.com/spanId" => span_id.is_some(),
+                "logging.googleapis.com/trace_sampled" => trace_sampled.is_some(),
+                "logging.googleapis.com/sourceLocation" => source_location.is_some(),
+                _ => false,
+            };
+            if !conflict {
+                payload_fields.insert(key.to_owned(), payload_value(value));
             }
         };
 
@@ -329,14 +381,10 @@ impl Layout for GoogleCloudLoggingLayout {
             route(key, value);
         }
 
-        let source_location = match (record.file(), record.line(), record.module_path()) {
-            (None, None, None) => None,
-            (file, line, function) => Some(SourceLocation {
-                file,
-                line,
-                function,
-            }),
-        };
+        // Only after routing do we know whether the layout will emit a labels object.
+        if !labels.is_empty() {
+            payload_fields.remove("logging.googleapis.com/labels");
+        }
 
         let record_line = RecordLine {
             extra_fields: payload_fields,

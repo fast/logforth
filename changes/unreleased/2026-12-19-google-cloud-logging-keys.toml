@@ -1,0 +1,5 @@
+changes = [
+  { category = "breaking", text = "`GoogleCloudLoggingLayout` now gives emitted metadata precedence over matching top-level payload fields. Rename conflicting fields or route them to labels with `label_keys`." },
+  { category = "breaking", text = "`GoogleCloudLoggingLayout` now keeps only the last occurrence of each key in nested payload objects, including objects in arrays." },
+]
+crates = ["logforth-layout-google-cloud-logging"]
