@@ -1,4 +1,5 @@
 changes = [
-  { category = "breaking", text = "Remove `Sync` and `Send` bounds from `kv::Value::{debug, display, lazy_owned}` and the `kv::LogValue` implementations for `ValueDebug`, `ValueDisplay`, and `ValueLazy` so `!Sync` and `!Send` values (such as `fmt::Arguments`, `Box<dyn Error>`, `Rc`, `RefCell`, and `LazyCell`) can be logged directly; `kv::Value` is now `!Send` and `!Sync`, so inside `Send` futures await expressions following a key-value field before the logging macro." },
+  { category = "breaking", text = "`kv::Value` is no longer `Send` or `Sync`. In a `Send` future, move `.await` out of macros with fields. For example, write `let status = fetch().await;` before `info!(logger, [\"route\" = route], \"status {status}\")`." },
+  { category = "improvement", text = "Allow `kv::debug` and `kv::display` fields to borrow values that lack `Sync`, and `kv::lazy` fields to capture values that lack `Send`. The corresponding `Value::{debug, display, lazy_owned}` constructors also drop their `Sync` bounds." },
 ]
 crates = ["logforth-core"]
