@@ -2,6 +2,7 @@
 # Browse with `cargo x changelog`; updated by `cargo x release prepare` (do not edit by hand).
 
 [logforth."0.34.0"]
+date = "2026-12-20"
 
 [logforth."0.34.0".deps]
 logforth-append-async = "0.8.0"
@@ -78,6 +79,7 @@ logforth-syslog = "0.1.1"
 changes = [
   { category = "fix", text = "Static messages now retain their static borrow across owned snapshots and delivery through `Async`." },
 ]
+date = "2026-12-20"
 deps = { logforth-core = "0.8.0" }
 
 [logforth-append-async."0.7.0"]
@@ -99,6 +101,7 @@ deps = { logforth-core = "0.6.0" }
 changes = [
   { category = "breaking", text = "`FastraceEvent` now skips context entries and attributes named `level` to reserve that key for severity. Rename conflicting application fields." },
 ]
+date = "2026-12-20"
 deps = { logforth-core = "0.8.0" }
 
 [logforth-append-fastrace."0.7.0"]
@@ -116,6 +119,7 @@ date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
 [logforth-append-file."0.8.0"]
+date = "2026-12-20"
 deps = { logforth-core = "0.8.0" }
 
 [logforth-append-file."0.7.0"]
@@ -137,6 +141,7 @@ deps = { logforth-core = "0.6.0" }
 changes = [
   { category = "breaking", text = "`Journald` now prefixes custom fields that match its metadata names after sanitization with `ESCAPED_`. Read those values under the prefixed names, such as `ESCAPED_MESSAGE` and `ESCAPED_CODE_FILE`." },
 ]
+date = "2026-12-20"
 deps = { logforth-core = "0.8.0" }
 
 [logforth-append-journald."0.7.0"]
@@ -154,6 +159,7 @@ date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
 [logforth-append-opentelemetry."0.8.0"]
+date = "2026-12-20"
 deps = { logforth-core = "0.8.0" }
 
 [logforth-append-opentelemetry."0.7.0"]
@@ -175,6 +181,7 @@ date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
 [logforth-append-syslog."0.8.0"]
+date = "2026-12-20"
 deps = { logforth-core = "0.8.0", logforth-syslog = "0.3.0" }
 
 [logforth-append-syslog."0.7.0"]
@@ -199,6 +206,7 @@ date = "2026-12-08"
 deps = { logforth-core = "0.6.0", logforth-syslog = "0.1.1" }
 
 [logforth-bridge-log."0.8.0"]
+date = "2026-12-20"
 deps = { logforth-core = "0.8.0" }
 
 [logforth-bridge-log."0.7.0"]
@@ -216,6 +224,7 @@ date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
 [logforth-context-fastrace."0.8.0"]
+date = "2026-12-20"
 deps = { logforth-core = "0.8.0" }
 
 [logforth-context-fastrace."0.7.0"]
@@ -251,6 +260,7 @@ changes = [
   { category = "performance", text = "Mark `Logger::level_mask` `#[inline]` so disabled-level checks and `Logger::noop()` callsites inline and fold away across crate boundaries without LTO." },
   { category = "fix", text = "Static messages now retain their static borrow across owned snapshots and delivery through `Async`." },
 ]
+date = "2026-12-20"
 
 [logforth-core."0.7.0"]
 changes = [
@@ -300,6 +310,7 @@ date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
 [logforth-filter-rustlog."0.8.0"]
+date = "2026-12-20"
 deps = { logforth-core = "0.8.0" }
 
 [logforth-filter-rustlog."0.7.0"]
@@ -320,6 +331,7 @@ changes = [
   { category = "performance", text = "Avoid cloning record payload keys and values when formatting with `GoogleCloudLoggingLayout`." },
   { category = "performance", text = "Speed up `GoogleCloudLoggingLayout` for records with a few distinct payload fields or labels." },
 ]
+date = "2026-12-20"
 deps = { logforth-core = "0.8.0" }
 
 [logforth-layout-google-cloud-logging."0.7.0"]
@@ -341,6 +353,7 @@ deps = { logforth-core = "0.6.0" }
 changes = [
   { category = "breaking", text = "`JsonLayout` now keeps only the last occurrence of each key in each JSON object, including nested objects. Use `JsonLayout::allow_duplicate_keys()` to restore the previous output." },
 ]
+date = "2026-12-20"
 deps = { logforth-core = "0.8.0" }
 
 [logforth-layout-json."0.7.0"]
@@ -358,6 +371,7 @@ date = "2026-12-08"
 deps = { logforth-core = "0.6.0" }
 
 [logforth-layout-logfmt."0.8.0"]
+date = "2026-12-20"
 deps = { logforth-core = "0.8.0", logforth-logfmt = "0.2.0" }
 
 [logforth-layout-logfmt."0.7.0"]
@@ -376,6 +390,7 @@ date = "2026-12-08"
 deps = { logforth-core = "0.6.0", logforth-logfmt = "0.1.0" }
 
 [logforth-layout-text."0.8.0"]
+date = "2026-12-20"
 deps = { logforth-core = "0.8.0" }
 
 [logforth-layout-text."0.7.0"]
