@@ -749,7 +749,7 @@ dependencies = [
 
 [[package]]
 name = "logforth"
-version = "0.33.0"
+version = "0.34.0"
 dependencies = [
  "log",
  "logforth-append-async",
@@ -770,14 +770,14 @@ dependencies = [
 
 [[package]]
 name = "logforth-append-async"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "logforth-core",
 ]
 
 [[package]]
 name = "logforth-append-fastrace"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "fastrace",
  "logforth-core",
@@ -785,7 +785,7 @@ dependencies = [
 
 [[package]]
 name = "logforth-append-file"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "jiff",
  "logforth-core",
@@ -795,7 +795,7 @@ dependencies = [
 
 [[package]]
 name = "logforth-append-journald"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "libc",
  "logforth-core",
@@ -803,7 +803,7 @@ dependencies = [
 
 [[package]]
 name = "logforth-append-opentelemetry"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "logforth-core",
  "logforth-layout-json",
@@ -814,7 +814,7 @@ dependencies = [
 
 [[package]]
 name = "logforth-append-syslog"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "jiff",
  "logforth-core",
@@ -823,7 +823,7 @@ dependencies = [
 
 [[package]]
 name = "logforth-bridge-log"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "log",
  "logforth-core",
@@ -831,7 +831,7 @@ dependencies = [
 
 [[package]]
 name = "logforth-context-fastrace"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "fastrace",
  "logforth-core",
@@ -839,21 +839,21 @@ dependencies = [
 
 [[package]]
 name = "logforth-core"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "logforth-filter-rustlog"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "logforth-core",
 ]
 
 [[package]]
 name = "logforth-layout-google-cloud-logging"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "jiff",
  "logforth-core",
@@ -863,7 +863,7 @@ dependencies = [
 
 [[package]]
 name = "logforth-layout-json"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "jiff",
  "logforth-core",
@@ -873,7 +873,7 @@ dependencies = [
 
 [[package]]
 name = "logforth-layout-logfmt"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "jiff",
  "logforth-core",
@@ -882,7 +882,7 @@ dependencies = [
 
 [[package]]
 name = "logforth-layout-text"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anstyle",
  "jiff",

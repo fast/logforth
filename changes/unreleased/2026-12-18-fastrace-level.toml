@@ -1,4 +1,0 @@
-changes = [
-  { category = "breaking", text = "`FastraceEvent` now skips context entries and attributes named `level` to reserve that key for severity. Rename conflicting application fields." },
-]
-crates = ["logforth-append-fastrace"]

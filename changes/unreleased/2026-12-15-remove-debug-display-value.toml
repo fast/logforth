@@ -1,4 +1,0 @@
-changes = [
-  { category = "breaking", text = "Remove `kv::DebugValue` and `kv::DisplayValue` in favor of `kv::ValueDebug<&dyn fmt::Debug>` and `kv::ValueDisplay<&dyn fmt::Display>`, updating `ValueView::{Debug, Display}` and `Value::{to_debug, to_display}` accordingly." },
-]
-crates = ["logforth-core"]

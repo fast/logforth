@@ -1,4 +1,0 @@
-changes = [
-  { category = "breaking", text = "`JsonLayout` now keeps only the last occurrence of each key in each JSON object, including nested objects. Use `JsonLayout::allow_duplicate_keys()` to restore the previous output." },
-]
-crates = ["logforth-layout-json"]

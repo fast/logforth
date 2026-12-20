@@ -1,6 +1,6 @@
 # Logforth Google Cloud Logging Layout
 
-`logforth-layout-google-cloud-logging` provides [`GoogleCloudLoggingLayout`](https://docs.rs/logforth-layout-google-cloud-logging/0.7.0/logforth_layout_google_cloud_logging/struct.GoogleCloudLoggingLayout.html), implementing `Layout` as single-line JSON objects tailored for [Google Cloud Structured Logging](https://cloud.google.com/logging/docs/structured-logging).
+`logforth-layout-google-cloud-logging` provides [`GoogleCloudLoggingLayout`](https://docs.rs/logforth-layout-google-cloud-logging/0.8.0/logforth_layout_google_cloud_logging/struct.GoogleCloudLoggingLayout.html), implementing `Layout` as single-line JSON objects tailored for [Google Cloud Structured Logging](https://cloud.google.com/logging/docs/structured-logging).
 
 Most applications can enable this crate through the [`logforth`](https://crates.io/crates/logforth) facade crate with the `layout-google-cloud-logging` feature. Depend on `logforth-layout-google-cloud-logging` directly when composing split `logforth-*` crates onto `logforth-core`.
 
@@ -64,8 +64,8 @@ Nested objects keep the last occurrence of each key in its original position. Th
 
 ## Documentation
 
-- [Rust API documentation](https://docs.rs/logforth-layout-google-cloud-logging/0.7.0/logforth_layout_google_cloud_logging/)
-- [Logforth facade crate](https://docs.rs/logforth/0.33.0/logforth/)
+- [Rust API documentation](https://docs.rs/logforth-layout-google-cloud-logging/0.8.0/logforth_layout_google_cloud_logging/)
+- [Logforth facade crate](https://docs.rs/logforth/0.34.0/logforth/)
 
 ## License
 

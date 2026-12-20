@@ -1,4 +1,0 @@
-changes = [
-  { category = "breaking", text = "Remove `Sync` and `Send` bounds from `kv::Value::{debug, display, lazy_owned}` and the `kv::LogValue` implementations for `ValueDebug`, `ValueDisplay`, and `ValueLazy` so `!Sync` and `!Send` values (such as `fmt::Arguments`, `Box<dyn Error>`, `Rc`, `RefCell`, and `LazyCell`) can be logged directly; `kv::Value` is now `!Send` and `!Sync`, so inside `Send` futures await expressions following a key-value field before the logging macro." },
-]
-crates = ["logforth-core"]

@@ -14,7 +14,7 @@
 
 [package]
 name = "logforth-layout-logfmt"
-version = "0.7.0"
+version = "0.8.0"
 
 description = "Logfmt layout for Logforth."
 documentation = "https://docs.rs/logforth-layout-logfmt"
