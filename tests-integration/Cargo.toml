@@ -35,6 +35,7 @@ logforth = { workspace = true, features = [
   "append-syslog",
   "bridge-log",
   "bridge-log-serde",
+  "context-baggage",
   "context-fastrace",
   "filter-rustlog",
   "layout-google-cloud-logging",

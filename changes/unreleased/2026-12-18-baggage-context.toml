@@ -1,0 +1,4 @@
+changes = [
+  { category = "feature", text = "Add `BaggageContext` to read selected string fields from the current request across synchronous and asynchronous scopes." },
+]
+crates = ["logforth-context-baggage"]

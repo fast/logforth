@@ -1,0 +1,4 @@
+changes = [
+  { category = "feature", text = "Add the `context-baggage` feature to expose `Baggage` and `BaggageContext` under `logforth::context::baggage`." },
+]
+crates = ["logforth"]

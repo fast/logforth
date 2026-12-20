@@ -98,6 +98,7 @@
 //! | `layout-logfmt`               | `layout::logfmt` (`LogfmtLayout`)                                                                      |
 //! | `layout-text`                 | `layout::text` (`TextLayout`, `color`)                                                                 |
 //! | `layout-google-cloud-logging` | `layout::google_cloud_logging` (`GoogleCloudLoggingLayout`)                                            |
+//! | `context-baggage`             | `context::baggage` (`BaggageContext`, `Baggage`)                                                       |
 //! | `context-fastrace`            | `context::fastrace` (`FastraceContext`)                                                                |
 //! | `filter-rustlog`              | `filter::rustlog` (`RustLogFilter`, `RustLogFilterBuilder`)                                            |
 //! | `bridge-log`                  | `bridge::log` (`LogBridge`)                                                                            |
@@ -152,6 +153,9 @@ pub mod bridge {
 
 /// Context sources for log records.
 pub mod context {
+    #[cfg(feature = "context-baggage")]
+    #[doc(inline)]
+    pub use logforth_context_baggage as baggage;
     #[cfg(feature = "context-fastrace")]
     #[doc(inline)]
     pub use logforth_context_fastrace as fastrace;

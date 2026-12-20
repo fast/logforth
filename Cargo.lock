@@ -76,6 +76,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
+name = "baggage"
+version = "0.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f3af7576d2e0e52b4ae02a708e9b5fe78e64e6a43dbcbf7f78693d947fc7f019"
+
+[[package]]
 name = "base64"
 version = "0.23.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -759,6 +765,7 @@ dependencies = [
  "logforth-append-opentelemetry",
  "logforth-append-syslog",
  "logforth-bridge-log",
+ "logforth-context-baggage",
  "logforth-context-fastrace",
  "logforth-core",
  "logforth-filter-rustlog",
@@ -826,6 +833,14 @@ name = "logforth-bridge-log"
 version = "0.7.0"
 dependencies = [
  "log",
+ "logforth-core",
+]
+
+[[package]]
+name = "logforth-context-baggage"
+version = "0.1.0"
+dependencies = [
+ "baggage",
  "logforth-core",
 ]
 
