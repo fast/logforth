@@ -56,7 +56,6 @@
 //! ```
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::HashSet;
 
@@ -317,17 +316,30 @@ struct SourceLocation<'a> {
     function: Option<&'a str>,
 }
 
+fn serialize_sorted_fields<S: serde::Serializer, K: Eq + Serialize, V: Serialize>(
+    fields: &[(K, V)],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_map(
+        fields
+            .chunk_by(|a, b| a.0 == b.0)
+            .filter_map(|group| group.last())
+            .map(|(key, value)| (key, value)),
+    )
+}
+
 #[derive(Serialize)]
 struct RecordLine<'a> {
-    #[serde(flatten)]
-    extra_fields: BTreeMap<Cow<'a, str>, PayloadValue<'a>>,
+    #[serde(flatten, serialize_with = "serialize_sorted_fields")]
+    extra_fields: Vec<(Cow<'a, str>, PayloadValue<'a>)>,
     severity: &'a str,
     timestamp: jiff::Timestamp,
     #[serde(skip_serializing_if = "Option::is_none")]
     message: Option<Message<'a>>,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     #[serde(rename = "logging.googleapis.com/labels")]
-    labels: BTreeMap<KeyOwned, Cow<'static, str>>,
+    #[serde(serialize_with = "serialize_sorted_fields")]
+    labels: Vec<(KeyOwned, Cow<'static, str>)>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(rename = "logging.googleapis.com/trace")]
     trace: Option<String>,
@@ -383,11 +395,11 @@ impl Layout for GoogleCloudLoggingLayout {
             }),
         };
 
-        let mut labels = BTreeMap::new();
-        let mut payload_fields = BTreeMap::new();
+        let mut labels = Vec::new();
+        let mut payload_fields = Vec::new();
         let mut route_to_payload = |key: Key, value: Value| {
             if self.label_keys.contains(key.as_str()) {
-                labels.insert(key.to_owned(), value_to_cow_str(value));
+                labels.push((key.to_owned(), value_to_cow_str(value)));
                 return false;
             }
             match key.as_str() {
@@ -411,21 +423,27 @@ impl Layout for GoogleCloudLoggingLayout {
                 };
             if !consumed && route_to_payload(key, value) {
                 // Context borrows end when the visitor returns.
-                payload_fields.insert(key.to_cow(), PayloadValue::Context(snapshot_value(value)));
+                payload_fields.push((key.to_cow(), PayloadValue::Context(snapshot_value(value))));
             }
             Ok(())
         })?;
 
-        for (key, value) in record.attributes() {
+        let attributes = record.attributes();
+        payload_fields.reserve_exact(attributes.len());
+        for (key, value) in attributes {
             if route_to_payload(key, value) {
-                payload_fields.insert(Cow::Borrowed(key.as_str()), PayloadValue::Attribute(value));
+                payload_fields.push((Cow::Borrowed(key.as_str()), PayloadValue::Attribute(value)));
             }
         }
 
         // Only after routing do we know whether the layout will emit a labels object.
         if !labels.is_empty() {
-            payload_fields.remove("logging.googleapis.com/labels");
+            payload_fields.retain(|(key, _)| key != "logging.googleapis.com/labels");
         }
+
+        // Stable sorting preserves precedence within each key so the last entry wins.
+        payload_fields.sort_by(|a, b| a.0.cmp(&b.0));
+        labels.sort_by(|a, b| a.0.cmp(&b.0));
 
         let record_line = RecordLine {
             extra_fields: payload_fields,
