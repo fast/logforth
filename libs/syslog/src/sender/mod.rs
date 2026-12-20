@@ -58,30 +58,30 @@ impl UdpSender {
     /// Returns a resolution error, the last socket error, or invalid input for an empty address
     /// list.
     pub fn connect(remote: impl ToSocketAddrs) -> io::Result<Self> {
-        let mut last_error = None;
-        for addr in remote.to_socket_addrs()? {
+        let candidates = remote.to_socket_addrs()?.map(|addr| {
             let local = if addr.is_ipv4() {
                 SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0))
             } else {
                 SocketAddr::from((Ipv6Addr::UNSPECIFIED, 0))
             };
-            match Self::bind_connect(local, addr) {
-                Ok(sender) => return Ok(sender),
-                Err(err) => last_error = Some(err),
-            }
-        }
-        Err(last_error.unwrap_or_else(no_addresses))
+            (local, addr)
+        });
+        Self::connect_first(candidates)
     }
 
-    /// Binds to a local address and connects to a remote receiver.
+    /// Tries each local address in order until a socket binds and connects to a remote address.
     ///
     /// # Errors
     ///
-    /// Returns the resolution, bind, or connect error.
+    /// Returns a resolution error, the last socket error, or invalid input for an empty address
+    /// list.
     pub fn bind_connect(local: impl ToSocketAddrs, remote: impl ToSocketAddrs) -> io::Result<Self> {
-        let socket = UdpSocket::bind(local)?;
-        socket.connect(remote)?;
-        Ok(Self::from_socket(socket))
+        let locals = local.to_socket_addrs()?;
+        let remotes: Vec<_> = remote.to_socket_addrs()?.collect();
+        if remotes.is_empty() {
+            return Err(no_addresses());
+        }
+        Self::connect_first(locals.map(|addr| (addr, remotes.as_slice())))
     }
 
     /// Connects an IPv4 broadcast socket to the given destination port.
@@ -108,6 +108,23 @@ impl UdpSender {
     /// Returns the socket error or a write-zero error for a short send.
     pub fn send(&self, message: &[u8]) -> io::Result<()> {
         check_datagram(self.socket.send(message)?, message.len())
+    }
+
+    fn connect_first<A: ToSocketAddrs>(
+        candidates: impl Iterator<Item = (SocketAddr, A)>,
+    ) -> io::Result<Self> {
+        let mut last_error = None;
+        for (local, remote) in candidates {
+            let result = UdpSocket::bind(local).and_then(|socket| {
+                socket.connect(remote)?;
+                Ok(Self::from_socket(socket))
+            });
+            match result {
+                Ok(sender) => return Ok(sender),
+                Err(err) => last_error = Some(err),
+            }
+        }
+        Err(last_error.unwrap_or_else(no_addresses))
     }
 }
 

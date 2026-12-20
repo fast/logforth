@@ -1,0 +1,4 @@
+changes = [
+  { category = "fix", text = "`UdpSender::bind_connect` now tries the next local address when a bound socket cannot connect to any of the remote addresses." },
+]
+crates = ["logforth-syslog"]
