@@ -16,6 +16,7 @@ use std::io;
 use std::io::BufRead;
 use std::io::BufReader;
 use std::io::Read;
+use std::net::SocketAddr;
 use std::net::TcpListener;
 use std::net::UdpSocket;
 use std::sync::mpsc;
@@ -124,6 +125,19 @@ fn syslog_udp_formats_rfc3164_and_rfc5424_across_severity_bands() {
         let msg = recv_udp(&socket);
         assert_eq!(msg, format!("{prefix}1970-01-01T00:00:00.123456Z{suffix}"));
     }
+}
+
+#[test]
+fn syslog_udp_bind_retries_local_addresses_after_connect_fails() {
+    let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
+    receiver.set_read_timeout(TIMEOUT).unwrap();
+    let local: [SocketAddr; 2] = ["[::1]:0".parse().unwrap(), "127.0.0.1:0".parse().unwrap()];
+    let appender = SocketSyslogBuilder::udp_bind(&local[..], receiver.local_addr().unwrap())
+        .unwrap()
+        .build();
+    let logger = LoggerBuilder::new().append(appender).build();
+    logforth::info!(logger, "connected");
+    assert!(recv_udp(&receiver).ends_with(" connected"));
 }
 
 #[test]
