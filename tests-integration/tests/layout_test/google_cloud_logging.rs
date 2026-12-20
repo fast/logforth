@@ -12,12 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::cell::Cell;
 use std::time::Duration;
 use std::time::SystemTime;
 
 use logforth::context::Context;
 use logforth::context::ContextFields;
+use logforth::kv;
 use logforth::kv::Key;
+use logforth::kv::LogValue;
 use logforth::kv::Value;
 use logforth::layout::Layout;
 use logforth::layout::google_cloud_logging::GoogleCloudLoggingLayout;
@@ -180,7 +183,12 @@ fn gcl_layout_gives_emitted_metadata_precedence_over_matching_payload_keys() {
 }
 
 #[test]
-fn gcl_layout_keeps_the_last_occurrence_in_each_nested_object() {
+fn gcl_layout_keeps_the_last_occurrence_without_reading_shadowed_attributes() {
+    let evaluated = Cell::new(false);
+    let shadowed = kv::lazy(|| {
+        evaluated.set(true);
+        0_u64
+    });
     let nested = [
         (Key::new("id"), Value::u64(1)),
         (Key::new("severity"), Value::u64(2)),
@@ -189,6 +197,7 @@ fn gcl_layout_keeps_the_last_occurrence_in_each_nested_object() {
     let items = [Value::map(&nested), Value::map(&nested)];
     let ctx = ContextFields::new([("items", Value::list(&items).to_owned())]);
     let fields = [
+        (Key::new("data"), shadowed.log_value()),
         (Key::new("severity"), Value::static_str("payload")),
         (Key::new("data"), Value::map(&nested)),
     ];
@@ -203,6 +212,7 @@ fn gcl_layout_keeps_the_last_occurrence_in_each_nested_object() {
             r#""severity":"INFO","timestamp":"1970-01-01T00:00:00Z"}"#,
         ),
     );
+    assert!(!evaluated.get());
 }
 
 #[test]

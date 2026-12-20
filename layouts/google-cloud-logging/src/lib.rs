@@ -58,19 +58,18 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
-use std::collections::HashSet;
 
 use logforth_core::context::Context;
 use logforth_core::error::Error;
 use logforth_core::kv::Key;
 use logforth_core::kv::KeyOwned;
 use logforth_core::kv::Value;
-use logforth_core::kv::ValueOwned;
 use logforth_core::kv::ValueView;
 use logforth_core::layout::Layout;
 use logforth_core::record::Level;
 use logforth_core::record::Message;
 use logforth_core::record::Record;
+use logforth_layout_json::JsonValue;
 use serde::Serialize;
 
 // Keep synchronized with "Appendix: Key-Value Naming Conventions" in DESIGN.md.
@@ -221,30 +220,6 @@ fn value_to_cow_str(value: Value<'_>) -> Cow<'static, str> {
     }
 }
 
-fn payload_value(value: Value<'_>) -> ValueOwned {
-    match value.view() {
-        ValueView::List(values) => ValueOwned::list(values.iter().map(payload_value)),
-        ValueView::Map(fields) => {
-            // Scan from the end to skip shadowed values before copying them. Small
-            // objects can use the retained entries themselves for key lookup.
-            let mut entries: Vec<(KeyOwned, ValueOwned)> = Vec::with_capacity(fields.len());
-            let mut seen = (fields.len() > 16).then(|| HashSet::with_capacity(fields.len()));
-            for (key, value) in fields.iter().rev() {
-                let keep = match &mut seen {
-                    Some(keys) => keys.insert(key),
-                    None => !entries.iter().any(|(k, _)| k.as_str() == key.as_str()),
-                };
-                if keep {
-                    entries.push((key.to_owned(), payload_value(value)));
-                }
-            }
-            entries.reverse();
-            ValueOwned::map(entries)
-        }
-        _ => value.to_owned(),
-    }
-}
-
 fn valid_id(value: Value<'_>, digits: usize) -> Option<&str> {
     value.to_str().filter(|s| {
         s.len() == digits
@@ -279,7 +254,7 @@ struct SourceLocation<'a> {
 #[derive(Serialize)]
 struct RecordLine<'a> {
     #[serde(flatten)]
-    extra_fields: BTreeMap<KeyOwned, ValueOwned>,
+    extra_fields: BTreeMap<Cow<'a, str>, JsonValue<'a>>,
     severity: &'a str,
     timestamp: jiff::Timestamp,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -344,22 +319,19 @@ impl Layout for GoogleCloudLoggingLayout {
 
         let mut labels = BTreeMap::new();
         let mut payload_fields = BTreeMap::new();
-        let mut route = |key: Key, value: Value| {
+        let mut route_to_payload = |key: Key, value: Value| {
             if self.label_keys.contains(key.as_str()) {
                 labels.insert(key.to_owned(), value_to_cow_str(value));
-                return;
+                return false;
             }
-            let conflict = match key.as_str() {
-                "severity" | "timestamp" => true,
-                "message" => record.message().is_some(),
-                "logging.googleapis.com/trace" => trace.is_some(),
-                "logging.googleapis.com/spanId" => span_id.is_some(),
-                "logging.googleapis.com/trace_sampled" => trace_sampled.is_some(),
-                "logging.googleapis.com/sourceLocation" => source_location.is_some(),
-                _ => false,
-            };
-            if !conflict {
-                payload_fields.insert(key.to_owned(), payload_value(value));
+            match key.as_str() {
+                "severity" | "timestamp" => false,
+                "message" => record.message().is_none(),
+                "logging.googleapis.com/trace" => trace.is_none(),
+                "logging.googleapis.com/spanId" => span_id.is_none(),
+                "logging.googleapis.com/trace_sampled" => trace_sampled.is_none(),
+                "logging.googleapis.com/sourceLocation" => source_location.is_none(),
+                _ => true,
             }
         };
 
@@ -371,14 +343,17 @@ impl Layout for GoogleCloudLoggingLayout {
                     KEY_TRACE_FLAGS => trace_sampled.is_some(),
                     _ => false,
                 };
-            if !consumed {
-                route(key, value);
+            if !consumed && route_to_payload(key, value) {
+                // Context borrows end when the visitor returns.
+                payload_fields.insert(key.to_cow(), JsonValue::snapshot(value));
             }
             Ok(())
         })?;
 
         for (key, value) in record.attributes() {
-            route(key, value);
+            if route_to_payload(key, value) {
+                payload_fields.insert(Cow::Borrowed(key.as_str()), JsonValue::new(value));
+            }
         }
 
         // Only after routing do we know whether the layout will emit a labels object.

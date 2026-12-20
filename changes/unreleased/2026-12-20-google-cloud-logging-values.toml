@@ -1,0 +1,4 @@
+changes = [
+  { category = "performance", text = "Avoid cloning record payload keys and values when formatting with `GoogleCloudLoggingLayout`." },
+]
+crates = ["logforth-layout-google-cloud-logging"]

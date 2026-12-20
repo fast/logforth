@@ -857,6 +857,7 @@ version = "0.7.0"
 dependencies = [
  "jiff",
  "logforth-core",
+ "logforth-layout-json",
  "serde",
  "serde_json",
 ]

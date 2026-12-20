@@ -43,6 +43,8 @@ Each object keeps the last occurrence of each key in input order. For example, `
 
 Use `JsonLayout::new().allow_duplicate_keys()` to emit all occurrences in order. Check your reader before enabling this option. Readers can disagree on which value to keep or reject the object.
 
+Custom layouts can use `JsonValue::new(value)` to serialize a borrowed value with the default key handling. Use `JsonValue::snapshot(value)` to capture a temporary value inside a context visitor for later serialization.
+
 | Method                   | Effect                                                                              |
 | :----------------------- | :---------------------------------------------------------------------------------- |
 | `precision(p)`           | Sets fractional-second digits (`0`..=`9`, default: `6` for microseconds).           |

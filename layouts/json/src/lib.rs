@@ -30,7 +30,8 @@
 //! - `context`: structured [`Context`] entries (omitted when empty).
 //!
 //! By default each object keeps the last occurrence of each key. Use
-//! [`JsonLayout::allow_duplicate_keys`] to emit every occurrence.
+//! [`JsonLayout::allow_duplicate_keys`] to emit every occurrence. Custom layouts can use
+//! [`JsonValue`] to apply the default rule to individual values.
 //!
 //! [`jiff`] is re-exported at the crate root so callers can configure [`TimeZone`] without adding a
 //! separate dependency.
@@ -61,14 +62,15 @@ use jiff::fmt::temporal::DateTimePrinter;
 use jiff::tz::TimeZone;
 use logforth_core::context::Context;
 use logforth_core::error::Error;
+use logforth_core::kv::Fields;
 use logforth_core::kv::Key;
 use logforth_core::kv::Value;
+use logforth_core::kv::ValueOwned;
 use logforth_core::kv::ValueView;
 use logforth_core::layout::Layout;
 use logforth_core::record::Message;
 use logforth_core::record::Record;
 use serde::Serialize;
-use serde::ser::SerializeMap;
 
 /// A [`Layout`] that formats log records as single-line JSON objects.
 ///
@@ -195,9 +197,73 @@ impl JsonLayout {
     }
 
     fn value<'a>(&self, value: Value<'a>) -> JsonValue<'a> {
-        JsonValue {
-            value,
-            allow_duplicate_keys: self.allow_duplicate_keys,
+        if self.allow_duplicate_keys {
+            JsonValue(JsonValueState::PreserveDuplicates(value))
+        } else {
+            JsonValue::new(value)
+        }
+    }
+}
+
+/// A Serde adapter that applies [`JsonLayout`]'s default key handling to a [`Value`].
+///
+/// Each object keeps the last occurrence of each key in its original position, including
+/// objects in arrays. Array elements keep their order and multiplicity.
+///
+/// # Examples
+///
+/// ```
+/// use logforth_core::kv::Key;
+/// use logforth_core::kv::Value;
+/// use logforth_layout_json::JsonValue;
+///
+/// let fields = [
+///     (Key::new("x"), Value::u64(1)),
+///     (Key::new("y"), Value::u64(2)),
+///     (Key::new("x"), Value::u64(3)),
+/// ];
+/// let value = JsonValue::new(Value::map(&fields));
+/// assert_eq!(serde_json::to_string(&value)?, r#"{"y":2,"x":3}"#);
+/// # Ok::<(), serde_json::Error>(())
+/// ```
+#[derive(Debug)]
+pub struct JsonValue<'a>(JsonValueState<'a>);
+
+#[derive(Debug)]
+enum JsonValueState<'a> {
+    Borrowed(Value<'a>),
+    Owned(ValueOwned),
+    PreserveDuplicates(Value<'a>),
+}
+
+impl<'a> JsonValue<'a> {
+    /// Borrows a value for serialization, leaving lazy fields unevaluated until needed.
+    pub const fn new(value: Value<'a>) -> Self {
+        Self(JsonValueState::Borrowed(value))
+    }
+}
+
+impl JsonValue<'static> {
+    /// Captures a value inside a [`Context`] visitor or another short-lived borrow.
+    /// Shadowed fields are skipped without evaluating their values.
+    pub fn snapshot(value: Value<'_>) -> Self {
+        Self(JsonValueState::Owned(snapshot_value(value)))
+    }
+}
+
+impl Serialize for JsonValue<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let value = match &self.0 {
+            JsonValueState::Borrowed(value) => value,
+            JsonValueState::Owned(value) => return value.serialize(serializer),
+            JsonValueState::PreserveDuplicates(value) => return value.serialize(serializer),
+        };
+        match value.view() {
+            ValueView::List(list) => serializer.collect_seq(list.iter().map(JsonValue::new)),
+            ValueView::Map(fields) => serializer.collect_map(
+                unique_fields(fields).map(|(key, value)| (key, JsonValue::new(value))),
+            ),
+            other => other.serialize(serializer),
         }
     }
 }
@@ -270,32 +336,26 @@ fn shadowed_indices<'a>(
     indices
 }
 
-struct JsonValue<'a> {
-    value: Value<'a>,
-    allow_duplicate_keys: bool,
+fn unique_fields<'a>(fields: Fields<'a>) -> impl Iterator<Item = (Key<'a>, Value<'a>)> {
+    let skip = shadowed_indices(fields.iter().map(|(key, _)| key.as_str().as_bytes()));
+    let mut skip = skip.into_iter().peekable();
+    fields
+        .iter()
+        .enumerate()
+        .filter_map(move |(i, entry)| skip.next_if_eq(&i).is_none().then_some(entry))
 }
 
-impl Serialize for JsonValue<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        if self.allow_duplicate_keys {
-            return self.value.serialize(serializer);
-        }
-        let nested = |value| JsonValue { value, ..*self };
-        match self.value.view() {
-            ValueView::List(list) => serializer.collect_seq(list.iter().map(nested)),
-            ValueView::Map(fields) => {
-                let skip = shadowed_indices(fields.iter().map(|(key, _)| key.as_str().as_bytes()));
-                let mut map = serializer.serialize_map(Some(fields.len() - skip.len()))?;
-                let mut skip = skip.into_iter().peekable();
-                for (i, (key, value)) in fields.iter().enumerate() {
-                    if skip.next_if_eq(&i).is_none() {
-                        map.serialize_entry(&key, &nested(value))?;
-                    }
-                }
-                map.end()
+fn snapshot_value(value: Value<'_>) -> ValueOwned {
+    match value.view() {
+        ValueView::List(list) => ValueOwned::list(list.iter().map(snapshot_value)),
+        ValueView::Map(fields) => {
+            let mut entries = Vec::with_capacity(fields.len());
+            for (key, value) in unique_fields(fields) {
+                entries.push((key.to_owned(), snapshot_value(value)));
             }
-            other => other.serialize(serializer),
+            ValueOwned::map(entries)
         }
+        _ => value.to_owned(),
     }
 }
 
