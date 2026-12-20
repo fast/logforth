@@ -1,4 +1,0 @@
-changes = [
-  { category = "feature", text = "Add `JsonValue` to apply the default key handling of `JsonLayout` to individual values in custom layouts." },
-]
-crates = ["logforth-layout-json"]

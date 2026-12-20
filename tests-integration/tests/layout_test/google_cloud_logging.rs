@@ -196,10 +196,12 @@ fn gcl_layout_keeps_the_last_occurrence_without_reading_shadowed_attributes() {
     ];
     let items = [Value::map(&nested), Value::map(&nested)];
     let ctx = ContextFields::new([("items", Value::list(&items).to_owned())]);
+    let mut data = vec![(Key::new("id"), shadowed.log_value()); 20];
+    data.extend(nested);
     let fields = [
         (Key::new("data"), shadowed.log_value()),
         (Key::new("severity"), Value::static_str("payload")),
-        (Key::new("data"), Value::map(&nested)),
+        (Key::new("data"), Value::map(&data)),
     ];
     let record = RecordBuilder::new(SystemTime::UNIX_EPOCH)
         .attributes(&fields)

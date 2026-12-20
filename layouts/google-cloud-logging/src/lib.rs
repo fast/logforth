@@ -58,18 +58,20 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::collections::HashSet;
 
 use logforth_core::context::Context;
 use logforth_core::error::Error;
+use logforth_core::kv::Fields;
 use logforth_core::kv::Key;
 use logforth_core::kv::KeyOwned;
 use logforth_core::kv::Value;
+use logforth_core::kv::ValueOwned;
 use logforth_core::kv::ValueView;
 use logforth_core::layout::Layout;
 use logforth_core::record::Level;
 use logforth_core::record::Message;
 use logforth_core::record::Record;
-use logforth_layout_json::JsonValue;
 use serde::Serialize;
 
 // Keep synchronized with "Appendix: Key-Value Naming Conventions" in DESIGN.md.
@@ -220,6 +222,70 @@ fn value_to_cow_str(value: Value<'_>) -> Cow<'static, str> {
     }
 }
 
+enum PayloadValue<'a> {
+    Attribute(Value<'a>),
+    Context(ValueOwned),
+}
+
+impl Serialize for PayloadValue<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let value = match self {
+            Self::Context(value) => return value.serialize(serializer),
+            Self::Attribute(value) => value,
+        };
+        match value.view() {
+            ValueView::List(list) => serializer.collect_seq(list.iter().map(Self::Attribute)),
+            ValueView::Map(fields) => serializer.collect_map(
+                unique_fields(fields).map(|(key, value)| (key, Self::Attribute(value))),
+            ),
+            other => other.serialize(serializer),
+        }
+    }
+}
+
+fn snapshot_value(value: Value<'_>) -> ValueOwned {
+    match value.view() {
+        ValueView::List(list) => ValueOwned::list(list.iter().map(snapshot_value)),
+        ValueView::Map(fields) => {
+            let mut entries = Vec::with_capacity(fields.len());
+            for (key, value) in unique_fields(fields) {
+                entries.push((key.to_owned(), snapshot_value(value)));
+            }
+            ValueOwned::map(entries)
+        }
+        _ => value.to_owned(),
+    }
+}
+
+// Small objects can look ahead without allocating. For larger objects, a reverse
+// pass finds the shadowed positions without evaluating their values.
+fn unique_fields<'a>(fields: Fields<'a>) -> impl Iterator<Item = (Key<'a>, Value<'a>)> {
+    let mut entries = fields.iter().enumerate();
+    let mut shadowed = (fields.len() > 16).then(|| {
+        let mut seen = HashSet::with_capacity(fields.len());
+        let mut indices = Vec::new();
+        for (i, (key, _)) in entries.clone().rev() {
+            if !seen.insert(key.as_str()) {
+                indices.push(i);
+            }
+        }
+        indices.into_iter().rev().peekable()
+    });
+
+    std::iter::from_fn(move || {
+        while let Some((i, (key, value))) = entries.next() {
+            let skip = match &mut shadowed {
+                Some(indices) => indices.next_if_eq(&i).is_some(),
+                None => entries.clone().any(|(_, (other, _))| other == key),
+            };
+            if !skip {
+                return Some((key, value));
+            }
+        }
+        None
+    })
+}
+
 fn valid_id(value: Value<'_>, digits: usize) -> Option<&str> {
     value.to_str().filter(|s| {
         s.len() == digits
@@ -254,7 +320,7 @@ struct SourceLocation<'a> {
 #[derive(Serialize)]
 struct RecordLine<'a> {
     #[serde(flatten)]
-    extra_fields: BTreeMap<Cow<'a, str>, JsonValue<'a>>,
+    extra_fields: BTreeMap<Cow<'a, str>, PayloadValue<'a>>,
     severity: &'a str,
     timestamp: jiff::Timestamp,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -345,14 +411,14 @@ impl Layout for GoogleCloudLoggingLayout {
                 };
             if !consumed && route_to_payload(key, value) {
                 // Context borrows end when the visitor returns.
-                payload_fields.insert(key.to_cow(), JsonValue::snapshot(value));
+                payload_fields.insert(key.to_cow(), PayloadValue::Context(snapshot_value(value)));
             }
             Ok(())
         })?;
 
         for (key, value) in record.attributes() {
             if route_to_payload(key, value) {
-                payload_fields.insert(Cow::Borrowed(key.as_str()), JsonValue::new(value));
+                payload_fields.insert(Cow::Borrowed(key.as_str()), PayloadValue::Attribute(value));
             }
         }
 
