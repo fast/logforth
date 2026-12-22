@@ -194,9 +194,11 @@ fn nested_values_escape_text_and_bytes_consistently_across_snapshots() {
         (Key::new("display"), Value::display(&text)),
         (Key::new("debug"), Value::debug(&text)),
     ];
-    let items = [Value::none(), Value::bytes(b"\x00\nA"), Value::map(&fields)];
+    let bytes = Value::bytes(b"\0\nA'\"\\\x7f\xff");
+    let items = [Value::none(), bytes, Value::map(&fields)];
     let list = Value::list(&items);
-    let expected = r#"[<none>, b"\0\nA", {"display": "λ\"s\n", "debug": "\"λ\\\"s\\n\""}]"#;
+    let expected =
+        r#"[<none>, b"\0\nA'\"\\\x7f\xff", {"display": "λ\"s\n", "debug": "\"λ\\\"s\\n\""}]"#;
     assert_eq!(list.to_string(), expected);
     assert_eq!(list.to_owned().as_value().to_string(), expected);
 }
