@@ -225,8 +225,12 @@ fn duplicate_keys_preserve_insertion_order_and_resolve_get_with_last_entry_wins(
     let record = RecordBuilder::now().attributes(&outer_entries).build();
 
     let snapshot = record.to_owned();
-    for event in [&record, &snapshot.as_record()] {
-        let fields = event.attributes();
+    let captured = ValueOwned::try_from_serde(&record.attributes()).unwrap();
+    for fields in [
+        record.attributes(),
+        snapshot.as_record().attributes(),
+        captured.as_value().to_map().unwrap(),
+    ] {
         assert_eq!(fields.iter().next().unwrap().1.to_str(), Some("shadowed"));
         let nested = fields.get("dup").unwrap().to_map().unwrap();
         let pairs: Vec<_> = nested
