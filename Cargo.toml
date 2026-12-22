@@ -67,6 +67,7 @@ log = { version = "0.4.35", default-features = false }
 opentelemetry = { version = "0.33.1", default-features = false }
 opentelemetry-otlp = { version = "0.33.1", default-features = false }
 opentelemetry_sdk = { version = "0.33.1", default-features = false }
+rustix = { version = "1.1.6" }
 semver = { version = "1.0.28", features = ["serde"] }
 serde = { version = "1.0.230" }
 serde_json = { version = "1.0.157" }

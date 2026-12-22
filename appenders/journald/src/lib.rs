@@ -63,16 +63,8 @@ use logforth_core::kv::Value;
 use logforth_core::record::Level;
 use logforth_core::record::Record;
 
-use crate::field::FieldName;
-use crate::field::put_field_bytes;
-use crate::field::put_field_length_encoded;
-
 mod field;
 #[cfg(target_os = "linux")]
-#[expect(
-    unsafe_code,
-    reason = "journald large-payload transport requires libc memfd and sendmsg FFI"
-)]
 mod memfd;
 
 const DEFAULT_JOURNALD_PATH: &str = "/run/systemd/journal/socket";
@@ -240,11 +232,7 @@ impl Journald {
     ///
     /// `value` may contain arbitrary bytes, including newlines.
     pub fn with_extra_field<K: AsRef<str>, V: AsRef<[u8]>>(mut self, name: K, value: V) -> Self {
-        put_field_bytes(
-            &mut self.extra_fields,
-            FieldName::WriteEscaped(name.as_ref()),
-            value.as_ref(),
-        );
+        field::extra(&mut self.extra_fields, name.as_ref(), value.as_ref());
         self
     }
 
@@ -258,11 +246,7 @@ impl Journald {
         V: AsRef<[u8]>,
     {
         for (name, value) in extra_fields {
-            put_field_bytes(
-                &mut self.extra_fields,
-                FieldName::WriteEscaped(name.as_ref()),
-                value.as_ref(),
-            );
+            field::extra(&mut self.extra_fields, name.as_ref(), value.as_ref());
         }
         self
     }
@@ -332,49 +316,35 @@ impl Append for Journald {
     fn append(&self, record: &Record, ctx: &dyn Context) -> Result<(), Error> {
         let mut buffer = Vec::with_capacity(INITIAL_BUFFER_CAPACITY + self.extra_fields.len());
 
-        put_field_bytes(
-            &mut buffer,
-            FieldName::WellFormed("PRIORITY"),
-            level_to_priority(record.level()),
-        );
+        field::metadata(&mut buffer, b"PRIORITY", level_to_priority(record.level()));
         if let Some(message) = record.message() {
-            put_field_length_encoded(&mut buffer, FieldName::WellFormed("MESSAGE"), message);
+            field::message(&mut buffer, message);
         }
 
         writeln!(&mut buffer, "SYSLOG_PID={}", std::process::id()).unwrap();
         if !self.syslog_identifier.is_empty() {
-            put_field_bytes(
+            field::metadata(
                 &mut buffer,
-                FieldName::WellFormed("SYSLOG_IDENTIFIER"),
+                b"SYSLOG_IDENTIFIER",
                 self.syslog_identifier.as_bytes(),
             );
         }
         if let Some(file) = record.file() {
-            put_field_bytes(
-                &mut buffer,
-                FieldName::WellFormed("CODE_FILE"),
-                file.as_bytes(),
-            );
+            field::metadata(&mut buffer, b"CODE_FILE", file.as_bytes());
         }
         if let Some(module) = record.module_path() {
-            put_field_bytes(
-                &mut buffer,
-                FieldName::WellFormed("CODE_MODULE"),
-                module.as_bytes(),
-            );
+            field::metadata(&mut buffer, b"CODE_MODULE", module.as_bytes());
         }
         if let Some(line) = record.line() {
             writeln!(&mut buffer, "CODE_LINE={line}").unwrap();
         }
 
-        record.attributes().visit(&mut |key: Key, value: Value| {
-            put_field_length_encoded(&mut buffer, FieldName::WriteEscaped(key.as_str()), value);
+        let mut attribute = |key: Key, value: Value| {
+            field::attribute(&mut buffer, key, value);
             Ok(())
-        })?;
-        ctx.visit(&mut |key: Key, value: Value| {
-            put_field_length_encoded(&mut buffer, FieldName::WriteEscaped(key.as_str()), value);
-            Ok(())
-        })?;
+        };
+        record.attributes().visit(&mut attribute)?;
+        ctx.visit(&mut attribute)?;
 
         buffer.extend_from_slice(&self.extra_fields);
         self.send_payload(&buffer)

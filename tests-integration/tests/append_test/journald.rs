@@ -194,7 +194,7 @@ fn journald_maps_severity_bands_and_encodes_envelope_and_multiline_messages() {
                 .file_static("src/engine.rs")
                 .module_path_static("app::engine")
                 .line(Some(128))
-                .message(Message::from_args(format_args!("boom {code}")))
+                .message(Message::from_args(format_args!("boom\nλ = {code}")))
                 .build(),
             &(),
         )
@@ -211,7 +211,7 @@ fn journald_maps_severity_bands_and_encodes_envelope_and_multiline_messages() {
     assert_eq!(find_field(&located_fields, "CODE_LINE"), Some(&b"128"[..]));
     assert_eq!(
         find_field(&located_fields, "MESSAGE"),
-        Some(&b"boom 42"[..])
+        Some("boom\nλ = 42".as_bytes())
     );
 
     for (level, expected_priority) in [
