@@ -805,7 +805,6 @@ version = "0.8.0"
 dependencies = [
  "libc",
  "logforth-core",
- "rustix",
 ]
 
 [[package]]

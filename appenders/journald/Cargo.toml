@@ -35,8 +35,5 @@ rustdoc-args = ["--cfg", "docsrs"]
 libc = { workspace = true }
 logforth-core = { workspace = true }
 
-[target.'cfg(target_os = "linux")'.dependencies]
-rustix = { workspace = true, features = ["fs", "net"] }
-
 [lints]
 workspace = true

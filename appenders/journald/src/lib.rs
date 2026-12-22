@@ -65,6 +65,10 @@ use logforth_core::record::Record;
 
 mod field;
 #[cfg(target_os = "linux")]
+#[expect(
+    unsafe_code,
+    reason = "sending sealed journal entries requires Linux memfd and sendmsg calls"
+)]
 mod memfd;
 
 const DEFAULT_JOURNALD_PATH: &str = "/run/systemd/journal/socket";
