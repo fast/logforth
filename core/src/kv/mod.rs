@@ -1443,30 +1443,16 @@ impl fmt::Display for ValueView<'_> {
             ValueView::None => write!(f, "<none>"),
             ValueView::Str(v) => v.fmt(f),
             ValueView::Bytes(v) => {
-                // this follows what `bytes` does:
-                // https://github.com/tokio-rs/bytes/blob/2256e6dc/src/fmt/debug.rs
-                write!(f, "b\"")?;
-                for &b in v.iter() {
-                    // https://doc.rust-lang.org/reference/tokens.html#byte-escapes
-                    if b == b'\n' {
-                        write!(f, "\\n")?;
-                    } else if b == b'\r' {
-                        write!(f, "\\r")?;
-                    } else if b == b'\t' {
-                        write!(f, "\\t")?;
-                    } else if b == b'\\' || b == b'"' {
-                        write!(f, "\\{}", b as char)?;
-                    } else if b == b'\0' {
-                        write!(f, "\\0")?;
-                    // ASCII printable
-                    } else if (0x20..0x7f).contains(&b) {
-                        write!(f, "{}", b as char)?;
-                    } else {
-                        write!(f, "\\x{:02x}", b)?;
+                f.write_str("b\"")?;
+                for &byte in *v {
+                    // Byte strings use a short NUL escape and leave single quotes unescaped.
+                    match byte {
+                        0 => f.write_str(r"\0")?,
+                        b'\'' => f.write_char('\'')?,
+                        _ => std::ascii::escape_default(byte).fmt(f)?,
                     }
                 }
-                write!(f, "\"")?;
-                Ok(())
+                f.write_char('"')
             }
             ValueView::Bool(v) => v.fmt(f),
             ValueView::I64(v) => v.fmt(f),
