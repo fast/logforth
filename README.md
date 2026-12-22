@@ -225,9 +225,7 @@ Runnable end-to-end scenarios live in the [`examples`](examples) workspace crate
 
 ## Minimum Rust version policy
 
-This crate is built against the latest stable release, and its minimum supported rustc version is 1.91.0.
-
-The policy is that the minimum Rust version required to use this crate can be increased in minor version updates. For example, if Logforth 1.0 requires Rust 1.91.0, then Logforth 1.0.z for all values of z will also require Rust 1.91.0 or newer. However, Logforth 1.y for y > 0 may require a newer minimum version of Rust.
+Logforth requires Rust 1.91.0 or later. CI tests the workspace on both Rust 1.91.0 and the latest stable toolchain. Patch releases keep the same minimum Rust version. Minor releases may raise it.
 
 ## License and Origin
 
