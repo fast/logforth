@@ -585,12 +585,16 @@ impl LevelMask {
         self.union(Self::from_level(level))
     }
 
-    pub(crate) const fn from_bits(bits: u32) -> Self {
-        Self(bits & Self::ALL.0)
+    pub(crate) const fn below(level: Level) -> Self {
+        Self(Self::from_level(level).0 - 1)
     }
 
-    pub(crate) const fn bits(self) -> u32 {
-        self.0
+    pub(crate) const fn through(level: Level) -> Self {
+        Self((1u32 << level as u8) - 1)
+    }
+
+    pub(crate) const fn complement(self) -> Self {
+        Self(Self::ALL.0 & !self.0)
     }
 }
 
