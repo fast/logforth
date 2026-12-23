@@ -230,16 +230,7 @@ impl<'a> Record<'a> {
     /// Creates a [`RecordBuilder`] initialized with a copy of this record's fields.
     pub const fn to_builder(&self) -> RecordBuilder<'a> {
         RecordBuilder {
-            record: Record {
-                time: self.time,
-                level: self.level,
-                module_path: self.module_path,
-                file: self.file,
-                line: self.line,
-                column: self.column,
-                message: self.message,
-                attributes: self.attributes,
-            },
+            record: Record { ..*self },
         }
     }
 
@@ -256,7 +247,7 @@ impl<'a> Record<'a> {
             line: self.line,
             column: self.column,
             message: self.message.map(Message::to_cow),
-            attributes: self.attributes.snapshot(),
+            attributes: self.attributes.to_owned_pairs(),
         }
     }
 }
@@ -409,96 +400,72 @@ impl RecordOwned {
 
 /// The importance or severity of a log event.
 ///
-/// Higher discriminants represent more severe events (`Trace = 1` through `Fatal4 = 24`).
-/// [`FromStr`] parses ASCII case-insensitive level names (`"trace"` through `"fatal4"`).
+/// Levels follow the OpenTelemetry [severity numbers][severity-number] and
+/// [mapping guideline][mapping-guideline]. Each group has four levels of increasing
+/// severity. For example, `Warn < Warn2 < Warn3 < Warn4 < Error`.
 ///
-/// The 24 variants follow the [OpenTelemetry severity number specification][severity-number] and
-/// [mapping guideline][mapping-guideline].
+/// - `TRACE` follows individual steps within an operation.
+/// - `DEBUG` records internal state useful for diagnosing a problem.
+/// - `INFO` marks progress during normal operation.
+/// - `WARN` flags a condition that may need attention.
+/// - `ERROR` reports a failed operation.
+/// - `FATAL` reports a failure that prevents continued operation.
+///
+/// Logging at a fatal level does not flush appenders or terminate the process.
+/// [`FromStr`] parses ASCII case-insensitive level names (`"trace"` through `"fatal4"`).
 ///
 /// [severity-number]: https://opentelemetry.io/docs/specs/otel/logs/data-model/#field-severitynumber
 /// [mapping-guideline]: https://opentelemetry.io/docs/specs/otel/logs/data-model-appendix/#appendix-b-severitynumber-example-mappings
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(u8)]
 pub enum Level {
-    /// TRACE. A fine-grained debugging event.
-    ///
-    /// Typically disabled in default configurations.
+    /// `TRACE` (severity 1).
     Trace = 1,
-    /// TRACE2. A fine-grained debugging event.
-    ///
-    /// Typically disabled in default configurations.
+    /// `TRACE2` (severity 2).
     Trace2 = 2,
-    /// TRACE3. A fine-grained debugging event.
-    ///
-    /// Typically disabled in default configurations.
+    /// `TRACE3` (severity 3).
     Trace3 = 3,
-    /// TRACE4. A fine-grained debugging event.
-    ///
-    /// Typically disabled in default configurations.
+    /// `TRACE4` (severity 4).
     Trace4 = 4,
-    /// DEBUG. A debugging event.
+    /// `DEBUG` (severity 5).
     Debug = 5,
-    /// DEBUG2. A debugging event.
+    /// `DEBUG2` (severity 6).
     Debug2 = 6,
-    /// DEBUG3. A debugging event.
+    /// `DEBUG3` (severity 7).
     Debug3 = 7,
-    /// DEBUG4. A debugging event.
+    /// `DEBUG4` (severity 8).
     Debug4 = 8,
-    /// INFO. An informational event.
-    ///
-    /// Indicates that an event happened.
+    /// `INFO` (severity 9).
     Info = 9,
-    /// INFO2. An informational event.
-    ///
-    /// Indicates that an event happened.
+    /// `INFO2` (severity 10).
     Info2 = 10,
-    /// INFO3. An informational event.
-    ///
-    /// Indicates that an event happened.
+    /// `INFO3` (severity 11).
     Info3 = 11,
-    /// INFO4. An informational event.
-    ///
-    /// Indicates that an event happened.
+    /// `INFO4` (severity 12).
     Info4 = 12,
-    /// WARN. A warning event.
-    ///
-    /// Not an error but is likely more important than an informational event.
+    /// `WARN` (severity 13).
     Warn = 13,
-    /// WARN2. A warning event.
-    ///
-    /// Not an error but is likely more important than an informational event.
+    /// `WARN2` (severity 14).
     Warn2 = 14,
-    /// WARN3. A warning event.
-    ///
-    /// Not an error but is likely more important than an informational event.
+    /// `WARN3` (severity 15).
     Warn3 = 15,
-    /// WARN4. A warning event.
-    ///
-    /// Not an error but is likely more important than an informational event.
+    /// `WARN4` (severity 16).
     Warn4 = 16,
-    /// ERROR. An error event.
-    ///
-    /// Something went wrong.
+    /// `ERROR` (severity 17).
     Error = 17,
-    /// ERROR2. An error event.
-    ///
-    /// Something went wrong.
+    /// `ERROR2` (severity 18).
     Error2 = 18,
-    /// ERROR3. An error event.
-    ///
-    /// Something went wrong.
+    /// `ERROR3` (severity 19).
     Error3 = 19,
-    /// ERROR4. An error event.
-    ///
-    /// Something went wrong.
+    /// `ERROR4` (severity 20).
     Error4 = 20,
-    /// FATAL. A fatal error such as application or system crash.
+    /// `FATAL` (severity 21).
     Fatal = 21,
-    /// FATAL2. A fatal error such as application or system crash.
+    /// `FATAL2` (severity 22).
     Fatal2 = 22,
-    /// FATAL3. A fatal error such as application or system crash.
+    /// `FATAL3` (severity 23).
     Fatal3 = 23,
-    /// FATAL4. A fatal error such as application or system crash.
+    /// `FATAL4` (severity 24).
     Fatal4 = 24,
 }
 
@@ -609,12 +576,16 @@ impl LevelMask {
         self.union(Self::from_level(level))
     }
 
-    pub(crate) const fn from_bits(bits: u32) -> Self {
-        Self(bits & Self::ALL.0)
+    pub(crate) const fn below(level: Level) -> Self {
+        Self(Self::from_level(level).0 - 1)
     }
 
-    pub(crate) const fn bits(self) -> u32 {
-        self.0
+    pub(crate) const fn through(level: Level) -> Self {
+        Self((1u32 << level as u8) - 1)
+    }
+
+    pub(crate) const fn complement(self) -> Self {
+        Self(Self::ALL.0 & !self.0)
     }
 }
 

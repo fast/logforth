@@ -60,7 +60,9 @@ impl ValueOwned {
     /// assert_eq!(snapshot.as_value().to_str(), Some("ready"));
     /// ```
     pub fn try_from_serde(value: &(impl Serialize + ?Sized)) -> Result<Self, Error> {
-        value.serialize(Snapshot).map_err(|err| Error::new(err.0))
+        value
+            .serialize(ValueSerializer)
+            .map_err(|err| Error::new(err.0))
     }
 }
 
@@ -91,17 +93,17 @@ pub const fn serde<T: Serialize>(value: T) -> ValueLazy<impl FnOnce() -> ValueOw
 }
 
 #[derive(Debug)]
-struct SnapshotError(String);
+struct SerializeError(String);
 
-impl fmt::Display for SnapshotError {
+impl fmt::Display for SerializeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
 }
 
-impl std::error::Error for SnapshotError {}
+impl std::error::Error for SerializeError {}
 
-impl ser::Error for SnapshotError {
+impl ser::Error for SerializeError {
     fn custom<T: fmt::Display>(message: T) -> Self {
         Self(message.to_string())
     }
@@ -109,17 +111,17 @@ impl ser::Error for SnapshotError {
 
 macro_rules! serialize_scalar {
     ($method:ident, $ty:ty) => {
-        fn $method(self, value: $ty) -> Result<ValueOwned, SnapshotError> {
+        fn $method(self, value: $ty) -> Result<ValueOwned, Self::Error> {
             Ok(ValueOwned::from(value))
         }
     };
 }
 
-struct Snapshot;
+struct ValueSerializer;
 
-impl ser::Serializer for Snapshot {
+impl ser::Serializer for ValueSerializer {
     type Ok = ValueOwned;
-    type Error = SnapshotError;
+    type Error = SerializeError;
     type SerializeSeq = List;
     type SerializeTuple = List;
     type SerializeTupleStruct = List;
@@ -143,33 +145,33 @@ impl ser::Serializer for Snapshot {
     serialize_scalar!(serialize_f32, f32);
     serialize_scalar!(serialize_f64, f64);
 
-    fn serialize_str(self, value: &str) -> Result<ValueOwned, SnapshotError> {
+    fn serialize_str(self, value: &str) -> Result<ValueOwned, Self::Error> {
         Ok(ValueOwned::str(value.to_owned()))
     }
 
-    fn serialize_bytes(self, value: &[u8]) -> Result<ValueOwned, SnapshotError> {
+    fn serialize_bytes(self, value: &[u8]) -> Result<ValueOwned, Self::Error> {
         Ok(ValueOwned::bytes(value))
     }
 
-    fn collect_str<T: fmt::Display + ?Sized>(self, value: &T) -> Result<ValueOwned, SnapshotError> {
+    fn collect_str<T: fmt::Display + ?Sized>(self, value: &T) -> Result<ValueOwned, Self::Error> {
         let mut text = String::new();
-        write!(text, "{value}").map_err(SnapshotError::custom)?;
+        write!(text, "{value}").map_err(SerializeError::custom)?;
         Ok(ValueOwned::str(text))
     }
 
-    fn serialize_none(self) -> Result<ValueOwned, SnapshotError> {
+    fn serialize_none(self) -> Result<ValueOwned, Self::Error> {
         Ok(ValueOwned::none())
     }
 
-    fn serialize_some<T: Serialize + ?Sized>(self, value: &T) -> Result<ValueOwned, SnapshotError> {
+    fn serialize_some<T: Serialize + ?Sized>(self, value: &T) -> Result<ValueOwned, Self::Error> {
         value.serialize(self)
     }
 
-    fn serialize_unit(self) -> Result<ValueOwned, SnapshotError> {
+    fn serialize_unit(self) -> Result<ValueOwned, Self::Error> {
         Ok(ValueOwned::none())
     }
 
-    fn serialize_unit_struct(self, name: &'static str) -> Result<ValueOwned, SnapshotError> {
+    fn serialize_unit_struct(self, name: &'static str) -> Result<ValueOwned, Self::Error> {
         Ok(ValueOwned::str(name))
     }
 
@@ -178,7 +180,7 @@ impl ser::Serializer for Snapshot {
         _name: &'static str,
         _index: u32,
         variant: &'static str,
-    ) -> Result<ValueOwned, SnapshotError> {
+    ) -> Result<ValueOwned, Self::Error> {
         Ok(ValueOwned::str(variant))
     }
 
@@ -186,7 +188,7 @@ impl ser::Serializer for Snapshot {
         self,
         _name: &'static str,
         value: &T,
-    ) -> Result<ValueOwned, SnapshotError> {
+    ) -> Result<ValueOwned, Self::Error> {
         value.serialize(self)
     }
 
@@ -196,23 +198,19 @@ impl ser::Serializer for Snapshot {
         _index: u32,
         variant: &'static str,
         value: &T,
-    ) -> Result<ValueOwned, SnapshotError> {
+    ) -> Result<ValueOwned, Self::Error> {
         Ok(with_variant(Some(variant), value.serialize(self)?))
     }
 
-    fn serialize_seq(self, len: Option<usize>) -> Result<List, SnapshotError> {
+    fn serialize_seq(self, len: Option<usize>) -> Result<List, Self::Error> {
         Ok(List::new(len.unwrap_or_default(), None))
     }
 
-    fn serialize_tuple(self, len: usize) -> Result<List, SnapshotError> {
+    fn serialize_tuple(self, len: usize) -> Result<List, Self::Error> {
         Ok(List::new(len, None))
     }
 
-    fn serialize_tuple_struct(
-        self,
-        _name: &'static str,
-        len: usize,
-    ) -> Result<List, SnapshotError> {
+    fn serialize_tuple_struct(self, _name: &'static str, len: usize) -> Result<List, Self::Error> {
         Ok(List::new(len, None))
     }
 
@@ -222,18 +220,18 @@ impl ser::Serializer for Snapshot {
         _index: u32,
         variant: &'static str,
         len: usize,
-    ) -> Result<List, SnapshotError> {
+    ) -> Result<List, Self::Error> {
         Ok(List::new(len, Some(variant)))
     }
 
-    fn serialize_map(self, len: Option<usize>) -> Result<Map, SnapshotError> {
+    fn serialize_map(self, len: Option<usize>) -> Result<Map, Self::Error> {
         Ok(Map {
-            fields: Struct::new(len.unwrap_or_default(), None),
+            entries: Vec::with_capacity(len.unwrap_or_default()),
             pending_key: None,
         })
     }
 
-    fn serialize_struct(self, _name: &'static str, len: usize) -> Result<Struct, SnapshotError> {
+    fn serialize_struct(self, _name: &'static str, len: usize) -> Result<Struct, Self::Error> {
         Ok(Struct::new(len, None))
     }
 
@@ -243,7 +241,7 @@ impl ser::Serializer for Snapshot {
         _index: u32,
         variant: &'static str,
         len: usize,
-    ) -> Result<Struct, SnapshotError> {
+    ) -> Result<Struct, Self::Error> {
         Ok(Struct::new(len, Some(variant)))
     }
 }
@@ -275,14 +273,14 @@ macro_rules! impl_list {
     ($trait:ident, $method:ident) => {
         impl ser::$trait for List {
             type Ok = ValueOwned;
-            type Error = SnapshotError;
+            type Error = SerializeError;
 
-            fn $method<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<(), SnapshotError> {
-                self.items.push(value.serialize(Snapshot)?);
+            fn $method<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<(), Self::Error> {
+                self.items.push(value.serialize(ValueSerializer)?);
                 Ok(())
             }
 
-            fn end(self) -> Result<ValueOwned, SnapshotError> {
+            fn end(self) -> Result<ValueOwned, Self::Error> {
                 Ok(with_variant(self.variant, ValueOwned::list(self.items)))
             }
         }
@@ -296,37 +294,24 @@ impl_list!(SerializeTupleVariant, serialize_field);
 
 type Struct = Collector<(KeyOwned, ValueOwned)>;
 
-impl Struct {
-    fn push(
-        &mut self,
-        key: KeyOwned,
-        value: &(impl Serialize + ?Sized),
-    ) -> Result<(), SnapshotError> {
-        self.items.push((key, value.serialize(Snapshot)?));
-        Ok(())
-    }
-
-    fn finish(self) -> ValueOwned {
-        with_variant(self.variant, ValueOwned::map(self.items))
-    }
-}
-
 macro_rules! impl_struct {
     ($trait:ident) => {
         impl ser::$trait for Struct {
             type Ok = ValueOwned;
-            type Error = SnapshotError;
+            type Error = SerializeError;
 
             fn serialize_field<T: Serialize + ?Sized>(
                 &mut self,
                 key: &'static str,
                 value: &T,
-            ) -> Result<(), SnapshotError> {
-                self.push(KeyOwned::from(key), value)
+            ) -> Result<(), Self::Error> {
+                self.items
+                    .push((KeyOwned::from(key), value.serialize(ValueSerializer)?));
+                Ok(())
             }
 
-            fn end(self) -> Result<ValueOwned, SnapshotError> {
-                Ok(self.finish())
+            fn end(self) -> Result<ValueOwned, Self::Error> {
+                Ok(with_variant(self.variant, ValueOwned::map(self.items)))
             }
         }
     };
@@ -336,31 +321,32 @@ impl_struct!(SerializeStruct);
 impl_struct!(SerializeStructVariant);
 
 struct Map {
-    fields: Struct,
+    entries: Vec<(KeyOwned, ValueOwned)>,
     pending_key: Option<KeyOwned>,
 }
 
 impl ser::SerializeMap for Map {
     type Ok = ValueOwned;
-    type Error = SnapshotError;
+    type Error = SerializeError;
 
-    fn serialize_key<T: Serialize + ?Sized>(&mut self, key: &T) -> Result<(), SnapshotError> {
-        self.pending_key = Some(match key.serialize(Snapshot)? {
+    fn serialize_key<T: Serialize + ?Sized>(&mut self, key: &T) -> Result<(), Self::Error> {
+        self.pending_key = Some(match key.serialize(ValueSerializer)? {
             ValueOwned(ValueOwnedState::Str(text)) => KeyOwned::from(text),
             other => KeyOwned::from(other.to_string()),
         });
         Ok(())
     }
 
-    fn serialize_value<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<(), SnapshotError> {
+    fn serialize_value<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<(), Self::Error> {
         let key = self
             .pending_key
             .take()
-            .ok_or_else(|| SnapshotError::custom("missing map key"))?;
-        self.fields.push(key, value)
+            .ok_or_else(|| SerializeError::custom("missing map key"))?;
+        self.entries.push((key, value.serialize(ValueSerializer)?));
+        Ok(())
     }
 
-    fn end(self) -> Result<ValueOwned, SnapshotError> {
-        Ok(self.fields.finish())
+    fn end(self) -> Result<ValueOwned, Self::Error> {
+        Ok(ValueOwned::map(self.entries))
     }
 }

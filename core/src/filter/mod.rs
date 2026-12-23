@@ -63,7 +63,7 @@ pub trait Filter: fmt::Debug + Send + Sync + 'static {
     fn filter(&self, record: &Record, ctx: &dyn Context) -> FilterResult;
 }
 
-pub(crate) fn filter_chain_accepts_level(filters: &[Box<dyn Filter>], level: Level) -> bool {
+fn filter_chain_accepts_level(filters: &[Box<dyn Filter>], level: Level) -> bool {
     for filter in filters {
         match filter.level_hint(level) {
             LevelHint::AlwaysReject => return false,
@@ -131,17 +131,11 @@ impl LevelFilter {
             Self::Off => LevelMask::EMPTY,
             Self::All => LevelMask::ALL,
             Self::Equal(l) => LevelMask::from_level(*l),
-            Self::NotEqual(l) => {
-                LevelMask::from_bits(LevelMask::ALL.bits() & !LevelMask::from_level(*l).bits())
-            }
-            Self::MoreSevere(l) => {
-                LevelMask::from_bits(LevelMask::ALL.bits() & !((1u32 << (*l as u8)) - 1))
-            }
-            Self::MoreSevereEqual(l) => {
-                LevelMask::from_bits(LevelMask::ALL.bits() & !((1u32 << (*l as u8 - 1)) - 1))
-            }
-            Self::MoreVerbose(l) => LevelMask::from_bits((1u32 << (*l as u8 - 1)) - 1),
-            Self::MoreVerboseEqual(l) => LevelMask::from_bits((1u32 << (*l as u8)) - 1),
+            Self::NotEqual(l) => LevelMask::from_level(*l).complement(),
+            Self::MoreSevere(l) => LevelMask::through(*l).complement(),
+            Self::MoreSevereEqual(l) => LevelMask::below(*l).complement(),
+            Self::MoreVerbose(l) => LevelMask::below(*l),
+            Self::MoreVerboseEqual(l) => LevelMask::through(*l),
         }
     }
 

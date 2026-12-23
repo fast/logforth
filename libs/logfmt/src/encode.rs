@@ -206,7 +206,7 @@ pub struct EncodeError {
 }
 
 impl EncodeError {
-    pub(crate) const fn new(kind: EncodeErrorKind) -> Self {
+    const fn new(kind: EncodeErrorKind) -> Self {
         Self { kind }
     }
 

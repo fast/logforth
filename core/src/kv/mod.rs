@@ -393,14 +393,22 @@ fn write_container_value(f: &mut fmt::Formatter<'_>, value: Value<'_>) -> fmt::R
     }
 }
 
-// A view holds the full slice. Its iterator takes a copy and shortens it from either end.
-#[derive(Clone, Copy)]
-enum Slice<B, O> {
-    Borrowed(B),
-    Owned(O),
+// Both variants borrow a slice. The iterator borrows owned elements as it advances.
+enum SliceView<'a, B, O> {
+    Borrowed(&'a [B]),
+    Owned(&'a [O]),
 }
 
-impl<'a, B: Copy, O> Slice<&'a [B], &'a [O]> {
+// Deriving Copy would require the owned elements to be Copy as well.
+impl<B, O> Copy for SliceView<'_, B, O> {}
+
+impl<B, O> Clone for SliceView<'_, B, O> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<'a, B: Copy, O> SliceView<'a, B, O> {
     const fn len(&self) -> usize {
         match self {
             Self::Borrowed(items) => items.len(),
@@ -423,8 +431,8 @@ impl<'a, B: Copy, O> Slice<&'a [B], &'a [O]> {
     }
 }
 
-type ValueSlice<'a> = Slice<&'a [Value<'a>], &'a [ValueOwned]>;
-type FieldSlice<'a> = Slice<&'a [(Key<'a>, Value<'a>)], &'a [(KeyOwned, ValueOwned)]>;
+type ValueSlice<'a> = SliceView<'a, Value<'a>, ValueOwned>;
+type FieldSlice<'a> = SliceView<'a, (Key<'a>, Value<'a>), (KeyOwned, ValueOwned)>;
 
 /// A borrowed view of the elements of a [`ValueView::List`].
 #[derive(Clone, Copy)]
@@ -609,7 +617,7 @@ impl<'a> Value<'a> {
             ValueView::U128(u) => ValueOwned::u128(u),
             ValueView::Char(c) => ValueOwned::char(c),
             ValueView::List(l) => ValueOwned::list(l.iter().map(|v| v.to_owned())),
-            ValueView::Map(m) => ValueOwned::map(m.snapshot()),
+            ValueView::Map(fields) => ValueOwned::map(fields.to_owned_pairs()),
             ValueView::Debug(d) => d.into(),
             ValueView::Display(d) => d.into(),
         }
@@ -810,12 +818,12 @@ impl<'a> Value<'a> {
 
     /// Creates a value from a borrowed list of values.
     pub const fn list(values: &'a [Value<'a>]) -> Self {
-        Self::from_view(ValueView::List(Values(Slice::Borrowed(values))))
+        Self::from_view(ValueView::List(Values(ValueSlice::Borrowed(values))))
     }
 
     /// Creates a value from a borrowed map of key-value pairs.
     pub const fn map(fields: &'a [(Key<'a>, Value<'a>)]) -> Self {
-        Self::from_view(ValueView::Map(Fields(Slice::Borrowed(fields))))
+        Self::from_view(ValueView::Map(Fields(FieldSlice::Borrowed(fields))))
     }
 
     /// Creates a value that is formatted lazily with [`fmt::Debug`].
@@ -1045,7 +1053,7 @@ impl LogValue for [Value<'_>] {
 
 impl LogValue for [ValueOwned] {
     fn log_value(&self) -> Value<'_> {
-        Value::from(Values(Slice::Owned(self)))
+        Value::from(Values(ValueSlice::Owned(self)))
     }
 }
 
@@ -1180,7 +1188,7 @@ impl ValueOwned {
             ValueOwnedState::Char(c) => ValueView::Char(*c),
             ValueOwnedState::Str(s) => ValueView::Str(ValueStr(RefStr::from(s))),
             ValueOwnedState::Bytes(b) => ValueView::Bytes(b),
-            ValueOwnedState::List(l) => ValueView::List(Values(Slice::Owned(l))),
+            ValueOwnedState::List(l) => ValueView::List(Values(ValueSlice::Owned(l))),
             ValueOwnedState::Map(m) => ValueView::Map(Fields::from(m.as_ref())),
         }
     }
@@ -1560,7 +1568,7 @@ impl Default for Fields<'_> {
 impl Fields<'_> {
     /// Creates an empty key-value collection.
     pub const fn empty() -> Self {
-        Fields(Slice::Borrowed(&[]))
+        Fields(FieldSlice::Borrowed(&[]))
     }
 }
 
@@ -1578,16 +1586,6 @@ impl<'a> Fields<'a> {
     /// Returns an iterator over the key-value pairs.
     pub fn iter(&self) -> FieldsIter<'a> {
         FieldsIter(self.0)
-    }
-
-    pub(crate) fn snapshot(&self) -> Vec<(KeyOwned, ValueOwned)> {
-        match self.0 {
-            Slice::Borrowed(entries) => entries
-                .iter()
-                .map(|(k, v)| (k.to_owned(), v.to_owned()))
-                .collect(),
-            Slice::Owned(entries) => entries.to_vec(),
-        }
     }
 
     /// Returns the value for `key`, using the last matching entry if duplicate keys exist.
@@ -1608,17 +1606,27 @@ impl<'a> Fields<'a> {
         }
         Ok(())
     }
+
+    pub(crate) fn to_owned_pairs(self) -> Vec<(KeyOwned, ValueOwned)> {
+        match self.0 {
+            FieldSlice::Borrowed(entries) => entries
+                .iter()
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                .collect(),
+            FieldSlice::Owned(entries) => entries.to_vec(),
+        }
+    }
 }
 
 impl<'a, 'k: 'a, 'v: 'a> From<&'a [(Key<'k>, Value<'v>)]> for Fields<'a> {
     fn from(entries: &'a [(Key<'k>, Value<'v>)]) -> Self {
-        Self(Slice::Borrowed(entries))
+        Self(FieldSlice::Borrowed(entries))
     }
 }
 
 impl<'a> From<&'a [(KeyOwned, ValueOwned)]> for Fields<'a> {
     fn from(entries: &'a [(KeyOwned, ValueOwned)]) -> Self {
-        Self(Slice::Owned(entries))
+        Self(FieldSlice::Owned(entries))
     }
 }
 
