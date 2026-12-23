@@ -230,16 +230,7 @@ impl<'a> Record<'a> {
     /// Creates a [`RecordBuilder`] initialized with a copy of this record's fields.
     pub const fn to_builder(&self) -> RecordBuilder<'a> {
         RecordBuilder {
-            record: Record {
-                time: self.time,
-                level: self.level,
-                module_path: self.module_path,
-                file: self.file,
-                line: self.line,
-                column: self.column,
-                message: self.message,
-                attributes: self.attributes,
-            },
+            record: Record { ..*self },
         }
     }
 
