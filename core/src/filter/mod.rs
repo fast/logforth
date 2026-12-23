@@ -63,7 +63,7 @@ pub trait Filter: fmt::Debug + Send + Sync + 'static {
     fn filter(&self, record: &Record, ctx: &dyn Context) -> FilterResult;
 }
 
-pub(crate) fn filter_chain_accepts_level(filters: &[Box<dyn Filter>], level: Level) -> bool {
+fn filter_chain_accepts_level(filters: &[Box<dyn Filter>], level: Level) -> bool {
     for filter in filters {
         match filter.level_hint(level) {
             LevelHint::AlwaysReject => return false,

@@ -204,7 +204,7 @@ pub struct DecodeError {
 }
 
 impl DecodeError {
-    pub(crate) const fn new(kind: DecodeErrorKind, offset: usize) -> Self {
+    const fn new(kind: DecodeErrorKind, offset: usize) -> Self {
         Self { kind, offset }
     }
 
