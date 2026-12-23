@@ -247,7 +247,7 @@ impl<'a> Record<'a> {
             line: self.line,
             column: self.column,
             message: self.message.map(Message::to_cow),
-            attributes: self.attributes.snapshot(),
+            attributes: self.attributes.to_owned_pairs(),
         }
     }
 }
