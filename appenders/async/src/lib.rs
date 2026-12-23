@@ -124,11 +124,11 @@ impl Append for Async {
             Ok(())
         })?;
 
-        let task = Task::Log(Box::new(LogTask {
+        let log = LogTask {
             record: record.to_owned(),
             ctx: ContextFields::new(entries),
-        }));
-        self.intake.send_log(task)
+        };
+        self.intake.send(Task::Log(Box::new(log)))
     }
 }
 
@@ -150,7 +150,7 @@ impl AsyncGuard {
     /// flush.
     pub fn flush(&self) -> Result<(), Error> {
         let (done, done_rx) = mpsc::sync_channel(1);
-        self.intake.send_flush(done)?;
+        self.intake.send(Task::Flush { done })?;
         done_rx
             .recv()
             .map_err(|_| Error::new("async worker exited before completing flush"))
@@ -273,18 +273,14 @@ impl AsyncBuilder {
             });
         }
 
-        let (sender, receiver) = match (max_buffered_records, overflow) {
-            (None, _) => {
+        let (sender, receiver) = match max_buffered_records {
+            None => {
                 let (tx, rx) = mpsc::channel();
                 (TaskSender::Unbounded(tx), rx)
             }
-            (Some(cap), Overflow::Block) => {
+            Some(cap) => {
                 let (tx, rx) = mpsc::sync_channel(cap.get());
-                (TaskSender::BoundedBlock(tx), rx)
-            }
-            (Some(cap), Overflow::DropIncoming) => {
-                let (tx, rx) = mpsc::sync_channel(cap.get());
-                (TaskSender::BoundedDrop(tx), rx)
+                (TaskSender::Bounded(tx, overflow), rx)
             }
         };
 
@@ -307,7 +303,7 @@ impl AsyncBuilder {
     }
 }
 
-#[derive(Copy, Clone, Eq, PartialEq, Hash, Debug)]
+#[derive(Debug)]
 enum Overflow {
     Block,
     DropIncoming,
@@ -325,59 +321,34 @@ impl Intake {
         }
     }
 
-    fn send_log(&self, task: Task) -> Result<(), Error> {
+    // Each caller knows the task variant, so it can skip testing it under the lock.
+    #[inline(always)]
+    fn send(&self, task: Task) -> Result<(), Error> {
+        let closed = || Error::new("async appender has shut down");
+        // Hold the read lock through the send so close waits for blocked producers.
         let guard = self.sender.read().unwrap_or_else(PoisonError::into_inner);
-        match guard.as_ref() {
-            Some(tx) => tx.send_log(task),
-            None => Err(Error::new("async appender has shut down")),
+        let sender = guard.as_ref().ok_or_else(closed)?;
+        match sender {
+            TaskSender::Unbounded(tx) => tx.send(task).map_err(|_| closed()),
+            TaskSender::Bounded(tx, Overflow::DropIncoming) if matches!(task, Task::Log(_)) => {
+                match tx.try_send(task) {
+                    Ok(()) | Err(mpsc::TrySendError::Full(_)) => Ok(()),
+                    Err(mpsc::TrySendError::Disconnected(_)) => Err(closed()),
+                }
+            }
+            TaskSender::Bounded(tx, _) => tx.send(task).map_err(|_| closed()),
         }
     }
 
-    fn send_flush(&self, done: mpsc::SyncSender<()>) -> Result<(), Error> {
-        let guard = self.sender.read().unwrap_or_else(PoisonError::into_inner);
-        let tx = guard
-            .as_ref()
-            .ok_or_else(|| Error::new("async appender has shut down"))?;
-        tx.send_blocking(Task::Flush { done })
-            .map_err(|_| Error::new("async appender has shut down"))
-    }
-
     fn close(&self) {
-        drop(
-            self.sender
-                .write()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take(),
-        );
+        *self.sender.write().unwrap_or_else(PoisonError::into_inner) = None;
     }
 }
 
 #[derive(Debug)]
 enum TaskSender {
     Unbounded(mpsc::Sender<Task>),
-    BoundedBlock(mpsc::SyncSender<Task>),
-    BoundedDrop(mpsc::SyncSender<Task>),
-}
-
-impl TaskSender {
-    fn send_log(&self, task: Task) -> Result<(), Error> {
-        let disconnected = || Error::new("async appender has shut down");
-        match self {
-            Self::Unbounded(tx) => tx.send(task).map_err(|_| disconnected()),
-            Self::BoundedBlock(tx) => tx.send(task).map_err(|_| disconnected()),
-            Self::BoundedDrop(tx) => match tx.try_send(task) {
-                Ok(()) | Err(mpsc::TrySendError::Full(_)) => Ok(()),
-                Err(mpsc::TrySendError::Disconnected(_)) => Err(disconnected()),
-            },
-        }
-    }
-
-    fn send_blocking(&self, task: Task) -> Result<(), mpsc::SendError<Task>> {
-        match self {
-            Self::Unbounded(tx) => tx.send(task),
-            Self::BoundedBlock(tx) | Self::BoundedDrop(tx) => tx.send(task),
-        }
-    }
+    Bounded(mpsc::SyncSender<Task>, Overflow),
 }
 
 #[derive(Debug)]
