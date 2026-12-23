@@ -30,7 +30,8 @@ use crate::record::Record;
 /// Use a structured layout such as JSON or logfmt for machine parsing.
 ///
 /// Timestamps are rendered as signed nanoseconds relative to [`SystemTime::UNIX_EPOCH`], followed
-/// by the right-aligned 6-character severity name, module path, source location, message,
+/// by the right-aligned 6-character severity, optional [event name][Record::event_name]
+/// in brackets, module path, source location, message,
 /// [`Record::attributes`], and [`Context`] entries. The source location is
 /// `filename:line:column` when [`Record::filename`] is set, defaulting an unset line or column to
 /// `0`. The location is omitted when the filename is unset.
@@ -98,6 +99,10 @@ impl Layout for PlainTextLayout {
 
         let level = record.level().name();
         write!(writer, " {level:>6}").map_err(make_error)?;
+
+        if let Some(name) = record.event_name() {
+            write!(writer, " [{name}]").map_err(make_error)?;
+        }
 
         if let Some(module_path) = record.module_path() {
             write!(writer, " {module_path}:").map_err(make_error)?;

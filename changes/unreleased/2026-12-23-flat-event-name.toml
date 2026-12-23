@@ -1,0 +1,4 @@
+changes = [
+  { category = "feature", text = "Add `logforth.event.name` for named events, leaving application fields named `event_name` independent." },
+]
+crates = ["logforth-layout-logfmt", "logforth-layout-google-cloud-logging"]

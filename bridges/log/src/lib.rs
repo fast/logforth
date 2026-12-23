@@ -47,14 +47,16 @@
 //!   evaluates module/target prefixes and context when processing the record.
 //! - **Flushing**. [`log::Log::flush`] does nothing. Use the configured appender or its guard to
 //!   flush.
-//! - **Target routing**. [`LogBridge`] maps [`log::Record::target`] onto
-//!   [`Record::module_path`][logforth_core::record::Record::module_path]. An empty target maps to
-//!   `None`. A target equal to [`log::Record::module_path_static`]'s path retains its static
-//!   provenance. Structured `log::kv` entries are forwarded as record key-values.
-//! - **Source location**. The physical file and line are preserved. [`log::Record`] has no column
-//!   number, so [`Record::column()`](logforth_core::record::Record::column) returns `None` for
-//!   bridged records. `PlainTextLayout`, `TextLayout`, and `LogfmtLayout` render the missing column
-//!   as `:0` when displaying the file location. `JsonLayout` omits `"column"`, and
+//! - **Target routing**. A nonempty [`log::Record::target`] different from the source module
+//!   becomes the [event name][logforth_core::record::Record::event_name], including when the module
+//!   is unknown. A target equal to the module is indistinguishable from the default and leaves the
+//!   event unnamed. The `log` facade exposes targets as borrowed strings, even for literals. To
+//!   route by the former nonempty target, use `record.event_name().or(record.module_path())`. An
+//!   empty target leaves only the source module available for routing.
+//! - **Source location**. The original module, file, and line are preserved. [`log::Record`] has no
+//!   column number, so [`Record::column()`](logforth_core::record::Record::column) returns `None`
+//!   for bridged records. `PlainTextLayout`, `TextLayout`, and `LogfmtLayout` render the missing
+//!   column as `:0` when displaying the file location. `JsonLayout` omits `"column"`, and
 //!   `OpenTelemetryLog` omits `"code.column.number"`.
 //! - **Structured [`log::kv`]**. Primitives and borrowed strings are forwarded directly. The
 //!   optional `serde` Cargo feature preserves nested maps, lists, byte buffers, and enum variants
@@ -162,14 +164,15 @@ impl LogBridge {
             .line(record.line())
             .message(Message::from_args(*record.args()));
 
-        let target = record.target();
-        builder = if target.is_empty() {
-            builder.module_path(None)
-        } else if let Some(path) = record.module_path_static().filter(|path| *path == target) {
+        builder = if let Some(path) = record.module_path_static() {
             builder.module_path_static(path)
         } else {
-            builder.module_path(Some(target))
+            builder.module_path(record.module_path())
         };
+        let target = record.target();
+        if Some(target) != record.module_path() {
+            builder = builder.event_name(Some(target));
+        }
         builder = if let Some(file) = record.file_static() {
             builder.file_static(file)
         } else {

@@ -1,0 +1,4 @@
+changes = [
+  { category = "feature", text = "Show the event name in brackets after the severity, even when the module path is hidden." },
+]
+crates = ["logforth-layout-text"]

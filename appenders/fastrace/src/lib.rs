@@ -19,12 +19,14 @@
 //!
 //! [`FastraceEvent`] records log events onto the active thread-local [`fastrace`] span via
 //! [`LocalSpan::add_event`]:
-//! - Event name: the formatted [`Record::message`], or an empty string when unset;
+//! - Event name: [`Record::event_name`], falling back to the formatted [`Record::message`] or an
+//!   empty string when both are unset;
 //! - Event timestamp: recorded natively by `fastrace` in
 //!   [`EventRecord::timestamp_unix_ns`](fastrace::collector::EventRecord::timestamp_unix_ns);
-//! - Event properties: `("level", record.level().name())` comes first, followed by active
-//!   [`Context`] entries and [`Record::attributes`] in order, formatted as strings. Entries named
-//!   exactly `level` are skipped. Other repeated keys are preserved.
+//! - Event properties: `("level", record.level().name())` comes first, followed by a `message`
+//!   property when a named event has a message, then active [`Context`] entries and
+//!   [`Record::attributes`] in order, formatted as strings. Entries named exactly `level` are
+//!   skipped. Other repeated keys are preserved.
 //!
 //! [`FastraceEvent::append`] only records events when the current thread has a sampled local parent
 //! span (`sampled == true`) and the `fastrace/enable` Cargo feature is active in the final binary.
@@ -103,13 +105,23 @@ impl Append for FastraceEvent {
             return Ok(());
         }
 
-        let message = record
-            .message()
-            .map(Message::to_cow)
-            .unwrap_or(Cow::Borrowed(""));
-
-        let mut properties = Vec::with_capacity(1 + record.attributes().len());
+        let message = record.message().map(Message::to_cow);
+        let mut properties = Vec::with_capacity(
+            1 + record.attributes().len()
+                + usize::from(record.event_name().is_some() && message.is_some()),
+        );
         properties.push((Cow::Borrowed("level"), Cow::Borrowed(record.level().name())));
+        let name = if let Some(name) = record.event_name() {
+            if let Some(message) = message {
+                properties.push((Cow::Borrowed("message"), message));
+            }
+            match record.event_name_static() {
+                Some(name) => Cow::Borrowed(name),
+                None => Cow::Owned(name.to_owned()),
+            }
+        } else {
+            message.unwrap_or(Cow::Borrowed(""))
+        };
 
         let mut collect = |key: Key, value: Value| {
             if key.as_str() != "level" {
@@ -120,7 +132,7 @@ impl Append for FastraceEvent {
         ctx.visit(&mut collect)?;
         record.attributes().visit(&mut collect)?;
 
-        LocalSpan::add_event(Event::new(message).with_properties(|| properties));
+        LocalSpan::add_event(Event::new(name).with_properties(|| properties));
         Ok(())
     }
 }

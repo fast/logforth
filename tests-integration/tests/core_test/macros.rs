@@ -87,6 +87,7 @@ fn all_macro_levels_and_argument_forms_capture_callsite_location_and_fields() {
     );
 
     let location = events[0].record.as_record();
+    assert_eq!(location.event_name(), None);
     assert_eq!(location.module_path_static(), Some(module_path!()));
     assert_eq!(location.file_static(), Some(file!()));
     assert_eq!(location.line(), Some(expected_line));
@@ -96,6 +97,37 @@ fn all_macro_levels_and_argument_forms_capture_callsite_location_and_fields() {
     let (key, value) = fields.iter().next().unwrap();
     assert_eq!(key.to_static_str(), Some("id"));
     assert_eq!(value.to_i64(), Some(20));
+}
+
+#[test]
+fn named_events_keep_their_source_and_business_fields_across_capture() {
+    let sink = RecordingAppender::default();
+    let logger = builder().append(sink.clone()).build();
+    logforth_core::info!(logger, name: "service.ready");
+    {
+        let name = String::from("batch.completed");
+        logforth_core::info!(logger, name: name, ["event_name" = "order"], "processed {name}");
+    }
+    logforth_core::info!(logger, name: "", ["event_name" = "user input"]);
+
+    let events = sink.events();
+    let ready = events[0].record.as_record();
+    assert_eq!(ready.event_name_static(), Some("service.ready"));
+    assert_eq!(ready.module_path_static(), Some(module_path!()));
+    assert!(ready.message().is_none());
+
+    let batch = events[1].record.as_record();
+    assert_eq!(batch.event_name(), Some("batch.completed"));
+    assert_eq!(batch.event_name_static(), None);
+    assert_eq!(
+        batch.message().unwrap().as_str(),
+        Some("processed batch.completed")
+    );
+    assert_eq!(
+        batch.attributes().get("event_name").unwrap().to_str(),
+        Some("order")
+    );
+    assert_eq!(events[2].record.as_record().event_name(), None);
 }
 
 #[test]
@@ -189,17 +221,20 @@ fn macro_evaluates_logger_and_level_once_and_skips_disabled_arguments() {
     for (level, enabled) in [(Level::Debug, false), (Level::Info, true)] {
         let logger_calls = Cell::new(0);
         let level_calls = Cell::new(0);
+        let name_calls = Cell::new(0);
         let field_calls = Cell::new(0);
         let arg_calls = Cell::new(0);
         logforth_core::log!(
             counted(&logger_calls, logger.clone()),
             counted(&level_calls, level),
+            name: counted(&name_calls, String::from("request.finished")),
             ["kv" = counted(&field_calls, 42)],
             "msg {}",
             counted(&arg_calls, 1),
         );
         assert_eq!(logger_calls.get(), 1);
         assert_eq!(level_calls.get(), 1);
+        assert_eq!(name_calls.get(), u32::from(enabled));
         assert_eq!(field_calls.get(), u32::from(enabled));
         assert_eq!(arg_calls.get(), u32::from(enabled));
     }
@@ -330,7 +365,7 @@ fn async_logging_remains_send_when_no_field_is_held_across_await() {
                 "count" = kv::lazy(|| count.get())
             ]
         );
-        logforth_core::info!(logger, "completed {}", ready("ok").await);
+        logforth_core::info!(logger, name: "job.completed", "completed {}", ready("ok").await);
     };
     let task: Pin<&mut (dyn Future<Output = ()> + Send)> = pin!(task);
     assert_eq!(

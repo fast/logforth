@@ -1,0 +1,4 @@
+changes = [
+  { category = "feature", text = "Add event-name matching to `RustLogFilter`. The longest prefix across the name and module wins, and equally long matches must both permit the level." },
+]
+crates = ["logforth-filter-rustlog"]

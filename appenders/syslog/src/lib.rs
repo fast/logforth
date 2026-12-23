@@ -46,7 +46,7 @@
 //!
 //! Without [`SocketSyslogBuilder::layout`] or `PosixSyslogBuilder::layout`, both appenders emit
 //! only [`Record::message`](logforth_core::record::Record::message) as the message body (`MSG`).
-//! An unset message produces an empty `MSG`. They omit
+//! An unset message produces an empty `MSG`. They omit the event name,
 //! [`Record::attributes`](logforth_core::record::Record::attributes),
 //! [`Context`] entries, and source location. Configure
 //! `.layout(...)` with `JsonLayout::new()` or `LogfmtLayout::new()` for structured output. To

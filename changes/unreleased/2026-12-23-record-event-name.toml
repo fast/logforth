@@ -1,0 +1,4 @@
+changes = [
+  { category = "feature", text = "Add optional event names to `Record`, `RecordBuilder`, and the native macros (`name:`). Owned snapshots preserve names and `PlainTextLayout` shows them in brackets." },
+]
+crates = ["logforth-core"]

@@ -134,6 +134,7 @@ fn validate_socket_path(path: &Path) -> Result<(), Error> {
 /// [`Record::attributes`], active [`Context`] entries, and global extra fields registered via
 /// [`Journald::with_extra_field`] or [`Journald::with_extra_fields`] are emitted in that order as
 /// structured journal fields. Repeated field names produce multiple values.
+/// When present, [`Record::event_name`] precedes these fields as `LOGFORTH_EVENT_NAME`.
 /// [`ValueView::Bytes`][logforth_core::kv::ValueView::Bytes]
 /// values are written as raw binary payloads; all other values are formatted via
 /// [`Display`](std::fmt::Display).
@@ -338,6 +339,9 @@ impl Append for Journald {
         }
         if let Some(module) = record.module_path() {
             field::metadata(&mut buffer, b"CODE_MODULE", module.as_bytes());
+        }
+        if let Some(name) = record.event_name() {
+            field::metadata(&mut buffer, b"LOGFORTH_EVENT_NAME", name.as_bytes());
         }
         if let Some(line) = record.line() {
             writeln!(&mut buffer, "CODE_LINE={line}").unwrap();

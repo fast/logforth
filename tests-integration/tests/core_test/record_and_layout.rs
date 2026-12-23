@@ -84,6 +84,7 @@ fn snapshots_keep_static_borrows_and_capture_local_text() {
             .message(Message::borrowed(&text))
             .build();
         let base = RecordBuilder::now()
+            .event_name_static("server.listening")
             .module_path_static("app::http")
             .file_static("src/main.rs")
             .attributes(&attrs)
@@ -98,6 +99,11 @@ fn snapshots_keep_static_borrows_and_capture_local_text() {
     };
 
     let record = snapshot.as_record();
+    assert_eq!(record.event_name_static(), Some("server.listening"));
+    assert_eq!(
+        record.to_builder().event_name(None).build().event_name(),
+        None
+    );
     assert_eq!(record.module_path_static(), Some("app::http"));
     assert_eq!(record.file(), Some("src/server/http.rs"));
     assert_eq!(record.file_static(), None);
@@ -161,6 +167,7 @@ fn plain_text_preserves_the_buffer_and_renders_snapshots_like_live_records() {
     let args = format_args!("listening on {host}");
     let record = RecordBuilder::new(time)
         .level(Level::Warn)
+        .event_name_static("server.listening")
         .module_path_static("app::http")
         .file_static("src/server/http.rs")
         .line(Some(42))
@@ -176,7 +183,7 @@ fn plain_text_preserves_the_buffer_and_renders_snapshots_like_live_records() {
             .unwrap();
         assert_eq!(
             buf,
-            br#"prefix|1700000000123456700   WARN app::http: http.rs:42:7 listening on 0.0.0.0 port=8080 raw=b"\0\nA" env=prod"#
+            br#"prefix|1700000000123456700   WARN [server.listening] app::http: http.rs:42:7 listening on 0.0.0.0 port=8080 raw=b"\0\nA" env=prod"#
         );
     }
 }

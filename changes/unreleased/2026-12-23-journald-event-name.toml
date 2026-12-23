@@ -1,0 +1,4 @@
+changes = [
+  { category = "feature", text = "Add `LOGFORTH_EVENT_NAME` to journal entries for named events." },
+]
+crates = ["logforth-append-journald"]

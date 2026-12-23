@@ -23,6 +23,7 @@
 //! - `severity`: [`Record::level`] maps to one of eight Google Cloud `LogSeverity` values: `DEBUG`,
 //!   `INFO`, `NOTICE`, `WARNING`, `ERROR`, `CRITICAL`, `ALERT`, or `EMERGENCY`;
 //! - `timestamp`: UTC RFC 3339 timestamp derived from [`Record::time`];
+//! - `logforth.event.name`: [`Record::event_name`], when present;
 //! - `message`: [`Record::message`], when present;
 //! - `logging.googleapis.com/labels`: indexed string labels selected via
 //!   [`GoogleCloudLoggingLayout::label_keys`] (omitted when empty);
@@ -334,6 +335,11 @@ struct RecordLine<'a> {
     extra_fields: Vec<(Cow<'a, str>, PayloadValue<'a>)>,
     severity: &'a str,
     timestamp: jiff::Timestamp,
+    #[serde(
+        rename = "logforth.event.name",
+        skip_serializing_if = "Option::is_none"
+    )]
+    event_name: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     message: Option<Message<'a>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -404,6 +410,7 @@ impl Layout for GoogleCloudLoggingLayout {
             }
             match key.as_str() {
                 "severity" | "timestamp" => false,
+                "logforth.event.name" => record.event_name().is_none(),
                 "message" => record.message().is_none(),
                 "logging.googleapis.com/trace" => trace.is_none(),
                 "logging.googleapis.com/spanId" => span_id.is_none(),
@@ -449,6 +456,7 @@ impl Layout for GoogleCloudLoggingLayout {
             extra_fields: payload_fields,
             timestamp,
             severity: level_to_gcp_severity(record.level()),
+            event_name: record.event_name(),
             message: record.message(),
             labels,
             trace,

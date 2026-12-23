@@ -23,6 +23,7 @@ pub mod __private {
     use crate::record::Level;
     use crate::record::Message;
     use crate::record::RecordBuilder;
+    pub use crate::str::RefStr;
 
     #[derive(Debug, Clone, Copy)]
     pub struct SourceFile {
@@ -59,9 +60,10 @@ pub mod __private {
         logger: &Logger,
         level: Level,
         loc: &'static Location,
+        name: Option<RefStr<'_>>,
         message: Option<fmt::Arguments<'_>>,
     ) {
-        log(logger, level, loc, &[], message);
+        log(logger, level, loc, name, &[], message);
     }
 
     #[inline(never)]
@@ -69,19 +71,24 @@ pub mod __private {
         logger: &Logger,
         level: Level,
         loc: &'static Location,
+        name: Option<RefStr<'_>>,
         kvs: &[(Key<'_>, Value<'_>)],
         message: Option<fmt::Arguments<'_>>,
     ) {
-        let record = RecordBuilder::now()
+        let builder = RecordBuilder::now()
             .level(level)
             .module_path_static(loc.source.module_path)
             .file_static(loc.source.file)
             .line(Some(loc.line))
             .column(Some(loc.column))
             .attributes(kvs)
-            .message(message.map(Message::from_args))
-            .build();
-        logger.log(&record);
+            .message(message.map(Message::from_args));
+        let builder = match name {
+            Some(RefStr::Static(name)) => builder.event_name_static(name),
+            Some(RefStr::Borrowed(name)) => builder.event_name(Some(name)),
+            None => builder,
+        };
+        logger.log(&builder.build());
     }
 
     #[inline]
@@ -109,14 +116,15 @@ macro_rules! __log_impl {
     (@capture $expr:expr) => {
         $crate::__private::capture_val(&($expr))
     };
-    (@call $logger:expr, $level:expr, $loc:expr, [], $message:expr) => {
-        $crate::__private::log_message($logger, $level, $loc, $message)
+    (@call $logger:expr, $level:expr, $loc:expr, $name:expr, [], $message:expr) => {
+        $crate::__private::log_message($logger, $level, $loc, $name, $message)
     };
-    (@call $logger:expr, $level:expr, $loc:expr, [$($key:literal = $value:expr),* $(,)?], $message:expr) => {
+    (@call $logger:expr, $level:expr, $loc:expr, $name:expr, [$($key:literal = $value:expr),* $(,)?], $message:expr) => {
         $crate::__private::log(
             $logger,
             $level,
             $loc,
+            $name,
             &[$((
                 $crate::kv::Key::new($key),
                 $crate::__log_impl!(@capture $value),
@@ -124,13 +132,19 @@ macro_rules! __log_impl {
             $message,
         )
     };
-    (@entry $logger:expr, $level:expr, $kv:tt) => {
-        $crate::__log_impl!(@emit $logger, $level, $kv, ::core::option::Option::None)
+    (@entry $logger:expr, $level:expr, $name:expr $(,)?) => {
+        $crate::__log_impl!(@emit $logger, $level, $name, [], ::core::option::Option::None)
     };
-    (@entry $logger:expr, $level:expr, $kv:tt, $($arg:tt)+) => {
-        $crate::__log_impl!(@emit $logger, $level, $kv, ::core::option::Option::Some(::core::format_args!($($arg)+)))
+    (@entry $logger:expr, $level:expr, $name:expr, [$($kv:tt)*] $(,)?) => {
+        $crate::__log_impl!(@emit $logger, $level, $name, [$($kv)*], ::core::option::Option::None)
     };
-    (@emit $logger:expr, $level:expr, $kv:tt, $message:expr) => {{
+    (@entry $logger:expr, $level:expr, $name:expr, [$($kv:tt)*], $($arg:tt)+) => {
+        $crate::__log_impl!(@emit $logger, $level, $name, [$($kv)*], ::core::option::Option::Some(::core::format_args!($($arg)+)))
+    };
+    (@entry $logger:expr, $level:expr, $name:expr, $($arg:tt)+) => {
+        $crate::__log_impl!(@entry $logger, $level, $name, [], $($arg)+)
+    };
+    (@emit $logger:expr, $level:expr, $name:expr, $kv:tt, $message:expr) => {{
         let __logforth_logger: &$crate::Logger = &($logger);
         let __logforth_level: $crate::record::Level = $level;
         if __logforth_logger.level_mask().contains(__logforth_level) {
@@ -151,6 +165,7 @@ macro_rules! __log_impl {
                         );
                     &LOC
                 },
+                $name,
                 $kv,
                 $message
             );
@@ -160,12 +175,18 @@ macro_rules! __log_impl {
 
 /// Logs a record at the specified [`Level`](crate::record::Level) to a [`Logger`](crate::Logger).
 ///
-/// An optional list of key-values precedes the formatted message. Omitting the message
-/// leaves [`Record::message`](crate::record::Record::message) unset (`None`).
+/// An optional `name:` and list of key-values precede the formatted message. A name can
+/// stand alone. Omitting the message leaves [`Record::message`](crate::record::Record::message)
+/// unset (`None`).
+///
+/// A string literal sets a [static event name](crate::record::Record::event_name_static).
+/// Other expressions borrow the name as a string slice. Use
+/// [`RecordBuilder::event_name_static`](crate::record::RecordBuilder::event_name_static)
+/// to retain static provenance for a named constant. An empty name leaves the event unnamed.
 ///
 /// `$logger` (any [`Logger`](crate::Logger) or reference/smart pointer dereferencing to one) and
-/// `$level` are evaluated once. The key-values and format arguments are evaluated at most once and
-/// only when the logger's level mask includes `$level`. Key-values require string literal keys.
+/// `$level` are evaluated once. The name, fields, and format arguments are evaluated at most once
+/// and only when the logger's level mask includes `$level`. Key-values require string literal keys.
 /// String literal values retain their static provenance, and other expressions borrow non-`Copy`
 /// locals in place.
 ///
@@ -181,9 +202,11 @@ macro_rules! __log_impl {
 /// let err = std::io::Error::other("timeout");
 ///
 /// logforth_core::log!(logger, Level::Info, "listening on {addr}");
+/// logforth_core::log!(logger, Level::Info, name: "service.ready");
 /// logforth_core::log!(
 ///     logger,
 ///     Level::Info2,
+///     name: "server.started",
 ///     ["port" = 8080, "tls" = true],
 ///     "server started"
 /// );
@@ -192,14 +215,16 @@ macro_rules! __log_impl {
 /// ```
 #[macro_export]
 macro_rules! log {
-    ($logger:expr, $level:expr, [$($kv:tt)*] $(,)?) => {
-        $crate::__log_impl!(@entry $logger, $level, [$($kv)*])
+    ($logger:expr, $level:expr, name: $name:literal $(, $($rest:tt)*)?) => {
+        $crate::__log_impl!(@entry $logger, $level,
+            ::core::option::Option::Some($crate::__private::RefStr::Static($name)) $(, $($rest)*)?)
     };
-    ($logger:expr, $level:expr, [$($kv:tt)*], $($arg:tt)+) => {
-        $crate::__log_impl!(@entry $logger, $level, [$($kv)*], $($arg)+)
+    ($logger:expr, $level:expr, name: $name:expr $(, $($rest:tt)*)?) => {
+        $crate::__log_impl!(@entry $logger, $level,
+            ::core::option::Option::Some($crate::__private::RefStr::Borrowed(&($name))) $(, $($rest)*)?)
     };
     ($logger:expr, $level:expr, $($arg:tt)+) => {
-        $crate::__log_impl!(@entry $logger, $level, [], $($arg)+)
+        $crate::__log_impl!(@entry $logger, $level, ::core::option::Option::None, $($arg)+)
     };
 }
 
@@ -245,7 +270,7 @@ macro_rules! debug {
 /// use logforth_core::Logger;
 ///
 /// let logger = Logger::noop();
-/// logforth_core::info!(logger, ["port" = 8080, "tls" = true], "server started");
+/// logforth_core::info!(logger, name: "server.started", ["port" = 8080, "tls" = true], "server started");
 /// ```
 #[macro_export]
 macro_rules! info {

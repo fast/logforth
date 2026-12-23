@@ -23,6 +23,7 @@
 //! - `timestamp`: an RFC 3339 timestamp with configurable fractional-second
 //!   [`LogfmtLayout::precision`] and timezone offset or UTC `Z` suffix;
 //! - `level`: the severity name (`TRACE`..=`FATAL4`);
+//! - `logforth.event.name`: [`Record::event_name`] (omitted when unset);
 //! - `module`: [`Record::module_path`] (omitted when unset);
 //! - `position`: `{filename}:{line}:{column}` from [`Record::filename`], [`Record::line`], and
 //!   [`Record::column`], defaulting an unset line or column to `0` (omitted when the filename is
@@ -102,7 +103,8 @@ use logforth_logfmt::Encoder;
 /// only the first or last value.
 ///
 /// Choose keys that stay distinct after encoding and avoid the built-in names `timestamp`,
-/// `level`, `module`, `position`, and `message`. For example, `le vel` encodes as `level`.
+/// `level`, `logforth.event.name`, `module`, `position`, and `message`. For example, `le vel`
+/// encodes as `level`.
 /// Use a custom [`Layout`] if the output must contain unique keys.
 ///
 /// # Timestamps
@@ -214,6 +216,11 @@ impl Layout for LogfmtLayout {
         let mut enc = Encoder::new(buf);
         enc.encode_str("level", record.level().name())
             .map_err(|err| encode_error("level", err))?;
+
+        if let Some(name) = record.event_name() {
+            enc.encode_str("logforth.event.name", name)
+                .map_err(|err| encode_error("logforth.event.name", err))?;
+        }
 
         if let Some(module) = record.module_path() {
             enc.encode_str("module", module)

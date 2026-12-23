@@ -67,6 +67,7 @@ fn async_promotion_preserves_thread_and_task_local_context_and_serde_kv() {
             std::future::ready(()).await;
             logforth::info!(
                 logger,
+                name: String::from("batch.ready"),
                 ["batch" = batch_field, "ready" = true],
                 "batch {count}"
             );
@@ -88,6 +89,8 @@ fn async_promotion_preserves_thread_and_task_local_context_and_serde_kv() {
     ];
     assert_eq!(events[0].context, context);
     let record = events[0].record.as_record();
+    assert_eq!(record.event_name(), Some("batch.ready"));
+    assert_eq!(record.event_name_static(), None);
     assert_eq!(record.message().unwrap().to_string(), "batch 3");
     let fields = record.attributes();
     assert_eq!(fields.get("ready").unwrap().to_bool(), Some(true));
@@ -165,18 +168,27 @@ fn multi_appender_pipeline_isolates_filters_context_and_sinks() {
     let audit = std::fs::read_to_string(dir.path().join("audit.jsonl")).unwrap();
     let lines: Vec<_> = audit.lines().collect();
     assert_eq!(lines.len(), 2);
-    for (line, level, module, message, attributes) in [
-        (lines[0], "DEBUG", "app::billing", "invoice debug", None),
+    for (line, level, module, name, message, attributes) in [
+        (
+            lines[0],
+            "DEBUG",
+            "app::transport",
+            Some("app::billing"),
+            "invoice debug",
+            None,
+        ),
         (
             lines[1],
             "WARN",
             module_path!(),
+            None,
             "settlement delayed",
             Some(serde_json::json!({"region": "eu-central", "amount": 99})),
         ),
     ] {
         let record = serde_json::from_str::<serde_json::Value>(line).unwrap();
         assert_eq!(record["module_path"], module);
+        assert_eq!(record.get("event_name").and_then(|v| v.as_str()), name);
         assert_eq!(record["message"], message);
         assert_eq!(record["level"], level);
         assert_eq!(record.get("attributes"), attributes.as_ref());

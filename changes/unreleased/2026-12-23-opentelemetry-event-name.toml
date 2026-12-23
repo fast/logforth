@@ -1,0 +1,4 @@
+changes = [
+  { category = "feature", text = "Export static names as OpenTelemetry event names and borrowed names as `logforth.event.name` attributes." },
+]
+crates = ["logforth-append-opentelemetry"]

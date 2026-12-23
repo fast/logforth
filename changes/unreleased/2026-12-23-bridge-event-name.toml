@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "`LogBridge` now preserves the source module and puts distinct nonempty targets in `Record::event_name`. Use `record.event_name().or(record.module_path())` for nonempty target routing and upgrade `RustLogFilter` alongside the bridge. Empty targets now retain the source module." },
+]
+crates = ["logforth-bridge-log"]

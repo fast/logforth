@@ -92,11 +92,8 @@ fn max_level_and_enabled_reflect_appender_filters() {
 }
 
 #[test]
-fn bridge_maps_target_to_module_path_and_preserves_file_and_line() {
-    let filter = RustLogFilterBuilder::from_spec("info,my_app::query=warn")
-        .unwrap()
-        .build();
-    let (bridge, appender) = recording_bridge(filter);
+fn bridge_keeps_custom_targets_separate_from_source_and_attributes() {
+    let (bridge, appender) = recording_bridge(LevelFilter::All);
     let target = String::from("app");
     bridge.log(
         &log::Record::builder()
@@ -111,9 +108,11 @@ fn bridge_maps_target_to_module_path_and_preserves_file_and_line() {
 
     let file = String::from("src/query.rs");
     let fields = [
+        ("event_name", "order"),
         ("log.target", "my_app::query"),
         ("logforth.log_target", "my_app::query"),
     ];
+    let custom = String::from("audit");
     let mut source = log::Record::builder();
     source
         .level(log::Level::Info)
@@ -122,41 +121,24 @@ fn bridge_maps_target_to_module_path_and_preserves_file_and_line() {
         .key_values(&fields);
     bridge.log(
         &source
-            .target("app")
+            .target(&custom)
             .args(format_args!("overridden"))
             .build(),
     );
     bridge.log(&source.target("").args(format_args!("empty target")).build());
-
-    let mut quiet = log::Record::builder();
-    quiet
-        .level(log::Level::Info)
-        .module_path_static(Some("app"))
-        .target("my_app::query")
-        .args(format_args!("quiet target"))
-        .key_values(&[("log.target", "app")]);
-    assert!(bridge.enabled(quiet.build().metadata()));
-    bridge.log(&quiet.build());
-    bridge.log(&quiet.level(log::Level::Warn).build());
-
-    assert_eq!(
-        appender.messages(),
-        [
-            "matching target",
-            "overridden",
-            "empty target",
-            "quiet target"
-        ]
-    );
+    drop(custom);
     let events = appender.events();
     let matching = events[0].record.as_record();
+    assert_eq!(matching.event_name(), None);
     assert_eq!(matching.module_path_static(), Some("app"));
     assert_eq!(matching.file_static(), Some("src/main.rs"));
     assert_eq!(matching.line(), Some(42));
     assert!(matching.attributes().is_empty());
 
     let overridden = events[1].record.as_record();
-    assert_eq!(overridden.module_path(), Some("app"));
+    assert_eq!(overridden.event_name(), Some("audit"));
+    assert_eq!(overridden.event_name_static(), None);
+    assert_eq!(overridden.module_path(), Some("my_app::query"));
     assert_eq!(overridden.module_path_static(), None);
     assert_eq!(overridden.file(), Some(file.as_str()));
     assert_eq!(overridden.file_static(), None);
@@ -166,8 +148,48 @@ fn bridge_maps_target_to_module_path_and_preserves_file_and_line() {
         .map(|(k, v)| (k.as_str(), v.to_str().unwrap()))
         .collect();
     assert_eq!(attrs, fields);
-    assert_eq!(events[2].record.as_record().module_path(), None);
-    assert_eq!(events[3].record.as_record().level(), Level::Warn);
+    let empty = events[2].record.as_record();
+    assert_eq!(empty.module_path(), Some("my_app::query"));
+    assert_eq!(empty.event_name(), None);
+}
+
+#[test]
+fn bridge_routes_library_targets_and_source_modules_through_one_filter() {
+    let filter = RustLogFilterBuilder::from_spec(
+        "off,cache2=off,cache2::lifecycle=debug,opendal=debug,opendal::services::http=off",
+    )
+    .unwrap()
+    .build();
+    let (bridge, appender) = recording_bridge(filter);
+    for (module, target, message) in [
+        ("cache2::cache", "cache2::lifecycle", "cache opened"),
+        ("cache2::cache", "cache2::cache", "cache lookup"),
+        (
+            "opendal_layer_logging",
+            "opendal::services::http",
+            "request",
+        ),
+        ("opendal_layer_logging", "", "missing target"),
+        ("opendal_layer_logging", "other", "custom target"),
+    ] {
+        let args = format_args!("{message}");
+        let record = log::Record::builder()
+            .level(log::Level::Debug)
+            .module_path_static(Some(module))
+            .target(target)
+            .args(args)
+            .build();
+        assert!(bridge.enabled(record.metadata()));
+        bridge.log(&record);
+    }
+    assert_eq!(
+        appender.messages(),
+        ["cache opened", "missing target", "custom target"]
+    );
+    let events = appender.events();
+    let opened = events[0].record.as_record();
+    assert_eq!(opened.module_path_static(), Some("cache2::cache"));
+    assert_eq!(opened.event_name(), Some("cache2::lifecycle"));
 }
 
 #[test]
@@ -321,7 +343,8 @@ fn fallible_kv_source_and_failing_serde_never_panic() {
     let events = appender.events();
     let r = events[0].record.as_record();
     let fields = r.attributes();
-    assert_eq!(r.module_path(), Some("audit"));
+    assert_eq!(r.module_path(), None);
+    assert_eq!(r.event_name(), Some("audit"));
     assert_eq!(fields.get("first").unwrap().to_u64(), Some(7));
 
     bridge.log(

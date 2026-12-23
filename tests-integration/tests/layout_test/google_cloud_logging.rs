@@ -107,6 +107,11 @@ fn gcl_layout_routes_traces_stringifies_labels_overrides_context_and_preserves_1
     ];
     let nested_map = [(Key::new("min"), Value::i64(-42))];
     let kvs = [
+        (Key::new("event_name"), Value::static_str("business")),
+        (
+            Key::new("logforth.event.name"),
+            Value::static_str("shadowed"),
+        ),
         (Key::new("trace_flags"), Value::static_str("01")),
         (Key::new("label_override"), Value::static_str("from-record")),
         (Key::new("port"), Value::u64(8080)),
@@ -118,6 +123,7 @@ fn gcl_layout_routes_traces_stringifies_labels_overrides_context_and_preserves_1
     ];
     let record = RecordBuilder::new(ts)
         .level(Level::Warn)
+        .event_name_static("job.delayed")
         .module_path_static("app::worker")
         .file_static("src/worker.rs")
         .line(Some(88))
@@ -137,6 +143,7 @@ fn gcl_layout_routes_traces_stringifies_labels_overrides_context_and_preserves_1
             "list": serde_json::from_str::<serde_json::Value>(&bounds).unwrap(), "map": {"min": -42},
             "trace_flags": "01", "sampled": false, "shared": "from-record", "trace_sampled": true,
             "severity": "WARNING", "timestamp": "2023-11-14T22:13:20Z", "message": "job delayed",
+            "logforth.event.name": "job.delayed", "event_name": "business",
             "logging.googleapis.com/labels": {"canary": "true", "label_override": "from-record", "port": "8080", "region": "us-central1", "tier": "canary"},
             "logging.googleapis.com/trace": "projects/demo-proj/traces/0123456789abcdef0123456789abcdef",
             "logging.googleapis.com/spanId": "0011223344556677",

@@ -23,16 +23,19 @@
 //!   the appender observes the event.
 //! - `severity_number` and `severity_text` carry the OpenTelemetry severity and name for each of
 //!   the 24 [`Level`] variants.
+//! - `event_name` receives [`Record::event_name_static`]. The SDK requires a static string, so
+//!   borrowed names (including custom `log` targets) travel as the `logforth.event.name` attribute
+//!   instead. Neither form changes the [`InstrumentationScope`].
 //! - `body` contains the formatted [`Record::message`] as a string when present. A custom
 //!   [`MakeBody`] can supply its own [`AnyValue`], such as the bytes produced by
 //!   [`MakeBodyLayout`], or return `Ok(None)` to omit the [`SdkLogRecord`] body.
 //! - `trace_context` comes from [`Context`] entries when both `trace_id` and `span_id` are nonzero
 //!   hexadecimal IDs of 32 and 16 digits respectively. Optional `trace_flags` must be a two-digit
 //!   hexadecimal string. Unconsumed entries remain available as attributes.
-//! - `attributes` begin with the available source location fields (`code.module.name` from
-//!   [`Record::module_path`], `code.file.path`, `code.line.number`, and `code.column.number`),
-//!   followed by context entries and then [`Record::attributes`]. By default only the last
-//!   occurrence of each key survives, in its original position.
+//! - `attributes` begin with the borrowed event name and source fields when available
+//!   (`code.module.name` from [`Record::module_path`], `code.file.path`, `code.line.number`, and
+//!   `code.column.number`), followed by context entries and then [`Record::attributes`]. By default
+//!   only the last occurrence of each key survives, in its original position.
 //!   [`OpenTelemetryLog::allow_duplicate_keys`] retains every occurrence.
 //!
 //! Attribute values map to typed [`AnyValue`] variants for strings, booleans, bytes, floating-point
@@ -106,6 +109,7 @@ use opentelemetry_sdk::logs::SdkLoggerProvider;
 
 // Rust compile-time callsites expose only `module_path!()` without a function name.
 // `code.module.name` is proposed in https://github.com/open-telemetry/semantic-conventions/issues/4440.
+const ATTR_EVENT_NAME: &str = "logforth.event.name";
 const ATTR_CODE_MODULE_NAME: &str = "code.module.name";
 const ATTR_CODE_FILE_PATH: &str = "code.file.path";
 const ATTR_CODE_LINE_NUMBER: &str = "code.line.number";
@@ -252,7 +256,7 @@ impl Append for OpenTelemetryLog {
             _ => false,
         };
         if self.allow_duplicate_keys {
-            add_source_location(&mut log_record, record, |_| true);
+            add_metadata(&mut log_record, record, |_| true);
             ctx.visit(&mut |key: Key, value: Value| {
                 if !consumed(key.as_str()) {
                     log_record.add_attribute(key_to_key(key), value_to_any_value(value));
@@ -286,7 +290,7 @@ impl Append for OpenTelemetryLog {
                         attributes[i].1 = None;
                     }
                 }
-                add_source_location(&mut log_record, record, |attr| {
+                add_metadata(&mut log_record, record, |attr| {
                     !attributes
                         .iter()
                         .any(|(k, v)| v.is_some() && k.as_str() == attr)
@@ -298,7 +302,7 @@ impl Append for OpenTelemetryLog {
                         *value = None;
                     }
                 }
-                add_source_location(&mut log_record, record, |attr| !seen.contains(attr));
+                add_metadata(&mut log_record, record, |attr| !seen.contains(attr));
             }
             for (key, value) in attributes {
                 if let Some(value) = value {
@@ -312,11 +316,19 @@ impl Append for OpenTelemetryLog {
     }
 }
 
-fn add_source_location(
+fn add_metadata(
     log_record: &mut SdkLogRecord,
     record: &Record,
     mut keep: impl FnMut(&str) -> bool,
 ) {
+    if let Some(name) = record.event_name_static() {
+        log_record.set_event_name(name);
+    } else if let Some(name) = record.event_name()
+        && keep(ATTR_EVENT_NAME)
+    {
+        log_record.add_attribute(ATTR_EVENT_NAME, name.to_owned());
+    }
+
     if let Some(module_path) = record.module_path_static() {
         if keep(ATTR_CODE_MODULE_NAME) {
             log_record.add_attribute(ATTR_CODE_MODULE_NAME, module_path);

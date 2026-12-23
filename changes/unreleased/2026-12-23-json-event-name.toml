@@ -1,0 +1,4 @@
+changes = [
+  { category = "feature", text = "Add an optional top-level `event_name` field separate from `module_path`, `attributes`, and `context`." },
+]
+crates = ["logforth-layout-json"]

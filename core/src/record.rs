@@ -135,8 +135,8 @@ impl serde::Serialize for Message<'_> {
     }
 }
 
-/// A borrowed log event carrying timestamp, severity, source location, an optional
-/// message, and structured attributes.
+/// A borrowed log event with a timestamp, severity, optional name and source location,
+/// optional message, and structured attributes.
 #[derive(Clone, Debug)]
 pub struct Record<'a> {
     // the event timestamp
@@ -144,6 +144,7 @@ pub struct Record<'a> {
 
     // the metadata
     level: Level,
+    event_name: Option<RefStr<'a>>,
     module_path: Option<RefStr<'a>>,
     file: Option<RefStr<'a>>,
     line: Option<u32>,
@@ -165,8 +166,27 @@ impl<'a> Record<'a> {
         self.level
     }
 
-    /// Returns the module path used for routing, if set. Native macros populate the Rust module
-    /// path; bridges may map a logical routing path here.
+    /// Returns the name identifying the kind of event, if set.
+    ///
+    /// Prefer a stable name such as `"cache.opened"` across occurrences. Put varying values
+    /// in [attributes][Self::attributes] and human-readable text in the [message][Self::message].
+    /// An attribute named `event_name` is independent of this metadata.
+    pub const fn event_name(&self) -> Option<&'a str> {
+        match self.event_name {
+            Some(s) => Some(s.as_str()),
+            None => None,
+        }
+    }
+
+    /// Returns the event name if supplied with `'static` provenance.
+    pub const fn event_name_static(&self) -> Option<&'static str> {
+        match self.event_name {
+            Some(s) => s.to_static_str(),
+            None => None,
+        }
+    }
+
+    /// Returns the source module path, if known. Native macros capture [`module_path!`].
     pub const fn module_path(&self) -> Option<&'a str> {
         match self.module_path {
             Some(s) => Some(s.as_str()),
@@ -238,10 +258,12 @@ impl<'a> Record<'a> {
     ///
     /// Fields backed by `'static` strings preserve their static borrows without heap allocation,
     /// while formatted messages and borrowed values are materialized.
+    #[inline]
     pub fn to_owned(&self) -> RecordOwned {
         RecordOwned {
             time: self.time,
             level: self.level,
+            event_name: self.event_name.map(RefStr::to_cow),
             module_path: self.module_path.map(RefStr::to_cow),
             file: self.file.map(RefStr::to_cow),
             line: self.line,
@@ -255,7 +277,7 @@ impl<'a> Record<'a> {
 /// A builder for constructing a [`Record`].
 ///
 /// Start with [`RecordBuilder::now`] for the current time or [`RecordBuilder::new`] for
-/// a supplied timestamp. Both default to [`Level::Info`] with no source location, message,
+/// a supplied timestamp. Both default to [`Level::Info`] with no name, source location, message,
 /// or attributes.
 #[derive(Debug)]
 pub struct RecordBuilder<'a> {
@@ -269,6 +291,7 @@ impl<'a> RecordBuilder<'a> {
             record: Record {
                 time,
                 level: Level::Info,
+                event_name: None,
                 module_path: None,
                 file: None,
                 line: None,
@@ -302,6 +325,27 @@ impl<'a> RecordBuilder<'a> {
     /// Sets [`Record::level`].
     pub const fn level(mut self, level: Level) -> Self {
         self.record.level = level;
+        self
+    }
+
+    /// Sets [`Record::event_name`] from a borrowed name. `None` or an empty name clears it.
+    /// Owned snapshots copy borrowed names.
+    pub const fn event_name(mut self, name: Option<&'a str>) -> Self {
+        self.record.event_name = match name {
+            Some(name) if !name.is_empty() => Some(RefStr::Borrowed(name)),
+            _ => None,
+        };
+        self
+    }
+
+    /// Sets [`Record::event_name`] from a static name, preserving the borrow in owned snapshots.
+    /// An empty name clears it.
+    pub const fn event_name_static(mut self, name: &'static str) -> Self {
+        self.record.event_name = if name.is_empty() {
+            None
+        } else {
+            Some(RefStr::Static(name))
+        };
         self
     }
 
@@ -367,6 +411,7 @@ pub struct RecordOwned {
 
     // the metadata
     level: Level,
+    event_name: Option<Cow<'static, str>>,
     module_path: Option<Cow<'static, str>>,
     file: Option<Cow<'static, str>>,
     line: Option<u32>,
@@ -381,10 +426,12 @@ impl RecordOwned {
     ///
     /// Each present message has text available through [`Message::as_str`]. Static strings
     /// keep their original lifetime and other strings borrow from this snapshot.
+    #[inline]
     pub fn as_record(&self) -> Record<'_> {
         Record {
             time: self.time,
             level: self.level,
+            event_name: self.event_name.as_ref().map(RefStr::from),
             module_path: self.module_path.as_ref().map(RefStr::from),
             file: self.file.as_ref().map(RefStr::from),
             line: self.line,

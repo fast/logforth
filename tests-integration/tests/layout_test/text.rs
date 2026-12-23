@@ -107,9 +107,14 @@ fn text_layout_formats_timestamps_precisions_structured_fields_and_toggles() {
         format_record(&no_ts, &full, &()),
         "  INFO server started port=8080"
     );
+    let named = full
+        .to_builder()
+        .level(Level::Fatal2)
+        .event_name_static("server.started")
+        .build();
     assert_eq!(
-        format_record(&no_ts, &full.to_builder().level(Level::Fatal2).build(), &()),
-        "FATAL2 server started port=8080",
+        format_record(&no_ts, &named, &()),
+        "FATAL2 [server.started] server started port=8080",
     );
 
     // Source location toggles and unset `Record` metadata.

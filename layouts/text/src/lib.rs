@@ -22,6 +22,7 @@
 //!   timezone offset or UTC `Z` suffix (unless hidden with [`TextLayout::no_timestamp`]);
 //! - the right-aligned 6-character severity name, uncolored by default or colored per severity band
 //!   via [`anstyle`] when enabled with [`TextLayout::color`];
+//! - the [event name][Record::event_name] in brackets when present;
 //! - the module path (unless unset or hidden with [`TextLayout::no_module_path`]);
 //! - the source location as `filename:line:column`, defaulting an unset line or column to `0`
 //!   (omitted when the filename is unset or [`TextLayout::no_file`] is set);
@@ -329,6 +330,10 @@ impl Layout for TextLayout {
             Style::new()
         };
         write!(writer, "{style}{level:>6}{style:#}").map_err(make_error)?;
+
+        if let Some(name) = record.event_name() {
+            write!(writer, " [{name}]").map_err(make_error)?;
+        }
 
         if !self.no_module_path
             && let Some(module_path) = record.module_path()

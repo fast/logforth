@@ -1,0 +1,4 @@
+changes = [
+  { category = "feature", text = "Use the record name for named span events and retain their log text in a `message` property." },
+]
+crates = ["logforth-append-fastrace"]

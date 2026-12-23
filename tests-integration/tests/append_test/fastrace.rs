@@ -94,6 +94,7 @@ fn fastrace_event_records_messages_structured_fields_and_nested_spans_on_flush()
             let _scope = ThreadLocalContext::scope([("level", "account"), ("Level", "gold")]);
             logforth::warn!(
                 logger,
+                name: String::from("request.retry"),
                 ["level" = 3u64, "tenant" = "retail"],
                 "retry attempt {}",
                 2
@@ -124,12 +125,13 @@ fn fastrace_event_records_messages_structured_fields_and_nested_spans_on_flush()
     let child_span = spans.iter().find(|s| s.name == "child-op").unwrap();
     assert_eq!(child_span.events.len(), 1);
     let second = &child_span.events[0];
-    assert_eq!(second.name, "retry attempt 2");
+    assert_eq!(second.name, "request.retry");
     assert!(second.timestamp_unix_ns > 0);
     assert_eq!(
         second.properties,
         vec![
             (Cow::Borrowed("level"), Cow::Borrowed("WARN")),
+            (Cow::Borrowed("message"), Cow::Borrowed("retry attempt 2")),
             (Cow::Borrowed("tenant"), Cow::Borrowed("acme")),
             (Cow::Borrowed("Level"), Cow::Borrowed("gold")),
             (Cow::Borrowed("tenant"), Cow::Borrowed("retail")),

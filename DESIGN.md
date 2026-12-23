@@ -12,7 +12,7 @@ These guidelines describe the behavior that components can rely on across crate 
 
 ## Pipeline Topology and Composition
 
-Source location identifies where an event originated. An explicit `Logger` selects the channel and its policies. Each appender selects a destination. Applications can route events from one source to different channels and share a destination across channels.
+An optional event name identifies what happened. Source location identifies where the event originated. An explicit `Logger` selects the channel and its policies. Each appender selects a destination. Applications can route events from one source to different channels and share a destination across channels.
 
 - Keep logger handles cheap to clone. Derived handles inherit the parent's pipeline and add context without changing the parent or its other children. Deriving from a no-op logger skips allocation and field evaluation.
 - Keep the five extension points open to third parties. Filters decide admission, contexts provide additional fields, layouts format bytes, appenders deliver records, and error sinks handle failures.
@@ -25,16 +25,16 @@ Reject work early when it is safe to do so. A level hint must never exclude an e
 
 - Use the 24 OpenTelemetry severity levels consistently across the pipeline. Fatal severity alone neither terminates the process nor flushes outputs.
 - Evaluate filters in registration order. The first acceptance or rejection decides the current chain. A chain of neutral decisions accepts the event. Acceptance in one chain leaves other chains free to decide.
-- Native macros evaluate the logger and level once. Disabled levels skip field and message arguments. For enabled levels, evaluate each argument expression at most once, regardless of the number of outputs.
+- Native macros evaluate the logger and level once. Disabled levels skip name, field, and message arguments. For enabled levels, evaluate each argument expression at most once, regardless of the number of outputs.
 - Skip work for excluded destinations, including asynchronous capture and queueing.
 
 ## Structured Key-Values, Contexts, and Macros
 
-An event has a timestamp, a severity, and optional source information. Its message and structured attributes are independent. An absent message and an explicitly empty message have different meanings.
+An event has a timestamp, a severity, and optional source information. Give related occurrences a stable, low-cardinality name such as `cache.opened`. Put per-occurrence values in attributes, request data in context, and human-readable text in the message. An empty name means unnamed. An absent message and an explicitly empty message have different meanings.
 
 - Borrow data for synchronous delivery. Callers can log local values without giving up ownership or making those values safe to share across threads.
 - Defer formatting and expensive field computation until needed. Checking for available message text must never force formatting. Traversing or looking up fields must leave lazy values unevaluated until a consumer reads them.
-- Capture the message, attributes, and active context on the emitting thread before handing an event to another thread. Consumers can borrow the captured text directly. Keep structured values typed and preserve static borrows and message presence across snapshots.
+- Capture the name, message, attributes, and active context on the emitting thread before handing an event to another thread. Consumers can borrow the captured text directly. Keep structured values typed and preserve static borrows and message presence across snapshots.
 - Keep event attributes separate from logger and execution context. Attribute traversal preserves insertion order and repeated keys. Lookup returns the last matching entry. These rules also apply to nested fields.
 - Contexts may be visited more than once per event. Keep traversal free of side effects. Inner thread and task scopes shadow matching outer keys and restore them when the scope ends.
 
@@ -58,6 +58,8 @@ A logging failure should leave the application and other outputs able to continu
 
 Libraries can accept an injected logger and default to a no-op handle. Applications that use a global logging facade can connect it to an explicit channel through a bridge. Preserve the source's routing identity and structured values, and leave admission decisions to the pipeline.
 
+Keep ordinary logs unnamed. A bridge can use a distinct routing target as the event name while preserving the source module. Such a target can group several kinds of events. Filters and exporters read the name directly from `Record`. Never infer it from a message, attribute, or context key. In particular, `event_name` remains available to applications.
+
 ## Appendix: Key-Value Naming Conventions
 
 ### Well-Known Shared Keys
@@ -74,4 +76,4 @@ Trace context producers and consumers share these field names and encodings so d
 
 Preserve separate attribute and context namespaces where the destination supports them. When a flat destination must choose between conflicting values, prefer explicit event attributes over context. Each layout or appender documents how its destination handles ordering, repeated keys, and reserved fields.
 
-Avoid using metadata names such as `timestamp`, `level`, `severity`, `message`, `module`, `module_path`, `file`, `line`, `column`, `position`, and `code.*` for application fields in flat outputs.
+Avoid using metadata names such as `timestamp`, `level`, `severity`, `logforth.event.name`, `message`, `module`, `module_path`, `file`, `line`, `column`, `position`, and `code.*` for application fields in flat outputs.

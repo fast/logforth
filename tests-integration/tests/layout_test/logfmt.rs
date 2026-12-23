@@ -66,13 +66,14 @@ fn logfmt_layout_formats_timestamps_precisions_and_location_omission() {
 
     let file_without_coordinates = record
         .to_builder()
+        .event_name_static("server ready")
         .module_path(None)
         .line(None)
         .column(None)
         .build();
     assert_eq!(
         format_record(&zulu, &file_without_coordinates, &()),
-        "timestamp=2023-11-14T22:13:20.123456Z level=INFO position=http.rs:0:0 message=ready",
+        r#"timestamp=2023-11-14T22:13:20.123456Z level=INFO logforth.event.name="server ready" position=http.rs:0:0 message=ready"#,
     );
 }
 

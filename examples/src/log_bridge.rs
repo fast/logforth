@@ -16,8 +16,9 @@
 //!
 //! Build a single `Logger`, clone it into `LogBridge::new(logger.clone()).try_install()` to
 //! collect records from `log`-based dependencies, and continue passing `logger` to native
-//! `logforth` macros. `RustLogFilter` matches both Rust module paths and explicit `log` `target:`
-//! overrides, while `bridge-log-serde` preserves structured `log::kv` values.
+//! `logforth` macros. `RustLogFilter` matches event names (including custom `log` targets)
+//! and source modules. The longest matching prefix wins. Equally long matches must both
+//! permit the level. The `bridge-log-serde` feature preserves structured `log::kv` values.
 
 use logforth::append::Stdout;
 use logforth::bridge::log::LogBridge;
@@ -54,7 +55,7 @@ fn main() -> Result<(), Error> {
         .build();
     LogBridge::new(logger.clone()).try_install()?;
 
-    logforth::info!(logger, "loading orders");
+    logforth::debug!(logger, name: "sql.query.start", "loading orders");
     http_pool::connect();
     let stats = QueryStats {
         rows: 12,

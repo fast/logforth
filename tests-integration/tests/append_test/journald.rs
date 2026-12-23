@@ -192,6 +192,7 @@ fn journald_maps_severity_bands_and_encodes_envelope_and_multiline_messages() {
             &RecordBuilder::now()
                 .level(Level::Error)
                 .file_static("src/engine.rs")
+                .event_name_static("engine.failed")
                 .module_path_static("app::engine")
                 .line(Some(128))
                 .message(Message::from_args(format_args!("boom\nλ = {code}")))
@@ -200,6 +201,10 @@ fn journald_maps_severity_bands_and_encodes_envelope_and_multiline_messages() {
         )
         .unwrap();
     let located_fields = parse_journal_entry(&recv_record_datagram(&listener));
+    assert_eq!(
+        find_field(&located_fields, "LOGFORTH_EVENT_NAME"),
+        Some(&b"engine.failed"[..])
+    );
     assert_eq!(
         find_field(&located_fields, "CODE_FILE"),
         Some(&b"src/engine.rs"[..])

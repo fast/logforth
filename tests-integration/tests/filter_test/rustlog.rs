@@ -278,11 +278,55 @@ fn prunes_disabled_levels_and_preserves_downstream_filters() {
 }
 
 #[test]
+fn event_and_module_prefixes_compete_by_length_and_require_agreement_on_ties() {
+    use logforth_core::filter::FilterResult::Neutral;
+    use logforth_core::filter::FilterResult::Reject;
+
+    let filter: RustLogFilter =
+        "warn,app=off,app::db=debug,billing=off,billing.paid=info,metrics=warn"
+            .parse()
+            .unwrap();
+    for (module, name, level, expected) in [
+        (Some("app::db"), "billing.paid", Level::Debug, Reject),
+        (Some("app::db"), "billing.retry", Level::Fatal, Reject),
+        (Some("billing"), "app::db", Level::Fatal, Reject),
+        (Some("app::db"), "metrics.cpu", Level::Info, Reject),
+        (Some("app::db"), "metrics.cpu", Level::Warn, Neutral),
+        (Some("app::db"), "app", Level::Debug, Neutral),
+        (Some("app::db"), "other", Level::Debug, Neutral),
+        (None, "billing.paid", Level::Info, Neutral),
+        (None, "other", Level::Info, Reject),
+        (None, "other", Level::Warn, Neutral),
+    ] {
+        let record = RecordBuilder::now()
+            .event_name(Some(name))
+            .module_path(module)
+            .level(level)
+            .build();
+        assert_eq!(filter.filter(&record, &()), expected, "{record:?}");
+    }
+}
+
+#[test]
+fn named_events_can_enable_a_level_excluded_by_the_fallback() {
+    let sink = RecordingAppender::default();
+    let filter: RustLogFilter = "off,cache2::lifecycle=debug".parse().unwrap();
+    let logger = LoggerBuilder::new()
+        .filter(filter)
+        .append(sink.clone())
+        .build();
+    assert!(!logger.level_mask().contains(Level::Trace));
+    logforth_core::debug!(logger, name: "cache2::lifecycle", "opened");
+    logforth_core::debug!(logger, ["event_name" = "cache2::lifecycle"], "ignored");
+    assert_eq!(sink.messages(), ["opened"]);
+}
+
+#[test]
 fn prefixes_use_module_path_and_ignore_application_target_fields() {
     let filter = RustLogFilterBuilder::from_spec("info,custom::audit=trace,app::quiet=error")
         .unwrap()
         .build();
-    for key in ["target", "log.target", "logforth.log_target"] {
+    for key in ["event_name", "target", "log.target", "logforth.log_target"] {
         let fields = [(Key::new(key), Value::static_str("custom::audit"))];
         for (module, level, expected) in [
             (

@@ -81,6 +81,7 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
 
     let custom_record = RecordBuilder::new(historical_time)
         .level(Level::Info3)
+        .event_name_static("invoice.generated")
         .module_path_static("app::billing")
         .file_static("src/billing.rs")
         .line(Some(42))
@@ -120,6 +121,7 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
     assert_eq!(logs.last().unwrap().instrumentation, second_scope);
 
     let first = &logs[0];
+    assert_eq!(first.record.event_name(), Some("invoice.generated"));
     assert_eq!(first.instrumentation.name(), "scope-service");
     assert_eq!(
         first.resource.get(&Key::from_static_str("service.name")),
@@ -168,6 +170,41 @@ fn opentelemetry_appender_preserves_event_timestamp_maps_all_levels_and_shuts_do
     assert!(!exporter.is_shutdown_called());
     drop(appender);
     assert!(exporter.is_shutdown_called());
+}
+
+#[test]
+fn borrowed_event_names_survive_as_attributes_without_consuming_business_fields() {
+    let exporter = InMemoryLogExporter::default();
+    let provider = SdkLoggerProvider::builder()
+        .with_simple_exporter(exporter.clone())
+        .build();
+    let appender = OpenTelemetryLog::new(InstrumentationScope::builder("app").build(), provider);
+    let fields = [(kv::Key::new("event_name"), Value::str("order"))];
+    let record = RecordBuilder::now().attributes(&fields).build();
+    appender.append(&record, &()).unwrap();
+    let name = String::from("order.paid");
+    let named = record
+        .to_builder()
+        .event_name(Some(&name))
+        .build()
+        .to_owned();
+    appender.append(&named.as_record(), &()).unwrap();
+
+    let logs = exporter.get_emitted_logs().unwrap();
+    let business = ("event_name".to_owned(), AnyValue::from("order"));
+    assert_eq!(logs[0].record.event_name(), None);
+    assert_eq!(attrs_vec(&logs[0].record), std::slice::from_ref(&business));
+    assert_eq!(logs[1].record.event_name(), None);
+    assert_eq!(
+        attrs_vec(&logs[1].record),
+        [
+            (
+                "logforth.event.name".to_owned(),
+                AnyValue::from("order.paid")
+            ),
+            business
+        ]
+    );
 }
 
 #[test]

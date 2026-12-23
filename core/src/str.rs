@@ -17,6 +17,7 @@ use std::cmp::Ordering;
 use std::fmt;
 use std::hash::Hash;
 
+#[doc(hidden)]
 #[derive(Clone, Copy)]
 pub enum RefStr<'a> {
     Borrowed(&'a str),
@@ -39,21 +40,21 @@ impl<'a> From<&'a Cow<'static, str>> for RefStr<'a> {
 }
 
 impl<'a> RefStr<'a> {
-    pub const fn as_str(&self) -> &'a str {
+    pub(crate) const fn as_str(&self) -> &'a str {
         match self {
             RefStr::Borrowed(s) => s,
             RefStr::Static(s) => s,
         }
     }
 
-    pub const fn to_static_str(self) -> Option<&'static str> {
+    pub(crate) const fn to_static_str(self) -> Option<&'static str> {
         match self {
             RefStr::Borrowed(_) => None,
             RefStr::Static(s) => Some(s),
         }
     }
 
-    pub fn to_cow(self) -> Cow<'static, str> {
+    pub(crate) fn to_cow(self) -> Cow<'static, str> {
         match self {
             RefStr::Borrowed(s) => Cow::Owned(s.to_owned()),
             RefStr::Static(s) => Cow::Borrowed(s),

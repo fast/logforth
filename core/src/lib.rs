@@ -48,7 +48,7 @@
 //!     .build();
 //!
 //! let request = logger.with_fields([("request_id", "req-42")]);
-//! logforth_core::info!(request, ["port" = 8080, "tls" = true], "server started");
+//! logforth_core::info!(request, name: "server.started", ["port" = 8080, "tls" = true], "server started");
 //!
 //! // Libraries can default to a zero-allocation no-op logger when none is supplied:
 //! const NOOP: Logger = Logger::noop();
@@ -69,8 +69,10 @@
 //! | Appending   | [`append::Append`], [`append::Stdout`], [`append::Stderr`], [`append::Testing`]                                                 | Deliver structured records or formatted byte streams to output destinations.         |
 //! | Errors      | [`error::Error`], [`error::ErrorSink`], [`error::StderrErrorSink`], [`error::BlackHoleErrorSink`]                               | Propagate operational errors into best-effort terminal sinks without panic.          |
 //!
-//! The logging macros preserve string literal values in key-values across owned snapshots. Use
-//! [`kv::Value::static_str`] to preserve a static string supplied by name.
+//! Use `name:` to identify a kind of event independently of its message, source module, and
+//! logger channel. A [`record::Record`] exposes the name through [`record::Record::event_name`].
+//! Macros preserve literal names and literal string values across owned snapshots. For named
+//! constants use [`record::RecordBuilder::event_name_static`] or [`kv::Value::static_str`].
 //!
 //! # Pipeline and safety contracts
 //!
