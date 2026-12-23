@@ -256,11 +256,7 @@ impl<'a> Record<'a> {
             line: self.line,
             column: self.column,
             message: self.message.map(Message::to_cow),
-            attributes: self
-                .attributes
-                .iter()
-                .map(|(k, v)| (k.to_owned(), v.to_owned()))
-                .collect(),
+            attributes: self.attributes.snapshot(),
         }
     }
 }

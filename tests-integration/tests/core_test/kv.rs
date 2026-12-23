@@ -96,12 +96,16 @@ fn container_views_forward_borrowed_and_owned_fields_without_losing_types() {
         let mut iter = forwarded.attributes().iter();
         let (key, value) = iter.next_back().unwrap();
         assert_eq!(key.as_str(), "tags");
+        assert_eq!(iter.len(), 1);
         assert_eq!(iter.next().unwrap().1.to_u64(), Some(7));
+        assert!(iter.next_back().is_none());
 
         let list = value.to_list().unwrap();
         let mut items = list.iter();
         assert_eq!(items.next_back().unwrap().to_str(), Some(tag.as_str()));
+        assert_eq!(items.len(), 1);
         assert_eq!(items.next().unwrap().to_static_str(), Some("http"));
+        assert!(items.next_back().is_none());
     }
 }
 
@@ -221,8 +225,12 @@ fn duplicate_keys_preserve_insertion_order_and_resolve_get_with_last_entry_wins(
     let record = RecordBuilder::now().attributes(&outer_entries).build();
 
     let snapshot = record.to_owned();
-    for event in [&record, &snapshot.as_record()] {
-        let fields = event.attributes();
+    let captured = ValueOwned::try_from_serde(&record.attributes()).unwrap();
+    for fields in [
+        record.attributes(),
+        snapshot.as_record().attributes(),
+        captured.as_value().to_map().unwrap(),
+    ] {
         assert_eq!(fields.iter().next().unwrap().1.to_str(), Some("shadowed"));
         let nested = fields.get("dup").unwrap().to_map().unwrap();
         let pairs: Vec<_> = nested

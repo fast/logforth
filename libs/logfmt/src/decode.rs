@@ -20,7 +20,7 @@ use core::iter::FusedIterator;
 /// An iterator over the `(key, value)` pairs of a `logfmt` line.
 ///
 /// Runs of ASCII whitespace or C0 control bytes (`<= 0x20`) separate adjacent pairs. The next
-/// key may also follow a closing `"` immediately, as in `y="f\n"y=g`. To preserve
+/// key may also follow a closing `"` immediately, as in `msg="cache hit"id=42`. To preserve
 /// per-line record boundaries across multi-line inputs, split lines first with
 /// `input.lines().map(Decoder::new)`. Keys and unescaped values borrow directly from the input
 /// slice; quoted values containing backslash escapes allocate an owned string.

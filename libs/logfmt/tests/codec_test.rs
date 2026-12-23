@@ -13,7 +13,6 @@
 // limitations under the License.
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
 use std::fmt;
 
 use logforth_logfmt::DecodeErrorKind;
@@ -38,48 +37,6 @@ impl fmt::Display for FailingDisplay {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("partial\\prefix ")?;
         Err(fmt::Error)
-    }
-}
-
-#[test]
-fn encoder_matches_go_logfmt_corpus_for_strings_and_display() {
-    let str_cases = [
-        ("k", Some("v"), "k=v"),
-        ("k", None, "k=null"),
-        (r"\", Some("v"), r"\=v"),
-        ("k", Some(""), "k="),
-        ("k", Some("null"), r#"k="null""#),
-        ("k", Some("<nil>"), "k=<nil>"),
-        ("k", Some("v v"), r#"k="v v""#),
-        ("k", Some(" "), r#"k=" ""#),
-        ("k", Some(r#"""#), r#"k="\"""#),
-        ("k", Some("="), r#"k="=""#),
-        ("k", Some(r"\"), r"k=\"),
-        ("k", Some(r"=\"), r#"k="=\\""#),
-        ("k", Some(r#"\""#), r#"k="\\\"""#),
-        ("k", Some("\u{7f}"), r#"k="\u007f""#),
-        ("k", Some("\u{0}\n"), r#"k="\u0000\n""#),
-        ("k", Some("\u{fffd}"), "k=�"),
-        ("k", Some("\u{fffd}\u{0}"), r#"k="�\u0000""#),
-        ("k\u{7f}", Some("v"), "k=v"),
-        ("k\u{fffd}", Some("v"), "k�=v"),
-        (" k =\"\n\u{3000}", Some("v"), "k=v"),
-    ];
-
-    for (key, value, want) in str_cases {
-        let mut buf = Vec::new();
-        let mut enc = Encoder::new(&mut buf);
-        match value {
-            Some(s) => enc.encode_str(key, s).unwrap(),
-            None => enc.encode_null(key).unwrap(),
-        }
-        assert_eq!(buf, want.as_bytes(), "{key:?} = {value:?}");
-
-        if let Some(s) = value {
-            buf.clear();
-            Encoder::new(&mut buf).encode(key, s).unwrap();
-            assert_eq!(buf, want.as_bytes(), "Display parity for {s:?}");
-        }
     }
 }
 
@@ -144,112 +101,134 @@ fn encoder_rolls_back_atomically_on_invalid_keys_and_format_errors() {
 }
 
 #[test]
-fn decoder_matches_go_logfmt_corpus_and_preserves_zero_copy() {
-    let flat_cases: &[(&str, &[(&str, &str)])] = &[
-        ("", &[]),
-        ("  \t\r\n ", &[]),
-        ("x= ", &[("x", "")]),
-        ("y=", &[("y", "")]),
-        ("y", &[("y", "")]),
-        (r#"y="""#, &[("y", "")]),
-        ("�=�", &[("�", "�")]),
-        ("y=f", &[("y", "f")]),
-        (r#"y="\tf""#, &[("y", "\tf")]),
-        (
-            r#"a=1 b="bar" ƒ=2h3s r="esc\t" d x=sf   "#,
-            &[
-                ("a", "1"),
-                ("b", "bar"),
-                ("ƒ", "2h3s"),
-                ("r", "esc\t"),
-                ("d", ""),
-                ("x", "sf"),
-            ],
-        ),
-        ("\x1e y=g", &[("y", "g")]),
-        ("y= d y=g", &[("y", ""), ("d", ""), ("y", "g")]),
-        (r#"y="f\n"y=g"#, &[("y", "f\n"), ("y", "g")]),
-        (r#"a=null b="null""#, &[("a", "null"), ("b", "null")]),
-        (r"path=C:\app\bin", &[("path", r"C:\app\bin")]),
-        (
-            r#"esc="\"\\\/\'\b\f\n\r\t\u00e9\ud83d\ude00""#,
-            &[("esc", "\"\\/'\u{8}\u{c}\n\r\té😀")],
-        ),
-        (
-            r#"lone="\ud800x" bad_pair="\ud800\u0041" low="\udc00""#,
-            &[
-                ("lone", "\u{fffd}x"),
-                ("bad_pair", "\u{fffd}A"),
-                ("low", "\u{fffd}"),
-            ],
-        ),
-    ];
-
-    for &(line, want) in flat_cases {
-        let got: Vec<(&str, Cow<'_, str>)> = Decoder::new(line)
-            .collect::<Result<_, _>>()
-            .unwrap_or_else(|err| panic!("{line:?}: {err}"));
-        let want: Vec<_> = want.iter().map(|&(k, v)| (k, Cow::Borrowed(v))).collect();
-        assert_eq!(got, want, "{line:?}");
+fn string_and_display_fields_produce_the_same_departure_record() {
+    let mut direct = Vec::new();
+    let mut formatted = Vec::new();
+    let mut strings = Encoder::new(&mut direct);
+    let mut display = Encoder::new(&mut formatted);
+    for (key, value) in [
+        ("车 次", r"北\7"),
+        ("platform", ""),
+        ("alias", "null"),
+        ("route", r"北\7=南\3"),
+        ("zone", "A\"2"),
+        ("stop", "Oak\u{202f}Hill"),
+        ("board", "\u{fffd}"),
+        ("note", "hold\r\n\t5"),
+    ] {
+        strings.encode_str(key, value).unwrap();
+        display.encode(key, value).unwrap();
     }
-
-    let map: BTreeMap<&str, Cow<'_, str>> = Decoder::new(
-        r#"bare empty_unq= empty_q="" null_unq=null null_q="null" sp="a b" esc="a\nb""#,
-    )
-    .collect::<Result<_, _>>()
-    .unwrap();
-    for key in ["bare", "empty_unq", "empty_q"] {
-        assert!(matches!(map[key], Cow::Borrowed("")));
-    }
-    for key in ["null_unq", "null_q"] {
-        assert!(matches!(map[key], Cow::Borrowed("null")));
-    }
-    assert!(matches!(map["sp"], Cow::Borrowed("a b")));
-    assert!(matches!(&map["esc"], Cow::Owned(s) if s == "a\nb"));
+    strings.encode_null("delay").unwrap();
+    display.encode_null("delay").unwrap();
+    assert_eq!(direct, formatted);
+    assert_eq!(
+        String::from_utf8(direct).unwrap(),
+        concat!(
+            r#"车次=北\7 platform= alias="null" route="北\\7=南\\3" zone="A\"2" "#,
+            "stop=\"Oak\u{202f}Hill\" board=\u{fffd} ",
+            r#"note="hold\r\n\t5" delay=null"#,
+        )
+    );
 }
 
 #[test]
-fn decoder_reports_exact_syntax_error_kinds_offsets_and_fuses() {
-    let cases = [
-        ("=bar", DecodeErrorKind::UnexpectedEquals, 0),
-        (r#""k"=bar"#, DecodeErrorKind::UnexpectedQuote, 0),
-        (r#"k"ey=bar"#, DecodeErrorKind::UnexpectedQuote, 1),
-        (r#"k=b"ar"#, DecodeErrorKind::UnexpectedQuote, 3),
-        ("k=b =ar", DecodeErrorKind::UnexpectedEquals, 4),
-        ("a==", DecodeErrorKind::UnexpectedEquals, 2),
-        ("k=b=ar", DecodeErrorKind::UnexpectedEquals, 3),
-        (r#"a="1"#, DecodeErrorKind::UnterminatedQuote, 4),
-        (r#"a="1\"#, DecodeErrorKind::UnterminatedQuote, 5),
-        (r#"a="\t1"#, DecodeErrorKind::UnterminatedQuote, 6),
-        (r#"a="\u12"#, DecodeErrorKind::UnterminatedQuote, 7),
-        (r#"a="\u1""#, DecodeErrorKind::InvalidEscape, 3),
-        ("a=\"\\u1😀\"", DecodeErrorKind::InvalidEscape, 3),
-        (r#"a="\x""#, DecodeErrorKind::InvalidEscape, 3),
-        // Unescaped control bytes (< 0x20) inside quotes are rejected consistently both with and
-        // without backslashes.
-        ("a=\"a\tb\"", DecodeErrorKind::UnescapedControlChar, 4),
-        ("a=\"\\n\x01\"", DecodeErrorKind::UnescapedControlChar, 5),
-        (
-            "a=\"line1\nline2\"",
-            DecodeErrorKind::UnescapedControlChar,
-            8,
-        ),
-        ("a\u{fffd}\"b=bar", DecodeErrorKind::UnexpectedQuote, 4),
-    ];
-
-    for (line, kind, offset) in cases {
-        let err = Decoder::new(line)
-            .find_map(Result::err)
-            .unwrap_or_else(|| panic!("{line:?}: expected a syntax error"));
-        assert_eq!((err.kind(), err.offset()), (kind, offset), "{line:?}");
+fn encoder_strips_controls_from_keys_but_preserves_them_in_values() {
+    for control in ('\0'..='\x1f').chain('\x7f'..='\u{9f}') {
+        let key = format!("=\"车{control}厢\u{2002}");
+        let value = format!("L{control}R");
+        let mut buf = Vec::new();
+        Encoder::new(&mut buf).encode_str(&key, &value).unwrap();
+        let line = String::from_utf8(buf).unwrap();
+        if !matches!(control, '\n' | '\r' | '\t') {
+            assert_eq!(line, format!(r#"车厢="L\u{:04x}R""#, u32::from(control)));
+        }
+        let (key, decoded) = Decoder::new(&line).next().unwrap().unwrap();
+        assert_eq!((key, decoded.as_ref()), ("车厢", value.as_str()));
     }
+}
 
-    let mut dec = Decoder::new("a=1 k=b=ar c=2");
-    assert_eq!(dec.next().unwrap().unwrap(), ("a", Cow::Borrowed("1")));
+#[test]
+fn decoder_borrows_adjacent_and_delimited_fields_in_order() {
+    let station = "北\\7\u{202f}B";
+    for sep in '\0'..=' ' {
+        let line = format!(
+            r#"{sep}站="Oak Hill"站={station}{sep}{sep}via{sep}car= delay=null alias="null"seat=""{sep}"#
+        );
+        let mut fields = Decoder::new(&line);
+        for expected in [
+            ("站", "Oak Hill"),
+            ("站", station),
+            ("via", ""),
+            ("car", ""),
+            ("delay", "null"),
+            ("alias", "null"),
+            ("seat", ""),
+        ] {
+            let (key, Cow::Borrowed(value)) = fields.next().unwrap().unwrap() else {
+                panic!("unescaped field allocated in {line:?}");
+            };
+            assert_eq!((key, value), expected, "{line:?}");
+        }
+        assert!(fields.next().is_none());
+    }
+}
+
+#[test]
+fn decoder_unescapes_text_without_consuming_units_after_unpaired_surrogates() {
+    let line = r#"board="\"\/\\\'\b\f\n\r\t港\u53f0\udB40\uD83d\uDE8B\udc10\ud801\u0042!""#;
+    let (_, Cow::Owned(value)) = Decoder::new(line).next().unwrap().unwrap() else {
+        panic!("escaped text must be owned");
+    };
     assert_eq!(
-        dec.next().unwrap().unwrap_err().kind(),
-        DecodeErrorKind::UnexpectedEquals
+        value,
+        "\"/\\'\x08\x0c\n\r\t港台\u{fffd}🚋\u{fffd}\u{fffd}B!"
     );
-    assert!(dec.next().is_none());
-    assert!(dec.next().is_none());
+}
+
+#[test]
+fn decoder_reports_the_first_bad_byte_and_stops() {
+    let check = |before: &str, rest: &str, kind| {
+        let header = "班次=夜 ";
+        let line = format!("{header}{before}{rest}");
+        let mut fields = Decoder::new(&line);
+        assert_eq!(fields.next().unwrap().unwrap().0, "班次");
+        let err = fields.next().unwrap().unwrap_err();
+        assert_eq!(
+            (err.kind(), err.offset()),
+            (kind, header.len() + before.len()),
+            "{line:?}"
+        );
+        assert!(fields.next().is_none());
+    };
+    for before in ["", "站", "站=南"] {
+        check(before, "\" via=1", DecodeErrorKind::UnexpectedQuote);
+    }
+    for before in ["", "站=", "站=南"] {
+        check(before, "=2 via=1", DecodeErrorKind::UnexpectedEquals);
+    }
+    for escape in [r"\q", r"\u1Z03", r"\uA2", r"\u港5"] {
+        check(
+            "站=\"南",
+            &format!("{escape}\" via=1"),
+            DecodeErrorKind::InvalidEscape,
+        );
+    }
+    check("站=\"南", r"\u7G", DecodeErrorKind::InvalidEscape);
+    for end in ["", "\\", r"\t", r"\u", r"\u7", r"\u7b", r"\u7b3"] {
+        check(
+            &format!("站=\"南{end}"),
+            "",
+            DecodeErrorKind::UnterminatedQuote,
+        );
+    }
+    for control in '\0'..='\x1f' {
+        for before in ["站=\"南", "站=\"南\\t"] {
+            check(
+                before,
+                &format!("{control}\" via=1"),
+                DecodeErrorKind::UnescapedControlChar,
+            );
+        }
+    }
 }
