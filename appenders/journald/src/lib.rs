@@ -74,11 +74,6 @@ mod memfd;
 const DEFAULT_JOURNALD_PATH: &str = "/run/systemd/journal/socket";
 const INITIAL_BUFFER_CAPACITY: usize = 256;
 
-fn current_exe_identifier() -> Option<String> {
-    let executable = std::env::current_exe().ok()?;
-    Some(executable.file_name()?.to_string_lossy().into_owned())
-}
-
 fn validate_socket_path(path: &Path) -> Result<(), Error> {
     let bytes = path.as_os_str().as_bytes();
     if bytes.is_empty() {
@@ -216,7 +211,12 @@ impl Journald {
             socket,
             socket_path,
             extra_fields: Vec::new(),
-            syslog_identifier: current_exe_identifier().unwrap_or_default(),
+            syslog_identifier: std::env::current_exe()
+                .ok()
+                .as_deref()
+                .and_then(Path::file_name)
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default(),
         };
         // Probe connectivity with an empty datagram, which journald discards while surfacing
         // missing socket paths or unlistened sockets immediately.
