@@ -1,0 +1,9 @@
+crates = ["logforth-core"]
+
+[[changes]]
+category = "fix"
+text = "`TaskLocalFuture` now keeps its task-local context active while dropping the inner future on completion or cancellation."
+
+[[changes]]
+category = "fix"
+text = "`TaskLocalContext::visit` and `ThreadLocalContext::visit` no longer panic when context scopes are entered or dropped inside a visitor."
