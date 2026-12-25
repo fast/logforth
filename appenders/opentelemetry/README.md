@@ -20,7 +20,11 @@ use logforth_append_opentelemetry::opentelemetry_sdk::Resource;
 use logforth_append_opentelemetry::opentelemetry_sdk::logs::SdkLoggerProvider;
 use logforth_core::LoggerBuilder;
 use logforth_core::filter::LevelFilter;
+use logforth_core::kv::Key;
+use logforth_core::kv::Value;
 use logforth_core::record::Level;
+use logforth_core::record::Message;
+use logforth_core::record::RecordBuilder;
 use opentelemetry_otlp::LogExporter;
 use opentelemetry_otlp::WithExportConfig;
 
@@ -41,7 +45,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .append(OpenTelemetryLog::new(scope, provider.clone()))
         .build();
 
-    logforth_core::info!(logger, ["port" = 8080], "server listening");
+    let attrs = [(Key::new("port"), Value::u64(8080))];
+    let record = RecordBuilder::now()
+        .level(Level::Info)
+        .attributes(&attrs)
+        .message(Message::new("server listening"))
+        .build();
+    logger.log(&record);
     provider.shutdown()?;
     Ok(())
 }

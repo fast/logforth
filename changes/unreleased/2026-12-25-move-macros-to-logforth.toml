@@ -1,0 +1,4 @@
+changes = [
+  { category = "breaking", text = "Remove the native logging macros (`log!`, `trace!`, `debug!`, `info!`, `warn!`, `error!`, and `fatal!`) from `logforth-core`; call them from the `logforth` facade crate or construct records directly with `RecordBuilder` and `Logger::log`." },
+]
+crates = ["logforth-core"]

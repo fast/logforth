@@ -16,13 +16,13 @@
 pub mod __private {
     use std::fmt;
 
-    use crate::Logger;
-    use crate::kv::Key;
-    use crate::kv::LogValue;
-    use crate::kv::Value;
-    use crate::record::Level;
-    use crate::record::Message;
-    use crate::record::RecordBuilder;
+    use logforth_core::Logger;
+    use logforth_core::kv::Key;
+    use logforth_core::kv::LogValue;
+    use logforth_core::kv::Value;
+    use logforth_core::record::Level;
+    use logforth_core::record::Message;
+    use logforth_core::record::RecordBuilder;
 
     #[derive(Debug, Clone, Copy)]
     pub struct SourceFile {
@@ -172,23 +172,23 @@ macro_rules! __log_impl {
 /// # Examples
 ///
 /// ```
-/// use logforth_core::Logger;
-/// use logforth_core::kv;
-/// use logforth_core::record::Level;
+/// use logforth::Logger;
+/// use logforth::kv;
+/// use logforth::record::Level;
 ///
 /// let logger = Logger::noop();
 /// let addr = "127.0.0.1:8080";
 /// let err = std::io::Error::other("timeout");
 ///
-/// logforth_core::log!(logger, Level::Info, "listening on {addr}");
-/// logforth_core::log!(
+/// logforth::log!(logger, Level::Info, "listening on {addr}");
+/// logforth::log!(
 ///     logger,
 ///     Level::Info2,
 ///     ["port" = 8080, "tls" = true],
 ///     "server started"
 /// );
-/// logforth_core::log!(logger, Level::Info, ["status" = "ready"]);
-/// logforth_core::log!(logger, Level::Warn, ["error" = kv::display(&err)]);
+/// logforth::log!(logger, Level::Info, ["status" = "ready"]);
+/// logforth::log!(logger, Level::Warn, ["error" = kv::display(&err)]);
 /// ```
 #[macro_export]
 macro_rules! log {
@@ -208,10 +208,10 @@ macro_rules! log {
 /// # Examples
 ///
 /// ```
-/// use logforth_core::Logger;
+/// use logforth::Logger;
 ///
 /// let logger = Logger::noop();
-/// logforth_core::trace!(logger, ["step" = "poll"], "polling socket");
+/// logforth::trace!(logger, ["step" = "poll"], "polling socket");
 /// ```
 #[macro_export]
 macro_rules! trace {
@@ -225,10 +225,10 @@ macro_rules! trace {
 /// # Examples
 ///
 /// ```
-/// use logforth_core::Logger;
+/// use logforth::Logger;
 ///
 /// let logger = Logger::noop();
-/// logforth_core::debug!(logger, ["attempt" = 1], "connecting to peer");
+/// logforth::debug!(logger, ["attempt" = 1], "connecting to peer");
 /// ```
 #[macro_export]
 macro_rules! debug {
@@ -242,10 +242,10 @@ macro_rules! debug {
 /// # Examples
 ///
 /// ```
-/// use logforth_core::Logger;
+/// use logforth::Logger;
 ///
 /// let logger = Logger::noop();
-/// logforth_core::info!(logger, ["port" = 8080, "tls" = true], "server started");
+/// logforth::info!(logger, ["port" = 8080, "tls" = true], "server started");
 /// ```
 #[macro_export]
 macro_rules! info {
@@ -259,10 +259,10 @@ macro_rules! info {
 /// # Examples
 ///
 /// ```
-/// use logforth_core::Logger;
+/// use logforth::Logger;
 ///
 /// let logger = Logger::noop();
-/// logforth_core::warn!(
+/// logforth::warn!(
 ///     logger,
 ///     ["queue_len" = 512],
 ///     "backpressure threshold reached"
@@ -280,12 +280,12 @@ macro_rules! warn {
 /// # Examples
 ///
 /// ```
-/// use logforth_core::Logger;
-/// use logforth_core::kv;
+/// use logforth::Logger;
+/// use logforth::kv;
 ///
 /// let logger = Logger::noop();
 /// let err = std::io::Error::other("connection reset");
-/// logforth_core::error!(logger, ["error" = kv::debug(&err)], "request failed");
+/// logforth::error!(logger, ["error" = kv::debug(&err)], "request failed");
 /// ```
 #[macro_export]
 macro_rules! error {
@@ -301,10 +301,10 @@ macro_rules! error {
 /// # Examples
 ///
 /// ```
-/// use logforth_core::Logger;
+/// use logforth::Logger;
 ///
 /// let logger = Logger::noop();
-/// logforth_core::fatal!(
+/// logforth::fatal!(
 ///     logger,
 ///     ["component" = "storage"],
 ///     "unrecoverable state corruption"

@@ -56,6 +56,9 @@
 //! logforth::info!(logger, ["port" = 8080, "tls" = true], "server started");
 //! ```
 //!
+//! The logging macros preserve string literal values in key-values across owned snapshots. Use
+//! [`kv::Value::static_str`] to preserve a static string supplied by name.
+//!
 //! To also collect records emitted via the [`log`] facade, enable `starter-log` and install a
 //! `RUST_LOG`-driven preset:
 //!
@@ -80,7 +83,7 @@
 //! | [`error`](mod@error) | Internal errors ([`error::Error`]) and their handlers ([`error::ErrorSink`]). |
 //! | [`bridge`]           | Adapters for other logging frameworks.                                        |
 //!
-//! The facade re-exports both the [`error`](mod@error) module and the [`error!`] logging macro.
+//! The facade re-exports the [`error`](mod@error) module and defines the [`error!`] logging macro.
 //! Use [`error::StderrErrorSink`] to report internal errors or [`error::BlackHoleErrorSink`] to
 //! discard them.
 //!
@@ -110,15 +113,9 @@
 pub use logforth_core::Logger;
 pub use logforth_core::LoggerBuilder;
 pub use logforth_core::builder;
-pub use logforth_core::debug;
 pub use logforth_core::error;
-pub use logforth_core::fatal;
-pub use logforth_core::info;
 pub use logforth_core::kv;
-pub use logforth_core::log;
 pub use logforth_core::record;
-pub use logforth_core::trace;
-pub use logforth_core::warn;
 
 /// Appenders and combinators that deliver log records to output destinations.
 pub mod append {
@@ -185,3 +182,7 @@ pub mod layout {
 
 #[cfg(feature = "starter-log")]
 pub mod starter_log;
+
+mod macros;
+#[doc(hidden)]
+pub use self::macros::__private;

@@ -15,6 +15,6 @@
 fn main() {
     struct Custom;
 
-    let logger = logforth_core::Logger::noop();
-    logforth_core::info!(logger, ["item" = Custom], "msg");
+    let logger = logforth::Logger::noop();
+    logforth::info!(logger, ["item" = Custom], "msg");
 }

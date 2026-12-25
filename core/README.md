@@ -1,6 +1,6 @@
 # Logforth Core
 
-`logforth-core` provides the core logging pipeline, structured [`Record`] and [`kv`] model, native logging macros, operational [`Error`] handling, and extension traits. Build pipelines with [`Logger`] and [`LoggerBuilder`], compose per-output policies with `append::Filtered` and `append::WithContext`, and extend them through [`Append`], [`Layout`], [`Filter`], [`Context`], and [`ErrorSink`].
+`logforth-core` provides the core logging pipeline, structured [`Record`] and [`kv`] model, operational [`Error`] handling, and extension traits. Build pipelines with [`Logger`] and [`LoggerBuilder`], compose per-output policies with `append::Filtered` and `append::WithContext`, and extend them through [`Append`], [`Layout`], [`Filter`], [`Context`], and [`ErrorSink`].
 
 [`Logger`]: https://docs.rs/logforth-core/0.8.0/logforth_core/struct.Logger.html
 [`LoggerBuilder`]: https://docs.rs/logforth-core/0.8.0/logforth_core/struct.LoggerBuilder.html
@@ -13,7 +13,7 @@
 [`Context`]: https://docs.rs/logforth-core/0.8.0/logforth_core/context/trait.Context.html
 [`ErrorSink`]: https://docs.rs/logforth-core/0.8.0/logforth_core/error/trait.ErrorSink.html
 
-Most applications should depend on the [`logforth`](https://crates.io/crates/logforth) facade crate, which re-exports `logforth-core` and wires optional appender, layout, filter, context, and ecosystem bridge crates behind feature flags. Depend on `logforth-core` directly when implementing a custom `Append`, `Layout`, `Filter`, `Context`, or `ErrorSink`, accepting an injected `Logger` in a library, or composing split `logforth-*` crates without the facade.
+Most applications should depend on the [`logforth`](https://crates.io/crates/logforth) facade crate, which provides the native logging macros (`logforth::info!`, `logforth::error!`, etc.), re-exports `logforth-core`, and wires optional appender, layout, filter, context, and ecosystem bridge crates behind feature flags. Depend on `logforth-core` directly when implementing a custom `Append`, `Layout`, `Filter`, `Context`, or `ErrorSink`, accepting an injected `Logger` in a library, or composing split `logforth-*` crates without the facade.
 
 ## Quick start
 
@@ -27,7 +27,11 @@ cargo add logforth-core
 use logforth_core::LoggerBuilder;
 use logforth_core::append::Stdout;
 use logforth_core::filter::LevelFilter;
+use logforth_core::kv::Key;
+use logforth_core::kv::Value;
 use logforth_core::record::Level;
+use logforth_core::record::Message;
+use logforth_core::record::RecordBuilder;
 
 fn main() {
     let logger = LoggerBuilder::new()
@@ -35,7 +39,16 @@ fn main() {
         .append(Stdout::new())
         .build();
 
-    logforth_core::info!(logger, ["port" = 8080, "tls" = true], "server listening");
+    let attrs = [
+        (Key::new("port"), Value::u64(8080)),
+        (Key::new("tls"), Value::bool(true)),
+    ];
+    let record = RecordBuilder::now()
+        .level(Level::Info)
+        .attributes(&attrs)
+        .message(Message::new("server listening"))
+        .build();
+    logger.log(&record);
 }
 ```
 

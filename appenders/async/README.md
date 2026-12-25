@@ -16,6 +16,11 @@ use std::num::NonZeroUsize;
 use logforth_append_async::AsyncBuilder;
 use logforth_core::LoggerBuilder;
 use logforth_core::append::Stderr;
+use logforth_core::kv::Key;
+use logforth_core::kv::Value;
+use logforth_core::record::Level;
+use logforth_core::record::Message;
+use logforth_core::record::RecordBuilder;
 
 fn main() -> Result<(), logforth_core::error::Error> {
     let (async_append, _guard) = AsyncBuilder::new("logforth-async")
@@ -28,7 +33,13 @@ fn main() -> Result<(), logforth_core::error::Error> {
         .append(async_append)
         .build();
 
-    logforth_core::info!(logger, ["port" = 8080], "server listening");
+    let attrs = [(Key::new("port"), Value::u64(8080))];
+    let record = RecordBuilder::now()
+        .level(Level::Info)
+        .attributes(&attrs)
+        .message(Message::new("server listening"))
+        .build();
+    logger.log(&record);
     Ok(())
 }
 ```

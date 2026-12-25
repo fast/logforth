@@ -73,11 +73,18 @@
 //!
 //! use logforth_append_syslog::SocketSyslogBuilder;
 //! use logforth_core::LoggerBuilder;
+//! use logforth_core::record::Level;
+//! use logforth_core::record::Message;
+//! use logforth_core::record::RecordBuilder;
 //!
 //! let server = UdpSocket::bind("127.0.0.1:0")?;
 //! let append = SocketSyslogBuilder::udp(server.local_addr()?)?.build();
 //! let logger = LoggerBuilder::new().append(append).build();
-//! logforth_core::info!(logger, "server started");
+//! let record = RecordBuilder::now()
+//!     .level(Level::Info)
+//!     .message(Message::new("server started"))
+//!     .build();
+//! logger.log(&record);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 

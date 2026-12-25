@@ -85,9 +85,16 @@ impl Logger {
     ///
     /// ```
     /// use logforth_core::Logger;
+    /// use logforth_core::record::Level;
+    /// use logforth_core::record::Message;
+    /// use logforth_core::record::RecordBuilder;
     ///
     /// const NOOP: Logger = Logger::noop();
-    /// logforth_core::info!(NOOP, "ignored");
+    /// let record = RecordBuilder::now()
+    ///     .level(Level::Info)
+    ///     .message(Message::new("ignored"))
+    ///     .build();
+    /// NOOP.log(&record);
     /// ```
     pub const fn noop() -> Self {
         Self { state: None }
@@ -173,11 +180,18 @@ impl Logger {
     /// use logforth_core::LoggerBuilder;
     /// use logforth_core::append::Stdout;
     /// use logforth_core::context::ThreadLocalContext;
+    /// use logforth_core::record::Level;
+    /// use logforth_core::record::Message;
+    /// use logforth_core::record::RecordBuilder;
     ///
     /// let logger = LoggerBuilder::new().append(Stdout::new()).build();
     /// let scoped = logger.with_context(ThreadLocalContext::new());
     /// let _scope = ThreadLocalContext::scope([("request_id", "req-42")]);
-    /// logforth_core::info!(scoped, "request started");
+    /// let record = RecordBuilder::now()
+    ///     .level(Level::Info)
+    ///     .message(Message::new("request started"))
+    ///     .build();
+    /// scoped.log(&record);
     /// ```
     #[must_use = "use the returned logger to emit records with the additional context"]
     pub fn with_context(&self, context: impl Context + 'static) -> Self {
@@ -205,10 +219,17 @@ impl Logger {
     /// ```
     /// use logforth_core::LoggerBuilder;
     /// use logforth_core::append::Stdout;
+    /// use logforth_core::record::Level;
+    /// use logforth_core::record::Message;
+    /// use logforth_core::record::RecordBuilder;
     ///
     /// let logger = LoggerBuilder::new().append(Stdout::new()).build();
     /// let request = logger.with_fields([("request_id", "req-42")]);
-    /// logforth_core::info!(request, "request started");
+    /// let record = RecordBuilder::now()
+    ///     .level(Level::Info)
+    ///     .message(Message::new("request started"))
+    ///     .build();
+    /// request.log(&record);
     /// ```
     #[must_use = "use the returned logger to emit records with the additional fields"]
     pub fn with_fields<K, V, I>(&self, kvs: I) -> Self

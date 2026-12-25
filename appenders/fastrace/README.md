@@ -20,6 +20,11 @@ use fastrace::collector::ConsoleReporter;
 use fastrace::collector::SpanContext;
 use logforth_append_fastrace::FastraceEvent;
 use logforth_core::LoggerBuilder;
+use logforth_core::kv::Key;
+use logforth_core::kv::Value;
+use logforth_core::record::Level;
+use logforth_core::record::Message;
+use logforth_core::record::RecordBuilder;
 
 fn main() {
     fastrace::set_reporter(ConsoleReporter, Config::default());
@@ -31,7 +36,13 @@ fn main() {
     {
         let root = Span::root("handle_request", SpanContext::random());
         let _guard = root.set_local_parent();
-        logforth_core::info!(logger, ["user_id" = 42u64], "request completed");
+        let attrs = [(Key::new("user_id"), Value::u64(42))];
+        let record = RecordBuilder::now()
+            .level(Level::Info)
+            .attributes(&attrs)
+            .message(Message::new("request completed"))
+            .build();
+        logger.log(&record);
     }
 
     fastrace::flush();

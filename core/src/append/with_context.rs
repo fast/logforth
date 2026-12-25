@@ -35,11 +35,17 @@ use crate::record::Record;
 /// use logforth_core::append::WithContext;
 /// use logforth_core::filter::LevelFilter;
 /// use logforth_core::record::Level;
+/// use logforth_core::record::Message;
+/// use logforth_core::record::RecordBuilder;
 ///
 /// let warnings = Filtered::new(Stderr::new()).filter(LevelFilter::MoreSevereEqual(Level::Warn));
 /// let appender = WithContext::new(warnings).fields([("destination", "alerts")]);
 /// let logger = LoggerBuilder::new().append(appender).build();
-/// logforth_core::warn!(logger, "disk space low");
+/// let record = RecordBuilder::now()
+///     .level(Level::Warn)
+///     .message(Message::new("disk space low"))
+///     .build();
+/// logger.log(&record);
 /// ```
 #[derive(Debug)]
 pub struct WithContext {

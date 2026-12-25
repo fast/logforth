@@ -33,7 +33,18 @@ use logforth_core::error::Error;
 use logforth_core::kv::Key;
 use logforth_core::kv::Value;
 use logforth_core::kv::ValueOwned;
+use logforth_core::record::Level;
+use logforth_core::record::Message;
+use logforth_core::record::RecordBuilder;
 use tests_integration::RecordingAppender;
+
+fn log(logger: &Logger, message: Message<'_>) {
+    let record = RecordBuilder::now()
+        .level(Level::Info)
+        .message(message)
+        .build();
+    logger.log(&record);
+}
 
 #[derive(Default)]
 struct YieldOnce {
@@ -83,9 +94,9 @@ fn interleaved_tasks_isolate_contexts_across_yield_points_and_threads() {
                 })
                 .unwrap();
             assert_eq!(id, Some(task_id));
-            logforth_core::info!(logger, "before-yield");
+            log(&logger, Message::new("before-yield"));
             YieldOnce::default().await;
-            logforth_core::info!(logger, "after-yield");
+            log(&logger, Message::new("after-yield"));
             task_id
         }
         .with_task_local_context([
@@ -100,7 +111,7 @@ fn interleaved_tasks_isolate_contexts_across_yield_points_and_threads() {
 
     assert_eq!(task_a.as_mut().poll(&mut cx), Poll::Pending);
     assert_eq!(task_b.as_mut().poll(&mut cx), Poll::Pending);
-    logforth_core::info!(logger, "outside-poll");
+    log(&logger, Message::new("outside-poll"));
     assert_eq!(task_b.as_mut().poll(&mut cx), Poll::Ready(2));
     assert_eq!(task_a.as_mut().poll(&mut cx), Poll::Ready(1));
 
@@ -137,18 +148,18 @@ fn nested_scopes_deduplicate_shadow_restore_and_recover_from_panics_and_visitor_
 
     block_on_ready(
         async {
-            logforth_core::info!(logger, "outer-before");
+            log(&logger, Message::new("outer-before"));
 
             async {
                 YieldOnce::default().await;
-                logforth_core::info!(logger, "inner");
+                log(&logger, Message::new("inner"));
             }
             .with_task_local_context([("req", "inner"), ("step", "db")])
             .await;
 
             // Empty inner scope does not clobber outer entries.
             async {
-                logforth_core::info!(logger, "empty-inner");
+                log(&logger, Message::new("empty-inner"));
             }
             .with_task_local_context(std::iter::empty::<(&str, &str)>())
             .await;
@@ -163,7 +174,7 @@ fn nested_scopes_deduplicate_shadow_restore_and_recover_from_panics_and_visitor_
             }));
             assert!(panic_res.is_err());
 
-            logforth_core::info!(logger, "outer-after");
+            log(&logger, Message::new("outer-after"));
 
             // Visitor errors propagate cleanly without corrupting the frame stack.
             let mut visited = 0usize;
@@ -214,7 +225,7 @@ fn task_local_context_degrades_to_empty_during_tls_destructor_teardown() {
             let tag = self.tag;
             block_on_ready(
                 async move {
-                    logforth_core::info!(logger, "dtor-{tag}");
+                    log(&logger, Message::from_args(format_args!("dtor-{tag}")));
                 }
                 .with_task_local_context([("teardown", tag)]),
             );

@@ -13,6 +13,6 @@
 // limitations under the License.
 
 fn main() {
-    let logger = logforth_core::Logger::noop();
-    logforth_core::info!(logger, [123 = "v"], "msg");
+    let logger = logforth::Logger::noop();
+    logforth::info!(logger, [123 = "v"], "msg");
 }

@@ -57,6 +57,9 @@
 //! use logforth_append_opentelemetry::opentelemetry::InstrumentationScope;
 //! use logforth_append_opentelemetry::opentelemetry_sdk::logs::SdkLoggerProvider;
 //! use logforth_core::LoggerBuilder;
+//! use logforth_core::record::Level;
+//! use logforth_core::record::Message;
+//! use logforth_core::record::RecordBuilder;
 //! use opentelemetry_otlp::LogExporter;
 //!
 //! let exporter = LogExporter::builder().with_http().build()?;
@@ -67,7 +70,11 @@
 //! let appender = OpenTelemetryLog::new(scope, provider.clone());
 //! let logger = LoggerBuilder::new().append(appender).build();
 //!
-//! logforth_core::info!(logger, "service started");
+//! let record = RecordBuilder::now()
+//!     .level(Level::Info)
+//!     .message(Message::new("service started"))
+//!     .build();
+//! logger.log(&record);
 //! // Retaining the provider lets main flush and shut down the batch exporter before exit,
 //! // even when the logger lives in a static.
 //! provider.shutdown()?;
@@ -128,6 +135,9 @@ const KEY_TRACE_FLAGS: &str = "trace_flags";
 /// use logforth_append_opentelemetry::opentelemetry::InstrumentationScope;
 /// use logforth_append_opentelemetry::opentelemetry_sdk::logs::SdkLoggerProvider;
 /// use logforth_core::LoggerBuilder;
+/// use logforth_core::record::Level;
+/// use logforth_core::record::Message;
+/// use logforth_core::record::RecordBuilder;
 /// use opentelemetry_otlp::LogExporter;
 ///
 /// let exporter = LogExporter::builder().with_http().build()?;
@@ -138,7 +148,11 @@ const KEY_TRACE_FLAGS: &str = "trace_flags";
 /// let appender = OpenTelemetryLog::new(scope, provider.clone());
 /// let logger = LoggerBuilder::new().append(appender).build();
 ///
-/// logforth_core::info!(logger, "service started");
+/// let record = RecordBuilder::now()
+///     .level(Level::Info)
+///     .message(Message::new("service started"))
+///     .build();
+/// logger.log(&record);
 /// provider.shutdown()?;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```

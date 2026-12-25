@@ -18,7 +18,11 @@ use logforth_append_file::FileBuilder;
 use logforth_append_file::jiff::tz::TimeZone;
 use logforth_core::LoggerBuilder;
 use logforth_core::filter::LevelFilter;
+use logforth_core::kv::Key;
+use logforth_core::kv::Value;
 use logforth_core::record::Level;
+use logforth_core::record::Message;
+use logforth_core::record::RecordBuilder;
 use logforth_layout_json::JsonLayout;
 
 fn main() -> Result<(), logforth_core::error::Error> {
@@ -36,7 +40,13 @@ fn main() -> Result<(), logforth_core::error::Error> {
         .append(file)
         .build();
 
-    logforth_core::info!(logger, ["port" = 8080], "server listening");
+    let attrs = [(Key::new("port"), Value::u64(8080))];
+    let record = RecordBuilder::now()
+        .level(Level::Info)
+        .attributes(&attrs)
+        .message(Message::new("server listening"))
+        .build();
+    logger.log(&record);
     Ok(())
 }
 ```
@@ -49,6 +59,9 @@ use std::num::NonZeroUsize;
 use logforth_append_async::AsyncBuilder;
 use logforth_append_file::FileBuilder;
 use logforth_core::LoggerBuilder;
+use logforth_core::record::Level;
+use logforth_core::record::Message;
+use logforth_core::record::RecordBuilder;
 
 fn main() -> Result<(), logforth_core::error::Error> {
     let file = FileBuilder::new("logs", "my_app")
@@ -64,7 +77,11 @@ fn main() -> Result<(), logforth_core::error::Error> {
     let logger = LoggerBuilder::new()
         .append(async_file)
         .build();
-    logforth_core::info!(logger, "queued on background worker");
+    let record = RecordBuilder::now()
+        .level(Level::Info)
+        .message(Message::new("queued on background worker"))
+        .build();
+    logger.log(&record);
     Ok(())
 }
 ```

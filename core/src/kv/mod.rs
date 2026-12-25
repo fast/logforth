@@ -14,7 +14,7 @@
 
 //! Structured key-value pairs for log records and contexts.
 //!
-//! Native logging macros use [`LogValue`] to borrow structured values. [`Fields`] yields
+//! The logging macros in `logforth` use [`LogValue`] to borrow structured values. [`Fields`] yields
 //! [`Key`] and [`Value`] pairs from both [record attributes][crate::record::Record::attributes]
 //! and nested maps. [`Values`] yields the elements of a list. Each view can be passed directly
 //! to a logging macro or converted back to a [`Value`] without copying its contents.
@@ -876,7 +876,7 @@ impl<'a> Value<'a> {
 
 /// A value that can be captured as a borrowed structured [`Value`] for logging.
 ///
-/// Native logging macros use this trait to borrow the value in a field such as `["key" = value]`.
+/// The `logforth` macros use this trait to borrow field values such as `["key" = value]`.
 /// [`debug`] and [`display`] defer formatting through [`ValueDebug`] and [`ValueDisplay`].
 /// [`lazy`] defers computation until first access. With the `serde` feature enabled,
 /// `kv::serde` defers serialization of an owned value or reference.
@@ -885,7 +885,7 @@ impl<'a> Value<'a> {
 /// snapshot with [`Value::owned`] or [`Value::lazy_owned`], or defer formatting with
 /// [`Value::debug`] or [`Value::display`].
 ///
-/// String literals in native macros preserve their `'static` lifetime. The [`LogValue`]
+/// String literals in `logforth` macros preserve their `'static` lifetime. The [`LogValue`]
 /// implementations for `str` and `String` borrow the string from `self`. Pass a named static
 /// string through [`Value::static_str`] to retain its lifetime across owned snapshots.
 pub trait LogValue {

@@ -31,11 +31,20 @@ use logforth_core::filter::LevelHint;
 use logforth_core::kv::Key;
 use logforth_core::kv::Value;
 use logforth_core::record::Level;
+use logforth_core::record::Message;
 use logforth_core::record::Record;
 use logforth_core::record::RecordBuilder;
 use tests_integration::FailingAppender;
 use tests_integration::RecordingAppender;
 use tests_integration::RecordingErrorSink;
+
+fn log(logger: &Logger, level: Level, message: &'static str) {
+    let record = RecordBuilder::now()
+        .level(level)
+        .message(Message::new(message))
+        .build();
+    logger.log(&record);
+}
 
 #[test]
 fn disabled_loggers_skip_derived_fields() {
@@ -94,9 +103,15 @@ fn derived_handles_inherit_ordered_context_and_isolate_siblings() {
     let first = parent.with_fields([("request", "first")]);
     let second = parent.with_fields([("request", "second")]);
 
-    logforth_core::info!(first, ["request" = "callsite"], "first request");
-    logforth_core::info!(second, "second request");
-    logforth_core::info!(parent, "parent");
+    let attrs = [(Key::new("request"), Value::static_str("callsite"))];
+    let record = RecordBuilder::now()
+        .level(Level::Info)
+        .attributes(&attrs)
+        .message(Message::new("first request"))
+        .build();
+    first.log(&record);
+    log(&second, Level::Info, "second request");
+    log(&parent, Level::Info, "parent");
 
     let events = sink.events();
     let inherited = [
@@ -131,9 +146,9 @@ fn pipeline_filters_and_context_apply_to_all_outputs_in_registration_order() {
         .filter(LevelFilter::NotEqual(Level::Warn))
         .build();
 
-    logforth_core::debug!(logger, "dropped-debug");
-    logforth_core::warn!(logger, "dropped-warn");
-    logforth_core::info!(logger, "accepted-info");
+    log(&logger, Level::Debug, "dropped-debug");
+    log(&logger, Level::Warn, "dropped-warn");
+    log(&logger, Level::Info, "accepted-info");
 
     assert_eq!(first.messages(), ["accepted-info"]);
     assert_eq!(second.messages(), ["accepted-info"]);
@@ -213,8 +228,8 @@ fn pipeline_and_appender_filters_see_derived_fields() {
         )
         .build();
     let sampled = logger.with_fields([("sampled", true)]);
-    logforth_core::debug!(logger, "unsampled");
-    logforth_core::debug!(sampled, "sampled");
+    log(&logger, Level::Debug, "unsampled");
+    log(&sampled, Level::Debug, "sampled");
     assert_eq!(sink.messages(), ["sampled"]);
 }
 
@@ -242,7 +257,7 @@ fn appender_context_is_visible_only_inside_the_wrapper() {
         .append(sibling.clone())
         .build();
 
-    logforth_core::debug!(logger, "scoped");
+    log(&logger, Level::Debug, "scoped");
     assert_eq!(inside.messages(), ["scoped"]);
     assert_eq!(
         inside.events()[0].context,
@@ -281,16 +296,22 @@ fn disabled_branches_skip_filters_and_sampled_records_bypass_thresholds() {
     for level in [Level::Trace, Level::Warn, Level::Debug] {
         logger.log(&RecordBuilder::now().level(level).build());
     }
-    logforth_core::debug!(logger, ["sampled" = true], "sampled-debug");
+    let attrs = [(Key::new("sampled"), Value::bool(true))];
+    let record = RecordBuilder::now()
+        .level(Level::Debug)
+        .attributes(&attrs)
+        .message(Message::new("sampled-debug"))
+        .build();
+    logger.log(&record);
     {
         let _scope = ThreadLocalContext::scope([("sampled", true)]);
-        logforth_core::debug!(logger, "scoped-debug");
+        log(&logger, Level::Debug, "scoped-debug");
     }
-    logforth_core::debug!(logger, "outside-scope");
+    log(&logger, Level::Debug, "outside-scope");
     assert_eq!(counting.0.load(Ordering::Relaxed), 0);
 
-    logforth_core::info!(logger, "info-msg");
-    logforth_core::error!(logger, "error-msg");
+    log(&logger, Level::Info, "info-msg");
+    log(&logger, Level::Error, "error-msg");
     assert_eq!(counting.0.load(Ordering::Relaxed), 2);
     assert_eq!(narrowed_sink.messages(), ["info-msg", "error-msg"]);
     assert_eq!(
@@ -315,7 +336,7 @@ fn error_routing_isolates_failing_appenders_across_branches() {
         .error_sink(errors.clone())
         .build();
 
-    logforth_core::info!(logger, "event-1");
+    log(&logger, Level::Info, "event-1");
 
     assert_eq!(healthy_sibling.messages(), ["event-1"]);
     assert_eq!(healthy_trailing.messages(), ["event-1"]);
@@ -336,7 +357,7 @@ fn shared_appenders_forward_their_level_restrictions() {
     let logger = builder().append(appender).build();
 
     assert_eq!(logger.level_mask(), ERRORS.level_mask());
-    logforth_core::warn!(logger, "excluded");
-    logforth_core::error!(logger, "delivered");
+    log(&logger, Level::Warn, "excluded");
+    log(&logger, Level::Error, "delivered");
     assert_eq!(sink.messages(), ["delivered"]);
 }

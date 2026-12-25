@@ -1,12 +1,12 @@
 error[E0308]: mismatched types
   --> tests/macro_ui/wrong_logger_type.rs:16:5
    |
-16 |     logforth_core::info!("not_a_logger", "msg");
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+16 |     logforth::info!("not_a_logger", "msg");
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    |     |
    |     expected `&Logger`, found `&&str`
    |     expected due to this
    |
-   = note: expected reference `&Logger`
+   = note: expected reference `&logforth::Logger`
               found reference `&&'static str`
-   = note: this error originates in the macro `$crate::__log_impl` which comes from the expansion of the macro `logforth_core::info` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the macro `$crate::__log_impl` which comes from the expansion of the macro `logforth::info` (in Nightly builds, run with -Z macro-backtrace for more info)

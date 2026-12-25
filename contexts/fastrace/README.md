@@ -19,6 +19,9 @@ use fastrace::collector::SpanContext;
 use logforth_context_fastrace::FastraceContext;
 use logforth_core::LoggerBuilder;
 use logforth_core::append::Stderr;
+use logforth_core::record::Level;
+use logforth_core::record::Message;
+use logforth_core::record::RecordBuilder;
 
 fn main() {
     let logger = LoggerBuilder::new()
@@ -28,7 +31,11 @@ fn main() {
 
     let root = Span::root("handle_request", SpanContext::random());
     let _guard = root.set_local_parent();
-    logforth_core::info!(logger, "processing request");
+    let record = RecordBuilder::now()
+        .level(Level::Info)
+        .message(Message::new("processing request"))
+        .build();
+    logger.log(&record);
 }
 ```
 

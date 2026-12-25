@@ -38,6 +38,11 @@
 //! ```
 //! use logforth_core::LoggerBuilder;
 //! use logforth_core::append::Testing;
+//! use logforth_core::kv::Key;
+//! use logforth_core::kv::Value;
+//! use logforth_core::record::Level;
+//! use logforth_core::record::Message;
+//! use logforth_core::record::RecordBuilder;
 //! use logforth_layout_logfmt::LogfmtLayout;
 //!
 //! let layout = LogfmtLayout::new().utc();
@@ -45,7 +50,13 @@
 //!     .append(Testing::new().layout(layout))
 //!     .build();
 //!
-//! logforth_core::info!(logger, ["port" = 8080], "server started");
+//! let attrs = [(Key::new("port"), Value::u64(8080))];
+//! let record = RecordBuilder::now()
+//!     .level(Level::Info)
+//!     .attributes(&attrs)
+//!     .message(Message::new("server started"))
+//!     .build();
+//! logger.log(&record);
 //! ```
 
 pub extern crate jiff;

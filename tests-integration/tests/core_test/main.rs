@@ -16,6 +16,5 @@ mod context;
 mod error;
 mod kv;
 mod logger;
-mod macros;
 mod record_and_layout;
 mod task_local;

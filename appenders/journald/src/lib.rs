@@ -33,7 +33,11 @@
 //! use logforth_append_journald::Journald;
 //! use logforth_core::LoggerBuilder;
 //! use logforth_core::filter::LevelFilter;
+//! use logforth_core::kv::Key;
+//! use logforth_core::kv::Value;
 //! use logforth_core::record::Level;
+//! use logforth_core::record::Message;
+//! use logforth_core::record::RecordBuilder;
 //!
 //! let journald = Journald::new()?
 //!     .with_syslog_identifier("my-service")
@@ -44,7 +48,13 @@
 //!     .append(journald)
 //!     .build();
 //!
-//! logforth_core::info!(logger, ["request_id" = 42u64], "service started");
+//! let attrs = [(Key::new("request_id"), Value::u64(42))];
+//! let record = RecordBuilder::now()
+//!     .level(Level::Info)
+//!     .attributes(&attrs)
+//!     .message(Message::new("service started"))
+//!     .build();
+//! logger.log(&record);
 //! # Ok::<(), logforth_core::error::Error>(())
 //! ```
 

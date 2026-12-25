@@ -26,6 +26,9 @@ use logforth_core::error::Error;
 use logforth_core::kv::Key;
 use logforth_core::kv::Value;
 use logforth_core::kv::Visitor;
+use logforth_core::record::Level;
+use logforth_core::record::Message;
+use logforth_core::record::RecordBuilder;
 use tests_integration::FailingContext;
 use tests_integration::RecordingAppender;
 use tests_integration::collect_context;
@@ -154,7 +157,12 @@ fn thread_local_context_degrades_to_empty_during_tls_destructor_teardown() {
         fn drop(&mut self) {
             drop(self.held_guard.take());
             let _ephemeral = ThreadLocalContext::scope([("teardown", self.tag)]);
-            logforth_core::info!(self.logger, "dtor-{}", self.tag);
+            let args = format_args!("dtor-{}", self.tag);
+            let record = RecordBuilder::now()
+                .level(Level::Info)
+                .message(Message::from_args(args))
+                .build();
+            self.logger.log(&record);
         }
     }
 

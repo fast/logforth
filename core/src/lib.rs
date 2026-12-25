@@ -19,8 +19,8 @@
 //!
 //! `logforth-core` defines the foundational contracts shared across the Logforth ecosystem with
 //! zero mandatory third-party dependencies: explicit [`Logger`] channels,
-//! [`Record`](record::Record) metadata and messages, [`kv`] structured fields, native logging
-//! macros, and the five extension traits ([`filter::Filter`], [`context::Context`],
+//! [`Record`](record::Record) metadata and messages, [`kv`] structured fields, and the five
+//! extension traits ([`filter::Filter`], [`context::Context`],
 //! [`layout::Layout`], [`append::Append`], and [`error::ErrorSink`]).
 //!
 //! Most applications can use the `logforth` facade crate, which re-exports this crate alongside
@@ -39,7 +39,11 @@
 //! use logforth_core::append;
 //! use logforth_core::context::ThreadLocalContext;
 //! use logforth_core::filter::LevelFilter;
+//! use logforth_core::kv::Key;
+//! use logforth_core::kv::Value;
 //! use logforth_core::record::Level;
+//! use logforth_core::record::Message;
+//! use logforth_core::record::RecordBuilder;
 //!
 //! let logger = LoggerBuilder::new()
 //!     .filter(LevelFilter::MoreSevereEqual(Level::Info))
@@ -47,12 +51,25 @@
 //!     .append(append::Stderr::new())
 //!     .build();
 //!
-//! let request = logger.with_fields([("request_id", "req-42")]);
-//! logforth_core::info!(request, ["port" = 8080, "tls" = true], "server started");
+//! let logger = logger.with_fields([("request_id", "req-42")]);
+//! let fields = [
+//!     (Key::new("port"), Value::u64(8080)),
+//!     (Key::new("tls"), Value::bool(true)),
+//! ];
+//! let record = RecordBuilder::now()
+//!     .level(Level::Info)
+//!     .attributes(&fields)
+//!     .message(Message::new("server started"))
+//!     .build();
+//! logger.log(&record);
 //!
 //! // Libraries can default to a zero-allocation no-op logger when none is supplied:
 //! const NOOP: Logger = Logger::noop();
-//! logforth_core::debug!(NOOP, "discarded without allocation");
+//! let record = RecordBuilder::now()
+//!     .level(Level::Debug)
+//!     .message(Message::new("discarded without allocation"))
+//!     .build();
+//! NOOP.log(&record);
 //! ```
 //!
 //! # API map
@@ -60,7 +77,6 @@
 //! | Area        | Primary APIs                                                                                                                    | Purpose                                                                              |
 //! | :---------- | :------------------------------------------------------------------------------------------------------------------------------ | :----------------------------------------------------------------------------------- |
 //! | Pipeline    | [`Logger`], [`LoggerBuilder`], [`builder`]                                                                                      | Build a shared pipeline and derive handles with additional context.                  |
-//! | Macros      | [`log!`], [`trace!`], [`debug!`], [`info!`], [`warn!`], [`error!`], [`fatal!`]                                                  | Emit structured key-values and/or a formatted message.                               |
 //! | Records     | [`record::Record`], [`record::RecordBuilder`], [`record::RecordOwned`], [`record::Message`], [`record::Level`], [`record::LevelMask`] | Represent log events, optional messages, owned snapshots, and 24 severities.         |
 //! | Key-values  | [`kv::Key`], [`kv::Value`], [`kv::ValueView`], [`kv::LogValue`], [`kv::Values`], [`kv::Fields`], [`kv::ValueOwned`]             | Capture borrowed or owned structured scalars, byte slices, lists, and maps.          |
 //! | Filtering   | [`filter::Filter`], [`filter::FilterResult`], [`filter::LevelHint`], [`filter::LevelFilter`], [`append::Filtered`]              | Skip disabled levels before building a record and evaluate per-record filter chains. |
@@ -68,9 +84,6 @@
 //! | Formatting  | [`layout::Layout`], [`layout::PlainTextLayout`]                                                                                 | Append formatted record bytes into reusable caller buffers without framing newlines. |
 //! | Appending   | [`append::Append`], [`append::Stdout`], [`append::Stderr`], [`append::Testing`]                                                 | Deliver structured records or formatted byte streams to output destinations.         |
 //! | Errors      | [`error::Error`], [`error::ErrorSink`], [`error::StderrErrorSink`], [`error::BlackHoleErrorSink`]                               | Propagate operational errors into best-effort terminal sinks without panic.          |
-//!
-//! The logging macros preserve string literal values in key-values across owned snapshots. Use
-//! [`kv::Value::static_str`] to preserve a static string supplied by name.
 //!
 //! # Pipeline and safety contracts
 //!
@@ -95,9 +108,5 @@ pub mod record;
 
 mod logger;
 pub use self::logger::*;
-
-mod macros;
-#[doc(hidden)]
-pub use self::macros::__private;
 
 mod str;

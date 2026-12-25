@@ -15,7 +15,7 @@
 //! Structured log records and severity levels.
 //!
 //! Synchronous logging paths construct a borrowed [`Record`] via [`RecordBuilder::now`],
-//! [`RecordBuilder::new`], or the native logging macros. Asynchronous boundaries promote a
+//! [`RecordBuilder::new`], or the logging macros in `logforth`. Asynchronous boundaries promote a
 //! [`Record`] into a `'static + Send + Sync` [`RecordOwned`] via [`Record::to_owned`] and borrow it
 //! back through [`RecordOwned::as_record`].
 
@@ -165,8 +165,8 @@ impl<'a> Record<'a> {
         self.level
     }
 
-    /// Returns the module path used for routing, if set. Native macros populate the Rust module
-    /// path; bridges may map a logical routing path here.
+    /// Returns the module path used for routing, if set. The macros in `logforth` use the Rust
+    /// module path. Bridges may map a logical routing path here.
     pub const fn module_path(&self) -> Option<&'a str> {
         match self.module_path {
             Some(s) => Some(s.as_str()),

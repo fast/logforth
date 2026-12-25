@@ -17,6 +17,8 @@ use logforth_append_syslog::SyslogHeader;
 use logforth_core::LoggerBuilder;
 use logforth_core::filter::LevelFilter;
 use logforth_core::record::Level;
+use logforth_core::record::Message;
+use logforth_core::record::RecordBuilder;
 
 fn main() -> Result<(), logforth_core::error::Error> {
     let header = SyslogHeader::from_system()
@@ -32,7 +34,11 @@ fn main() -> Result<(), logforth_core::error::Error> {
         .append(syslog)
         .build();
 
-    logforth_core::info!(logger, "service started");
+    let record = RecordBuilder::now()
+        .level(Level::Info)
+        .message(Message::new("service started"))
+        .build();
+    logger.log(&record);
     Ok(())
 }
 ```

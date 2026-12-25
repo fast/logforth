@@ -316,21 +316,27 @@ fn lazy_skips_rejected_records_and_memoizes_fields_and_messages() {
         calls.set(calls.get() + 1);
         text
     };
-    logforth_core::info!(
-        logger,
-        ["k" = kv::lazy(|| count("field")), "tree" = kv::serde(&tree)],
-        "drop"
-    );
+    let log = |message: Message<'_>| {
+        let field = kv::lazy(|| count("field"));
+        let serialized = kv::serde(&tree);
+        let attrs = [
+            (Key::new("k"), field.log_value()),
+            (Key::new("tree"), serialized.log_value()),
+        ];
+        let record = RecordBuilder::now()
+            .level(Level::Info)
+            .attributes(&attrs)
+            .message(message)
+            .build();
+        logger.log(&record);
+    };
+    log(Message::new("drop"));
     assert!(sink.events().is_empty());
     assert_eq!(calls.get(), 0);
     assert_eq!(tree.0.get(), 0);
 
-    logforth_core::info!(
-        logger,
-        ["k" = kv::lazy(|| count("field")), "tree" = kv::serde(&tree)],
-        "{}",
-        kv::lazy(|| count("message"))
-    );
+    let message = kv::lazy(|| count("message"));
+    log(Message::from_args(format_args!("{message}")));
     assert_eq!(sink.messages(), ["message", "message"]);
     for event in sink.events() {
         let fields = event.record.as_record().attributes();

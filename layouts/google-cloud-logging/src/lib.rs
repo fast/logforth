@@ -43,6 +43,11 @@
 //! ```
 //! use logforth_core::LoggerBuilder;
 //! use logforth_core::append::Testing;
+//! use logforth_core::kv::Key;
+//! use logforth_core::kv::Value;
+//! use logforth_core::record::Level;
+//! use logforth_core::record::Message;
+//! use logforth_core::record::RecordBuilder;
 //! use logforth_layout_google_cloud_logging::GoogleCloudLoggingLayout;
 //!
 //! let layout = GoogleCloudLoggingLayout::new()
@@ -52,7 +57,16 @@
 //!     .append(Testing::new().layout(layout))
 //!     .build();
 //!
-//! logforth_core::info!(logger, ["env" = "prod", "port" = 8080], "server started");
+//! let attrs = [
+//!     (Key::new("env"), Value::static_str("prod")),
+//!     (Key::new("port"), Value::u64(8080)),
+//! ];
+//! let record = RecordBuilder::now()
+//!     .level(Level::Info)
+//!     .attributes(&attrs)
+//!     .message(Message::new("server started"))
+//!     .build();
+//! logger.log(&record);
 //! ```
 
 use std::borrow::Cow;

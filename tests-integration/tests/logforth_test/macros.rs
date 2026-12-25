@@ -23,19 +23,19 @@ use std::task::Context;
 use std::task::Poll;
 use std::task::Waker;
 
-use logforth_core::builder;
-use logforth_core::filter::LevelFilter;
-use logforth_core::kv;
-use logforth_core::kv::LogValue;
-use logforth_core::kv::Value;
-use logforth_core::record::Level;
+use logforth::builder;
+use logforth::filter::LevelFilter;
+use logforth::kv;
+use logforth::kv::LogValue;
+use logforth::kv::Value;
+use logforth::record::Level;
 use tests_integration::RecordingAppender;
 
 #[no_implicit_prelude]
 mod no_prelude {
-    pub fn emit(logger: &::logforth_core::Logger) {
-        ::logforth_core::info!(logger, "no prelude plain");
-        ::logforth_core::info!(logger, ["k" = 1_i32, "s" = "ok"], "no prelude kv");
+    pub fn emit(logger: &::logforth::Logger) {
+        ::logforth::info!(logger, "no prelude plain");
+        ::logforth::info!(logger, ["k" = 1_i32, "s" = "ok"], "no prelude kv");
     }
 }
 
@@ -54,13 +54,13 @@ fn all_macro_levels_and_argument_forms_capture_callsite_location_and_fields() {
     let wrapped = Arc::new(logger.clone());
 
     let expected_line = line!() + 1;
-    logforth_core::trace!(logger, "trace {}", 1,);
-    logforth_core::debug!(&logger, ["k" = "v",], "debug");
-    logforth_core::info!(wrapped, ["id" = 20],);
-    logforth_core::warn!(logger, [], "");
-    logforth_core::error!(logger, []);
-    logforth_core::fatal!(logger, ["fatal" = true], "fatal event");
-    logforth_core::log!(logger, Level::Info3, ["custom" = 3], "custom level");
+    logforth::trace!(logger, "trace {}", 1,);
+    logforth::debug!(&logger, ["k" = "v",], "debug");
+    logforth::info!(wrapped, ["id" = 20],);
+    logforth::warn!(logger, [], "");
+    logforth::error!(logger, []);
+    logforth::fatal!(logger, ["fatal" = true], "fatal event");
+    logforth::log!(logger, Level::Info3, ["custom" = 3], "custom level");
 
     let events = sink.events();
     let actual: Vec<_> = events
@@ -107,7 +107,7 @@ fn macro_captures_string_provenance_and_mixed_expressions() {
     let borrowed = label.as_str();
     let n = 5;
 
-    logforth_core::info!(
+    logforth::info!(
         logger,
         [
             "literal" = "lit",
@@ -154,7 +154,7 @@ fn macro_borrows_mutable_references_during_capture() {
     let label = &mut String::from("before");
     let optional = Some(&mut 11_u64);
 
-    logforth_core::info!(
+    logforth::info!(
         logger,
         ["count" = count, "label" = label, "optional" = optional]
     );
@@ -191,7 +191,7 @@ fn macro_evaluates_logger_and_level_once_and_skips_disabled_arguments() {
         let level_calls = Cell::new(0);
         let field_calls = Cell::new(0);
         let arg_calls = Cell::new(0);
-        logforth_core::log!(
+        logforth::log!(
             counted(&logger_calls, logger.clone()),
             counted(&level_calls, level),
             ["kv" = counted(&field_calls, 42)],
@@ -226,7 +226,7 @@ fn macro_borrows_non_copy_locals_releases_level_guards_and_respects_hygiene() {
     let mut label = String::from("owned");
     let custom = CustomNonCopy(String::from("custom"));
     let level = Mutex::new(Level::Info);
-    logforth_core::log!(
+    logforth::log!(
         logger,
         *level.lock().unwrap(),
         ["label" = label, "custom" = custom],
@@ -265,13 +265,13 @@ fn macro_releases_logger_guard_after_cloning_and_accepts_a_direct_guard() {
     let mutex_logger = Mutex::new(builder().append(sink.clone()).build());
     let unlocked = || mutex_logger.try_lock().is_ok();
 
-    logforth_core::info!(
+    logforth::info!(
         mutex_logger.lock().unwrap().clone(),
         ["unlocked" = unlocked()],
         "unlocked={}",
         unlocked(),
     );
-    logforth_core::info!(mutex_logger.lock().unwrap(), "direct guard");
+    logforth::info!(mutex_logger.lock().unwrap(), "direct guard");
 
     let events = sink.events();
     let r = events[0].record.as_record();
@@ -295,7 +295,7 @@ fn macro_accepts_non_sync_and_non_send_kv_adapters() {
     let rc = Rc::new("local");
     let cell_wrapper = CellWrapper(Cell::new(7));
 
-    logforth_core::info!(
+    logforth::info!(
         logger,
         [
             "user" = kv::display(format_args!("user-{}", 42)),
@@ -321,16 +321,16 @@ fn async_logging_remains_send_when_no_field_is_held_across_await() {
     let sink = RecordingAppender::default();
     let logger = builder().append(sink.clone()).build();
     let task = async move {
-        logforth_core::info!(ready(logger.clone()).await, "logger");
+        logforth::info!(ready(logger.clone()).await, "logger");
         let count = Cell::new(2_u64);
-        logforth_core::info!(
+        logforth::info!(
             logger,
             [
                 "next" = ready(count.get()).await,
                 "count" = kv::lazy(|| count.get())
             ]
         );
-        logforth_core::info!(logger, "completed {}", ready("ok").await);
+        logforth::info!(logger, "completed {}", ready("ok").await);
     };
     let task: Pin<&mut (dyn Future<Output = ()> + Send)> = pin!(task);
     assert_eq!(

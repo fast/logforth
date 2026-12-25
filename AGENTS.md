@@ -8,8 +8,8 @@ For workspace architectural direction and cross-crate conventions, see [DESIGN.m
 
 | Crate               | Purpose                                                                                                                           |
 | :------------------ | :-------------------------------------------------------------------------------------------------------------------------------- |
-| `core`              | Zero-mandatory-dependency core library (`logforth-core`): `Logger`, `Record`, `kv`, native macros, and the five extension traits. |
-| `logforth`          | Umbrella facade crate re-exporting `logforth-core`, optional peripheral crates behind feature flags, and `starter_log`.           |
+| `core`              | Zero-mandatory-dependency core library (`logforth-core`): `Logger`, `Record`, `kv`, and the five extension traits.                             |
+| `logforth`          | Umbrella facade crate providing native logging macros and `starter_log`, and re-exporting `logforth-core` plus optional peripheral crates.     |
 | `appenders/*`       | Built-in appender crates (`async`, `fastrace`, `file`, `journald`, `opentelemetry`, `syslog`).                                    |
 | `layouts/*`         | Built-in layout crates (`google-cloud-logging`, `json`, `logfmt`, `text`).                                                        |
 | `filters/*`         | Built-in filter crates (`rustlog`).                                                                                               |

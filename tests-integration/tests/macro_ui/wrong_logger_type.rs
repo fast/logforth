@@ -13,5 +13,5 @@
 // limitations under the License.
 
 fn main() {
-    logforth_core::info!("not_a_logger", "msg");
+    logforth::info!("not_a_logger", "msg");
 }

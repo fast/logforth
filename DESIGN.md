@@ -6,8 +6,8 @@ These guidelines describe the behavior that components can rely on across crate 
 
 ## Scope and Crate Versioning
 
-- Keep `logforth-core` small enough to stabilize independently. Its event model, pipeline, native macros, and extension traits have no mandatory third-party dependencies.
-- Let the `logforth` facade, bridges, and integrations evolve independently of the core so changes to external SDKs and protocols stay local.
+- Keep `logforth-core` small enough to stabilize independently. Its event model, pipeline, and extension traits have no mandatory third-party dependencies.
+- Let the `logforth` facade, native logging macros, bridges, and integrations evolve independently of the core so macro syntax and external SDK or protocol changes stay outside `logforth-core`.
 - Keep standalone libraries usable without Logforth.
 
 ## Pipeline Topology and Composition

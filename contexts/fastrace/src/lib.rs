@@ -36,6 +36,9 @@
 //! use logforth_context_fastrace::FastraceContext;
 //! use logforth_core::LoggerBuilder;
 //! use logforth_core::append::Testing;
+//! use logforth_core::record::Level;
+//! use logforth_core::record::Message;
+//! use logforth_core::record::RecordBuilder;
 //!
 //! let logger = LoggerBuilder::new()
 //!     .context(FastraceContext::new())
@@ -44,7 +47,11 @@
 //!
 //! let root = Span::root("root", SpanContext::random());
 //! let _guard = root.set_local_parent();
-//! logforth_core::info!(logger, "inside span");
+//! let record = RecordBuilder::now()
+//!     .level(Level::Info)
+//!     .message(Message::new("inside span"))
+//!     .build();
+//! logger.log(&record);
 //! ```
 
 use fastrace::collector::SpanContext;
