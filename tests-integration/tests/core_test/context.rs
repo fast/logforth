@@ -14,6 +14,8 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::panic::AssertUnwindSafe;
+use std::panic::catch_unwind;
 use std::thread;
 
 use logforth_core::Logger;
@@ -140,6 +142,49 @@ fn thread_local_scopes_deduplicate_shadow_restore_out_of_order_and_isolate_threa
     assert_entries(&[("request", "inner")]);
     drop(inner);
     assert!(collect_context(&ctx).unwrap().is_empty());
+}
+
+#[test]
+fn thread_local_visit_supports_reentrant_scope_and_guard_drop() {
+    let ctx = ThreadLocalContext::new();
+    let keep = ThreadLocalContext::scope([("keep", "1"), ("scope", "keep")]);
+    let mut removable = Some(ThreadLocalContext::scope([
+        ("ephemeral", "1"),
+        ("scope", "outer"),
+    ]));
+    let mut visited = Vec::new();
+    ctx.visit(&mut |key: Key, value: Value| {
+        if visited.is_empty() {
+            drop(removable.take());
+            let _nested = ThreadLocalContext::scope([("nested", "1"), ("scope", "inner")]);
+            assert_eq!(
+                collect_context(&ctx)?,
+                [("keep", "1"), ("nested", "1"), ("scope", "inner")]
+                    .map(|(k, v)| (k.to_owned(), v.to_owned()))
+            );
+        }
+        visited.push((key.as_str().to_owned(), value.to_string()));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        visited,
+        [("keep", "1"), ("ephemeral", "1"), ("scope", "outer")]
+            .map(|(k, v)| (k.to_owned(), v.to_owned()))
+    );
+
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        ctx.visit(&mut |_: Key, _: Value| {
+            let _guard = ThreadLocalContext::scope([("scope", "unwound"), ("leaked", "no")]);
+            panic!("unwind inside visitor");
+        })
+    }));
+    assert!(result.is_err());
+    assert_eq!(
+        collect_context(&ctx).unwrap(),
+        [("keep", "1"), ("scope", "keep")].map(|(k, v)| (k.to_owned(), v.to_owned()))
+    );
+    drop(keep);
 }
 
 #[test]

@@ -14,6 +14,7 @@
 
 use std::cell::RefCell;
 use std::marker::PhantomData;
+use std::rc::Rc;
 
 use crate::context::Context;
 use crate::context::visit_shadowed_frames;
@@ -22,9 +23,10 @@ use crate::kv::KeyOwned;
 use crate::kv::ValueOwned;
 use crate::kv::Visitor;
 
+#[derive(Clone)]
 struct ScopeFrame {
     id: u64,
-    entries: Box<[(KeyOwned, ValueOwned)]>,
+    entries: Rc<[(KeyOwned, ValueOwned)]>,
 }
 
 impl AsRef<[(KeyOwned, ValueOwned)]> for ScopeFrame {
@@ -35,14 +37,14 @@ impl AsRef<[(KeyOwned, ValueOwned)]> for ScopeFrame {
 
 struct ThreadLocalState {
     next_id: u64,
-    frames: Vec<ScopeFrame>,
+    frames: Option<Rc<Vec<ScopeFrame>>>,
 }
 
 impl ThreadLocalState {
     const fn new() -> Self {
         Self {
             next_id: 1,
-            frames: Vec::new(),
+            frames: None,
         }
     }
 }
@@ -69,11 +71,9 @@ impl Drop for ThreadLocalGuard {
         }
         let _ = THREAD_LOCAL_STATE.try_with(|state| {
             let mut state = state.borrow_mut();
-            if state.frames.last().is_some_and(|frame| frame.id == self.id) {
-                state.frames.pop();
-            } else {
-                state.frames.retain(|frame| frame.id != self.id);
-            }
+            let frames = state.frames.as_mut()?;
+            let idx = frames.iter().rposition(|frame| frame.id == self.id)?;
+            Some(Rc::make_mut(frames).remove(idx))
         });
     }
 }
@@ -110,7 +110,7 @@ impl ThreadLocalContext {
         V: Into<ValueOwned>,
         I: IntoIterator<Item = (K, V)>,
     {
-        let entries: Box<[(KeyOwned, ValueOwned)]> =
+        let entries: Rc<[(KeyOwned, ValueOwned)]> =
             kvs.into_iter().map(|(k, v)| (k.into(), v.into())).collect();
         if entries.is_empty() {
             return ThreadLocalGuard {
@@ -124,7 +124,8 @@ impl ThreadLocalContext {
                 let mut state = state.borrow_mut();
                 let id = state.next_id;
                 state.next_id += 1;
-                state.frames.push(ScopeFrame { id, entries });
+                Rc::make_mut(state.frames.get_or_insert_with(|| Rc::new(Vec::new())))
+                    .push(ScopeFrame { id, entries });
                 id
             })
             .unwrap_or(0);
@@ -138,11 +139,20 @@ impl ThreadLocalContext {
 
 impl Context for ThreadLocalContext {
     fn visit(&self, visitor: &mut dyn Visitor) -> Result<(), Error> {
-        THREAD_LOCAL_STATE
+        let Some(frames) = THREAD_LOCAL_STATE
             .try_with(|state| {
-                let state = state.borrow();
-                visit_shadowed_frames(&state.frames, visitor)
+                state
+                    .borrow()
+                    .frames
+                    .as_ref()
+                    .filter(|frames| !frames.is_empty())
+                    .cloned()
             })
-            .unwrap_or(Ok(()))
+            .ok()
+            .flatten()
+        else {
+            return Ok(());
+        };
+        visit_shadowed_frames(&frames, visitor)
     }
 }

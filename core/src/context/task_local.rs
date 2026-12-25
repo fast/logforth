@@ -14,6 +14,7 @@
 
 use std::cell::RefCell;
 use std::pin::Pin;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::task;
 use std::task::Poll;
@@ -28,7 +29,7 @@ use crate::kv::Visitor;
 type TaskLocalEntries = Arc<[(KeyOwned, ValueOwned)]>;
 
 thread_local! {
-    static TASK_LOCAL_MAP: RefCell<Vec<TaskLocalEntries>> = const { RefCell::new(Vec::new()) };
+    static TASK_LOCAL_MAP: RefCell<Option<Rc<Vec<TaskLocalEntries>>>> = const { RefCell::new(None) };
 }
 
 /// A [`Context`] that visits key-value pairs while a [`TaskLocalFuture`] is polled
@@ -59,12 +60,19 @@ impl TaskLocalContext {
 
 impl Context for TaskLocalContext {
     fn visit(&self, visitor: &mut dyn Visitor) -> Result<(), Error> {
-        TASK_LOCAL_MAP
+        let Some(frames) = TASK_LOCAL_MAP
             .try_with(|map| {
-                let frames = map.borrow();
-                visit_shadowed_frames(&frames, visitor)
+                map.borrow()
+                    .as_ref()
+                    .filter(|frames| !frames.is_empty())
+                    .cloned()
             })
-            .unwrap_or(Ok(()))
+            .ok()
+            .flatten()
+        else {
+            return Ok(());
+        };
+        visit_shadowed_frames(&frames, visitor)
     }
 }
 
@@ -153,7 +161,8 @@ fn enter_task_local(context: &TaskLocalEntries) -> Option<TaskLocalGuard> {
 
     TASK_LOCAL_MAP
         .try_with(|map| {
-            map.borrow_mut().push(context.clone());
+            let mut slot = map.borrow_mut();
+            Rc::make_mut(slot.get_or_insert_with(|| Rc::new(Vec::new()))).push(Arc::clone(context));
             TaskLocalGuard
         })
         .ok()
@@ -164,7 +173,8 @@ struct TaskLocalGuard;
 impl Drop for TaskLocalGuard {
     fn drop(&mut self) {
         let _ = TASK_LOCAL_MAP.try_with(|map| {
-            map.borrow_mut().pop();
+            let mut slot = map.borrow_mut();
+            Rc::make_mut(slot.as_mut()?).pop()
         });
     }
 }

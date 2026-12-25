@@ -202,6 +202,80 @@ fn nested_scopes_deduplicate_shadow_restore_and_recover_from_panics_and_visitor_
 }
 
 #[test]
+fn visit_supports_reentrant_poll_cancellation_and_unwind() {
+    struct LogOnDrop<'a>(&'a Logger, &'static str);
+
+    impl Drop for LogOnDrop<'_> {
+        fn drop(&mut self) {
+            logforth_core::info!(self.0, "{}", self.1);
+        }
+    }
+
+    let sink = RecordingAppender::default();
+    let logger = LoggerBuilder::new()
+        .context(TaskLocalContext::new())
+        .append(sink.clone())
+        .build();
+    let task = |scope: &'static str, message| {
+        std::future::ready(LogOnDrop(&logger, message)).with_task_local_context([("scope", scope)])
+    };
+    let outer = [("scope", "outer"), ("only_outer", "1")];
+    block_on_ready(
+        async {
+            let mut visited = Vec::new();
+            TaskLocalContext::new()
+                .visit(&mut |key: Key, value: Value| {
+                    if visited.is_empty() {
+                        block_on_ready(
+                            async { logforth_core::info!(logger, "polled-in-visit") }
+                                .with_task_local_context([("scope", "polled")]),
+                        );
+                        drop(task("dropped", "dropped-in-visit"));
+                    }
+                    visited.push((key.as_str().to_owned(), value.to_string()));
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(visited, outer.map(|(k, v)| (k.to_owned(), v.to_owned())));
+
+            let result = catch_unwind(AssertUnwindSafe(|| {
+                TaskLocalContext::new().visit(&mut |_: Key, _: Value| {
+                    let _task = task("unwind", "dropped-on-unwind");
+                    panic!("unwind inside visitor");
+                })
+            }));
+            assert!(result.is_err());
+            logforth_core::info!(logger, "after-unwind");
+        }
+        .with_task_local_context(outer),
+    );
+
+    assert_eq!(
+        sink.messages(),
+        [
+            "polled-in-visit",
+            "dropped-in-visit",
+            "dropped-on-unwind",
+            "after-unwind",
+        ]
+    );
+    let events = sink.events();
+    for (event, scope) in events.iter().zip(["polled", "dropped", "unwind"]) {
+        assert_eq!(
+            event.context,
+            [
+                ("only_outer".to_owned(), "1".to_owned()),
+                ("scope".to_owned(), scope.to_owned()),
+            ]
+        );
+    }
+    assert_eq!(
+        events[3].context,
+        outer.map(|(k, v)| (k.to_owned(), v.to_owned()))
+    );
+}
+
+#[test]
 fn inner_future_drops_in_context_on_cancellation_and_completion() {
     struct LogOnDrop<'a> {
         logger: &'a Logger,
