@@ -31,11 +31,12 @@ thread_local! {
     static TASK_LOCAL_MAP: RefCell<Vec<TaskLocalEntries>> = const { RefCell::new(Vec::new()) };
 }
 
-/// A [`Context`] that visits key-value pairs attached to the currently polled
-/// [`TaskLocalFuture`].
+/// A [`Context`] that visits key-value pairs while a [`TaskLocalFuture`] is polled
+/// or drops its inner future, including on cancellation.
 ///
 /// Active entries are scoped through [`TaskLocalFutureExt::with_task_local_context`]. Nested scopes
-/// shadow outer values for the same key and restore them when the inner future completes.
+/// shadow outer values for the same key and restore them when the inner future completes or is
+/// dropped.
 ///
 /// # Examples
 ///
@@ -70,10 +71,11 @@ impl Context for TaskLocalContext {
 /// Extension trait attaching scoped task-local context key-values to a [`Future`].
 pub trait TaskLocalFutureExt: Future {
     /// Wraps `self` so `kvs` are visible to [`TaskLocalContext`] whenever the returned
-    /// [`TaskLocalFuture`] is polled.
+    /// [`TaskLocalFuture`] is polled or drops its inner future, including on cancellation.
     ///
     /// Nested scopes shadow outer values for the same key and restore them when the inner future
-    /// completes; duplicate keys within `kvs` resolve with last-entry-wins precedence.
+    /// completes or is dropped. Duplicate keys within `kvs` resolve with last-entry-wins
+    /// precedence.
     fn with_task_local_context<K, V, I>(self, kvs: I) -> TaskLocalFuture<Self>
     where
         Self: Sized,
@@ -83,7 +85,7 @@ pub trait TaskLocalFutureExt: Future {
     {
         let context = kvs.into_iter().map(|(k, v)| (k.into(), v.into())).collect();
         TaskLocalFuture {
-            future: self,
+            future: Some(self),
             context,
         }
     }
@@ -91,14 +93,16 @@ pub trait TaskLocalFutureExt: Future {
 
 impl<F: Future + ?Sized> TaskLocalFutureExt for F {}
 
-/// A [`Future`] adapter created by [`TaskLocalFutureExt::with_task_local_context`] that installs
-/// task-local context entries while polling the inner future.
-// Pinning is structural for `future` and non-structural for `context`: do not implement `Drop` or
-// a custom `Unpin` on `TaskLocalFuture`, and never expose `&mut F` from a pinned instance.
+/// A [`Future`] adapter that makes entries bound by [`TaskLocalFutureExt::with_task_local_context`]
+/// visible to [`TaskLocalContext`] while polling or dropping the inner future, including on
+/// cancellation.
+///
+/// Nested scopes shadow outer values for the same key and restore them when the inner future
+/// completes or is dropped.
 #[must_use = "futures do nothing unless you `.await` or poll them"]
 #[derive(Debug, Clone)]
 pub struct TaskLocalFuture<F> {
-    future: F,
+    future: Option<F>,
     context: TaskLocalEntries,
 }
 
@@ -110,35 +114,57 @@ impl<F: Future> Future for TaskLocalFuture<F> {
             unsafe_code,
             reason = "structural pin projection of TaskLocalFuture::future"
         )]
-        // SAFETY: `TaskLocalFuture` implements neither `Drop` nor a custom `Unpin` and is not
-        // `#[repr(packed)]`, so pinning `self` structurally pins `future` while `context` is only
-        // shared by reference.
-        let (future, context) = unsafe {
+        // SAFETY: `TaskLocalFuture` is not `#[repr(packed)]`, relies on auto `Unpin` (`F: Unpin`),
+        // and `Drop` only clears `self.future = None` in place without moving `F`.
+        let (mut future, context) = unsafe {
             let this = self.get_unchecked_mut();
             (Pin::new_unchecked(&mut this.future), &this.context)
         };
 
-        if context.is_empty() {
-            return future.poll(cx);
+        let _guard = enter_task_local(context);
+        let poll = future
+            .as_mut()
+            .as_pin_mut()
+            .expect("TaskLocalFuture polled after completion")
+            .poll(cx);
+        if poll.is_ready() {
+            future.set(None);
         }
+        poll
+    }
+}
 
-        struct Guard;
+impl<F> Drop for TaskLocalFuture<F> {
+    fn drop(&mut self) {
+        // `is_some()` would borrow `&Option<F>` and retag a suspended `Freeze` coroutine as shared,
+        // invalidating its internal `&mut` self-borrows before `self.future = None` drops it.
+        let Some(_) = self.future else {
+            return;
+        };
+        let _guard = enter_task_local(&self.context);
+        self.future = None;
+    }
+}
 
-        impl Drop for Guard {
-            fn drop(&mut self) {
-                let _ = TASK_LOCAL_MAP.try_with(|map| {
-                    map.borrow_mut().pop();
-                });
-            }
-        }
+fn enter_task_local(context: &TaskLocalEntries) -> Option<TaskLocalGuard> {
+    if context.is_empty() {
+        return None;
+    }
 
-        let _guard = TASK_LOCAL_MAP
-            .try_with(|map| {
-                map.borrow_mut().push(context.clone());
-                Guard
-            })
-            .ok();
+    TASK_LOCAL_MAP
+        .try_with(|map| {
+            map.borrow_mut().push(context.clone());
+            TaskLocalGuard
+        })
+        .ok()
+}
 
-        future.poll(cx)
+struct TaskLocalGuard;
+
+impl Drop for TaskLocalGuard {
+    fn drop(&mut self) {
+        let _ = TASK_LOCAL_MAP.try_with(|map| {
+            map.borrow_mut().pop();
+        });
     }
 }

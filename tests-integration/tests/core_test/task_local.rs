@@ -202,6 +202,99 @@ fn nested_scopes_deduplicate_shadow_restore_and_recover_from_panics_and_visitor_
 }
 
 #[test]
+fn inner_future_drops_in_context_on_cancellation_and_completion() {
+    struct LogOnDrop<'a> {
+        logger: &'a Logger,
+        inner: YieldOnce,
+    }
+
+    impl Future for LogOnDrop<'_> {
+        type Output = ();
+
+        fn poll(mut self: Pin<&mut Self>, cx: &mut task::Context<'_>) -> Poll<()> {
+            Pin::new(&mut self.inner).poll(cx)
+        }
+    }
+
+    impl Drop for LogOnDrop<'_> {
+        fn drop(&mut self) {
+            logforth_core::info!(self.logger, "drop");
+        }
+    }
+
+    let sink = RecordingAppender::default();
+    let logger = LoggerBuilder::new()
+        .context(TaskLocalContext::new())
+        .append(sink.clone())
+        .build();
+    let task = |scope: &'static str| {
+        LogOnDrop {
+            logger: &logger,
+            inner: YieldOnce::default(),
+        }
+        .with_task_local_context([("scope", scope)])
+    };
+
+    block_on_ready(
+        async {
+            let mut cx = task::Context::from_waker(Waker::noop());
+            logforth_core::info!(logger, "before");
+            drop(task("unpolled"));
+            logforth_core::info!(logger, "after-unpolled");
+            {
+                let mut pending = pin!(task("pending"));
+                assert_eq!(pending.as_mut().poll(&mut cx), Poll::Pending);
+            }
+            logforth_core::info!(logger, "after-pending");
+            let mut ready = pin!(task("ready"));
+            assert_eq!(ready.as_mut().poll(&mut cx), Poll::Pending);
+            assert_eq!(ready.as_mut().poll(&mut cx), Poll::Ready(()));
+            logforth_core::info!(logger, "after-ready");
+        }
+        .with_task_local_context([("scope", "outer")]),
+    );
+
+    let events = sink.events();
+    let scopes = [
+        "outer", "unpolled", "outer", "pending", "outer", "ready", "outer",
+    ];
+    assert_eq!(events.len(), scopes.len());
+    for (event, scope) in events.iter().zip(scopes) {
+        assert_eq!(event.context, [("scope".to_owned(), scope.to_owned())]);
+    }
+}
+
+#[test]
+fn suspended_mutable_self_borrow_survives_repoll_and_cancellation() {
+    struct IncrementOnDrop<'a>(&'a mut u32);
+
+    impl Drop for IncrementOnDrop<'_> {
+        fn drop(&mut self) {
+            *self.0 += 1;
+        }
+    }
+
+    async fn borrow_across_await(wait: impl Future<Output = ()>) -> u32 {
+        let mut value = 0;
+        let guard = IncrementOnDrop(&mut value);
+        *guard.0 = 1;
+        wait.await;
+        *guard.0 += 1;
+        drop(guard);
+        value
+    }
+
+    let context = [("scope", "inner")];
+    let ready = borrow_across_await(YieldOnce::default()).with_task_local_context(context);
+    assert_eq!(block_on_ready(ready), 3);
+
+    let pending =
+        borrow_across_await(std::future::pending::<()>()).with_task_local_context(context);
+    let mut cx = task::Context::from_waker(Waker::noop());
+    assert_eq!(pin!(pending).poll(&mut cx), Poll::Pending);
+}
+
+#[test]
 fn task_local_context_degrades_to_empty_during_tls_destructor_teardown() {
     struct TeardownPoller {
         logger: Logger,

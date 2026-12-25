@@ -1,0 +1,5 @@
+crates = ["logforth-core"]
+
+[[changes]]
+category = "fix"
+text = "TaskLocalFuture now keeps its task-local context active while dropping the inner future on completion or cancellation."
